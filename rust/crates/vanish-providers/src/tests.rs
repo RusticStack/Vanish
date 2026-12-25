@@ -672,26 +672,19 @@ async fn a_folder_is_read_once_and_sent_on_demand() {
     )
     .unwrap();
     let cwd = project.display().to_string();
-    let ask = |extra: Value| -> ServerRefreshProvidersInput {
-        let mut input = json!({ "instanceId": "antigravity", "cwd": cwd });
-        for (name, value) in extra.as_object().unwrap() {
-            input[name] = value.clone();
-        }
-        serde_json::from_value(input).unwrap()
+    let ask = async || {
+        let input = json!({ "instanceId": "antigravity", "cwd": cwd });
+        let input: ServerRefreshProvidersInput = serde_json::from_value(input).unwrap();
+        let answer = providers.refresh_request(&input, None).await.unwrap();
+        let mut answer = answer.providers.into_iter();
+        let account = answer.find(|provider| provider.instance_id == id("antigravity"));
+        account.unwrap().workspace_snapshots.unwrap().remove(0)
     };
-    let on_demand = json!({ "workspaceSnapshotsOnDemand": true, "providerCatalogsOnDemand": true });
-    let answer = providers
-        .refresh_request(&ask(on_demand.clone()), None)
-        .await
-        .unwrap()
-        .providers;
-    assert_eq!(answer.len(), 1);
-    let folders = answer[0].workspace_snapshots.as_ref().unwrap();
+    let folder = ask().await;
     assert_eq!(
-        (folders[0].cwd.as_str(), folders[0].skills[0].name.as_str()),
+        (folder.cwd.as_str(), folder.skills[0].name.as_str()),
         (cwd.as_str(), "tidy")
     );
-    assert!(answer[0].models.is_empty());
 
     // Known folders are not read again until asked for.
     std::fs::write(
@@ -699,15 +692,7 @@ async fn a_folder_is_read_once_and_sent_on_demand() {
         "---\nname: tidier\ndescription: Tidies up\n---\n",
     )
     .unwrap();
-    let answer = providers
-        .refresh_request(&ask(on_demand.clone()), None)
-        .await
-        .unwrap()
-        .providers;
-    assert_eq!(
-        answer[0].workspace_snapshots.as_ref().unwrap()[0].skills[0].name,
-        "tidy"
-    );
+    assert_eq!(ask().await.skills[0].name, "tidy");
     providers
         .refresh_folder(
             &id("antigravity"),
@@ -731,19 +716,14 @@ async fn a_folder_is_read_once_and_sent_on_demand() {
     let config = view::for_config(
         &all,
         ConfigView {
-            usage_limits_command: true,
             folders_on_demand: true,
-            catalogs_on_demand: true,
-            catalog_digests: true,
-            deltas: false,
         },
     );
     assert!(
         config
             .iter()
-            .all(|provider| provider.workspace_snapshots.is_none() && provider.skills.is_empty())
+            .all(|provider| provider.workspace_snapshots.is_none())
     );
-    assert_eq!(config[0].catalog_digest.as_ref().unwrap().len(), 16);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -835,10 +815,7 @@ async fn an_installation_shows_its_progress_and_can_be_stopped() {
 async fn a_client_is_told_what_changed() {
     let setup = Setup::new();
     let providers = setup.start(&json!({ "codex": codex() }));
-    let mut statuses = providers.statuses(ConfigView {
-        deltas: true,
-        ..ConfigView::default()
-    });
+    let mut statuses = providers.statuses(ConfigView::default());
     let position = |event: &Value| {
         let sent = event["payload"]["providers"].as_array().unwrap();
         sent.iter()
@@ -858,7 +835,7 @@ async fn a_client_is_told_what_changed() {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(event["type"], "providerStatusDeltas");
+        assert_eq!(event["type"], "providerStatuses");
         let codex = read(&event);
         if codex["auth"]["status"] == "unauthenticated" {
             break codex;
@@ -870,10 +847,6 @@ async fn a_client_is_told_what_changed() {
     let quiet = tokio::time::timeout(Duration::from_secs(2), async {
         while let Some(event) = statuses.next().await {
             let codex = read(&event);
-            assert!(
-                codex.get("models").is_none(),
-                "unchanged lists are left out"
-            );
             assert_ne!(codex, last);
             last = codex;
         }
@@ -1000,10 +973,7 @@ async fn an_idle_registry_uses_no_processor_time() {
         names.iter().map(|name| (name.clone(), codex())).collect();
     let started = std::time::Instant::now();
     let providers = setup.start(&Value::Object(accounts));
-    let mut statuses = providers.statuses(ConfigView {
-        deltas: true,
-        ..ConfigView::default()
-    });
+    let mut statuses = providers.statuses(ConfigView::default());
     providers.check_new();
     for name in &names {
         until(&providers, name, |provider| {

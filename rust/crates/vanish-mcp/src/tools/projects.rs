@@ -80,8 +80,6 @@ impl Call<'_> {
             let own = settings.project_settings_overrides.get(&project.id);
             if let Some(selection) = own.and_then(|own| own.default_model_selection.clone()) {
                 project.default_model_selection = selection;
-            } else if settings.project_settings_folded {
-                project.default_model_selection = None;
             }
             let auto_pull = own.and_then(|own| own.default_auto_pull);
             project.auto_pull = Some(auto_pull.unwrap_or(settings.default_auto_pull));

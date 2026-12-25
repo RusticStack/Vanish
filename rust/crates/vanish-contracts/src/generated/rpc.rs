@@ -78,26 +78,9 @@ pub struct ServerRefreshProvidersInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refresh_models: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model_catalog_only: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits_only: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub workspace_snapshots_on_demand: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub usage_limits_command: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_catalogs_on_demand: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub omit_providers: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub machine_catalog: Option<bool>,
-}
-
-tagged_union! {
-pub enum ToolsListError: "_tag" {
-AgentToolsListError(AgentToolsListError) = Some("AgentToolsListError"),
-ServerSettingsError(Box<ServerSettingsError>) = Some("ServerSettingsError"),
-}
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -110,18 +93,6 @@ pub struct ServerUpdateSettingsInput {
         deserialize_with = "de::some"
     )]
     pub provider_instance_mutation: Option<ProviderInstanceMutation>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub sparse_result: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_2"
-    )]
-    pub settings_defaults_digest: Option<String>,
 }
 
 pub type ThreadHandoffOptionsInput = OrchestrationV2GetNativeChildWorkInput;
@@ -271,28 +242,6 @@ pub struct VcsRefreshStatusInput {
     pub omit_result: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct VcsCreateWorktreeInput2 {
-    #[serde(deserialize_with = "de_string_2")]
-    pub cwd: String,
-    #[serde(deserialize_with = "de_string_3")]
-    pub ref_name: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_2_2"
-    )]
-    pub new_ref_name: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_2_2"
-    )]
-    pub base_ref_name: Option<String>,
-    pub path: (),
-}
-
 tagged_union! {
 pub enum VcsInitError: "_tag" {
 VcsCheckpointStorageError(VcsCheckpointStorageError) = Some("VcsCheckpointStorageError"),
@@ -365,47 +314,9 @@ pub struct SubscribeServerConfigInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub omit_keybindings: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub keybindings_overrides_only: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub keybindings_defaults_digest: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sparse_settings: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub settings_defaults_digest: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub environment_themes: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_pressure: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub usage_limits_command: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace_snapshots_on_demand: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_catalogs_on_demand: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_catalog_digests: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_status_deltas: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model_capability_profiles: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub discovery_deltas: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub check_stamp_deltas: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub known_config_digest: Option<String>,
 }
 
 fn check_string(v: &mut String) -> check::Checked {
@@ -432,12 +343,6 @@ fn de_option_string<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D
     Ok(value)
 }
 
-fn de_option_string_2<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let mut value = de::some(d)?;
-    check_option_string(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
 fn check_string_2(v: &mut String) -> check::Checked {
     check::text(v, &[Rule::NonBlank])?;
     Ok(())
@@ -446,30 +351,6 @@ fn check_string_2(v: &mut String) -> check::Checked {
 fn de_string_2<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     let mut value = <String>::deserialize(d)?;
     check_string_2(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_string_3(v: &mut String) -> check::Checked {
-    check::text(v, &[Rule::TrimAscii, Rule::NonBlank])?;
-    Ok(())
-}
-
-fn de_string_3<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let mut value = <String>::deserialize(d)?;
-    check_string_3(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_option_string_2(v: &mut Option<String>) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        check::text(x0, &[Rule::TrimAscii, Rule::NonBlank])?;
-    }
-    Ok(())
-}
-
-fn de_option_string_2_2<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let mut value = <Option<String>>::deserialize(d)?;
-    check_option_string_2(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }
 

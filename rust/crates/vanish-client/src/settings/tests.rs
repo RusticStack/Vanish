@@ -71,11 +71,6 @@ fn a_change_shows_at_once_and_is_what_the_server_then_has() {
         (&all, "storageCleanup.logsAfterDays", json!(14)),
         (&all, "storageCleanup.worktreeOnMerge", json!(true)),
         (&all, "sourceControlWritingStyle.mode", json!("custom")),
-        (
-            &all,
-            "observability.otlpLogsUrl",
-            json!("http://localhost:4318"),
-        ),
         (&all, "disabledAgentMcpServers.docs", json!(true)),
         (&all, "disabledSkills.review", json!(true)),
         (
@@ -255,7 +250,8 @@ fn a_refused_change_stays_until_it_is_retried_or_dropped() {
         (json!("D:/x"), SaveState::Failed("No room.".into()))
     );
     // Another setting still saves, and does not carry the refused one along.
-    pair.client.set(&all, "fastWorktreeCheckout", json!(true));
+    pair.client
+        .set(&all, "keepAwakeWhileAgentsWork", json!(false));
     assert!(pair.take());
     assert_eq!(pair.server["worktreesDirectory"], json!(""));
     pair.client.retry(&all, "worktreesDirectory");

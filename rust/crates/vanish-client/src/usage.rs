@@ -97,7 +97,5 @@ pub fn access(
     Some(ServerUpdateSettingsInput {
         patch: ClientServerSettingsPatch::default(),
         provider_instance_mutation: Some(ProviderInstanceMutation::Member1(upsert)),
-        sparse_result: None,
-        settings_defaults_digest: None,
     })
 }

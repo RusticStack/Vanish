@@ -1,31 +1,12 @@
 use crate::check::{self, Rule};
-use crate::custom;
 use crate::de;
 use crate::json;
 use crate::lit;
 #[allow(unused_imports)]
 use crate::*;
-use indexmap::IndexMap;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
-
-string_enum! {
-pub enum OtlpEndpointSource {
-Environment = "environment",
-Bootstrap = "bootstrap",
-Settings = "settings",
-}
-}
-
-string_enum! {
-pub enum ProviderRuntimeModeLimitReason {
-ManagedSettings = "managed-settings",
-UserSettings = "user-settings",
-ProjectSettings = "project-settings",
-Settings = "settings",
-}
-}
 
 string_enum! {
 pub enum ServerDirectEndpointKind {
@@ -35,12 +16,11 @@ Tailnet = "tailnet",
 }
 
 string_enum! {
-pub enum ServerProcessResourceHistoryFailureTag {
-ProcessDiagnosticsQueryTimeoutError = "ProcessDiagnosticsQueryTimeoutError",
-ProcessDiagnosticsQueryFailedError = "ProcessDiagnosticsQueryFailedError",
-ProcessDiagnosticsServerProcessSignalError = "ProcessDiagnosticsServerProcessSignalError",
-ProcessDiagnosticsNotDescendantError = "ProcessDiagnosticsNotDescendantError",
-ProcessDiagnosticsSignalFailedError = "ProcessDiagnosticsSignalFailedError",
+pub enum ProviderRuntimeModeLimitReason {
+ManagedSettings = "managed-settings",
+UserSettings = "user-settings",
+ProjectSettings = "project-settings",
+Settings = "settings",
 }
 }
 
@@ -103,181 +83,6 @@ Current = "current",
 BehindLatest = "behind_latest",
 }
 }
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(remote = "Self")]
-#[serde(rename_all = "camelCase")]
-pub struct CompactServerConfig {
-    pub environment: ExecutionEnvironmentDescriptor,
-    #[serde(deserialize_with = "de_string")]
-    pub cwd: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub hostname: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub home_directory: Option<String>,
-    #[serde(deserialize_with = "de_string")]
-    pub keybindings_config_path: String,
-    #[serde(deserialize_with = "de_vec_resolved_keybinding_rule")]
-    pub keybindings: Vec<ResolvedKeybindingRule>,
-    #[serde(deserialize_with = "de_plain_vec_server_config_issue")]
-    pub issues: Vec<ServerConfigIssue>,
-    #[serde(deserialize_with = "de_plain_vec_server_provider")]
-    pub providers: Vec<ServerProvider>,
-    #[serde(deserialize_with = "de_plain_vec_editor_id")]
-    pub available_editors: Vec<EditorId>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_some_option_vec_remote_open_target"
-    )]
-    pub remote_open_targets: Option<Vec<RemoteOpenTarget>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_some_option_vec_server_direct_endpoint"
-    )]
-    pub direct_endpoints: Option<Vec<ServerDirectEndpoint>>,
-    pub observability: ServerObservability,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub settings: Option<ServerSettingsFullWire>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub managed_policy: Option<ManagedPolicySummary>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub shell_resume_completion_marker: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub shell_thread_families: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub thread_link_metadata: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub shell_older_settled: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub shell_reveal_in_file_manager: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub shell_reveal_in_file_manager_kind: Option<FileManagerRevealKind>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub thread_resume_completion_marker: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub thread_snapshot_pagination: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub thread_find: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub thread_find_progressive: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub thread_find_server_skills: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub pasted_secret_files: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub scratch_workspace_root: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub new_projects_root: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub last_event_loop_stall: Option<ServerEventLoopStall>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub server_time: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub environment_themes: Option<Vec<EnvironmentTheme>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub host_pressure: Option<HostPressure>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub sparse_settings: Option<IndexMap<String, Value>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_index_map_string_vec_provider_opt"
-    )]
-    pub model_capability_profiles: Option<IndexMap<String, Vec<ProviderOptionDescriptor>>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub keybindings_overrides_only: Option<lit::True>,
-}
-checked!(CompactServerConfig, check_compact_server_config);
 
 tagged_union! {
 pub enum ServerConfigIssue: "kind" {
@@ -445,18 +250,6 @@ pub struct ServerProvider {
         deserialize_with = "de::some"
     )]
     pub update_state: Option<ServerProviderUpdateState>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub catalog_digest: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub loaded_catalog_digest: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -502,12 +295,6 @@ pub struct ServerProviderContinuation {
 pub struct ServerProviderSetup {
     pub can_authenticate: bool,
     pub can_install: bool,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_2_2"
-    )]
-    pub documentation_url: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -754,144 +541,6 @@ pub struct ServerDirectEndpoint {
 pub struct ServerObservability {
     #[serde(deserialize_with = "de_string")]
     pub logs_directory_path: String,
-    pub local_tracing_enabled: bool,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_2"
-    )]
-    pub otlp_traces_url: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub otlp_traces_source: Option<OtlpEndpointSource>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_2"
-    )]
-    pub otlp_traces_variable: Option<String>,
-    pub otlp_traces_enabled: bool,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_2"
-    )]
-    pub otlp_metrics_url: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub otlp_metrics_source: Option<OtlpEndpointSource>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_2"
-    )]
-    pub otlp_metrics_variable: Option<String>,
-    pub otlp_metrics_enabled: bool,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_2"
-    )]
-    pub otlp_logs_url: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub otlp_logs_source: Option<OtlpEndpointSource>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_2"
-    )]
-    pub otlp_logs_variable: Option<String>,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub otlp_logs_enabled: bool,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub browser_trace_upload: Option<ServerObservabilityBrowserTraceUpload>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerObservabilityBrowserTraceUpload {
-    pub gzip: bool,
-    pub sample_routine_spans: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerEventLoopStall {
-    pub detected_at: String,
-    #[serde(deserialize_with = "de_u64")]
-    pub duration_ms: u64,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some",
-        serialize_with = "json::numbers"
-    )]
-    pub load_average: Option<f64>,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub cpu_count: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct EnvironmentTheme {
-    #[serde(deserialize_with = "de_string_2")]
-    pub id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub version: Option<lit::N1>,
-    #[serde(deserialize_with = "de_string_3")]
-    pub name: String,
-    pub appearance: DeviceAppearance,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_4"
-    )]
-    pub canvas: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_4"
-    )]
-    pub accent: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_index_map_string_string"
-    )]
-    pub colors: Option<IndexMap<String, String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub variants: Option<EnvironmentThemeVariants>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_5"
-    )]
-    pub css: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_6"
-    )]
-    pub background: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct EnvironmentThemeVariants {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_index_map_string_string"
-    )]
-    pub light: Option<IndexMap<String, String>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_index_map_string_string"
-    )]
-    pub dark: Option<IndexMap<String, String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -920,20 +569,6 @@ pub struct ProviderRuntimeModeLimitsResult {
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfig {
     pub environment: ExecutionEnvironmentDescriptor,
-    #[serde(deserialize_with = "de_string")]
-    pub cwd: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub hostname: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub home_directory: Option<String>,
     #[serde(deserialize_with = "de_string")]
     pub keybindings_config_path: String,
     #[serde(deserialize_with = "de_vec_resolved_keybinding_rule")]
@@ -967,84 +602,6 @@ pub struct ServerConfig {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub managed_policy: Option<ManagedPolicySummary>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub shell_resume_completion_marker: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub shell_thread_families: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub thread_link_metadata: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub shell_older_settled: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub shell_reveal_in_file_manager: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub shell_reveal_in_file_manager_kind: Option<FileManagerRevealKind>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub thread_resume_completion_marker: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub thread_snapshot_pagination: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub thread_find: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub thread_find_progressive: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub thread_find_server_skills: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub pasted_secret_files: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
         deserialize_with = "de_option_string"
     )]
     pub scratch_workspace_root: Option<String>,
@@ -1059,93 +616,9 @@ pub struct ServerConfig {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub last_event_loop_stall: Option<ServerEventLoopStall>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub server_time: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub environment_themes: Option<Vec<EnvironmentTheme>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_pressure: Option<HostPressure>,
-}
-
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerConfigCheckStampsUpdatedPayload {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_some_option_vec_server_provider_check_stamp"
-    )]
-    pub providers: Option<Vec<ServerProviderCheckStamp>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerProviderCheckStamp {
-    pub instance_id: ProviderInstanceId,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub checked_at: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub usage_limits_checked_at: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub version_advisory_checked_at: Option<Option<String>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerConfigDiscoveryUpdatedPayload {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_some_option_vec_editor_id"
-    )]
-    pub available_editors: Option<Vec<EditorId>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub shell_reveal_in_file_manager: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub shell_reveal_in_file_manager_kind: Option<FileManagerRevealKind>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_some_option_vec_remote_open_target"
-    )]
-    pub remote_open_targets: Option<Vec<RemoteOpenTarget>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_some_option_vec_server_direct_endpoint"
-    )]
-    pub direct_endpoints: Option<Vec<ServerDirectEndpoint>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerConfigEnvironmentThemesUpdatedPayload {
-    pub themes: Vec<EnvironmentTheme>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -1155,177 +628,6 @@ pub struct ServerConfigKeybindingsUpdatedPayload {
     pub keybindings: Vec<ResolvedKeybindingRule>,
     #[serde(deserialize_with = "de_plain_vec_server_config_issue")]
     pub issues: Vec<ServerConfigIssue>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub overrides_only: Option<lit::True>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerConfigProviderStatusDeltasPayload {
-    #[serde(deserialize_with = "de_plain_vec_server_provider_delta")]
-    pub providers: Vec<ServerProviderDelta>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_index_map_string_vec_provider_opt"
-    )]
-    pub model_capability_profiles: Option<IndexMap<String, Vec<ProviderOptionDescriptor>>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerProviderDelta {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub mcp_startup_failures: Option<Vec<McpStartupFailure>>,
-    pub instance_id: ProviderInstanceId,
-    pub driver: ProviderDriverKind,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_2"
-    )]
-    pub display_name: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_2"
-    )]
-    pub accent_color: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub continuation: Option<ServerProviderContinuation>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub show_interaction_mode_toggle: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reports_context_window: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_plain_opt_option_vec_runtime_mode"
-    )]
-    pub supported_runtime_modes: Option<Vec<RuntimeMode>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub supports_conversation_rollback: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub supports_text_generation: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub investigates_checkout: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub setup: Option<ServerProviderSetup>,
-    pub enabled: bool,
-    pub installed: bool,
-    #[serde(deserialize_with = "de_option_string_3")]
-    pub version: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_option_string"
-    )]
-    pub installed_version: Option<Option<String>>,
-    pub status: ServerProviderState,
-    pub auth: ServerProviderAuth,
-    pub checked_at: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_2"
-    )]
-    pub message: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub availability: Option<ServerProviderAvailability>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_2"
-    )]
-    pub unavailable_reason: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub models: Option<Vec<ServerProviderModel>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub models_retained: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub models_incomplete: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub update_required_models: Option<Vec<ServerProviderUpdateRequiredModel>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub slash_commands: Option<Vec<ServerProviderSlashCommand>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub skills: Option<Vec<ServerProviderSkill>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub workspace_snapshots: Option<Vec<ServerProviderWorkspaceSnapshot>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub workspace_rescanned_at: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub usage_limits: Option<ServerProviderUsageLimits>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub version_advisory: Option<ServerProviderVersionAdvisory>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub compatibility_advisory: Option<ServerProviderCompatibilityAdvisory>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub update_state: Option<ServerProviderUpdateState>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub catalog_digest: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub loaded_catalog_digest: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -1333,12 +635,6 @@ pub struct ServerProviderDelta {
 pub struct ServerConfigProviderStatusesPayload {
     #[serde(deserialize_with = "de_plain_vec_server_provider")]
     pub providers: Vec<ServerProvider>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_index_map_string_vec_provider_opt"
-    )]
-    pub model_capability_profiles: Option<IndexMap<String, Vec<ProviderOptionDescriptor>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -1353,52 +649,13 @@ pub struct ServerConfigSettingsUpdatedPayload {
     pub settings_file_failure: Option<SettingsFileFailure>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerConfigStreamCheckStampsUpdatedEvent {
-    pub version: lit::N1,
-    pub r#type: lit::CheckStampsUpdated,
-    pub payload: ServerConfigCheckStampsUpdatedPayload,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerConfigStreamCompactSnapshotEvent {
-    pub version: lit::N1,
-    pub r#type: lit::CompactSnapshot,
-    pub config: CompactServerConfig,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerConfigStreamDiscoveryUpdatedEvent {
-    pub version: lit::N1,
-    pub r#type: lit::DiscoveryUpdated,
-    pub payload: ServerConfigDiscoveryUpdatedPayload,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerConfigStreamEnvironmentThemesUpdatedEvent {
-    pub version: lit::N1,
-    pub r#type: lit::EnvironmentThemesUpdated,
-    pub payload: ServerConfigEnvironmentThemesUpdatedPayload,
-}
-
 tagged_union! {
 pub enum ServerConfigStreamEvent: "type" {
 Snapshot(Box<ServerConfigStreamSnapshotEvent>) = Some("snapshot"),
-CompactSnapshot(Box<ServerConfigStreamCompactSnapshotEvent>) = Some("compactSnapshot"),
-SnapshotUnchanged(ServerConfigStreamSnapshotUnchangedEvent) = Some("snapshotUnchanged"),
 KeybindingsUpdated(ServerConfigStreamKeybindingsUpdatedEvent) = Some("keybindingsUpdated"),
 ProviderStatuses(ServerConfigStreamProviderStatusesEvent) = Some("providerStatuses"),
-ProviderStatusDeltas(ServerConfigStreamProviderStatusDeltasEvent) = Some("providerStatusDeltas"),
 SettingsUpdated(Box<ServerConfigStreamSettingsUpdatedEvent>) = Some("settingsUpdated"),
-SettingsPatched(ServerConfigStreamSettingsPatchedEvent) = Some("settingsPatched"),
-EnvironmentThemesUpdated(ServerConfigStreamEnvironmentThemesUpdatedEvent) = Some("environmentThemesUpdated"),
 HostPressureUpdated(ServerConfigStreamHostPressureUpdatedEvent) = Some("hostPressureUpdated"),
-DiscoveryUpdated(ServerConfigStreamDiscoveryUpdatedEvent) = Some("discoveryUpdated"),
-CheckStampsUpdated(ServerConfigStreamCheckStampsUpdatedEvent) = Some("checkStampsUpdated"),
 }
 }
 
@@ -1408,31 +665,6 @@ pub struct ServerConfigStreamSnapshotEvent {
     pub version: lit::N1,
     pub r#type: lit::Snapshot,
     pub config: ServerConfig,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerConfigStreamSnapshotUnchangedEvent {
-    pub version: lit::N1,
-    pub r#type: lit::SnapshotUnchanged,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub server_time: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub last_event_loop_stall: Option<ServerEventLoopStall>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_some_option_vec_server_provider_check_stamp"
-    )]
-    pub provider_check_stamps: Option<Vec<ServerProviderCheckStamp>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -1453,14 +685,6 @@ pub struct ServerConfigStreamProviderStatusesEvent {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct ServerConfigStreamProviderStatusDeltasEvent {
-    pub version: lit::N1,
-    pub r#type: lit::ProviderStatusDeltas,
-    pub payload: ServerConfigProviderStatusDeltasPayload,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct ServerConfigStreamSettingsUpdatedEvent {
     pub version: lit::N1,
     pub r#type: lit::SettingsUpdated,
@@ -1469,102 +693,10 @@ pub struct ServerConfigStreamSettingsUpdatedEvent {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct ServerConfigStreamSettingsPatchedEvent {
-    pub version: lit::N1,
-    pub r#type: lit::SettingsPatched,
-    pub payload: ServerSettingsWirePatch,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct ServerConfigStreamHostPressureUpdatedEvent {
     pub version: lit::N1,
     pub r#type: lit::HostPressureUpdated,
     pub payload: HostPressure,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerProcessResourceHistoryBucket {
-    pub started_at: DateTimeUtc,
-    pub ended_at: DateTimeUtc,
-    #[serde(serialize_with = "json::numbers")]
-    pub avg_cpu_percent: f64,
-    #[serde(serialize_with = "json::numbers")]
-    pub max_cpu_percent: f64,
-    #[serde(deserialize_with = "de_u64")]
-    pub max_rss_bytes: u64,
-    #[serde(deserialize_with = "de_u64")]
-    pub max_process_count: u64,
-}
-
-pub type ServerProcessResourceHistoryInput = ResourceTelemetryHistoryInput;
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerProcessResourceHistoryResult {
-    pub read_at: DateTimeUtc,
-    #[serde(deserialize_with = "de_u64")]
-    pub window_ms: u64,
-    #[serde(deserialize_with = "de_u64")]
-    pub bucket_ms: u64,
-    #[serde(deserialize_with = "de_u64")]
-    pub sample_interval_ms: u64,
-    #[serde(deserialize_with = "de_u64")]
-    pub retained_sample_count: u64,
-    #[serde(serialize_with = "json::numbers")]
-    pub total_cpu_seconds_approx: f64,
-    pub buckets: Vec<ServerProcessResourceHistoryBucket>,
-    pub top_processes: Vec<ServerProcessResourceHistorySummary>,
-    pub error: EffectOption<ServerProcessResourceHistoryResultError>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub incremental: Option<bool>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerProcessResourceHistorySummary {
-    #[serde(deserialize_with = "de_string")]
-    pub process_key: String,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub pid: u64,
-    #[serde(deserialize_with = "de_u64")]
-    pub ppid: u64,
-    #[serde(deserialize_with = "de_string")]
-    pub command: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub name: Option<String>,
-    #[serde(deserialize_with = "de_u64")]
-    pub depth: u64,
-    pub is_server_root: bool,
-    pub first_seen_at: DateTimeUtc,
-    pub last_seen_at: DateTimeUtc,
-    #[serde(serialize_with = "json::numbers")]
-    pub current_cpu_percent: f64,
-    #[serde(serialize_with = "json::numbers")]
-    pub avg_cpu_percent: f64,
-    #[serde(serialize_with = "json::numbers")]
-    pub max_cpu_percent: f64,
-    #[serde(serialize_with = "json::numbers")]
-    pub cpu_seconds_approx: f64,
-    #[serde(deserialize_with = "de_u64")]
-    pub current_rss_bytes: u64,
-    #[serde(deserialize_with = "de_u64")]
-    pub max_rss_bytes: u64,
-    #[serde(deserialize_with = "de_u64")]
-    pub sample_count: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerProcessResourceHistoryResultError {
-    pub failure_tag: ServerProcessResourceHistoryFailureTag,
-    #[serde(deserialize_with = "de_string")]
-    pub message: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -1620,18 +752,6 @@ pub struct ServerRemoveKeybindingInput {
         deserialize_with = "de_option_string_7"
     )]
     pub when: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub overrides_only: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub keybindings_defaults_digest: Option<String>,
 }
 
 pub type ServerRemoveKeybindingResult = ServerConfigKeybindingsUpdatedPayload;
@@ -1671,18 +791,6 @@ pub struct ServerUpsertKeybindingInput {
     pub when: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replace: Option<ServerUpsertKeybindingInputReplace>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub overrides_only: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub keybindings_defaults_digest: Option<String>,
 }
 
 pub type ServerUpsertKeybindingInputReplace = KeybindingRule;
@@ -1733,12 +841,6 @@ fn de_some_option_vec_remote_open_target<'de, D: Deserializer<'de>>(
     Ok(de::some::<D, de::Readable<RemoteOpenTarget>>(d)?.map(|v| v.0))
 }
 
-fn de_some_option_vec_server_direct_endpoint<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<Option<Vec<ServerDirectEndpoint>>, D::Error> {
-    Ok(de::some::<D, de::Readable<ServerDirectEndpoint>>(d)?.map(|v| v.0))
-}
-
 fn check_option_string(v: &mut Option<String>) -> check::Checked {
     if let Some(x0) = v.as_mut() {
         check::text(x0, &[Rule::Trim, Rule::NonBlank])?;
@@ -1750,29 +852,6 @@ fn de_option_string<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D
     let mut value = de::some(d)?;
     check_option_string(&mut value).map_err(D::Error::custom)?;
     Ok(value)
-}
-
-fn check_option_index_map_string_vec_provider_opt(
-    v: &mut Option<IndexMap<String, Vec<ProviderOptionDescriptor>>>,
-) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        check::map_keys(x0, &[Rule::Trim, Rule::NonBlank])?;
-    }
-    Ok(())
-}
-
-fn de_option_index_map_string_vec_provider_opt<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<Option<IndexMap<String, Vec<ProviderOptionDescriptor>>>, D::Error> {
-    let mut value = de::some::<D, IndexMap<String, de::Readable<ProviderOptionDescriptor>>>(d)?
-        .map(|v| v.into_iter().map(|(k, v)| (k, v.0)).collect());
-    check_option_index_map_string_vec_provider_opt(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_compact_server_config(v: &CompactServerConfig) -> check::Checked {
-    custom::settings_present(v.settings.is_some() || v.sparse_settings.is_some())?;
-    Ok(())
 }
 
 fn de_option_string_2<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
@@ -1820,19 +899,6 @@ fn de_null_default_vec_server_provider_skill<'de, D: Deserializer<'de>>(
     d: D,
 ) -> Result<Vec<ServerProviderSkill>, D::Error> {
     Ok(Option::deserialize(d)?.unwrap_or_default())
-}
-
-fn check_option_string_2(v: &mut Option<String>) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        check::text(x0, &[Rule::Trim, Rule::NonBlank, Rule::Max(2048)])?;
-    }
-    Ok(())
-}
-
-fn de_option_string_2_2<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let mut value = de::some(d)?;
-    check_option_string_2(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
 }
 
 fn check_option_vec_string(v: &mut Option<Vec<String>>) -> check::Checked {
@@ -1889,109 +955,10 @@ fn de_u64_2<'de, D: Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
     Ok(value)
 }
 
-fn check_string_2(v: &mut String) -> check::Checked {
-    check::text(v, &[Rule::Custom(custom::theme_id)])?;
-    Ok(())
-}
-
-fn de_string_2<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let mut value = <String>::deserialize(d)?;
-    check_string_2(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_string_3(v: &mut String) -> check::Checked {
-    check::text(v, &[Rule::Trim, Rule::NonBlank, Rule::Max(48)])?;
-    Ok(())
-}
-
-fn de_string_3<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let mut value = <String>::deserialize(d)?;
-    check_string_3(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_option_string_4(v: &mut Option<String>) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        check::text(x0, &[Rule::Pattern("^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")])?;
-    }
-    Ok(())
-}
-
-fn de_option_string_4<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let mut value = <Option<String>>::deserialize(d)?;
-    check_option_string_4(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_option_index_map_string_string(
-    v: &mut Option<IndexMap<String, String>>,
-) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        check::retain_keys(x0, &[Rule::Pattern("^[a-zA-Z][a-zA-Z0-9]{0,63}$")]);
-        for x1 in x0.values_mut() {
-            check::text(x1, &[Rule::Trim, Rule::NonBlank, Rule::Max(64)])?;
-        }
-    }
-    Ok(())
-}
-
-fn de_option_index_map_string_string<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<Option<IndexMap<String, String>>, D::Error> {
-    let mut value = <Option<IndexMap<String, String>>>::deserialize(d)?;
-    check_option_index_map_string_string(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_option_string_5(v: &mut Option<String>) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        check::text(x0, &[Rule::Max(100000)])?;
-    }
-    Ok(())
-}
-
-fn de_option_string_5<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let mut value = <Option<String>>::deserialize(d)?;
-    check_option_string_5(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_option_string_6(v: &mut Option<String>) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        check::text(x0, &[Rule::Trim, Rule::NonBlank, Rule::Max(64)])?;
-    }
-    Ok(())
-}
-
-fn de_option_string_6<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let mut value = <Option<String>>::deserialize(d)?;
-    check_option_string_6(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
 fn de_plain_vec_provider_runtime_mode_limit<'de, D: Deserializer<'de>>(
     d: D,
 ) -> Result<Vec<ProviderRuntimeModeLimit>, D::Error> {
     Ok(<de::Readable<ProviderRuntimeModeLimit>>::deserialize(d)?.0)
-}
-
-fn de_some_option_vec_server_provider_check_stamp<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<Option<Vec<ServerProviderCheckStamp>>, D::Error> {
-    Ok(de::some::<D, de::Readable<ServerProviderCheckStamp>>(d)?.map(|v| v.0))
-}
-
-fn de_some_option_vec_editor_id<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<Option<Vec<EditorId>>, D::Error> {
-    Ok(de::some::<D, de::Readable<EditorId>>(d)?.map(|v| v.0))
-}
-
-fn de_plain_vec_server_provider_delta<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<Vec<ServerProviderDelta>, D::Error> {
-    Ok(<de::Readable<ServerProviderDelta>>::deserialize(d)?.0)
 }
 
 fn check_string_6(v: &mut String) -> check::Checked {
@@ -2031,4 +998,10 @@ fn de_effect_option_string<'de, D: Deserializer<'de>>(
     let mut value = <EffectOption<String>>::deserialize(d)?;
     check_effect_option_string(&mut value).map_err(D::Error::custom)?;
     Ok(value)
+}
+
+fn de_some_option_vec_server_direct_endpoint<'de, D: Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Vec<ServerDirectEndpoint>>, D::Error> {
+    Ok(de::some::<D, de::Readable<ServerDirectEndpoint>>(d)?.map(|v| v.0))
 }

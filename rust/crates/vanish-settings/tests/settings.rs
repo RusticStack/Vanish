@@ -142,6 +142,9 @@ fn an_older_file_that_names_what_is_gone_still_loads() {
         r#"{"addProjectBaseDirectory": "~/code",
             "secretProviders": {"work": {"kind": "one_password", "label": "Work"}},
             "usageLimitSources": {"work": {"kind": "http", "url": "https://a.example/quota"}},
+            "compactIdleThreads": true, "backgroundActivityProfile": "performance",
+            "projectScriptOverrides": {"p": []}, "deviceOnboardingCompleted": true,
+            "observability": {"otlpLogsUrl": "http://localhost:4318"},
             "providerInstances": {
                 "codex": {"driver": "codex", "environment": [{"name": "TOKEN", "value": "",
                     "sensitive": true, "secret": {"provider": "work", "reference": "op://a/b"}}]},

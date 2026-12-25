@@ -569,17 +569,6 @@ pub struct PreviewReportProfilesInput {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct PreviewReportStatusInput {
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de_string_3")]
-    pub tab_id: String,
-    pub nav_status: PreviewNavStatus,
-    pub can_go_back: bool,
-    pub can_go_forward: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct PreviewResizeInput {
     pub thread_id: ThreadId,
     #[serde(deserialize_with = "de_string_3")]

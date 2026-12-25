@@ -312,8 +312,6 @@ fn send() {
         let input = ServerUpdateSettingsInput {
             patch: save.patch,
             provider_instance_mutation: None,
-            sparse_result: None,
-            settings_defaults_digest: None,
         };
         let answer = client.call::<methods::ServerUpdateSettings>(key.clone(), &input);
         live::keep_running(async move {

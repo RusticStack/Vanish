@@ -428,13 +428,8 @@ impl Accounts {
             cwd: None,
             fresh: Some(true),
             refresh_models: Some(true),
-            model_catalog_only: None,
             limits_only: None,
-            workspace_snapshots_on_demand: None,
-            usage_limits_command: None,
-            provider_catalogs_on_demand: None,
             omit_providers: None,
-            machine_catalog: None,
         };
         let server = ServerKey::new(server);
         live::command(|client| client.call::<methods::ServerRefreshProviders>(server, &input))

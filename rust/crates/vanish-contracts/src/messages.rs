@@ -142,39 +142,11 @@ error_message!(DatabaseReclaimError, |this, f| {
     f.write_str(&this.reason)
 });
 error_message!(ServerSettingsError, |this, f| {
-    match this.operation {
-        ServerSettingsOperation::WriteManagedSetting => write!(
-            f,
-            "{} is managed by {} and cannot be changed.",
-            this.managed_setting.as_deref().unwrap_or("This setting"),
-            this.managed_by.as_deref().unwrap_or("your organization")
-        ),
-        ServerSettingsOperation::UseDisallowedProvider => {
-            let label = this
-                .provider_label
-                .as_deref()
-                .or(this.provider_instance_id.as_deref())
-                .unwrap_or("this");
-            match &this.managed_by {
-                Some(organization) => write!(f, "{organization}'s")?,
-                None => f.write_str("Your organization")?,
-            }
-            write!(f, " policy does not allow the {label} provider.")
-        }
-        operation => {
-            write!(f, "Server settings {operation} failed")?;
-            if let Some(instance) = &this.provider_instance_id {
-                write!(f, " for provider {instance}")?;
-            }
-            if let Some(variable) = &this.environment_variable {
-                write!(f, " and environment variable {variable}")?;
-            }
-            write!(f, " at {}.", this.settings_path)
-        }
+    write!(f, "Server settings {} failed", this.operation)?;
+    if let Some(instance) = &this.provider_instance_id {
+        write!(f, " for provider {instance}")?;
     }
-});
-error_message!(AgentToolsListError, |this, f| {
-    f.write_str(&this.message)
+    write!(f, " at {}.", this.settings_path)
 });
 error_message!(GitCommandError, |this, f| {
     write!(
@@ -553,10 +525,6 @@ error_message!(PreviewError, |this, f| match this {
 error_message!(ServerGetConfigError, |this, f| match this {
     ServerGetConfigError::KeybindingsConfigParseError(error) => fmt::Display::fmt(error, f),
     ServerGetConfigError::ServerSettingsError(error) => fmt::Display::fmt(error, f),
-});
-error_message!(ToolsListError, |this, f| match this {
-    ToolsListError::AgentToolsListError(error) => fmt::Display::fmt(error, f),
-    ToolsListError::ServerSettingsError(error) => fmt::Display::fmt(error, f),
 });
 error_message!(ProjectCloneStartError, |this, f| match this {
     ProjectCloneStartError::SourceControlRepositoryError(error) => fmt::Display::fmt(error, f),

@@ -35,14 +35,6 @@ Devin = "devin",
 }
 
 string_enum! {
-pub enum FileManagerRevealKind {
-Finder = "finder",
-FileExplorer = "file-explorer",
-Files = "files",
-}
-}
-
-string_enum! {
 pub enum RemoteOpenTargetKind {
 Tailscale = "tailscale",
 Mdns = "mdns",

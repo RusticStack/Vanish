@@ -586,21 +586,6 @@ pub struct VcsCreateRefResult {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct VcsCreateWorktreeResult {
-    pub worktree: VcsCreateWorktreeResultWorktree,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct VcsCreateWorktreeResultWorktree {
-    #[serde(deserialize_with = "de_string_2")]
-    pub path: String,
-    #[serde(deserialize_with = "de_string_3")]
-    pub ref_name: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct VcsInitInput {
     #[serde(deserialize_with = "de_string_2")]
     pub cwd: String,

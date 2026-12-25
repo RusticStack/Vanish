@@ -199,7 +199,6 @@ impl ClaudeAccount {
                 can_authenticate: true,
                 // The vendor's installer puts `claude` on PATH and fills no other place.
                 can_install: matches!(binary, "" | "claude"),
-                documentation_url: None,
             },
             binary: match binary {
                 "" => "claude".to_owned(),

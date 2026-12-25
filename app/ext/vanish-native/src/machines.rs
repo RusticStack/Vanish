@@ -498,8 +498,6 @@ async fn save_settings(id: String, patch: ClientServerSettingsPatch) -> Result<(
     let input = ServerUpdateSettingsInput {
         patch,
         provider_instance_mutation: None,
-        sparse_result: None,
-        settings_defaults_digest: None,
     };
     let key = ServerKey::new(id);
     live::command(|client| client.call::<methods::ServerUpdateSettings>(key, &input)).await?;

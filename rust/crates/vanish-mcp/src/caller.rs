@@ -352,10 +352,7 @@ impl<'a> Call<'a> {
             .get(&project.project_id)
             .and_then(|own| own.default_model_selection.clone());
         own.unwrap_or_else(|| {
-            let before = project
-                .default_model_selection
-                .clone()
-                .filter(|_| !settings.project_settings_folded);
+            let before = project.default_model_selection.clone();
             before.or_else(|| settings.default_model_selection.clone())
         })
     }

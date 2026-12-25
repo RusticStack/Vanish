@@ -237,8 +237,6 @@ const fn request(
     ServerUpdateSettingsInput {
         patch,
         provider_instance_mutation: mutation,
-        sparse_result: None,
-        settings_defaults_digest: None,
     }
 }
 

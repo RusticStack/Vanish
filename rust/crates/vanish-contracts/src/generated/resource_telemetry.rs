@@ -446,13 +446,6 @@ pub struct ResourceTelemetryProcess {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct ResourceTelemetryRetryResult {
-    pub accepted: bool,
-    pub snapshot: ResourceTelemetrySnapshot,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct ResourceTelemetrySnapshot {
     pub read_at: DateTimeUtc,
     #[serde(deserialize_with = "de_u64")]

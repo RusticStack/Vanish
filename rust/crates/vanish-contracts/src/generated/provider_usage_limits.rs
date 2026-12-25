@@ -51,12 +51,6 @@ pub struct ProviderConsumeResetCreditResult {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct ProviderUsageLimitsUpdate {
-    pub windows: Vec<ServerProviderUsageWindow>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct ServerProviderUsageWindow {
     #[serde(deserialize_with = "de_string")]
     pub id: String,
