@@ -21,8 +21,6 @@ use crate::source::SourceControl;
 use crate::time;
 use crate::value::trimmed;
 
-/// What `git clone` may take unless the caller says otherwise.
-pub const CLONE_TIMEOUT: Duration = Duration::from_secs(120);
 /// Git prints nothing while a Git LFS object downloads.
 const LFS_POLL: Duration = Duration::from_secs(2);
 /// Git prints nothing while a transfer waits on the network, so a silent clone says so.
