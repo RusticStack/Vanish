@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio_util::sync::CancellationToken;
-use vanish_contracts::{OrchestrationV2LinkOrigin, ProjectScript, ProjectScriptIcon};
+use vanish_contracts::{ProjectScript, ProjectScriptIcon};
 use vanish_setup::{MayWrite, Observe, Outcome, Run, SetupError, SetupScripts, Started, Trigger};
 use vanish_terminal::pty::{NativePty, PtySpawn, PtySpawner, Spawned};
 use vanish_terminal::{Options, TerminalManager};
@@ -40,7 +40,6 @@ struct World {
     lines: Arc<Mutex<Vec<String>>>,
     folder: tempfile::TempDir,
     may_write: Option<MayWrite>,
-    origin: Option<OrchestrationV2LinkOrigin>,
 }
 
 impl World {
@@ -63,7 +62,6 @@ impl World {
             lines: Arc::default(),
             folder,
             may_write: None,
-            origin: None,
         }
     }
 
@@ -85,7 +83,6 @@ impl World {
         self.scripts
             .run_for_thread(Run {
                 thread_id: "thread-1",
-                link_origin: self.origin.as_ref(),
                 project_root: &cwd,
                 scripts: &[script],
                 worktree: &cwd,
@@ -225,17 +222,6 @@ async fn nothing_runs_without_permission() {
     let stop = CancellationToken::new();
     let finished = started.completion.unwrap().wait(&stop).await.unwrap();
     assert!(finished.skipped && finished.exit_code.is_none());
-
-    world.may_write = None;
-    world.origin = Some(OrchestrationV2LinkOrigin {
-        session_id: "link".to_owned(),
-        label: "Link".to_owned(),
-        access: None,
-        adopted: None,
-    });
-    let fenced = world.start("New-Item ran", Trigger::Settle).await.unwrap();
-    assert!(matches!(fenced, Outcome::SkippedForLink));
-    assert_eq!(world.terminals.list_metadata().len(), 1);
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert!(!marker.exists());
     world.terminals.shutdown().await;

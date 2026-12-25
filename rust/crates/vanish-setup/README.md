@@ -9,13 +9,11 @@ of a worktree's setup as clients see it. Built on `vanish-terminal`.
   `VANISH_PROJECT_ROOT` and `VANISH_WORKTREE_PATH`.
 - **Running it** (`SetupScripts`): opens a terminal, waits until the shell reads commands, asks
   whether the command is still allowed, types it, and reports the exit code and the lines it
-  prints. A script that ends with 0 has its terminal closed. A thread started from outside with
-  less than full access runs nothing.
+  prints. A script that ends with 0 has its terminal closed.
 - **Shells**: PowerShell, Bash, zsh and other POSIX shells, fish, Nushell. cmd.exe cannot report the
   end of a script and is refused when the end is wanted.
 - **Progress** (`WorktreeSetups`): the stages of a setup, a stream for `subscribeWorktreeSetup`,
   cancelling, and who holds a worktree while it is prepared.
-- **Running settle scripts** (`SettleRuns`): which worktrees clean-up must keep.
 
 The exit code comes from a line with a random token that the wrapper prints after the script. The
 script is parsed at run time, so a syntax error or an `exit` cannot skip that line.
