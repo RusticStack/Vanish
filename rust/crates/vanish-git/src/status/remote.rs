@@ -6,7 +6,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::exec::{self, Call, trim_ascii};
 use super::local::is_default_name;
-use super::types::{LocalDetails, LocalOptions, RemoteDetails, RemoteOptions};
+use super::types::{RemoteDetails, RemoteOptions};
 use super::{Status, branch_of_head_ref, parse_remote_head};
 use crate::error::GitCommandError;
 
@@ -45,20 +45,6 @@ impl Status {
         {
             tracing::debug!(%error, "could not refresh the upstream");
         }
-    }
-
-    /// [`Status::refresh_upstream`], then [`Status::local_details`].
-    ///
-    /// # Errors
-    /// As [`Status::local_details`].
-    pub async fn details(
-        &self,
-        cwd: &Path,
-        options: &LocalOptions,
-        cancel: &CancellationToken,
-    ) -> Result<LocalDetails, GitCommandError> {
-        self.refresh_upstream(cwd, false, cancel).await;
-        self.local_details(cwd, options, cancel).await
     }
 
     async fn upstream_and_origin_default(

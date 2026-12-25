@@ -39,7 +39,6 @@ pub fn build(servers: &[ServerSnapshot], options: &ListOptions) -> List {
             .open
             .as_ref()
             .and_then(|open| world.row_of(open, &options.hidden_servers)),
-        labels: server_labels(servers),
         icons: None,
         rows: Vec::new(),
         jumps: 0,
@@ -93,15 +92,6 @@ pub fn build(servers: &[ServerSnapshot], options: &ListOptions) -> List {
     }
 }
 
-/// The name of each server, while there is more than one to tell apart.
-pub(crate) fn server_labels(servers: &[ServerSnapshot]) -> Vec<Option<Arc<str>>> {
-    let label = |server: &ServerSnapshot| server.label.as_str().into();
-    servers
-        .iter()
-        .map(|server| (servers.len() > 1).then(|| label(server)))
-        .collect()
-}
-
 /// Whether a server has not delivered its list, not even one from the last run.
 fn is_waiting(server: &ServerSnapshot) -> bool {
     matches!(
@@ -117,8 +107,6 @@ struct Builder<'a> {
     options: &'a ListOptions,
     /// The row that stands for the open chat.
     open: Option<Index>,
-    /// Per server, while there is more than one.
-    labels: Vec<Option<Arc<str>>>,
     /// The icon of each group. Its threads carry it, and the first that has one speaks for all,
     /// also from a closed section.
     icons: Option<HashMap<&'a str, &'a ProjectIconOverride>>,
@@ -489,7 +477,6 @@ impl<'a> Builder<'a> {
                     .and(place)
                     .and_then(|place| self.directory.title_at(place))
                     .cloned(),
-                server_label: self.labels[thread.server].clone(),
                 this_machine: world.servers[thread.server].this_machine,
                 branch: shell.branch.clone(),
                 in_worktree: shell.worktree_path.is_some(),

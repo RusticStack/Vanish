@@ -234,5 +234,3 @@ pub trait Host: Send + Sync + 'static {
         value: &'a str,
     ) -> BoxFuture<'a, Result<String, SecretError>>;
 }
-
-pub type SharedHost = Arc<dyn Host>;

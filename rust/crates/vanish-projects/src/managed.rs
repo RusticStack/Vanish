@@ -6,7 +6,7 @@ use tokio::runtime::Handle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 use vanish_contracts::{
-    ProjectIconColor, ProjectIconOverride, ProjectIconOverrideLucide, ProjectId, ProjectScript,
+    ProjectIconColor, ProjectIconOverride, ProjectIconOverrideLucide, ProjectId,
 };
 use vanish_git::GitCommand;
 use vanish_workspace::managed::{CreateFailure, ProjectHost};
@@ -73,16 +73,10 @@ impl Projects {
         Ok(made)
     }
 
-    async fn make_named_project(
-        &self,
-        title: &str,
-        root: &str,
-        scripts: Option<&[ProjectScript]>,
-    ) -> Result<ProjectId, ProjectError> {
+    async fn make_named_project(&self, title: &str, root: &str) -> Result<ProjectId, ProjectError> {
         let id = random_project()?;
         let command = command_id(format!("named-project:{id}"))?;
-        let mut project = new_project(command, id, title.to_owned(), root.to_owned());
-        project.scripts = scripts.map(<[ProjectScript]>::to_vec);
+        let project = new_project(command, id, title.to_owned(), root.to_owned());
         Ok(self.create(project).await?.id)
     }
 }
@@ -108,14 +102,9 @@ impl ProjectHost for ManagedProjects {
             .map_err(|error| detail(&error))
     }
 
-    fn create_project(
-        &self,
-        title: &str,
-        root: &str,
-        scripts: Option<&[ProjectScript]>,
-    ) -> Result<ProjectId, CreateFailure> {
+    fn create_project(&self, title: &str, root: &str) -> Result<ProjectId, CreateFailure> {
         self.runtime
-            .block_on(self.projects.make_named_project(title, root, scripts))
+            .block_on(self.projects.make_named_project(title, root))
             .map_err(|error| CreateFailure {
                 conflict: matches!(error, ProjectError::Conflict { .. }),
                 detail: detail(&error),

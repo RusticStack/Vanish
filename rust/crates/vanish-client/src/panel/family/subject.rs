@@ -10,7 +10,7 @@ use super::card::Around;
 use super::progress::{Progress, Turns, chat_word, label, latest_by_chat, tone};
 use super::stop::stop;
 use super::text::agent_title;
-use super::{Kind, Relation, Row, Subject, is_parked};
+use super::{Kind, Relation, Row, Subject};
 use crate::ServerSnapshot;
 use crate::chat::ChatData;
 
@@ -89,16 +89,10 @@ pub fn subject(
             None => turns.map_or(Progress::IDLE, Progress::of_turns),
         };
         let driver = agent.map(|agent| agent.driver.as_str());
-        let is_waiting = progress.status == Status::Idle && agent.is_some_and(is_parked);
-        let status = if is_waiting {
-            Status::Waiting
-        } else {
-            progress.status
-        };
         let kind = Kind::Chat(Relation::Agent);
         Row {
             driver: around.driver(account).or(driver).map(str::to_owned),
-            status: label(status.as_str()),
+            status: label(progress.status.as_str()),
             tone: tone(progress.status.as_str()),
             timing: progress.timing(),
             card: around.chat_card(about.selection, chat.and_then(reported)),

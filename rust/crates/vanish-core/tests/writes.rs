@@ -11,15 +11,15 @@ use vanish_core::model::{
     Write,
 };
 use vanish_core::store::{Store, reads};
-use vanish_core::testing::{Fixture, decode, diff};
+use vanish_core::testing::{Fixture, decode, diff, folder};
 use vanish_db::Database;
 
-async fn open(records: Records) -> (tempfile::TempDir, Store) {
-    let dir = tempfile::tempdir().unwrap();
-    let db = Database::open(dir.path().join("store.sqlite")).unwrap();
+async fn open(records: Records) -> Store {
+    let dir = folder().unwrap();
+    let db = Database::open(dir.join("store.sqlite")).unwrap();
     let store = Store::open(db).await.unwrap();
     store.transact(move |tx| tx.load(&records)).await.unwrap();
-    (dir, store)
+    store
 }
 
 /// The recording keeps the run guard only. Two options that other writers pass are put back
@@ -97,14 +97,12 @@ fn read_all(
         reads::checkpoints(conn, id)?;
         reads::context_handoffs(conn, id)?;
         reads::context_transfers(conn, id)?;
-        reads::child_threads(conn, id)?;
         reads::events_after(conn, Some(id), 0, None, 10)?;
         reads::latest_sequence(conn, Some(id))?;
         reads::unsettled_steer_ids(conn, id, None)?;
         reads::has_unsettled_checkpoint_capture(conn, id)?;
         reads::import_fork_pending(conn, id, &origin)?;
     }
-    reads::recovery_thread_ids(conn)?;
     reads::projects(conn)?;
     reads::latest_sequence(conn, None)?;
     Ok(())
@@ -131,7 +129,7 @@ async fn recorded_writes_store_the_recorded_events() {
             .map(|event| event.event_thread_id().clone())
             .collect();
         let now = DateTimeUtc::from_epoch_millis(case["now"].as_i64().unwrap()).unwrap();
-        let (_dir, store) = open(records).await;
+        let store = open(records).await;
         let write = Write {
             events,
             effects,

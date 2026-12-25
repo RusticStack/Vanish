@@ -1167,7 +1167,7 @@ fn scramble_nothing(root: &Path) {
 fn answer<T>(result: Result<T, VcsError>, encode: impl FnOnce(T) -> Value) -> Value {
     match result {
         Ok(value) => json!({ "ok": encode(value) }),
-        Err(error) => json!({ "error": { "tag": error.tag(), "detail": error.detail() } }),
+        Err(error) => json!({ "error": { "tag": support::tag(&error), "detail": error.detail() } }),
     }
 }
 
@@ -1243,6 +1243,11 @@ impl Case<'_> {
             self.check(step, &answer(diff, Value::String));
         }
         let some = ["a.txt", "dir/c.txt", "nowhere"].map(str::to_owned);
+        let has_from = self
+            .checkpoints
+            .has_ref(&self.cwd, &input.from_checkpoint_ref)
+            .await
+            .unwrap_or(false);
         for (step, format, max_output_bytes, file_paths) in [
             ("patch cut off", DiffFormat::Patch, Some(120), None),
             ("numstat cut off", DiffFormat::Numstat, Some(12), None),
@@ -1259,8 +1264,13 @@ impl Case<'_> {
                 Some(Vec::new()),
             ),
         ] {
+            // Recorded from HEAD instead, which the server never asks for.
+            if !has_from {
+                self.recorded.skip(step);
+                self.recorded.state(step, snapshot(&self.root));
+                continue;
+            }
             let diff = DiffInput {
-                fallback_from_to_head: true,
                 format,
                 max_output_bytes,
                 file_paths,
@@ -1273,7 +1283,7 @@ impl Case<'_> {
             .checkpoints
             .authored_paths(&AuthoredPathsInput {
                 cwd: self.cwd.clone(),
-                from_checkpoint_ref: checkpoint(from),
+                from_checkpoint_ref: input.from_checkpoint_ref,
                 to_checkpoint_ref: checkpoint(to),
                 range: None,
             })

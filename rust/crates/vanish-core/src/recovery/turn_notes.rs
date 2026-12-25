@@ -96,8 +96,7 @@ fn is_space(character: char) -> bool {
     character.is_whitespace() || character == '\u{feff}'
 }
 
-/// Whether a prompt opens with a slash command (`isSlashCommandMessage`). A first word with a
-/// second slash is a path.
+/// Whether a prompt opens with a slash command. A first word with a second slash is a path.
 fn opens_command(text: &str) -> bool {
     let Some(rest) = text.trim_start_matches(is_space).strip_prefix('/') else {
         return false;

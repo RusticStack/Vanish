@@ -207,7 +207,6 @@ fn additional_context(
         let runtime = runtime_instructions(Runtime {
             harness: "Codex",
             model: Some(&input.model_selection.model),
-            model_name: None,
             reasoning_effort: effort,
             without_pull_request_linking: false,
             policy: None,
@@ -229,13 +228,6 @@ fn additional_context(
     let workspace = workspace_instructions(&input.runtime_policy);
     if !workspace.is_empty() {
         context.insert("vanish_workspace".to_owned(), application(workspace));
-    }
-    // App context written through MCP is quoted user input, not instructions.
-    for note in &input.app_context {
-        context.insert(
-            note.key.clone(),
-            json!({ "kind": "untrusted", "value": note.text }),
-        );
     }
     (!context.is_empty()).then_some(context)
 }
@@ -283,7 +275,6 @@ pub(super) fn turn(
     Turn { options, context }
 }
 
-/// Whether the model takes audio as input.
 pub(super) fn takes_audio(models: &[ServerProviderModel], model: &str) -> bool {
     models
         .iter()

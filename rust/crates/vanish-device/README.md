@@ -12,8 +12,8 @@ Android emulators and phones of the server's computer, seen and used from the ap
 - **Screens** (`screen`): JPEG pictures over a WebSocket, only while somebody looks and something changes, each one acknowledged. A picture a slow viewer did not take is replaced by the next one.
 - **Input**: fingers, wheel, keys, text, the buttons of a phone.
 - **Settings** (`settings`, `act`): dark mode, text size, reduced motion, network, turning, location, permissions, links, starting and ending apps.
-- **Elements** (`elements`): what is on the screen as text, from `uiautomator`, at most 500.
-- **Tools** (`tools`): `Devices::tool` answers the 12 `device_*` tools of agents. Their positions count in the picture agents see, at most 1200 pixels long.
+- **Elements** (`elements`): what is on the screen as text, from `uiautomator`, up to a limit.
+- **Tools** (`tools`): `Devices::tool` answers the `device_*` tools of agents. Their positions count in the picture agents see, which can be smaller than the screen.
 
 While devices are switched off nothing is looked for and no program is started. While nobody looks at a list, adb is not followed.
 

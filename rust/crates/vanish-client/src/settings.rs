@@ -99,7 +99,6 @@ pub enum SaveState {
 /// One setting as a row shows it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SettingState {
-    pub path: String,
     pub value: Value,
     pub source: Source,
     /// The servers in scope do not agree; `value` is the first one's.
@@ -241,7 +240,6 @@ impl Settings {
             targets.iter().flat_map(own).collect()
         };
         Some(SettingState {
-            path: path.to_owned(),
             value,
             source,
             mixed,

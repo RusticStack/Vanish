@@ -7,18 +7,10 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::error::TerminalError;
 use crate::pty::{NativePty, PtySpawner};
 use crate::types::Env;
 
 pub type HostFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
-
-/// The variables a provider instance adds to a terminal, and the inherited ones it removes.
-#[derive(Debug, Default)]
-pub struct ProviderEnvironment {
-    pub env: Option<Env>,
-    pub unset: Vec<String>,
-}
 
 /// Every method has a default that suits a server without that feature.
 pub trait Host: Send + Sync + 'static {
@@ -30,19 +22,6 @@ pub trait Host: Send + Sync + 'static {
     /// Held while a terminal is opened in `cwd`, so the workspace is not removed under it.
     fn workspace_lease<'a>(&'a self, _cwd: &'a Path) -> HostFuture<'a, Box<dyn Any + Send>> {
         Box::pin(async { Box::new(()) as Box<dyn Any + Send> })
-    }
-
-    /// The environment of a provider instance, merged over `env`.
-    fn provider_environment<'a>(
-        &'a self,
-        provider_instance_id: &'a str,
-        _env: Option<Env>,
-    ) -> HostFuture<'a, Result<ProviderEnvironment, TerminalError>> {
-        Box::pin(async {
-            Err(TerminalError::ProviderInstanceNotFound {
-                provider_instance_id: provider_instance_id.to_owned(),
-            })
-        })
     }
 
     /// The processes running in a terminal, for port discovery; `None` when it is gone.
@@ -59,7 +38,6 @@ pub struct Options {
     pub history_byte_limit: usize,
     /// What shells inherit.
     pub env: Env,
-    pub home: String,
     /// The shell to prefer over the platform's usual one.
     pub shell: Option<String>,
     /// Reported to shells as `TERM_PROGRAM_VERSION`.
@@ -84,15 +62,11 @@ impl Options {
                 )
             })
             .collect();
-        let home = std::env::home_dir()
-            .map(|h| h.to_string_lossy().into_owned())
-            .unwrap_or_default();
         Self {
             logs_dir: logs_dir.into(),
             history_line_limit: 5000,
             history_byte_limit: 8 * 1024 * 1024,
             env,
-            home,
             shell: None,
             version: env!("CARGO_PKG_VERSION").to_owned(),
             browser_command: None,

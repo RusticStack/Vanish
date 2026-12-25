@@ -32,8 +32,6 @@ pub struct ProjectEntry {
     pub icon: Option<ProjectIconOverride>,
     /// The icon file found in a checkout, and the checkout it lies in.
     pub favicon: Option<Favicon>,
-    /// The servers it is on, in the order of the snapshots.
-    pub servers: Vec<ServerKey>,
     /// The user's last message in one of its chats, or when it last changed.
     pub last_activity: Option<Millis>,
 }
@@ -67,8 +65,6 @@ pub(crate) struct Group<'a> {
     pub lead: &'a ProjectShell,
     /// One project per folder, the lead first among them where it stands.
     pub members: Vec<(Place, &'a ProjectShell, Arc<str>)>,
-    /// Every project, also those that share a folder with a newer one.
-    pub places: Vec<Place>,
     pub pinned: bool,
     pub archived: bool,
     pub scratch: bool,
@@ -145,7 +141,6 @@ impl<'a> Directory<'a> {
             let mut own = Vec::with_capacity(folders.len());
             for (place, folder) in folders.iter().enumerate() {
                 let group = group_of_folder[*folder];
-                drafts[group].places.push((server, place));
                 let project = servers[server].chats.projects.get_index(place);
                 let own_title = project.and_then(|(_, project)| {
                     let key = &drafts[group].checkouts[0].group;
@@ -368,7 +363,6 @@ impl<'a> Checkout<'a> {
 #[derive(Default)]
 struct Draft<'a> {
     checkouts: Vec<Checkout<'a>>,
-    places: Vec<Place>,
 }
 
 impl<'a> Draft<'a> {
@@ -418,7 +412,6 @@ impl<'a> Draft<'a> {
                 .into_iter()
                 .map(|checkout| (checkout.place, checkout.project, checkout.override_key))
                 .collect(),
-            places: self.places,
         }
     }
 }
@@ -721,12 +714,6 @@ fn entry(servers: &[ServerSnapshot], group: &Group) -> ProjectEntry {
                 path: project.favicon_path.clone()??,
             })
         }),
-        servers: servers
-            .iter()
-            .enumerate()
-            .filter(|(at, _)| group.places.iter().any(|(server, _)| server == at))
-            .map(|(_, server)| server.key.clone())
-            .collect(),
         last_activity: None,
     }
 }

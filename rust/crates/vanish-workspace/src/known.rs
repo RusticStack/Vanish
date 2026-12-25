@@ -41,7 +41,7 @@ fn resolve_root(value: &str, allow_missing: bool) -> Option<String> {
 
 /// Takes a real path.
 #[must_use]
-pub fn contains(roots: &KnownRoots, git: &dyn Git, real: &str) -> bool {
+fn contains(roots: &KnownRoots, git: &dyn Git, real: &str) -> bool {
     let within = |root: &str| paths::is_within_real(root, real);
     let registered = roots
         .managed_worktree_directories

@@ -41,6 +41,9 @@ recording is only changed together with a decision to behave differently.
 - A decision's `state` leaves out event log, search and count tables. Table names have no
   `orchestration_v2_projection_` prefix.
 - Some decisions still name a provider Vanish does not have as the second one of a switch.
+- Recorded, but not replayed, because Vanish does not have them: the commands `thread.issue.*`,
+  `link_request.record` and `thread.link-origin.adopt`, and the `olderSettled` reads of
+  `projections`.
 - In `projections` a project row is added when a test never made one (`event:replay-project:*`), since
   search joins it. "Thread not found" reads are real: some threads have events but no `thread.created`.
 - `outbox` rows carry `lease_owner`; the Rust schema has no such column.

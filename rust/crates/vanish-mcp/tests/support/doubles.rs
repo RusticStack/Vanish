@@ -123,8 +123,6 @@ pub struct Double {
     port: OnceLock<u16>,
     /// What `request_secret` was answered with, by item.
     pub secrets: Mutex<Vec<(TurnItemId, String)>>,
-    /// The checkouts whose state was asked for again.
-    pub looked_at: Mutex<Vec<String>>,
     /// Whether there is a browser, and devices.
     pub browses: AtomicBool,
     /// The pages it drew.
@@ -150,7 +148,6 @@ impl Double {
             folders: Arc::new(folders),
             port: OnceLock::new(),
             secrets: Mutex::default(),
-            looked_at: Mutex::default(),
             browses: AtomicBool::default(),
             drawn: Mutex::default(),
             place: OnceLock::new(),
@@ -537,12 +534,6 @@ impl TaskHost for TaskRecords {
     fn approved_command_hash(&self, _: &ProjectId, _: Kind) -> Result<Option<String>, String> {
         Ok(None)
     }
-    fn layout_commands_denied(&self) -> Option<String> {
-        None
-    }
-    fn full_access_denied(&self) -> Option<String> {
-        None
-    }
     fn run_layout_command(
         &self,
         _: &str,
@@ -732,7 +723,6 @@ impl Host for Double {
             folders: Arc::clone(&self.folders),
             port: self.port.clone(),
             secrets: Mutex::default(),
-            looked_at: Mutex::default(),
             browses: AtomicBool::default(),
             drawn: Mutex::default(),
             place: self.place.clone(),
@@ -740,9 +730,7 @@ impl Host for Double {
         })
     }
 
-    fn checkout_changed(&self, path: &str) {
-        self.looked_at.lock().unwrap().push(path.to_owned());
-    }
+    fn checkout_changed(&self, _: &str) {}
 
     fn origin(&self) -> Option<String> {
         self.port

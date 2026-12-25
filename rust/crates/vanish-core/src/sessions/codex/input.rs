@@ -1,5 +1,5 @@
-//! A message as Codex takes it (`toCodexInput`): the text with the paths of its files, then
-//! images inline and audio by path.
+//! A message as Codex takes it: the text with the paths of its files, then images inline and audio
+//! by path.
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};

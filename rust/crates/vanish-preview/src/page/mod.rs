@@ -78,7 +78,7 @@ pub struct PageOptions {
     pub scripts: Vec<(&'static str, &'static str)>,
 }
 
-/// Why a navigation did not end at the page it was for.
+/// How far a navigation is waited for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WaitUntil {
     Commit,
@@ -306,11 +306,6 @@ impl Page {
     }
 
     #[must_use]
-    pub fn frame_url(&self, frame: FrameKey) -> Option<String> {
-        self.model().frames.get(&frame).map(|data| data.url.clone())
-    }
-
-    #[must_use]
     pub fn frame_by_id(&self, id: &str) -> Option<FrameKey> {
         self.model().by_id.get(id).copied()
     }
@@ -318,14 +313,6 @@ impl Page {
     #[must_use]
     pub fn viewport(&self) -> Size {
         self.model().viewport
-    }
-
-    /// Tells what the open dialog asks.
-    pub fn with_dialog<T>(&self, read: impl FnOnce(Dialog<'_>) -> T) -> Option<T> {
-        self.model()
-            .dialog
-            .as_ref()
-            .map(|dialog| read(dialog.shown()))
     }
 
     /// A session of its own on this page, for a second picture stream. It ends when dropped.
@@ -699,7 +686,6 @@ impl Page {
         world.call(SETTLE, vec![frames.into()]).await
     }
 
-    /// The frame around a frame.
     pub(crate) fn parent_frame(&self, frame: FrameKey) -> Option<FrameKey> {
         self.model()
             .frames

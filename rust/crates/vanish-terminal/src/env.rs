@@ -6,9 +6,8 @@ use crate::types::Env;
 
 /// The tmux/screen/Zellij keys name the multiplexer pane that launched the server, so inheriting
 /// them points multiplexer-aware tools at that unrelated pane.
-const BLOCKLIST: [&str; 10] = [
+const BLOCKLIST: [&str; 9] = [
     "PORT",
-    "ELECTRON_RENDERER_PORT",
     "ELECTRON_RUN_AS_NODE",
     "TMUX",
     "TMUX_PANE",
@@ -172,29 +171,10 @@ pub fn shell_candidates(configured: Option<&str>, resolved: Option<&str>, env: &
 pub struct SpawnEnv<'a> {
     pub base: &'a Env,
     pub runtime: Option<&'a Env>,
-    /// Inherited variables the shell must not see.
-    pub unset: &'a [String],
-    pub home: &'a str,
     pub thread_id: &'a str,
     pub cwd: &'a str,
     pub version: &'a str,
     pub browser_command: Option<&'a str>,
-}
-
-fn expand_home(name: &str, value: &str, home: &str) -> String {
-    if !matches!(name, "CODEX_HOME" | "CLAUDE_CONFIG_DIR") {
-        return value.to_owned();
-    }
-    if value == "~" {
-        return home.to_owned();
-    }
-    match value
-        .strip_prefix("~/")
-        .or_else(|| value.strip_prefix("~\\"))
-    {
-        Some(rest) => Path::new(home).join(rest).to_string_lossy().into_owned(),
-        None => value.to_owned(),
-    }
 }
 
 fn set(env: &mut Env, name: &str, value: String) {
@@ -205,23 +185,13 @@ fn set(env: &mut Env, name: &str, value: String) {
 }
 
 pub fn spawn_env(input: &SpawnEnv<'_>) -> Env {
-    let fold = |name: &str| {
-        if cfg!(windows) {
-            name.to_uppercase()
-        } else {
-            name.to_owned()
-        }
-    };
-    let unset: Vec<String> = input.unset.iter().map(|n| fold(n)).collect();
     let mut env: Env = input
         .base
         .iter()
         .filter(|(key, _)| {
             let upper = key.to_uppercase();
             !(upper.starts_with("VANISH_")
-                || upper.starts_with("VITE_")
                 || BLOCKLIST.contains(&upper.as_str())
-                || unset.contains(&fold(key))
                 || cfg!(windows) && (upper == "TERM_PROGRAM" || upper == "TERM_PROGRAM_VERSION"))
         })
         .map(|(k, v)| (k.clone(), v.clone()))
@@ -230,13 +200,11 @@ pub fn spawn_env(input: &SpawnEnv<'_>) -> Env {
     env.insert("TERM_PROGRAM".into(), "vanish".into());
     env.insert("TERM_PROGRAM_VERSION".into(), input.version.into());
     for (key, value) in input.runtime.into_iter().flatten() {
-        let name = fold(key);
-        set(&mut env, key, expand_home(&name, value, input.home));
+        set(&mut env, key, value.clone());
     }
     set(&mut env, THREAD_ENV, input.thread_id.to_owned());
-    // A BROWSER the user or provider set, even an empty one, wins, and so does removing it.
+    // A BROWSER the user set, even an empty one, wins.
     if let Some(browser) = input.browser_command
-        && !unset.iter().any(|n| n == "BROWSER")
         && key_of(&env, "BROWSER").is_none()
     {
         env.insert("BROWSER".into(), browser.into());

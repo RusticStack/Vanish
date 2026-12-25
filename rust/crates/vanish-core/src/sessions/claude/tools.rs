@@ -1,5 +1,5 @@
-//! The turn item of a tool call (`buildToolCallArtifacts`): what kind it is, what it is called
-//! and what of its input and output it keeps. vanish-claude has classified the call already.
+//! The turn item of a tool call: what kind it is, what it is called and what of its input and
+//! output it keeps. vanish-claude has classified the call already.
 
 use serde_json::json;
 use vanish_claude::event::{FileOperation, Status, ToolCall, ToolDetail, ToolSource};

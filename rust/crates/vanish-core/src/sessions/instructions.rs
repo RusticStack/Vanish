@@ -82,7 +82,6 @@ pub fn orchestration_instructions() -> String {
 pub struct Runtime<'a> {
     pub harness: &'a str,
     pub model: Option<&'a str>,
-    pub model_name: Option<&'a str>,
     pub reasoning_effort: Option<&'a str>,
     /// The session's system prompt already carries the linking instructions.
     pub without_pull_request_linking: bool,
@@ -94,12 +93,9 @@ pub struct Runtime<'a> {
 pub fn runtime_instructions(runtime: Runtime<'_>) -> String {
     let harness = single_line(runtime.harness);
     let model = single_line(runtime.model.unwrap_or_default());
-    let name = single_line(runtime.model_name.unwrap_or_default());
     let effort = single_line(runtime.reasoning_effort.unwrap_or_default());
     let model_info = if model.is_empty() || is_unnamed(&model) {
         String::new()
-    } else if !name.is_empty() && name != model {
-        format!(", as {name} (model slug: {model})")
     } else {
         format!(", as {model}")
     };
@@ -268,8 +264,8 @@ mod tests {
         }
     }
 
-    /// The texts as the original gave them, without the features that are gone. Those about devices
-    /// are new: the tools are.
+    /// The texts as recorded, without the features that are gone. Those about devices were not
+    /// recorded.
     #[test]
     fn matches_the_recorded_text() -> Result<(), serde_json::Error> {
         let recorded: Value =
@@ -292,11 +288,13 @@ mod tests {
         }
         for case in recorded["runtimes"].as_array().into_iter().flatten() {
             let input = &case["input"];
+            if input["modelName"].is_string() {
+                continue;
+            }
             let policy = input.get("runtimePolicy").map(policy);
             let runtime = Runtime {
                 harness: input["harness"].as_str().unwrap_or_default(),
                 model: input["model"].as_str(),
-                model_name: input["modelName"].as_str(),
                 reasoning_effort: input["reasoningEffort"].as_str(),
                 without_pull_request_linking: input["pullRequestLinking"] == false,
                 policy: policy.as_ref(),

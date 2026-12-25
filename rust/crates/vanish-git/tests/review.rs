@@ -77,6 +77,10 @@ impl<'a> Session<'a> {
         token
     }
 
+    fn skip(&mut self, context: &str) {
+        self.case.skip(context);
+    }
+
     async fn contents(&mut self, context: &str, request: Value) {
         let input: FileContentsInput = self.input(request);
         let contents = self
@@ -209,15 +213,11 @@ async fn previews_as_recorded() {
         ),
     ];
     for (path, previous, kind, change) in files {
-        for fingerprints in [false, true] {
-            let request = json!({
-                "file": selector(path, previous, kind, change),
-                "includeFileFingerprints": fingerprints,
-            });
-            session
-                .preview(&format!("file {path} {kind} {fingerprints}"), request, None)
-                .await;
-        }
+        let request = json!({ "file": selector(path, previous, kind, change) });
+        session
+            .preview(&format!("file {path} {kind} false"), request, None)
+            .await;
+        session.skip(&format!("file {path} {kind} true"));
     }
     session
         .preview(
@@ -232,15 +232,11 @@ async fn previews_as_recorded() {
             .filter(|file| file.2 == kind)
             .map(|(path, previous, kind, change)| selector(path, *previous, kind, change))
             .collect();
-        for fingerprints in [false, true] {
-            session
-                .preview(
-                    &format!("group {kind} {fingerprints}"),
-                    json!({ "files": group, "includeFileFingerprints": fingerprints }),
-                    None,
-                )
-                .await;
-        }
+        let request = json!({ "files": group });
+        session
+            .preview(&format!("group {kind} false"), request, None)
+            .await;
+        session.skip(&format!("group {kind} true"));
     }
     session.finish();
 }
@@ -265,17 +261,7 @@ async fn commits_as_recorded() {
             None,
         )
         .await;
-    session
-        .preview(
-            "one file of a commit",
-            json!({
-                "commitSha": first,
-                "includeFileFingerprints": true,
-                "file": selector("dir/moved here.txt", Some("moved.txt"), "commit", "rename-pure"),
-            }),
-            None,
-        )
-        .await;
+    session.skip("one file of a commit");
     session
         .preview(
             "files of a commit",
@@ -427,8 +413,7 @@ async fn limits_encodings_and_conversions_as_recorded() {
         ("latin1.txt", "new"),
         ("big-2.txt", "new"),
     ] {
-        let request = json!({ "file": file(path, change), "includeFileFingerprints": true });
-        session.preview(path, request, None).await;
+        session.skip(path);
         let contents = json!({
             "sourceKind": "working-tree", "changeType": change, "baseRef": "HEAD", "headRef": null,
             "oldPath": path, "newPath": path,

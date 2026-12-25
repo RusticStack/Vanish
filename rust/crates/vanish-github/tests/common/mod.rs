@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use vanish_github::pull::PullRef;
+use vanish_github::watch::Change;
 use vanish_github::{GhProgram, GitHub};
 
 pub type Test = Result<(), Box<dyn std::error::Error>>;
@@ -14,6 +15,19 @@ pub type Test = Result<(), Box<dyn std::error::Error>>;
 pub struct Fake {
     pub dir: TempDir,
     pub github: GitHub,
+}
+
+pub fn kind(change: &Change) -> &'static str {
+    match change {
+        Change::ChecksFailed(_) => "checks-failed",
+        Change::ChecksPassed { .. } => "checks-passed",
+        Change::ChecksFinished { .. } => "checks-finished",
+        Change::AwaitingApproval(_) => "checks-awaiting-approval",
+        Change::Remarks(_) => "remarks",
+        Change::NoChecks { .. } => "no-checks",
+        Change::Conflicting => "conflicting",
+        Change::MergeQueueRemoved { .. } => "merge-queue-removed",
+    }
 }
 
 /// The program itself.

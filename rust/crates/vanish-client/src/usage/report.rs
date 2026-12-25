@@ -10,9 +10,8 @@ use super::window::{Clock, Window};
 use super::{PROVIDERS, is_settled};
 use crate::{Phase, ServerKey};
 
-/// The version of the summaries this app knows, and the oldest it can still add up.
+/// The version of the summaries this app knows.
 const VERSION: f64 = 6.0;
-const OLDEST: f64 = 4.0;
 
 /// How far a server is with its answer.
 #[derive(Debug, Clone)]
@@ -184,7 +183,7 @@ fn provider_name(provider: UsageProviderKind) -> &'static str {
 }
 
 fn is_compatible(summary: &UsageSummary) -> bool {
-    (OLDEST..=VERSION).contains(&summary.contract_version)
+    summary.contract_version == VERSION
 }
 
 impl Reading {

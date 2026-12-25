@@ -15,7 +15,7 @@ use vanish_contracts::{
     EditorId, ExternalLauncherBrowserSpawnError, ExternalLauncherCommandNotFoundError,
     ExternalLauncherEditorSpawnError, ExternalLauncherRevealTargetMissingError,
     ExternalLauncherUnsupportedEditorError, ExternalLauncherUnsupportedTargetError,
-    FileManagerRevealKind, LaunchEditorInput, ShellOpenInEditorError as Error,
+    LaunchEditorInput, ShellOpenInEditorError as Error,
 };
 
 use crate::cached::Cached;
@@ -29,8 +29,6 @@ const FRESH_FOR: Duration = Duration::from_secs(60);
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InstalledEditors {
     pub editors: Vec<EditorId>,
-    /// `None` where files cannot be shown in a file manager.
-    pub reveal_kind: Option<FileManagerRevealKind>,
 }
 
 /// The editors of this computer. Clones share one lookup.
@@ -56,15 +54,10 @@ impl Editors {
         Self { installed }
     }
 
-    /// Answers at once from the last lookup and renews one older than a minute in the background.
+    /// Answers at once from the last lookup and renews an old one in the background.
     /// Only the first call waits.
     pub async fn installed(&self) -> InstalledEditors {
         self.installed.read().await
-    }
-
-    /// Waits for the renewal, for a caller that was given an old answer.
-    pub async fn installed_now(&self) -> InstalledEditors {
-        self.installed.settled().await
     }
 
     /// Opens or reveals a path (`shell.openInEditor`).
@@ -93,14 +86,12 @@ impl Editors {
 
 fn look_up() -> InstalledEditors {
     let env = editor_env();
-    let file_manager = file_manager::opener(&env);
     let has = |editor: &&table::Editor| match editor.style {
-        Style::FileManager => file_manager.is_some(),
+        Style::FileManager => file_manager::opener(&env).is_some(),
         _ => find::find(editor, &env).is_some(),
     };
     InstalledEditors {
         editors: EDITORS.iter().filter(has).map(|editor| editor.id).collect(),
-        reveal_kind: file_manager.map(|opener| opener.reveal_kind(&env)),
     }
 }
 

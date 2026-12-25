@@ -15,7 +15,6 @@ use crate::shell::ThreadShell;
 pub(crate) enum ShellEdit {
     Settle,
     Unsettle {
-        by_user: bool,
         restore_unsettled_at: Option<Option<DateTimeUtc>>,
     },
     Snooze(DateTimeUtc),
@@ -120,10 +119,9 @@ fn edited(
             next.snoozed_until = Some(None);
         }
         ShellEdit::Unsettle {
-            by_user,
             restore_unsettled_at,
         } => {
-            next.settled_override = by_user.then_some(SettledOverride::Active);
+            next.settled_override = Some(SettledOverride::Active);
             next.settled_at = None;
             next.unsettled_at = Some(if row.settled_override == Some(SettledOverride::Active) {
                 row.unsettled_at.flatten()

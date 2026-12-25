@@ -110,18 +110,11 @@ fn record_finished(
     {
         return false;
     }
-    let moved = matches!(finished.thread, Err(HostError::ThreadMoved(_)))
-        && task.thread_id == active.thread_id;
     // An unscheduled run starts a fresh interval, unless an edit during it saved a new slot.
     let keep_slot = finished.scheduled
         || !schedule::same(&When::from(&active.schedule), &When::from(&task.schedule));
     let due = task.next_run_at.clone().filter(|_| keep_slot);
-    task.enabled &= !moved;
-    task.next_run_at = if moved {
-        None
-    } else {
-        next_after_run(task, now, due.as_deref())
-    };
+    task.next_run_at = next_after_run(task, now, due.as_deref());
     task.updated_at = time::iso(now.timestamp());
     task.run_count += 1;
     match &finished.thread {

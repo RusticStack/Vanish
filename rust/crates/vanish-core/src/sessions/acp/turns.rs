@@ -80,12 +80,6 @@ pub(super) struct Sent {
     steer: Option<MessageId>,
 }
 
-/// How a prompt's answer changed what the agent knows.
-pub(super) struct Delivered {
-    pub delivery: Delivery,
-    pub with_notes: bool,
-}
-
 /// How a turn ends.
 pub(super) struct End {
     pub status: TerminalStatus,
@@ -305,7 +299,7 @@ impl Turn {
         rpc: i64,
         response: &Value,
         around: &mut Around<'_>,
-    ) -> (Option<Delivered>, Option<End>) {
+    ) -> (Option<Delivery>, Option<End>) {
         let Some(sent) = self.prompts.remove(&rpc) else {
             return (None, None);
         };
@@ -313,10 +307,7 @@ impl Turn {
         self.last_word = Instant::now();
         let reason = response["stopReason"].as_str().unwrap_or_default();
         // A cancelled prompt may not have landed, and a refused one is dropped from the history.
-        let delivered = (!matches!(reason, "cancelled" | "refusal")).then_some(Delivered {
-            delivery: sent.delivery,
-            with_notes: !self.interrupted,
-        });
+        let delivered = (!matches!(reason, "cancelled" | "refusal")).then_some(sent.delivery);
         if sent.sequence != self.sent {
             return (delivered, None);
         }

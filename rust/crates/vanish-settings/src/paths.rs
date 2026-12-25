@@ -14,6 +14,22 @@ use crate::files;
 pub const HOME_ENV: &str = "VANISH_HOME";
 pub const DEFAULT_FOLDER: &str = ".vanish";
 
+/// The log the server writes to, in [`DataPaths::logs_dir`].
+pub const SERVER_LOG: &str = "server.log";
+
+/// What [`SERVER_LOG`] is called once it is full and a new one was begun; 1 is the newest.
+#[must_use]
+pub fn old_server_log(number: usize) -> String {
+    format!("server.{number}.log")
+}
+
+/// Whether [`old_server_log`] gives this name.
+#[must_use]
+pub fn is_old_server_log(name: &str) -> bool {
+    let number = name.split('.').nth(1).and_then(|part| part.parse().ok());
+    number.is_some_and(|number| old_server_log(number) == name)
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum DataFolderError {
     #[error(

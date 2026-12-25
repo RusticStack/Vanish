@@ -1577,7 +1577,7 @@ impl State {
 }
 
 /// Colours and the cursor, erase and mode controls a saved transcript cannot replay, plus charset
-/// designations and cursor save/restore and keypad modes (`terminalOutputPlainText`).
+/// designations and cursor save/restore and keypad modes.
 static ESCAPES: LazyLock<Regex> = LazyLock::new(|| {
     #[allow(clippy::expect_used)]
     Regex::new(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|[ -/]+[0-~]|[78=>])").expect("constant pattern")

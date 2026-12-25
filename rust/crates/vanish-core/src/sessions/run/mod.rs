@@ -1,5 +1,5 @@
 //! One turn's run: which of the session's updates it takes, how they are stored, and when it is
-//! done (`RunExecutionService`). The session's task drives it, one update at a time.
+//! done. The session's task drives it, one update at a time.
 
 mod finalize;
 mod route;
@@ -272,7 +272,6 @@ impl Run {
         };
         let routing = Routing::new(
             identity,
-            None,
             loaded.related_threads,
             loaded.related_provider_threads,
             loaded.inherited,
@@ -733,7 +732,6 @@ impl Run {
             terminal,
             failure_item_stored: false,
             open: self.tracked.open.clone(),
-            subagent_status: None,
             abandoned_turn: None,
             lost_tool_calls: Vec::new(),
             inline_handoffs: self.inline_handoffs.clone(),
@@ -984,7 +982,6 @@ pub(super) async fn fail_unstarted(
         terminal: failed_start(terminal, message, turn.provider_turn_ordinal * 100 + 1),
         failure_item_stored: false,
         open: OpenSubagents::default(),
-        subagent_status: None,
         abandoned_turn: None,
         lost_tool_calls: Vec::new(),
         inline_handoffs: Vec::new(),

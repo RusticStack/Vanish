@@ -1,7 +1,7 @@
 //! The hover card of a thread.
 
 use crate::contracts::{OrchestrationV2ProviderFailureClass as FailureClass, ServerProvider};
-use crate::{ChatKey, Id, ServerConfig, ServerSnapshot};
+use crate::{ChatKey, ServerConfig, ServerSnapshot};
 
 use super::list::account;
 use super::model::{ProjectGrouping, ProjectKey, PullRequestState};
@@ -32,14 +32,11 @@ pub struct Details {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Agent {
-    pub account: Id,
     /// The agent program: `claudeAgent`, `codex` or `antigravity`.
     pub driver: String,
     pub model: String,
     /// The account's name, when there are several of its kind or it has a color.
     pub name: Option<String>,
-    /// `#rrggbb`
-    pub color: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,12 +47,8 @@ pub enum Problem {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct LinkedPullRequest {
-    /// `owner/name`
-    pub repository: String,
     pub number: u64,
     pub url: String,
-    /// None until the server has read it.
-    pub title: Option<String>,
     /// None until the server has read it.
     pub state: Option<PullRequestState>,
 }
@@ -113,13 +106,8 @@ pub fn details(
             }),
         pull_requests: pull_requests::visible(shell)
             .map(|link| LinkedPullRequest {
-                repository: link.repository.clone(),
                 number: link.number,
                 url: link.url.clone(),
-                title: link
-                    .snapshot
-                    .as_ref()
-                    .map(|snapshot| snapshot.title.clone()),
                 state: link
                     .snapshot
                     .as_ref()
@@ -164,7 +152,6 @@ fn agent(config: &ServerConfig, account: &str, model: &str) -> Option<Agent> {
         .filter(|other| other.driver == provider.driver && (!provider.enabled || other.enabled));
     let is_named = color.is_some() || siblings.count() > 1;
     Some(Agent {
-        account: account.into(),
         driver: provider.driver.as_str().to_owned(),
         model: provider
             .models
@@ -175,7 +162,6 @@ fn agent(config: &ServerConfig, account: &str, model: &str) -> Option<Agent> {
                 |known| model_name(known, provider.driver.as_str()),
             ),
         name: is_named.then(|| account_name(provider)),
-        color: color.map(str::to_owned),
     })
 }
 
@@ -289,7 +275,6 @@ mod tests {
         };
         let agent = details(colored, "thread").unwrap().agent.unwrap();
         assert_eq!(agent.name.as_deref(), Some("Work"));
-        assert_eq!(agent.color.as_deref(), Some("#12abEF"));
 
         let card = details(|_| (), "plain").unwrap();
         assert_eq!((card.project, card.problem), (None, None));

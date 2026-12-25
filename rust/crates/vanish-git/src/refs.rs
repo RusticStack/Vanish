@@ -1,5 +1,5 @@
 //! Listing branches: a cached snapshot per repository, shared by its worktrees, with the current
-//! checkout read on every call, plus the change stamp that tells clients to load it again.
+//! checkout read on every call.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -7,11 +7,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 use unicode_normalization::UnicodeNormalization;
 
-use crate::checkpoint::CHECKPOINT_REFS_PREFIX;
 use crate::collate::locale_compare;
 use crate::driver::{
     Cmd, DriverError, GitDriver, RepositoryPaths, Result, blocking, is_match, pattern, same_path,
@@ -27,8 +25,6 @@ const SNAPSHOT_CAPACITY: usize = 64;
 const SNAPSHOT_TTL: Duration = Duration::from_secs(2 * 60);
 const REFRESH_COALESCE_TTL: Duration = Duration::from_secs(5);
 const REFRESH_FAILURE_COOLDOWN: Duration = Duration::from_secs(30);
-const DIGEST_CAPACITY: usize = 2_048;
-const WORKTREE_STAMP_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A branch or remote-tracking branch.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -131,21 +127,6 @@ pub fn parse_remote_ref<S: AsRef<str>>(name: &str, remote_names: &[S]) -> Option
     })
 }
 
-/// The branch a remote ref names; without a matching remote, everything after the first "/".
-#[must_use]
-pub fn branch_name_from_remote_ref<S: AsRef<str>>(name: &str, remote_names: &[S]) -> String {
-    let name = trim_ascii(name);
-    if let Some(rest) = name.strip_prefix("refs/remotes/") {
-        return branch_name_from_remote_ref(rest, remote_names);
-    }
-    if let Some(parsed) = parse_remote_ref(name, remote_names) {
-        return parsed.branch_name;
-    }
-    name.split_once('/')
-        .map_or(name, |(_, branch)| branch)
-        .to_owned()
-}
-
 /// The branch a full head ref names. `--short` prints `heads/<name>` when a tag shares the name,
 /// so branch reads take the full ref.
 #[must_use]
@@ -225,19 +206,10 @@ impl Slot {
     }
 }
 
-#[derive(Debug)]
-struct RefDigest {
-    common_dir: PathBuf,
-    digest: Option<[u8; 32]>,
-    order: u64,
-}
-
 #[derive(Debug, Default)]
 pub(crate) struct SnapshotCache {
     /// The second value orders eviction by last use.
     slots: Mutex<HashMap<PathBuf, (Arc<Slot>, u64)>>,
-    /// What [`GitDriver::read_ref_snapshot`] last saw per directory.
-    digests: Mutex<HashMap<PathBuf, RefDigest>>,
     sequence: std::sync::atomic::AtomicU64,
 }
 
@@ -522,7 +494,7 @@ impl GitDriver {
                     return Ok(snapshot);
                 }
                 // A joined load may have read occupancy before this refresh was requested.
-                let worktrees = self.worktree_branch_paths(common_dir, None, cancel).await;
+                let worktrees = self.worktree_branch_paths(common_dir, cancel).await;
                 if slot.state().generation != generation {
                     continue;
                 }
@@ -575,7 +547,7 @@ impl GitDriver {
             all
         };
         // Occupancy first, so a concurrent worktree addition changes the cached stamp.
-        let worktrees = self.worktree_branch_paths(common_dir, None, cancel).await?;
+        let worktrees = self.worktree_branch_paths(common_dir, cancel).await?;
         let listing = Cmd::new(
             "GitVcsDriver.listRefs.snapshotRefs",
             cwd,
@@ -597,23 +569,7 @@ impl GitDriver {
         .allow_failure();
         let (refs, remote_list) =
             tokio::join!(self.exec(listing, cancel), self.exec(remote_list, cancel));
-        let refs = refs.inspect_err(|error| {
-            // A missing tip can be restored without moving the ref. Every worktree shares the
-            // failed listing, so each must reload even if its digest still matches.
-            if error.command_error().and_then(|error| error.exit_code) == Some(128) {
-                let mut digests = self
-                    .shared
-                    .snapshots
-                    .digests
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner);
-                for digest in digests.values_mut() {
-                    if digest.common_dir == common_dir {
-                        digest.digest = None;
-                    }
-                }
-            }
-        })?;
+        let refs = refs?;
         let remote_list = remote_list?;
         let remote_stdout = if remote_list.exit_code == 0 {
             remote_list.stdout.as_str()
@@ -795,163 +751,6 @@ impl GitDriver {
         self.refs_generations.bump(common_dir);
         self.shared.snapshots.invalidate(common_dir);
     }
-
-    /// Every ref, HEAD and shallow boundary as one string, without checkpoint refs; `None` when
-    /// Git could not list them completely.
-    async fn branch_picker_refs(
-        &self,
-        cwd: &Path,
-        cancel: &CancellationToken,
-    ) -> Result<Option<String>> {
-        // Git 2.45+ can enumerate HEAD and refs together without opening their objects.
-        let include_root_refs = self.git_at_least(cwd, 45, cancel).await;
-        let exclude = format!("--exclude={CHECKPOINT_REFS_PREFIX}/**");
-        let args: &[&str] = if include_root_refs {
-            &[
-                "for-each-ref",
-                "--include-root-refs",
-                "--format=%(objectname) %(refname)",
-                &exclude,
-                "HEAD",
-                "refs/",
-            ]
-        } else {
-            &["show-ref", "--head"]
-        };
-        // Source locations tell trace lines apart from warnings about skipped refs.
-        let cmd = Cmd::new("GitVcsDriver.readBranchPickerRefs", cwd, args)
-            .env("GIT_TRACE_BARE", "0")
-            .env("GIT_TRACE2_BRIEF", "0")
-            .env("GIT_TRACE2_PERF_BRIEF", "0")
-            .max_output(SNAPSHOT_MAX_OUTPUT_BYTES)
-            .truncate()
-            .allow_failure();
-        let listed = self.exec(cmd, cancel).await?;
-        // Git can warn about skipped refs and still exit zero.
-        if listed.exit_code != 0
-            || listed.stdout_truncated
-            || listed.stdout.is_empty()
-            || listed.stderr_truncated
-            || !listed.stderr.lines().all(is_trace_line)
-        {
-            return Ok(None);
-        }
-        let refs = if include_root_refs {
-            listed.stdout
-        } else {
-            without_checkpoint_refs(&listed.stdout)
-        };
-        let head = Cmd::new(
-            "GitVcsDriver.readBranchPickerRefs",
-            cwd,
-            ["symbolic-ref", "--quiet", "HEAD"],
-        )
-        .allow_failure();
-        let head = self.exec(head, cancel).await?;
-        // Exit 1 means a detached HEAD.
-        if !matches!(head.exit_code, 0 | 1) {
-            return Ok(None);
-        }
-        // Deepening a shallow clone changes ancestry without moving refs.
-        let shallow_path = self.common_dir(cwd, cancel).await?.join("shallow");
-        let shallow = match tokio::fs::read(&shallow_path).await {
-            Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(_) => return Ok(None),
-        };
-        Ok(Some(format!("{refs}\0{}\0{shallow}", head.stdout)))
-    }
-
-    /// The listing status polls compare. `None` means clients should reload the branch list.
-    pub async fn read_status_refresh_refs(
-        &self,
-        cwd: &Path,
-        cancel: &CancellationToken,
-    ) -> Option<String> {
-        let refs = self.branch_picker_refs(cwd, cancel).await.unwrap_or(None);
-        if refs.is_none() {
-            {
-                let mut digests = self
-                    .shared
-                    .snapshots
-                    .digests
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner);
-                if digests.get(cwd).is_some_and(|seen| seen.digest.is_some()) {
-                    digests.remove(cwd);
-                }
-            }
-            self.invalidate_after(cwd).await;
-        }
-        refs
-    }
-
-    /// A value that changes whenever refs or worktree occupancy do, given the listing from
-    /// [`Self::read_status_refresh_refs`] if the caller already has it. A change also drops the
-    /// cached branch list, since clients reload it right after seeing the change.
-    pub async fn read_ref_snapshot(
-        &self,
-        cwd: &Path,
-        refs: Option<String>,
-        cancel: &CancellationToken,
-    ) -> Option<String> {
-        let common_dir = self.common_dir(cwd, cancel).await.ok()?;
-        let refs = match refs {
-            Some(refs) => Some(refs),
-            None => self.branch_picker_refs(cwd, cancel).await.ok()?,
-        };
-        let snapshot = match refs {
-            Some(refs) => self
-                .worktree_branch_paths(&common_dir, Some(WORKTREE_STAMP_TIMEOUT), cancel)
-                .await
-                .ok()
-                .flatten()
-                .map(|worktrees| format!("{refs}\0{}", worktrees.stamp)),
-            None => None,
-        };
-        let digest: Option<[u8; 32]> = snapshot
-            .as_ref()
-            .map(|snapshot| Sha256::digest(snapshot.as_bytes()).into());
-        let previous = {
-            let order = self.shared.snapshots.next();
-            let mut digests = self
-                .shared
-                .snapshots
-                .digests
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            let previous = digests.get(cwd).map(|seen| seen.digest);
-            if digest.is_none() || previous != Some(digest) {
-                digests.remove(cwd);
-                if digest.is_some() {
-                    if digests.len() >= DIGEST_CAPACITY
-                        && let Some(oldest) = digests
-                            .iter()
-                            .min_by_key(|(_, seen)| seen.order)
-                            .map(|(key, _)| key.clone())
-                    {
-                        digests.remove(&oldest);
-                    }
-                    digests.insert(
-                        cwd.to_path_buf(),
-                        RefDigest {
-                            common_dir: common_dir.clone(),
-                            digest,
-                            order,
-                        },
-                    );
-                }
-                self.invalidate_snapshots(&common_dir);
-            }
-            previous
-        };
-        // A digest cleared by a failed listing forces one reload.
-        if previous == Some(None) {
-            None
-        } else {
-            snapshot
-        }
-    }
 }
 
 /// The directory to run git in for work that belongs to the repository rather than a checkout.
@@ -979,30 +778,6 @@ fn local_name_of(remote_ref: &str) -> &str {
         Some((remote, branch)) if !remote.is_empty() && !branch.is_empty() => branch,
         _ => remote_ref,
     }
-}
-
-pattern!(TRACE_PREFIX, r"^\d{2}:\d{2}:\d{2}\.\d+\s+\S+:\d+\s+");
-
-/// Whether a stderr line is Git tracing rather than a warning.
-fn is_trace_line(line: &str) -> bool {
-    if line.is_empty() || is_match(&TRACE_PREFIX, line) {
-        return true;
-    }
-    line.starts_with('{')
-        && serde_json::from_str::<serde_json::Value>(line)
-            .is_ok_and(|record| record["event"].is_string() && record["sid"].is_string())
-}
-
-fn without_checkpoint_refs(listing: &str) -> String {
-    listing
-        .split_inclusive('\n')
-        .filter(|line| {
-            !line
-                .split_once(' ')
-                .and_then(|(_, name)| name.strip_prefix(CHECKPOINT_REFS_PREFIX))
-                .is_some_and(|rest| rest.starts_with('/'))
-        })
-        .collect()
 }
 
 pattern!(
@@ -1088,20 +863,6 @@ mod tests {
         assert_eq!(
             parsed.map(|p| (p.remote_name, p.branch_name)),
             Some(("a/b".into(), "main".into()))
-        );
-        assert_eq!(
-            branch_name_from_remote_ref("refs/remotes/x/y/z", &names),
-            "y/z"
-        );
-    }
-
-    #[test]
-    fn drops_only_checkpoint_refs() {
-        let listing =
-            "1 refs/heads/a\n2 refs/vanish/orchestration-v2/checkpoints/x\n3 refs/vanish/other\n";
-        assert_eq!(
-            without_checkpoint_refs(listing),
-            "1 refs/heads/a\n3 refs/vanish/other\n"
         );
     }
 }

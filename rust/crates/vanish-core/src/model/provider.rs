@@ -11,7 +11,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 use vanish_contracts::{
-    ChatAttachment, CheckpointId, CommandId, DateTimeUtc, MessageId, ModelSelection, NodeId,
+    ChatAttachment, CommandId, DateTimeUtc, MessageId, ModelSelection, NodeId,
     OrchestrationV2AppThread, OrchestrationV2ConversationMessage, OrchestrationV2ExecutionNode,
     OrchestrationV2Notification, OrchestrationV2PendingBackgroundTask, OrchestrationV2PlanArtifact,
     OrchestrationV2ProviderCapabilities, OrchestrationV2ProviderFailure,
@@ -184,16 +184,6 @@ pub struct TurnMessage {
     pub origin: Box<OrchestrationV2ConversationMessage>,
 }
 
-/// A note of an MCP app the agent should know (`appContext`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AppContextNote {
-    pub key: String,
-    pub text: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub updated_at: Option<String>,
-}
-
 #[derive(Debug, Clone)]
 pub struct TurnInput {
     pub app_thread: Box<OrchestrationV2AppThread>,
@@ -212,7 +202,6 @@ pub struct TurnInput {
     pub inline_context_length: usize,
     pub model_selection: ModelSelection,
     pub runtime_policy: RuntimePolicy,
-    pub app_context: Vec<AppContextNote>,
 }
 
 #[derive(Debug, Clone)]
@@ -222,7 +211,6 @@ pub struct SteerInput {
     pub message: TurnMessage,
     /// Set when it differs from the running turn's.
     pub model_selection: Option<ModelSelection>,
-    pub app_context: Vec<AppContextNote>,
     /// The core sends it again as a turn if the provider never reads it.
     pub requeued_if_unread: bool,
 }
@@ -243,22 +231,16 @@ pub struct ForkInput {
     pub source_turns: Vec<OrchestrationV2ProviderTurn>,
     /// Fork after this turn; the latest when absent.
     pub provider_turn_id: Option<ProviderTurnId>,
-    pub message: Option<Box<OrchestrationV2ConversationMessage>>,
-    pub owner_node_id: Option<NodeId>,
     pub model_selection: Option<ModelSelection>,
     pub runtime_policy: Option<RuntimePolicy>,
 }
 
 #[derive(Debug, Clone)]
 pub enum RollbackTarget {
-    ThreadStart {
-        checkpoint_id: CheckpointId,
-    },
+    ThreadStart,
     ProviderTurn {
-        checkpoint_id: CheckpointId,
         app_run_ordinal: u64,
         provider_turn: Box<OrchestrationV2ProviderTurn>,
-        message: Option<Box<OrchestrationV2ConversationMessage>>,
     },
 }
 

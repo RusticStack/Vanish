@@ -3,7 +3,6 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use vanish_contracts as contracts;
 use vanish_contracts::{
     DateTimeUtc, ExecutionEnvironmentDescriptor, ServerConfigStreamEvent as Event,
 };
@@ -123,14 +122,9 @@ fn store(core: &Rc<Core>, key: &ServerKey, events: Vec<Event>) {
 pub(crate) fn project(config: &mut Option<Arc<ServerConfig>>, event: Event) -> bool {
     if let Event::Snapshot(snapshot) = event {
         let mut next = snapshot.config;
-        // Themes and pressure have their own events; a snapshot lacks them.
+        // Pressure has its own events; a snapshot lacks it.
         if let Some(held) = config.as_deref() {
-            next.environment_themes = next
-                .environment_themes
-                .or_else(|| held.environment_themes.clone());
-            if next.environment.capabilities.host_pressure == Some(true) {
-                next.host_pressure = next.host_pressure.or_else(|| held.host_pressure.clone());
-            }
+            next.host_pressure = next.host_pressure.or_else(|| held.host_pressure.clone());
             if *held == next {
                 return false;
             }
@@ -152,33 +146,15 @@ pub(crate) fn project(config: &mut Option<Arc<ServerConfig>>, event: Event) -> b
             next.settings = event.payload.settings;
             next.settings_file_failure = event.payload.settings_file_failure;
         }
-        Event::EnvironmentThemesUpdated(event) => {
-            next.environment_themes = Some(event.payload.themes);
-        }
         Event::HostPressureUpdated(event) => next.host_pressure = Some(event.payload),
         // Asked for by no option this client sends.
-        Event::Snapshot(_)
-        | Event::CompactSnapshot(_)
-        | Event::SnapshotUnchanged(_)
-        | Event::ProviderStatusDeltas(_)
-        | Event::SettingsPatched(_)
-        | Event::DiscoveryUpdated(_)
-        | Event::CheckStampsUpdated(_) => return false,
+        _ => return false,
     }
     if **held == next {
         return false;
     }
     *held = Arc::new(next);
     true
-}
-
-/// The server version and database shape a cached list was made under.
-pub(crate) fn resume_identity(config: &ServerConfig) -> (String, Option<i64>) {
-    let environment: &contracts::ExecutionEnvironmentDescriptor = &config.environment;
-    (
-        environment.server_version.clone(),
-        environment.database_migration,
-    )
 }
 
 #[cfg(test)]

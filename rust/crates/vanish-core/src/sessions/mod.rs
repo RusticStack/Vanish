@@ -36,10 +36,6 @@ use vanish_contracts::{
 };
 use vanish_git::driver::GitDriver;
 
-// The bridges use these crates.
-use vanish_claude as _;
-use vanish_codex as _;
-
 pub use self::batch::Viewed;
 pub use self::machine::Machine;
 
@@ -250,7 +246,6 @@ impl Sessions {
         false
     }
 
-    /// Every open session with its thread.
     #[must_use]
     pub fn open_sessions(&self) -> Vec<(ProviderSessionId, ThreadId)> {
         self.shared.registry().sessions.keys().cloned().collect()
@@ -885,7 +880,7 @@ impl Sessions {
         self.shared.deps.batcher.barrier(thread_id).await;
     }
 
-    /// Stores one update (`ingestNormalized`).
+    /// Stores one update, as a session's task does.
     pub async fn ingest(&self, input: IngestInput) -> Result<Vec<StoredEvent>, Error> {
         self.shared.deps.ingest_input(input).await
     }

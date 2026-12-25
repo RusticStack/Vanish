@@ -2,20 +2,22 @@
 //! same table. Differences that are meant: there is no lease, so no worker id.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::path::Path;
+
 use serde_json::{Value, json};
 use vanish_contracts::DateTimeUtc;
 use vanish_core::model::{
     ClaimOptions, EffectCancellation, EffectLane, EffectType, Error, PendingEffect,
 };
 use vanish_core::store::{Store, reads};
-use vanish_core::testing::{Fixture, decode, diff, outbox_snapshot};
+use vanish_core::testing::{Fixture, decode, diff, folder, outbox_snapshot};
 use vanish_db::Database;
 
 /// The recordings keep no timestamps in their rows.
 const TIMES: [&str; 3] = ["createdAt", "updatedAt", "completedAt"];
 
-async fn open(dir: &tempfile::TempDir, name: &str) -> Store {
-    let db = Database::open(dir.path().join(name)).unwrap();
+async fn open(dir: &Path, name: &str) -> Store {
+    let db = Database::open(dir.join(name)).unwrap();
     Store::open(db).await.unwrap()
 }
 
@@ -357,7 +359,7 @@ async fn seed_before(store: &Store, fixture: &Fixture, op: &Value) {
 #[tokio::test]
 async fn recorded_sequences_replay() {
     let fixture = Fixture::load("outbox").unwrap();
-    let dir = tempfile::tempdir().unwrap();
+    let dir = folder().unwrap();
     let mut failures = Vec::new();
     let (mut operations, mut later, mut skipped) = (0, 0, 0);
     for (index, case) in fixture.cases.iter().enumerate() {
@@ -423,7 +425,7 @@ async fn recorded_sequences_replay() {
 #[tokio::test]
 async fn settled_rows_are_pruned() {
     const WEEK: i64 = 7 * 24 * 60 * 60 * 1000;
-    let dir = tempfile::tempdir().unwrap();
+    let dir = folder().unwrap();
     let store = open(&dir, "prune.sqlite").await;
     let now = at(10 * WEEK);
     let pruned = store

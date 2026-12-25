@@ -76,7 +76,7 @@ impl Reactors {
         if idle.capturing {
             return Ok(());
         }
-        // The original sent it all the same, straight into the limit.
+        // It would only run into the limit.
         let limits = (self.env.store)
             .read(move |conn| active_usage_limits(conn, now))
             .await?;
@@ -141,7 +141,7 @@ fn read_idle(
     }))
 }
 
-/// The account's own choice, else the one for all (`resolveIdleCompaction`).
+/// The account's own choice, else the one for all.
 fn mode(settings: &ServerSettings, instance_id: &ProviderInstanceId) -> Mode {
     let own = settings
         .provider_instances

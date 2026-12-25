@@ -1,6 +1,6 @@
-//! A provider that keeps retrying and never gets through (`ProviderRetryStall`): after the
-//! announced delay and fifteen silent minutes the turn is interrupted, and its end is stored as
-//! the failure the retry was about.
+//! A provider that keeps retrying and never gets through: after the announced delay and fifteen
+//! silent minutes the turn is interrupted, and its end is stored as the failure the retry was
+//! about.
 
 use std::time::Duration;
 

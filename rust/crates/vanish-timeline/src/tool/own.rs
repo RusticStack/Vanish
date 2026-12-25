@@ -324,7 +324,6 @@ pub(crate) fn chat_of(
         id,
         "vanish_thread_send"
             | "vanish_thread_send_attachments"
-            | "vanish_thread_start"
             | "vanish_thread_launch"
             | "vanish_thread_interrupt"
     );
@@ -639,20 +638,6 @@ pub(crate) fn summarize(action: &str, calls: &[Call<'_>]) -> (String, usize) {
         "project-update" => things("Updated", "update", "project", "projects", projects()),
         "project-delete" => things("Deleted", "delete", "project", "projects", projects()),
         "project-clone" => things("Cloned", "clone", "repository", "repositories", by("cwd")),
-        "environment-link" => things(
-            "Asked to link",
-            "ask to link",
-            "environment",
-            "environments",
-            n,
-        ),
-        "environment-unlink" => things(
-            "Forgot",
-            "forget",
-            "linked environment",
-            "linked environments",
-            by("environmentId"),
-        ),
         "attachment-prepare" => things(
             "Prepared",
             "prepare",

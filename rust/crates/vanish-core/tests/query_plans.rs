@@ -10,6 +10,7 @@ use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use vanish_contracts::{DateTimeUtc, ThreadId};
 use vanish_core::model::{ClaimOptions, EffectLane, Error, ImportOrigin};
 use vanish_core::store::{Store, reads};
+use vanish_core::testing::folder;
 use vanish_db::Database;
 
 static STATEMENTS: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
@@ -121,7 +122,6 @@ fn every_read(conn: &Connection) -> Result<(), Error> {
     reads::subagent(conn, id!(NodeId))?;
     reads::subagent_of_child(conn, &thread)?;
     reads::provider_sessions(conn, &thread)?;
-    reads::session_bindings(conn, id!(ProviderSessionId))?;
     reads::provider_threads(conn, &thread)?;
     reads::provider_thread(conn, id!(ProviderThreadId))?;
     reads::provider_turns(conn, &thread)?;
@@ -142,8 +142,6 @@ fn every_read(conn: &Connection) -> Result<(), Error> {
     reads::context_handoffs(conn, &thread)?;
     reads::context_transfers(conn, &thread)?;
     reads::run_shown_by_live_fork(conn, &thread, id!(RunId))?;
-    reads::child_threads(conn, &thread)?;
-    reads::recovery_thread_ids(conn)?;
     reads::project(conn, id!(ProjectId))?;
     reads::projects(conn)?;
     reads::receipt(conn, id!(CommandId))?;
@@ -295,8 +293,8 @@ const DECISIONS: [&str; 16] = [
 
 #[tokio::test]
 async fn decisions_use_indexes() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("store.sqlite");
+    let dir = folder().unwrap();
+    let path = dir.join("store.sqlite");
     drop(Store::open(Database::open(&path).unwrap()).await.unwrap());
     let conn = Connection::open(&path).unwrap();
     let statements: BTreeSet<String> = DECISIONS
@@ -329,8 +327,8 @@ async fn decisions_use_indexes() {
 
 #[tokio::test]
 async fn written_statements_use_indexes() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("store.sqlite");
+    let dir = folder().unwrap();
+    let path = dir.join("store.sqlite");
     drop(Store::open(Database::open(&path).unwrap()).await.unwrap());
     let conn = Connection::open(&path).unwrap();
     let statements: BTreeSet<String> = SOURCES
@@ -379,8 +377,8 @@ const CLIENT_READS: [&str; 22] = [
 
 #[tokio::test]
 async fn client_reads_use_indexes() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("store.sqlite");
+    let dir = folder().unwrap();
+    let path = dir.join("store.sqlite");
     drop(Store::open(Database::open(&path).unwrap()).await.unwrap());
     let conn = Connection::open(&path).unwrap();
     let statements: BTreeSet<String> = CLIENT_READS
@@ -402,8 +400,8 @@ async fn client_reads_use_indexes() {
 
 #[tokio::test]
 async fn reads_use_indexes() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("store.sqlite");
+    let dir = folder().unwrap();
+    let path = dir.join("store.sqlite");
     drop(Store::open(Database::open(&path).unwrap()).await.unwrap());
     let mut conn = Connection::open(&path).unwrap();
     conn.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(record))

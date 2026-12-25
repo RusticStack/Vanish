@@ -137,7 +137,6 @@ pub(crate) fn of_thread(shell: &ThreadShell) -> PullRequests {
             }),
             count: 1,
             state: state_of(branch.snapshot.as_ref()),
-            stacked: false,
         });
     };
     PullRequests {
@@ -147,7 +146,6 @@ pub(crate) fn of_thread(shell: &ThreadShell) -> PullRequests {
         }),
         count: u32::try_from(links.len()).unwrap_or(u32::MAX),
         state: overall_state(&links),
-        stacked: links.len() > 1 && chains(&links).len() == 1,
     }
 }
 

@@ -9,10 +9,11 @@ use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
 use super::commits::{BaseBranches, Comparison, commit_error};
-use super::fingerprint::{Cache, Options, Stats};
+use super::fingerprint::{Cache, Options};
 use super::patch::{appended_files, diff_hash, parse_numstat, section_names_file, split_patch};
 use super::types::{
-    ChangeType, CompletionMode, FileSelector, PreviewInput, PreviewResult, ReviewSource, SourceKind,
+    ChangeType, CompletionMode, FileSelector, FileStat, PreviewInput, PreviewResult, ReviewSource,
+    SourceKind,
 };
 use super::untracked::{METADATA_MAX_OUTPUT_BYTES, UntrackedIndex};
 use crate::binary_format::collapse_binary_patches;
@@ -91,13 +92,13 @@ struct TrackedDiff {
     stdout: String,
     truncated: bool,
     /// `None` when the file list is only partial.
-    stats: Option<Stats>,
+    stats: Option<Vec<FileStat>>,
 }
 
 impl TrackedDiff {
     fn empty() -> Self {
         Self {
-            stats: Some(Stats::default()),
+            stats: Some(Vec::new()),
             ..Self::default()
         }
     }
@@ -241,50 +242,34 @@ impl Read<'_> {
         args
     }
 
-    /// Stats print full ids and so do fingerprinted file-read patches, so the confirmation
-    /// compares whole ids, never prefixes.
-    fn patch_args(&self) -> &'static [&'static str] {
-        if self.input.file.is_some() && self.input.include_file_fingerprints {
-            &["--patch", "--full-index"]
-        } else {
-            &["--patch"]
-        }
-    }
-
     fn call(&self, operation: &'static str, args: Vec<&str>, env: Option<&EnvChanges>) -> Call {
         Call::new(operation, &self.cwd, args)
             .args_from(&self.path_args)
             .env(env.map_or(&[][..], Vec::as_slice))
     }
 
-    fn options<'a>(
-        &'a self,
-        compares_worktree: bool,
-        probe_eol: bool,
-        env: Option<&'a EnvChanges>,
-    ) -> Options<'a> {
+    fn options<'a>(&'a self, compares_worktree: bool, env: Option<&'a EnvChanges>) -> Options<'a> {
         Options {
             cwd: &self.cwd,
             compares_worktree,
-            probe_eol,
             env,
         }
     }
 
+    /// Only a listing vouches for its files: the patch of a file is read after its statistics.
     async fn fingerprinted(
         &self,
         stdout: &str,
         options: Options<'_>,
         cancel: &CancellationToken,
-    ) -> Result<Stats, DriverError> {
+    ) -> Result<Vec<FileStat>, DriverError> {
         let parsed = parse_numstat(stdout);
-        if !self.input.include_file_fingerprints {
-            return Ok(Stats::plain(parsed.files));
+        if !self.input.include_file_fingerprints || self.input.file.is_some() {
+            return Ok(parsed.files);
         }
-        let file_read = self.input.file.as_ref().map(|_| self.group.len());
         let mut cache = self.cache.lock().await;
         self.driver
-            .attach_fingerprints(&mut cache, &parsed, &options, file_read, cancel)
+            .attach_fingerprints(&mut cache, &parsed, &options, cancel)
             .await
     }
 
@@ -293,9 +278,8 @@ impl Read<'_> {
         &self,
         reference: &str,
         env: Option<&EnvChanges>,
-        probe_eol: bool,
         cancel: &CancellationToken,
-    ) -> Result<(String, Stats), DriverError> {
+    ) -> Result<(String, Vec<FileStat>), DriverError> {
         let call = |operation: &'static str, reference: &str| {
             let mut args = self.diff_args(false);
             args.extend(["--raw", "--no-abbrev", "--numstat", "-z", reference, "--"]);
@@ -311,7 +295,7 @@ impl Read<'_> {
             .await?;
         if output.exit_code == 0 {
             let stats = self
-                .fingerprinted(&output.stdout, self.options(true, probe_eol, env), cancel)
+                .fingerprinted(&output.stdout, self.options(true, env), cancel)
                 .await?;
             return Ok((reference.to_owned(), stats));
         }
@@ -320,7 +304,7 @@ impl Read<'_> {
             let unborn = call("GitVcsDriver.getReviewDiffPreview.unbornStat", &empty);
             let stdout = self.driver.run(unborn, cancel).await?.stdout;
             let stats = self
-                .fingerprinted(&stdout, self.options(true, probe_eol, env), cancel)
+                .fingerprinted(&stdout, self.options(true, env), cancel)
                 .await?;
             return Ok((empty, stats));
         }
@@ -373,8 +357,7 @@ impl Read<'_> {
         cancel: &CancellationToken,
     ) -> Result<Output, DriverError> {
         let mut args = self.diff_args(false);
-        args.extend_from_slice(self.patch_args());
-        args.extend([reference, "--"]);
+        args.extend(["--patch", reference, "--"]);
         let mut call = self
             .call("GitVcsDriver.getReviewDiffPreview.patch", args, env)
             .stop_at(self.patch_limit);
@@ -384,62 +367,19 @@ impl Read<'_> {
         Ok(self.finish_patch(self.driver.run(call, cancel).await?))
     }
 
-    /// Keeps a fingerprint only where the patch read after the stat shows the same content.
-    async fn confirm(
-        &self,
-        mut stats: Stats,
-        patch: &str,
-        compares: Compares<'_>,
-        cancel: &CancellationToken,
-    ) -> Result<Stats, DriverError> {
-        let shown = self.cache.lock().await.forget_if_shown(&stats.files, patch);
-        if !shown {
-            for file in &mut stats.files {
-                file.fingerprint = None;
-            }
-            return Ok(stats);
-        }
-        let (after, env, worktree) = match compares {
-            Compares::Worktree { reference, env } => (
-                self.stats(reference, env, false, cancel).await?.1,
-                env,
-                true,
-            ),
-            Compares::Commits { parent, sha } => {
-                (self.commit_stats(parent, sha, cancel).await?, None, false)
-            }
-        };
-        let shown = self
-            .driver
-            .shown_by_patch(&self.options(worktree, false, env), &stats, patch, cancel)
-            .await?;
-        for (file, shown) in stats.files.iter_mut().zip(shown) {
-            let confirmed = shown
-                && after.files.iter().any(|next| {
-                    next.path == file.path
-                        && next.previous_path == file.previous_path
-                        && next.fingerprint == file.fingerprint
-                });
-            if !confirmed {
-                file.fingerprint = None;
-            }
-        }
-        Ok(stats)
-    }
-
     async fn commit_stats(
         &self,
         parent: &str,
         sha: &str,
         cancel: &CancellationToken,
-    ) -> Result<Stats, DriverError> {
+    ) -> Result<Vec<FileStat>, DriverError> {
         let mut args = self.diff_args(true);
         args.extend(["--raw", "--no-abbrev", "--numstat", "-z", parent, sha, "--"]);
         let call = self
             .call("GitVcsDriver.getReviewDiffPreview.commitStat", args, None)
             .max_output(METADATA_MAX_OUTPUT_BYTES);
         let stdout = self.driver.run(call, cancel).await?.stdout;
-        self.fingerprinted(&stdout, self.options(false, true, None), cancel)
+        self.fingerprinted(&stdout, self.options(false, None), cancel)
             .await
     }
 
@@ -448,7 +388,7 @@ impl Read<'_> {
         reference: Option<&str>,
         env: Option<&EnvChanges>,
         mode: Mode,
-        indexed: Option<&(String, Stats)>,
+        indexed: Option<&(String, Vec<FileStat>)>,
         cancel: &CancellationToken,
     ) -> Result<TrackedDiff, DriverError> {
         let Some(reference) = reference else {
@@ -475,7 +415,7 @@ impl Read<'_> {
             return Ok(TrackedDiff {
                 stdout: output.stdout,
                 truncated: output.stdout_truncated,
-                stats: Some(Stats::default()),
+                stats: Some(Vec::new()),
             });
         }
         let (read_against, stats) = match indexed {
@@ -484,43 +424,21 @@ impl Read<'_> {
             {
                 (indexed_ref.clone(), stats.clone())
             }
-            _ => self.stats(reference, env, true, cancel).await?,
+            _ => self.stats(reference, env, cancel).await?,
         };
-        if mode == Mode::Metadata || stats.files.is_empty() {
+        if mode == Mode::Metadata || stats.is_empty() {
             return Ok(TrackedDiff {
                 stats: Some(stats),
                 ..TrackedDiff::default()
             });
         }
         let output = self.patch(&read_against, env, false, cancel).await?;
-        let stats = if self.input.file.is_some() {
-            let compares = Compares::Worktree {
-                reference: &read_against,
-                env,
-            };
-            self.confirm(stats, &output.stdout, compares, cancel)
-                .await?
-        } else {
-            stats
-        };
         Ok(TrackedDiff {
             stdout: output.stdout,
             truncated: output.stdout_truncated,
             stats: Some(stats),
         })
     }
-}
-
-/// What a confirmation reads again.
-enum Compares<'a> {
-    Worktree {
-        reference: &'a str,
-        env: Option<&'a EnvChanges>,
-    },
-    Commits {
-        parent: &'a str,
-        sha: &'a str,
-    },
 }
 
 impl<B: BaseBranches> Reviewer<B> {
@@ -796,7 +714,7 @@ impl<B: BaseBranches> Reviewer<B> {
             } else {
                 PATCH_MAX_OUTPUT_BYTES
             },
-            cache: tokio::sync::Mutex::new(Cache::new(group.len())),
+            cache: tokio::sync::Mutex::new(Cache::new()),
         };
 
         if commit_sha.is_some() || file_of_commit {
@@ -851,12 +769,12 @@ impl<B: BaseBranches> Reviewer<B> {
             None
         };
         let indexed_stats = match indexed_ref {
-            Some(reference) => Some(request.stats(reference, None, true, cancel).await?),
+            Some(reference) => Some(request.stats(reference, None, cancel).await?),
             None => None,
         };
         let indexed = indexed_stats.as_ref().is_some_and(|(_, stats)| {
             group.iter().all(|selected| {
-                stats.files.iter().any(|stat| {
+                stats.iter().any(|stat| {
                     stat.path == selected.path
                         && stat
                             .change_type
@@ -954,7 +872,7 @@ impl<B: BaseBranches> Reviewer<B> {
                       merge_base: Option<String>,
                       diff: TrackedDiff|
          -> Result<ReviewSource, DriverError> {
-            let files = diff.stats.map(|stats| stats.files);
+            let files = diff.stats;
             Ok(ReviewSource {
                 id: id.to_owned(),
                 kind,
@@ -1046,8 +964,7 @@ impl<B: BaseBranches> Reviewer<B> {
                 None
             } else {
                 let mut args = request.diff_args(true);
-                args.extend_from_slice(request.patch_args());
-                args.extend([commit.parent.as_str(), commit.sha.as_str(), "--"]);
+                args.extend(["--patch", commit.parent.as_str(), commit.sha.as_str(), "--"]);
                 let call = request
                     .call("GitVcsDriver.getReviewDiffPreview.commitPatch", args, None)
                     .truncate_at(request.patch_limit);
@@ -1055,17 +972,7 @@ impl<B: BaseBranches> Reviewer<B> {
             };
             let (patch, truncated) =
                 output.map_or_else(Default::default, |o| (o.stdout, o.stdout_truncated));
-            // Attributes and config can still change what git diffs between two fixed commits.
-            let stats = if input.file.is_none() {
-                stats
-            } else {
-                let compares = Compares::Commits {
-                    parent: &commit.parent,
-                    sha: &commit.sha,
-                };
-                request.confirm(stats, &patch, compares, cancel).await?
-            };
-            Ok::<_, DriverError>((patch, truncated, stats.files))
+            Ok::<_, DriverError>((patch, truncated, stats))
         };
         let (subject, (patch, truncated, files)) = tokio::try_join!(subject, diff)?;
         let subject = js_trim(&subject);
@@ -1103,7 +1010,7 @@ fn appended_sources(
         } else {
             &tracked.base
         };
-        let added = appended_files(&previous.stats.as_ref()?.files, source.files.as_ref()?)?;
+        let added = appended_files(previous.stats.as_ref()?, source.files.as_ref()?)?;
         any |= !added.is_empty();
         appended.push(ReviewSource {
             files: Some(added),
@@ -1113,7 +1020,7 @@ fn appended_sources(
     Some((appended, any))
 }
 
-fn hash(cwd: &Path, diff: &str, files: &[super::types::FileStat]) -> Result<String, DriverError> {
+fn hash(cwd: &Path, diff: &str, files: &[FileStat]) -> Result<String, DriverError> {
     diff_hash(diff, files).map_err(|_| {
         GitCommandError {
             command: "crypto.digest SHA-256".to_owned(),

@@ -7,7 +7,7 @@ use std::time::UNIX_EPOCH;
 
 use sha2::{Digest, Sha256};
 
-use crate::assets::{RenderIntent, ResolvedAsset, encode_component};
+use crate::assets::{ResolvedAsset, encode_component};
 use crate::media::{extension, preview_mime_type};
 
 /// Workspace dependencies this small are hashed for their ETag.
@@ -83,13 +83,6 @@ fn inline_mime_type(path: &str, claimed: Option<&str>) -> String {
             .unwrap_or(match extension.as_str() {
                 ".css" => "text/css",
                 ".js" | ".mjs" => "text/javascript",
-                ".otf" => "font/otf",
-                ".ttf" => "font/ttf",
-                ".woff" => "font/woff",
-                ".woff2" => "font/woff2",
-                ".txt" => "text/plain",
-                ".json" => "application/json",
-                ".xml" => "application/xml",
                 _ => "application/octet-stream",
             })
             .to_owned()
@@ -284,14 +277,10 @@ fn read_bounded(file: &mut File) -> io::Result<Option<Vec<u8>>> {
     Ok(Some(bytes))
 }
 
-/// The answer for a GET or HEAD. `preview_script` is appended to an HTML file preview.
-pub fn respond(
-    asset: ResolvedAsset,
-    request: Request<'_>,
-    preview_script: &[u8],
-) -> io::Result<Response> {
+/// The answer for a GET or HEAD.
+pub fn respond(asset: ResolvedAsset, request: Request<'_>) -> io::Result<Response> {
     let mut response = base_headers(&asset);
-    let preview = asset.render_intent == Some(RenderIntent::FilePreview);
+    let preview = asset.is_preview;
     if preview {
         // The URL stays the same while the file changes, so a reload must revalidate.
         response.set("Cache-Control", "private, no-cache");
@@ -317,8 +306,7 @@ pub fn respond(
     let range_header = request.range.filter(|_| !request.head && !request.if_range);
     let html = preview && !asset.download && response.header("Content-Type") == Some(HTML);
     if html {
-        if let Some(mut bytes) = read_bounded(&mut file)? {
-            bytes.extend_from_slice(preview_script);
+        if let Some(bytes) = read_bounded(&mut file)? {
             return Ok(hashed(response, bytes, request, false));
         }
     } else if preview

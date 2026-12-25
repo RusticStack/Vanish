@@ -64,7 +64,7 @@ pub(super) fn code_of(info: &Value) -> Option<&str> {
     error_code(info)
 }
 
-/// `codexTerminalFailureClass`: what an error value says about the failure.
+/// What an error value says about the failure.
 pub(super) fn class_of(
     info: Option<&Value>,
     code: Option<&str>,
@@ -93,7 +93,7 @@ pub(super) fn limit(snapshot: &Value, now: Option<DateTimeUtc>) -> Option<Option
     active_limit(snapshot, now.map(DateTimeUtc::epoch_millis))
 }
 
-/// `failureResetAt`: from the snapshot, else from the failure's text when `failed_at` is given.
+/// From the snapshot, else from the failure's text when `failed_at` is given.
 pub(super) fn reset_at(
     failure: &OrchestrationV2ProviderFailure,
     snapshot: &Value,

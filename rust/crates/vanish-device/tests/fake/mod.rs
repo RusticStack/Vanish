@@ -25,8 +25,6 @@ fn exe(name: &str) -> String {
     format!("{name}{}", std::env::consts::EXE_SUFFIX)
 }
 
-// ---- the programs ----
-
 /// Is `adb` or `emulator` when it was started under their names.
 pub fn run_if_started_as_one() -> Option<ExitCode> {
     let name = std::env::current_exe().ok()?;
@@ -86,8 +84,6 @@ fn emulator(args: &[String]) -> ExitCode {
     let _ = link.read(&mut [0]);
     ExitCode::SUCCESS
 }
-
-// ---- the adb server ----
 
 #[derive(Clone)]
 pub struct Device {
@@ -609,8 +605,6 @@ impl Fake {
         }
     }
 }
-
-// ---- the emulator's control interface ----
 
 #[derive(Clone, PartialEq, Message)]
 struct Rotation {

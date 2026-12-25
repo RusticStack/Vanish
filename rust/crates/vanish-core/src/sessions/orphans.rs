@@ -1,5 +1,5 @@
-//! What ends a native subagent nothing drives any more (`endOrphanedNativeSubagent`,
-//! `endRunlessRootTurns`). Releasing a session and recovery after a restart both write these.
+//! What ends a native subagent nothing drives any more. Releasing a session and recovery after a
+//! restart both write these.
 
 use std::collections::HashSet;
 
@@ -84,7 +84,6 @@ pub(crate) fn end_orphaned_native_subagent(
     ids: &dyn IdSource,
     records: &Records<'_>,
     subagent_id: &NodeId,
-    result: Option<Option<String>>,
     ended: Ended<'_>,
 ) -> Result<Vec<DomainEvent>, Error> {
     let Some(subagent) = records
@@ -125,9 +124,6 @@ pub(crate) fn end_orphaned_native_subagent(
         next.status = ended.status;
         next.completed_at = Some(ended.completed_at);
         next.updated_at = ended.now;
-        if let Some(result) = &result {
-            next.result = result.clone();
-        }
         events.push(subagent_event(next)?);
     }
     if let Some(node) = records.nodes.iter().find(|node| node.id == *subagent_id)
@@ -150,9 +146,6 @@ pub(crate) fn end_orphaned_native_subagent(
         item.status = ended.status;
         item.completed_at = Some(ended.completed_at);
         item.updated_at = ended.now;
-        if let Some(result) = result {
-            item.result = result;
-        }
         events.push(meta()?.event(EventBody::TurnItemUpdated(Box::new(
             OrchestrationV2TurnItem::Subagent(item),
         ))));

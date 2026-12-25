@@ -80,7 +80,7 @@ fn transcript(event: &DomainEvent) -> bool {
         // These start or end a subagent's wait for the user, which its parent shows.
         DomainEvent::TurnItemUpdated(update) => !matches!(
             update.payload,
-            Item::SecretRequest(_) | Item::LinkRequest(_) | Item::UserMessage(_)
+            Item::SecretRequest(_) | Item::UserMessage(_)
         ),
         DomainEvent::NodeUpdated(update) => {
             update.payload.kind.as_str() != "root_turn" || update.payload.run_id.is_some()
@@ -150,7 +150,6 @@ impl Row {
     }
 }
 
-/// Reads the rows of what changed.
 fn read_rows(
     conn: &Connection,
     changed: Changed,

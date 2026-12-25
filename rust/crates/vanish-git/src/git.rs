@@ -9,7 +9,7 @@ use std::time::Duration;
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
-use crate::error::{CommandContext, FailureKind, VcsError};
+use crate::error::{CommandContext, VcsError};
 pub use crate::process::{ChunkSink, OutputMode};
 use crate::process::{Failure, Spec};
 
@@ -17,7 +17,6 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 const DEFAULT_MAX_OUTPUT_BYTES: usize = 1_000_000;
 const TRUNCATED_MARKER: &str = "\n\n[truncated]";
 const CONCURRENCY: usize = 8;
-const BACKGROUND_CONCURRENCY: usize = 2;
 const TRANSIENT_RETRIES: usize = 2;
 const TRANSIENT_RETRY_DELAY: Duration = Duration::from_millis(75);
 
@@ -74,8 +73,6 @@ pub struct GitOptions {
 pub enum Lane {
     #[default]
     Foreground,
-    /// Background discovery, in its own small lane so it never holds up the user.
-    Background,
     /// Work ahead of a checkpoint; it must not queue behind anything.
     CheckpointPreparation,
 }
@@ -84,7 +81,6 @@ pub enum Lane {
 struct Shared {
     options: GitOptions,
     permits: Semaphore,
-    background: Semaphore,
 }
 
 /// The git executable and the limits its processes share. Clones share the limits.
@@ -228,7 +224,6 @@ impl Git {
             shared: Arc::new(Shared {
                 options,
                 permits: Semaphore::new(CONCURRENCY),
-                background: Semaphore::new(BACKGROUND_CONCURRENCY),
             }),
             lane: Lane::Foreground,
         }
@@ -375,17 +370,10 @@ impl Git {
         if self.lane == Lane::CheckpointPreparation {
             return self.spawn(command, sink, cancel).await;
         }
-        let permits = async {
-            let background = match self.lane {
-                Lane::Background => Some(self.shared.background.acquire().await),
-                _ => None,
-            };
-            (background, self.shared.permits.acquire().await)
-        };
-        // The semaphores are never closed, so a failed acquire cannot happen.
-        let _permits = tokio::select! {
+        // The semaphore is never closed, so a failed acquire cannot happen.
+        let _permit = tokio::select! {
             () = cancel.cancelled() => return Err(VcsError::Cancelled),
-            permits = permits => permits,
+            permit = self.shared.permits.acquire() => permit,
         };
         self.spawn(command, sink, cancel).await
     }
@@ -481,13 +469,13 @@ fn failure_error(command: &GitCommand, failure: Failure) -> VcsError {
 fn exit_error(command: &GitCommand, exit_code: i32, stderr: &str) -> VcsError {
     let lower = stderr.to_lowercase();
     let has = |needles: &[&str]| needles.iter().any(|needle| lower.contains(needle));
-    let (failure_kind, mut detail) = if has(&[
+    let (is_final, mut detail) = if has(&[
         "authentication failed",
         "not logged in",
         "no oauth token",
         "unauthorized",
     ]) {
-        (FailureKind::Authentication, "Authentication failed.")
+        (true, "Authentication failed.")
     } else if has(&[
         "api rate limit",
         "rate limit exceeded",
@@ -495,12 +483,9 @@ fn exit_error(command: &GitCommand, exit_code: i32, stderr: &str) -> VcsError {
         "too many requests",
         "http 429",
     ]) {
-        (FailureKind::RateLimited, "API rate limit exceeded.")
+        (true, "API rate limit exceeded.")
     } else {
-        (
-            FailureKind::CommandFailed,
-            "Process exited with a non-zero status.",
-        )
+        (false, "Process exited with a non-zero status.")
     };
     if lower.lines().any(is_index_lock_line) {
         detail = GIT_INDEX_LOCKED_DETAIL;
@@ -509,8 +494,7 @@ fn exit_error(command: &GitCommand, exit_code: i32, stderr: &str) -> VcsError {
         context: command.context(),
         exit_code,
         detail: detail.to_owned(),
-        failure_kind: Some(failure_kind),
-        retryable: failure_kind == FailureKind::CommandFailed && is_transient(&lower),
+        retryable: !is_final && is_transient(&lower),
     }
 }
 

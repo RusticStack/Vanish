@@ -1,6 +1,6 @@
-//! The end of a run (`writeFinalRunEvents`), and the end of the work a lost process leaves
-//! behind. Everything it depends on is read in the transaction that writes it, so a Stop that
-//! races it either wins or finds the run settled.
+//! The end of a run, and the end of the work a lost process leaves behind. Everything it depends on
+//! is read in the transaction that writes it, so a Stop that races it either wins or finds the run
+//! settled.
 
 use vanish_contracts::{
     CommandId, DateTimeUtc, EventId, NodeId, OrchestrationV2ContextHandoff,
@@ -43,15 +43,12 @@ pub(super) struct Ref {
     pub worktree_path: Option<String>,
 }
 
-/// How it ends.
 pub(super) struct Ending {
     pub run: Ref,
     pub terminal: TurnTerminal,
     /// Ingesting the terminal already stored its failure row.
     pub failure_item_stored: bool,
     pub open: OpenSubagents,
-    /// The status that ends the open subagents, when the terminal stands in for another.
-    pub subagent_status: Option<TerminalStatus>,
     /// The root turn's last snapshot, written with the run when we end it ourselves.
     pub abandoned_turn: Option<Box<OrchestrationV2ProviderTurn>>,
     /// Open root tool calls of a lost process; nothing else ends them.
@@ -380,9 +377,8 @@ pub(super) fn finalize(
     let status = terminal.status;
     let at = out.at;
 
-    let subagents = ending.subagent_status.unwrap_or(ending.terminal.status);
     if !child_turns_continue(&ending.terminal)
-        && let Some(cut) = cut(subagents)
+        && let Some(cut) = cut(ending.terminal.status)
     {
         for ended in ending.open.ended(&run.thread_id, &run.run_id, cut, at) {
             out.ended(ended)?;

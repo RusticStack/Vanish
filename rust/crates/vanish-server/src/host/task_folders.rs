@@ -229,14 +229,6 @@ impl TaskHost for TaskRecords {
         }))
     }
 
-    fn layout_commands_denied(&self) -> Option<String> {
-        None
-    }
-
-    fn full_access_denied(&self) -> Option<String> {
-        None
-    }
-
     fn run_layout_command(
         &self,
         folder: &str,

@@ -4,7 +4,6 @@
 //! One app-server process serves every Codex thread of an instance. A task owns its state and
 //! its event stream ([`process`]), routes each message by native thread id and ends the
 //! process once no session is open.
-#![warn(unused_variables, dead_code)]
 
 mod config;
 mod errors;
@@ -44,13 +43,11 @@ use super::mcp::McpSessions;
 
 use process::Process;
 
-/// Today's driver kind.
 const DRIVER: &str = "codex";
 
 /// Marks what belongs to an MCP server's process group.
 const MCP_SERVER_ENV: &str = "VANISH_MCP_SERVER";
 
-/// One Codex provider instance.
 #[derive(Debug, Clone)]
 pub struct CodexConfig {
     pub instance_id: ProviderInstanceId,
@@ -89,13 +86,6 @@ pub trait CodexHost: McpSessions + 'static {
         false
     }
 
-    /// Native thread ids with a live shell worker, for a host that ends the app-server with
-    /// everything it started: `Start-Process` can end while such a worker still runs, and closing
-    /// the app-server would kill it. The server here ends only the app-server, so it names none.
-    fn shell_worker_threads(&self) -> BoxFuture<'_, Vec<String>> {
-        Box::pin(std::future::ready(Vec::new()))
-    }
-
     /// Allowance windows Codex reported.
     fn usage_limits(&self, windows: &[UsageWindow]) {
         let _ = windows;
@@ -122,7 +112,6 @@ pub struct SampleUsage<'a> {
 /// The variable Codex sets on each command it starts, naming the item of that command.
 pub const COMMAND_ITEM_ENV: &str = "CODEX_TOOL_CALL_ID";
 
-/// The Codex instance's adapter.
 pub struct CodexAdapter {
     shared: Arc<Shared>,
 }

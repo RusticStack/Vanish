@@ -983,7 +983,7 @@ fn has_body(item: &TurnItem, label: &str, viewed: Option<&str>) -> bool {
     let more = |text: &str| says(text) && text.trim() != label.trim();
     viewed.is_some()
         || match item {
-            TurnItem::Reasoning(v) => says(&v.text) || v.text_omitted.is_some(),
+            TurnItem::Reasoning(v) => says(&v.text),
             TurnItem::CommandExecution(v) => {
                 says(&v.input)
                     || v.output_omitted == Some(true)
@@ -1158,12 +1158,7 @@ impl Work {
             tool_like,
             expandable,
             created_at: head.created_at(),
-            surface: facts.surface,
             tool_source: facts.source,
-            files: changed_files(item)
-                .iter()
-                .map(|file| workspace_relative(file, paths.root).into())
-                .collect(),
             question,
             source: Arc::clone(source),
         };
@@ -1215,7 +1210,7 @@ impl Work {
     /// their group is open.
     pub(crate) fn is_visible_in_group(&self, expanded: bool) -> bool {
         if let TurnItem::Reasoning(v) = self.item() {
-            return !v.text.trim().is_empty() || v.text_omitted.is_some();
+            return !v.text.trim().is_empty();
         }
         expanded && self.status() == Some(ToolStatus::InProgress)
             || self.status() == Some(ToolStatus::Stopped)

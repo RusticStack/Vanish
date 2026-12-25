@@ -55,7 +55,7 @@ pub use attention::{Attention, Notification};
 pub use changes::{Appended, Changes, ChatChanges, ServerChanges, TextTarget};
 pub use chat_sync::History;
 pub use client::{Client, Feed, Options, Pending, StartError};
-pub use commands::{Attachment, Delivery, NewChat, Receipt, SendMessage, ThreadCommand, Workspace};
+pub use commands::{Delivery, NewChat, Receipt, SendMessage, ThreadCommand, Workspace};
 pub use errors::CommandError;
 pub use feed::FeedEvent;
 pub use mode::{Mode, Quiet};
@@ -64,7 +64,7 @@ pub use model::{
     SyncStatus, Wake,
 };
 pub use ports::ForwardedPort;
-pub use reach::{Found, Reach, Trouble, is_tailnet};
+pub use reach::{Found, Reach, Trouble};
 pub use shell::{ChatList, ProjectShell, Projects, ThreadShell, Threads};
 pub use snapshot::{ChatSnapshot, PendingMessage, ServerSnapshot};
 pub use transfers::{AssetAddress, Piece, SaveStep};

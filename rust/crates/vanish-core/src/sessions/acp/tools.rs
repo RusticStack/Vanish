@@ -50,7 +50,6 @@ pub(super) enum Waits {
     Nobody,
 }
 
-/// One tool call of a turn.
 pub(super) struct Call {
     pub state: ToolState,
     /// Cancelled by Stop: its failure shows as interrupted.
@@ -268,19 +267,10 @@ fn item(mut base: ItemBase, call: &Call, cwd: &Path) -> OrchestrationV2TurnItem 
     match state.kind() {
         Some("read") => read(base, state),
         Some("search") => search(base, state, cwd),
-        Some("execute") => command(base, state, None),
+        Some("execute") => command(base, state),
         Some("edit" | "delete" | "move") => edit(base, state),
         Some("fetch") => fetch(base, state),
         _ => {
-            let monitor = first_text(state.input(), &["variant"])
-                .is_some_and(|variant| variant.eq_ignore_ascii_case("monitor"));
-            let shell_result = state.output().is_some_and(|output| {
-                first_text(Some(output), &["type"])
-                    .is_some_and(|kind| kind.eq_ignore_ascii_case("bash"))
-            }) && state.exit_code().is_some();
-            if monitor || shell_result {
-                return command(base, state, monitor.then_some(true));
-            }
             let name = state.text_field("title").or(state.kind());
             other(base, state, name.map(str::to_owned))
         }
@@ -436,7 +426,7 @@ fn command_output(state: &ToolState) -> Option<String> {
         .or_else(|| state.content().and_then(output_text))
 }
 
-fn command(base: ItemBase, state: &ToolState, monitor: Option<bool>) -> OrchestrationV2TurnItem {
+fn command(base: ItemBase, state: &ToolState) -> OrchestrationV2TurnItem {
     let ended = matches!(base.status, Status::Completed | Status::Failed);
     let command = state.command().or_else(|| {
         [state.input(), state.output()]
@@ -451,7 +441,7 @@ fn command(base: ItemBase, state: &ToolState, monitor: Option<bool>) -> Orchestr
         output_omitted: None,
         output_indicates_failure: None,
         exit_code: state.exit_code().filter(|_| ended),
-        monitor: monitor,
+        monitor: None,
         completion_wake: None,
     })
 }
@@ -671,42 +661,20 @@ fn search(mut base: ItemBase, state: &ToolState, cwd: &Path) -> OrchestrationV2T
 /// The query and the pages of a web search; `None` for a search in files.
 fn web_search(state: &ToolState) -> Option<(Option<String>, Vec<String>)> {
     let patterns = SEARCH_TITLES.as_ref()?;
-    let output = state.output();
-    let action = output.and_then(|output| output.get("action"));
-    let variant = first_text(state.input(), &["variant"]).map(str::to_ascii_lowercase);
-    let is_web = matches!(
-        variant.as_deref(),
-        Some("xsearch" | "websearch" | "web_search" | "search_web" | "web-search")
-    ) || action.is_some_and(|action| action["type"] == "search")
-        || state
-            .text_field("title")
-            .is_some_and(|title| patterns.web.is_match(title));
-    if !is_web {
+    if !state
+        .text_field("title")
+        .is_some_and(|title| patterns.web.is_match(title))
+    {
         return None;
     }
-    let sent: Option<Value> =
-        first_text(output, &["input"]).and_then(|input| serde_json::from_str(input).ok());
-    let query = first_text(action, &["query"])
-        .or_else(|| first_text(sent.as_ref(), &["query"]))
-        .or_else(|| first_text(state.input(), &["query", "search_query", "q"]))
+    let query = first_text(state.input(), &["query", "search_query", "q"])
         .map(|query| query.trim().to_owned());
-    let mut urls: IndexSet<String> = action
-        .and_then(|action| action.get("sources")?.as_array())
-        .into_iter()
-        .flatten()
-        .filter_map(|source| first_text(Some(source), &["url"]))
-        .map(|url| url.trim().to_owned())
+    let text = state.output().and_then(output_text).unwrap_or_default();
+    let urls: IndexSet<String> = patterns
+        .url
+        .find_iter(&text)
+        .map(|url| cited(url.as_str()).to_owned())
         .collect();
-    if urls.is_empty()
-        && let Some(text) = output.and_then(output_text)
-    {
-        urls.extend(
-            patterns
-                .url
-                .find_iter(&text)
-                .map(|url| cited(url.as_str()).to_owned()),
-        );
-    }
     Some((query, urls.into_iter().collect()))
 }
 

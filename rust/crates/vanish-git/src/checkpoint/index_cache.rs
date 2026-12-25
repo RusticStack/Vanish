@@ -341,11 +341,8 @@ impl Checkpoints {
         head: &str,
         cancel: &CancellationToken,
     ) -> Result<HashSet<String>, VcsError> {
-        // The fingerprint starts with the capture's Git config. Unicode precomposition is a
-        // macOS setting, so names are compared as they are.
-        let ignores_case = enabled(fingerprint, "core.ignorecase");
-        let precompose = last_config_value(fingerprint, "core.precomposeunicode").is_some();
-        if !ignores_case && !precompose {
+        // The fingerprint starts with the capture's Git config.
+        if !enabled(fingerprint, "core.ignorecase") {
             return Ok(HashSet::new());
         }
         let mut directories = HashSet::from([""]);
@@ -395,7 +392,7 @@ impl Checkpoints {
                 }
             }
         }
-        if folders.is_empty() || !ignores_case {
+        if folders.is_empty() {
             return Ok(suspects.into_iter().map(str::to_owned).collect());
         }
         // With core.ignorecase, Git spells a new file's folders as HEAD does, whatever the disk

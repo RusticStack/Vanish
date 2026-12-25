@@ -1,7 +1,6 @@
 //! The prompt of a turn. ACP has no field for instructions, so they travel in front of the
 //! message, once, and again when they changed or a compaction removed them.
 
-use std::collections::HashMap;
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -10,7 +9,7 @@ use serde_json::{Value, json};
 use vanish_acp::{Attachment, AttachmentKind, SessionInfo, prompt_blocks};
 use vanish_contracts::{ChatAttachment, ModelSelection, ProviderInteractionMode};
 
-use crate::model::{AppContextNote, RuntimePolicy};
+use crate::model::RuntimePolicy;
 use crate::sessions::attachments::{attachment_path, text_with_attachment_paths};
 use crate::sessions::instructions::{
     BROWSER_TOOL_INSTRUCTIONS, DEVICE_TOOL_INSTRUCTIONS, Runtime, orchestration_instructions,
@@ -42,19 +41,6 @@ pub(super) fn is_compaction(text: &str, attachments: &[ChatAttachment]) -> bool 
     attachments.is_empty() && text.trim().eq_ignore_ascii_case("/compact")
 }
 
-fn notes_blocks(notes: &[AppContextNote]) -> impl Iterator<Item = Value> + '_ {
-    notes.iter().map(|note| {
-        let updated_at = match &note.updated_at {
-            Some(at) => format!(" updated_at=\"{at}\""),
-            None => String::new(),
-        };
-        let AppContextNote { key, text, .. } = note;
-        text_block(&format!(
-            "<external_{key}{updated_at}>{text}</external_{key}>"
-        ))
-    })
-}
-
 fn text_block(text: &str) -> Value {
     json!({"type": "text", "text": text})
 }
@@ -65,7 +51,6 @@ pub(super) struct Message {
     /// The text with the paths of the attachments.
     text: String,
     attachments: Vec<Value>,
-    notes: Vec<AppContextNote>,
     slash_command: bool,
     instructions: String,
     runtime: String,
@@ -75,7 +60,6 @@ pub(super) struct Message {
 pub(super) async fn message(
     text: &str,
     attachments: &[ChatAttachment],
-    notes: &[AppContextNote],
     dir: &Path,
     info: &SessionInfo,
 ) -> Result<Message, String> {
@@ -122,11 +106,6 @@ pub(super) async fn message(
         text,
         // The first is the text, which the instructions go around.
         attachments: blocks.split_off(1),
-        notes: if slash_command {
-            Vec::new()
-        } else {
-            notes.to_vec()
-        },
         slash_command,
         ..Message::default()
     })
@@ -163,7 +142,6 @@ impl Message {
         self.runtime = runtime_instructions(Runtime {
             harness,
             model: Some(&selection.model),
-            model_name: None,
             reasoning_effort: info
                 .option("thought_level")
                 .and_then(|option| option["currentValue"].as_str()),
@@ -180,7 +158,6 @@ pub(super) struct Delivery {
     compactions: u64,
     instructions: Option<String>,
     runtime: Option<String>,
-    notes: Vec<AppContextNote>,
 }
 
 /// What the agent was told in this session and still knows.
@@ -189,45 +166,37 @@ pub(super) struct Memory {
     compactions: u64,
     instructions: Option<String>,
     runtime: Option<String>,
-    notes: HashMap<String, String>,
 }
 
 impl Memory {
     /// The blocks of a prompt, and what to pass to [`Self::delivered`] once it arrived.
     pub(super) fn prompt(&self, message: Message) -> (Vec<Value>, Delivery) {
-        let notes: Vec<AppContextNote> = message
-            .notes
-            .into_iter()
-            .filter(|note| self.notes.get(&note.key) != Some(&note.text))
-            .collect();
         let news = |text: String, known: &Option<String>| {
             (!message.slash_command && !text.is_empty() && known.as_ref() != Some(&text))
                 .then_some(text)
         };
         let instructions = news(message.instructions, &self.instructions);
         let runtime = news(message.runtime, &self.runtime);
-        let mut blocks: Vec<Value> = notes_blocks(&notes).collect();
-        blocks.push(match &instructions {
+        let mut blocks = vec![match &instructions {
             Some(instructions) => text_block(&format!(
                 "<vanish_instructions>\n{instructions}\n</vanish_instructions>\n\n\
                  <user_request>\n{}\n</user_request>",
                 message.text
             )),
             None => text_block(&message.text),
-        });
+        }];
         blocks.extend(message.attachments);
         blocks.extend(runtime.as_deref().map(text_block));
         let delivery = Delivery {
             compactions: self.compactions,
             instructions,
             runtime,
-            notes,
         };
         (blocks, delivery)
     }
 
     /// The agent has taken a prompt in. A compaction since it was sent removed it again.
-    pub(super) fn delivered(&mut self, delivery: Delivery, with_notes: bool) {
+    pub(super) fn delivered(&mut self, delivery: Delivery) {
         if delivery.compactions != self.compactions {
             return;
         }
@@ -236,10 +205,6 @@ impl Memory {
         }
         if delivery.runtime.is_some() {
             self.runtime = delivery.runtime;
-        }
-        if with_notes {
-            self.notes
-                .extend(delivery.notes.into_iter().map(|note| (note.key, note.text)));
         }
     }
 
@@ -274,10 +239,10 @@ mod tests {
         assert!(first[0]["text"].as_str().unwrap().contains("Be brief."));
         // Not delivered: a cancelled prompt may have been dropped.
         assert_eq!(memory.prompt(message("hi")).0.len(), 2);
-        memory.delivered(delivery.clone(), true);
+        memory.delivered(delivery.clone());
         assert_eq!(memory.prompt(message("hi")).0, [text_block("hi")]);
         memory.compacted();
-        memory.delivered(delivery, true);
+        memory.delivered(delivery);
         assert_eq!(memory.prompt(message("hi")).0.len(), 2);
         assert_eq!(
             memory.prompt(message("/compact")).0,

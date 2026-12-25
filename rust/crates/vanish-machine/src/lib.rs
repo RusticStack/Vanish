@@ -23,15 +23,12 @@ mod sys;
 mod time;
 
 pub use awake::{Awake, KeepAwake};
-#[cfg(target_os = "linux")]
-pub use disk::disable_copy_on_write;
-pub use disk::{DiskSpace, disk_space, reclaimable_bytes};
 pub use editors::{Editors, InstalledEditors};
 pub use host::{AgentGroup, AgentGroups, HostResources};
 pub use live::Watch;
 #[cfg(target_os = "linux")]
 pub use network::{are_on_network_cards, internet_address};
-pub use ports::{AgentRun, CommandStops, LocalServers, LocalServersWatch};
+pub use ports::{CommandStops, LocalServers, LocalServersWatch};
 pub use power::{PowerState, power_state};
 pub use processes::Processes;
 #[cfg(windows)]

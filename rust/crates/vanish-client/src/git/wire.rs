@@ -92,11 +92,7 @@ pub fn workspace_defaults(
         .map(|(_, own)| own);
     let of_project = own
         .and_then(|own| own.default_thread_env_mode)
-        // Settings that were moved into the overrides leave a stale value in the project's record.
-        .or_else(|| {
-            let old = project.default_thread_env_mode.flatten();
-            old.filter(|_| !settings.project_settings_folded)
-        });
+        .or_else(|| project.default_thread_env_mode.flatten());
     // A project that Vanish just made has nothing to branch from before its first chat.
     let is_new = || {
         let root = config.new_projects_root.as_deref();

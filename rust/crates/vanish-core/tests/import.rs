@@ -2,6 +2,8 @@
 //! There is no recording of these, so the cases are written here.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::path::Path;
+
 use serde_json::{Value, json};
 use vanish_contracts::{
     DateTimeUtc, OrchestrationV2AppThread, ProjectId, ProviderDriverKind, ThreadId,
@@ -10,7 +12,7 @@ use vanish_core::model::{
     DomainEvent, ImportOrigin, ImportedChat, ImportedThread, ProjectRecord, Records, Write,
 };
 use vanish_core::store::{Store, reads};
-use vanish_core::testing::{Fixture, decode};
+use vanish_core::testing::{Fixture, decode, folder};
 use vanish_db::Database;
 
 const THREAD: &str = "import:codex:active";
@@ -82,8 +84,8 @@ fn chat(title: &str, updated_at: &str) -> ImportedThread {
     }
 }
 
-async fn open(dir: &tempfile::TempDir) -> Store {
-    let db = Database::open(dir.path().join("store.sqlite")).unwrap();
+async fn open(dir: &Path) -> Store {
+    let db = Database::open(dir.join("store.sqlite")).unwrap();
     Store::open(db).await.unwrap()
 }
 
@@ -156,7 +158,7 @@ fn event(id: &str, kind: &str, payload: Value) -> Value {
 
 #[tokio::test]
 async fn a_chat_is_imported_once_and_then_brought_up_to_date() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = folder().unwrap();
     let store = open(&dir).await;
     let mut publications = store.subscribe();
     let (id, created) = import(&store, chat("First", "2026-01-01T00:00:00.000Z"), 1).await;
@@ -197,7 +199,7 @@ async fn a_chat_is_imported_once_and_then_brought_up_to_date() {
 
 #[tokio::test]
 async fn what_the_user_changed_here_stays() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = folder().unwrap();
     let store = open(&dir).await;
     import(&store, chat("First", "2026-01-01T00:00:00.000Z"), 1).await;
     let mut renamed = json!(thread(&store).await);
@@ -223,7 +225,7 @@ async fn what_the_user_changed_here_stays() {
 
 #[tokio::test]
 async fn a_chat_that_ran_here_is_left_alone() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = folder().unwrap();
     let store = open(&dir).await;
     import(&store, chat("First", "2026-01-01T00:00:00.000Z"), 1).await;
     let fixture = Fixture::load("writes").unwrap();
@@ -250,7 +252,7 @@ async fn a_chat_that_ran_here_is_left_alone() {
 
 #[tokio::test]
 async fn a_session_started_here_is_not_imported_over() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = folder().unwrap();
     let store = open(&dir).await;
     let records = chat("Started here", "2026-01-01T00:00:00.000Z").records;
     store.transact(move |tx| tx.load(&records)).await.unwrap();
@@ -264,7 +266,7 @@ async fn a_session_started_here_is_not_imported_over() {
 
 #[tokio::test]
 async fn a_copy_is_taken_once() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = folder().unwrap();
     let store = open(&dir).await;
     let mut imported = chat("Open elsewhere", "2026-01-01T00:00:00.000Z");
     imported.fork = true;
@@ -300,7 +302,7 @@ async fn event_types(store: &Store) -> Vec<String> {
 
 #[tokio::test]
 async fn a_deleted_thread_keeps_only_that_it_was_deleted() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = folder().unwrap();
     let store = open(&dir).await;
     import(&store, chat("Secret plans", "2026-01-01T00:00:00.000Z"), 1).await;
     let message = json!(chat("x", "2026-01-01T00:00:00.000Z").records.messages[0]);
@@ -348,7 +350,7 @@ async fn a_deleted_thread_keeps_only_that_it_was_deleted() {
 
 #[tokio::test]
 async fn old_events_go_but_the_newest_of_each_thread() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = folder().unwrap();
     let store = open(&dir).await;
     import(&store, chat("First", "2026-01-01T00:00:00.000Z"), 1).await;
     let renamed = json!(thread(&store).await);

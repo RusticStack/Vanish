@@ -10,7 +10,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::chat::ChatData;
 use crate::chat_sync;
-use crate::config::resume_identity;
 use crate::core::Core;
 use crate::later::Later;
 use crate::shell::{ProjectShell, ThreadShell};
@@ -26,7 +25,6 @@ const SAVE_EVERY: Duration = Duration::from_secs(10);
 struct ListFile {
     saved_at: i64,
     server_version: String,
-    database_migration: Option<i64>,
     sequence: u64,
     threads: Vec<ThreadShell>,
     projects: Vec<ProjectShell>,
@@ -38,7 +36,6 @@ struct ListFile {
 #[serde(rename_all = "camelCase")]
 struct ChatFile {
     server_version: String,
-    database_migration: Option<i64>,
     sequence: u64,
     projection: vanish_contracts::OrchestrationV2ThreadProjection,
     history_cursor: Option<String>,
@@ -110,7 +107,7 @@ pub(crate) async fn restore_server(core: &Rc<Core>, key: &ServerKey) {
             && let Some(list) = list
         {
             let fresh = crate::time::now().epoch_millis() - list.saved_at < RESUME_WITHIN_MILLIS;
-            server.shell.cached_identity = Some((list.server_version, list.database_migration));
+            server.shell.cached_version = Some(list.server_version);
             server
                 .shell
                 .load(list.sequence, list.threads, list.projects, changes);
@@ -134,13 +131,10 @@ pub(crate) async fn save_server(core: &Rc<Core>, key: &ServerKey) {
         }
         let mut kept = config.clone();
         // What the machine reports right now would be stale when read back.
-        kept.environment_themes = None;
         kept.host_pressure = None;
-        let (server_version, database_migration) = resume_identity(config);
         let list = ListFile {
             saved_at: server.shell.current_at,
-            server_version,
-            database_migration,
+            server_version: config.environment.server_version.clone(),
             sequence: server.shell.view.sequence,
             threads: server
                 .shell
@@ -224,21 +218,18 @@ pub(crate) async fn restore_chat(core: &Rc<Core>, key: &ChatKey) {
         return;
     };
     core.with(|state| {
-        let identity = state
+        let version = state
             .servers
             .get(&key.server)
             .and_then(|server| server.config.as_deref())
-            .map(resume_identity);
+            .map(|config| config.environment.server_version.clone());
         let Some((entry, changes)) = state.chat(key) else {
             return;
         };
         let mut data = ChatData::from_projection(file.projection);
         chat_sync::restored(&mut data);
         // A chat written by another server version is read again rather than resumed.
-        if entry.data.is_some()
-            || identity
-                .is_some_and(|identity| identity != (file.server_version, file.database_migration))
-        {
+        if entry.data.is_some() || version.is_some_and(|version| version != file.server_version) {
             return;
         }
         // Sequence 0 asks for the whole chat while this copy stays on screen.
@@ -261,20 +252,15 @@ pub(crate) async fn save_chat(core: &Rc<Core>, key: &ChatKey) {
         return;
     };
     let file = core.with(|state| {
-        let identity = state
-            .servers
-            .get(&key.server)?
-            .config
-            .as_deref()
-            .map(resume_identity)?;
+        let config = state.servers.get(&key.server)?.config.as_deref()?;
+        let server_version = config.environment.server_version.clone();
         let (entry, _) = state.chat(key)?;
         if !entry.unsaved || !entry.saveable() {
             return None;
         }
         entry.unsaved = false;
         let file = ChatFile {
-            server_version: identity.0,
-            database_migration: identity.1,
+            server_version,
             sequence: entry.sequence,
             projection: entry.data.as_ref()?.to_projection(),
             history_cursor: entry.cursor.clone(),

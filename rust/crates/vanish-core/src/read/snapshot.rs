@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use serde_json::{Value, json};
-use vanish_contracts::{DateTimeUtc, OrchestrationProjectShell, ProjectId, ThreadId};
-use vanish_db::rusqlite::{Connection, params_from_iter};
+use vanish_contracts::OrchestrationProjectShell;
+use vanish_db::rusqlite::Connection;
 
 use super::rows::{BETWEEN, SLOT, slotted};
 use crate::model::{Error, ProjectRecord};
@@ -239,62 +239,6 @@ impl ShellText {
         out.push('}');
         out
     }
-}
-
-/// Thread ids, newest settled first, and how many more settled threads each project has.
-pub type OlderSettled = (Vec<ThreadId>, Vec<(ProjectId, u64)>);
-
-/// The settled threads below a point of the settled list, for a client that was not sent them.
-pub(crate) fn older_settled(
-    conn: &Connection,
-    before: (DateTimeUtc, Option<&ThreadId>),
-    projects: Option<&[ProjectId]>,
-    limit: usize,
-) -> Result<OlderSettled, Error> {
-    let mut sql = String::from(
-        "SELECT id, project_id FROM threads
-         WHERE settled_at IS NOT NULL AND deleted_at IS NULL AND archived_at IS NULL
-           AND json_extract(body, '$.settledOverride') = 'settled'
-           AND json_extract(body, '$.lineage.relationshipToParent') IS NOT 'subagent'
-           AND json_extract(body, '$.lineage.sideChat') IS NOT 1
-           AND json_extract(body, '$.lineage.workflowStep') IS NOT 1
-           AND (json_extract(body, '$.delegatedFrom.environmentId') IS NULL
-             OR json_extract(body, '$.delegatedFrom.threadId') IS NULL)
-           AND (settled_at < ?1 OR (settled_at = ?1 AND ?2 IS NOT NULL AND id > ?2))",
-    );
-    let mut values: Vec<vanish_db::rusqlite::types::Value> = vec![
-        before.0.epoch_millis().into(),
-        before
-            .1
-            .map(|id| id.as_str().to_owned())
-            .map_or(vanish_db::rusqlite::types::Value::Null, Into::into),
-    ];
-    if let Some(projects) = projects {
-        let names = serde_json::to_string(projects).map_err(stored)?;
-        sql.push_str(" AND project_id IN (SELECT value FROM json_each(?3))");
-        values.push(names.into());
-    }
-    sql.push_str(" ORDER BY settled_at DESC, id");
-    let mut statement = conn.prepare_cached(&sql)?;
-    let mut rows = statement.query(params_from_iter(values))?;
-    let mut ids = Vec::new();
-    let mut counts: indexmap::IndexMap<ProjectId, u64> = indexmap::IndexMap::new();
-    while let Some(row) = rows.next()? {
-        // Without a page the caller asked how many there are.
-        if limit == 0 {
-            if let Ok(project) = ProjectId::new(row.get::<_, String>(1)?) {
-                *counts.entry(project).or_default() += 1;
-            }
-            continue;
-        }
-        if let Ok(id) = ThreadId::new(row.get::<_, String>(0)?) {
-            ids.push(id);
-        }
-        if ids.len() >= limit {
-            break;
-        }
-    }
-    Ok((ids, counts.into_iter().collect()))
 }
 
 /// Parses a row of the thread list back, for tests and callers that need values.

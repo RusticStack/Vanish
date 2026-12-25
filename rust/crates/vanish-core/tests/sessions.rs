@@ -25,7 +25,7 @@ use vanish_core::model::{
 use vanish_core::sessions::{Machine, Sessions};
 use vanish_core::store::{Store, reads};
 use vanish_core::streams::Live;
-use vanish_core::testing::{FixedClock, FixedSettings, Fixture, compare, decode, time};
+use vanish_core::testing::{FixedClock, FixedSettings, Fixture, compare, decode, folder, time};
 use vanish_db::Database;
 
 type Outcome = Result<(), Box<dyn std::error::Error>>;
@@ -405,7 +405,6 @@ struct Setup {
     closed: Arc<AtomicUsize>,
     signed_in: Arc<Notify>,
     computer: Arc<Computer>,
-    _dir: tempfile::TempDir,
 }
 
 /// The state of a recorded run whose provider turn is just starting.
@@ -510,7 +509,6 @@ async fn drive(
             workspace: None,
             environment: Default::default(),
         },
-        app_context: Vec::new(),
         app_thread: Box::new(thread),
     };
     let failure = records.turn_items.iter().find_map(|item| match item {
@@ -519,8 +517,8 @@ async fn drive(
         }
         _ => None,
     });
-    let dir = tempfile::tempdir()?;
-    let database = Database::open(dir.path().join("core.sqlite"))?;
+    let dir = folder()?;
+    let database = Database::open(dir.join("core.sqlite"))?;
     let store = Store::open(database).await?;
     store.transact(move |tx| tx.load(&records)).await?;
     let clock = Arc::new(FixedClock(now));
@@ -567,7 +565,6 @@ async fn drive(
         instance_id,
         session_id: session.id,
         closed,
-        _dir: dir,
     })
 }
 
@@ -1246,8 +1243,8 @@ async fn replay_session_write(
         failure: None,
         stream: Arc::clone(&crash),
     };
-    let dir = tempfile::tempdir()?;
-    let database = Database::open(dir.path().join("core.sqlite"))?;
+    let dir = folder()?;
+    let database = Database::open(dir.join("core.sqlite"))?;
     let store = Store::open(database).await?;
     store.transact(move |tx| tx.load(&records)).await?;
     let clock = Arc::new(FixedClock(time(&expected[0]["occurredAt"])?));

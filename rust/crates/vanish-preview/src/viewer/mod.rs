@@ -36,7 +36,7 @@ use console::Console;
 use input::Hands;
 use outbox::{Outbox, Picture};
 
-/// The browser gets its next picture acknowledged no sooner: at most thirty a second.
+/// The browser gets its next picture acknowledged no sooner.
 const ACK_INTERVAL: Duration = Duration::from_millis(33);
 /// The browser may drop the last picture of a burst, so a still follows when it settles.
 const SETTLE: Duration = Duration::from_millis(200);
@@ -262,7 +262,7 @@ impl Viewer {
         *lock(&self.wanted)
     }
 
-    /// Tells the browser that a picture arrived, thirty times a second at most.
+    /// Tells the browser that a picture arrived, one `ACK_INTERVAL` after the last at the soonest.
     fn acknowledge(&self, picture: Option<i64>) {
         let Some(picture) = picture else { return };
         let at = {

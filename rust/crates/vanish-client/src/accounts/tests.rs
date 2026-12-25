@@ -498,7 +498,6 @@ fn an_update_is_offered_only_to_a_version_that_works() {
                 update.can_update,
                 update.required,
                 update.command,
-                update.target,
             )
         })
     };
@@ -506,9 +505,9 @@ fn an_update_is_offered_only_to_a_version_that_works() {
         json!({"status": status, "currentVersion": "1.0.0", "latestVersion": "2.0.0", "updateCommand": "codex update",
             "canUpdate": true, "canInstallVersion": true, "checkedAt": null, "message": null})
     };
-    let compatibility = |status: &str, latest: &str, recommended: Value| {
+    let compatibility = |status: &str, latest: &str| {
         json!({"status": status, "currentVersion": "1.0.0", "latestVersionStatus": latest, "message": "Too old.",
-            "recommendedVersion": recommended, "recommendedRange": null, "severity": "warning"})
+            "recommendedVersion": null, "recommendedRange": null, "severity": "warning"})
     };
     let newest = Some("2.0.0".to_owned());
     let command = Some("codex update".to_owned());
@@ -516,28 +515,23 @@ fn an_update_is_offered_only_to_a_version_that_works() {
     assert_eq!(shown(json!({"versionAdvisory": advisory("current")})), None);
     assert_eq!(
         shown(json!({"versionAdvisory": advisory("behind_latest")})),
-        Some((newest.clone(), true, false, command.clone(), None))
+        Some((newest.clone(), true, false, command.clone()))
     );
     let behind = |known: Value| {
         shown(json!({"versionAdvisory": advisory("behind_latest"), "compatibilityAdvisory": known}))
     };
+    assert_eq!(behind(compatibility("supported", "broken")), None);
     assert_eq!(
-        behind(compatibility("supported", "broken", json!(null))),
-        None
+        behind(compatibility("unsupported", "supported")),
+        Some((newest, true, true, command))
     );
     assert_eq!(
-        behind(compatibility("unsupported", "supported", json!(null))),
-        Some((newest, true, true, command, None))
-    );
-    // The recommended version goes before the newest, which the vendor's own command would bring.
-    let recommended = Some("1.5.0".to_owned());
-    assert_eq!(
-        behind(compatibility("graceful", "broken", json!("1.5.0"))),
-        Some((recommended.clone(), true, false, None, recommended))
+        behind(compatibility("graceful", "broken")),
+        Some((None, false, false, None))
     );
     assert_eq!(
-        behind(compatibility("broken", "broken", json!(null))),
-        Some((None, false, true, None, None))
+        behind(compatibility("broken", "broken")),
+        Some((None, false, true, None))
     );
     let broken = json!({"version": null, "status": "error", "message": "Missing optional dependency @openai/codex-win32-x64",
         "versionAdvisory": advisory("unknown")});

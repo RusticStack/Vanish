@@ -372,8 +372,7 @@ struct Section<'a> {
     attachments: &'a [ChatAttachment],
 }
 
-/// Which parts of a conversation go into the title prompt, and how long
-/// (`formatThreadTitleContext`).
+/// Which parts of a conversation go into the title prompt, and how long.
 fn format_context(
     messages: &[OrchestrationV2ConversationMessage],
 ) -> (String, Vec<ChatAttachment>) {

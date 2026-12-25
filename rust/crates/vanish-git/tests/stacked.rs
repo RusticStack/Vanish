@@ -14,7 +14,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use case::{Case, driver, git, push_state};
+use case::{Case, driver, git, push_state, tag};
 use serde_json::{Value, json};
 use support::{Recording, commit_all, remove, run, write, write_hook};
 use tokio_util::sync::CancellationToken;
@@ -22,12 +22,11 @@ use vanish_git::branch_name::unused_feature_branch_name;
 use vanish_git::branches::CreateRefInput;
 use vanish_git::push::PushState;
 use vanish_git::stacked::{
-    ActionEvent, CheckoutStatus, CommitMessageRequest, Event, FinalCheckout,
-    GeneratedCommitMessage, PrStep, PullRequestRequest, StackedError, StackedHost, StackedInput,
-    run_stacked_action,
+    ActionEvent, CheckoutStatus, CommitMessageRequest, Event, GeneratedCommitMessage, StackedError,
+    StackedHost, StackedInput, run_stacked_action,
 };
-use vanish_git::status::{LocalOptions, RemoteOptions, Status};
-use vanish_git::{DriverError, DriverPaths, GitCommandError, GitDriver};
+use vanish_git::status::{LocalOptions, Status};
+use vanish_git::{DriverPaths, GitCommandError, GitDriver};
 
 /// What other parts of the server provide.
 struct Host {
@@ -55,8 +54,6 @@ impl StackedHost for Host {
         let details = details.map_err(failed)?;
         Ok(CheckoutStatus {
             branch: details.branch,
-            has_upstream: details.has_upstream,
-            ahead_count: details.ahead_count,
         })
     }
 
@@ -111,30 +108,6 @@ impl StackedHost for Host {
         };
         self.driver.create_ref(&input, cancel).await?;
         Ok(())
-    }
-
-    async fn open_pull_request(
-        &self,
-        _: PullRequestRequest<'_>,
-        _: &(dyn Fn(Event) + Send + Sync),
-        _: &CancellationToken,
-    ) -> Result<PrStep, StackedError> {
-        Err(StackedError::Driver(DriverError::Cancelled))
-    }
-
-    async fn final_checkout(&self, cwd: &Path) -> Option<FinalCheckout> {
-        let options = RemoteOptions {
-            await_fetch: true,
-            ..RemoteOptions::default()
-        };
-        let cancel = CancellationToken::new();
-        let details = self.status.remote_details(cwd, &options, &cancel).await;
-        let details = details.ok()?;
-        details.branch.as_ref()?;
-        Some(FinalCheckout {
-            is_default_branch: details.is_default_branch,
-            has_upstream: details.has_upstream,
-        })
     }
 }
 
@@ -209,13 +182,15 @@ async fn act(recording: &Recording, name: &str, scenario: &Scenario) -> Vec<Acti
         Err(error) => {
             let tag = match &error {
                 StackedError::Manager { .. } => "GitManagerError",
-                StackedError::Driver(error) => error.tag(),
+                StackedError::Driver(error) => tag(error),
                 _ => "Host",
             };
             outcome["error"] = json!({ "tag": tag, "message": error.to_string() });
         }
     }
-    case.check("outcome", settled(outcome));
+    // The recorded toast offers a next action, which no client shows.
+    case.answer_without("outcome", settled(outcome), &["cta"]);
+    case.state("outcome");
     reported
 }
 

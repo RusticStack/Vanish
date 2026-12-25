@@ -54,7 +54,6 @@ const WORKFLOW: &str = "steps:\n  - { id: go, wait: {}, returns: { type: string 
 
 pub struct World {
     pub root: PathBuf,
-    pub repo: PathBuf,
     pub env: Env,
     pub clock: Arc<StepClock>,
     pub mcp: Arc<Mcp>,
@@ -216,7 +215,6 @@ impl World {
             url: format!("http://127.0.0.1:{}/mcp", door.port()),
             client: Client::new(door.port()),
             root,
-            repo,
             env,
             clock,
             mcp,

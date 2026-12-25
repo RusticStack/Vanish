@@ -6,10 +6,8 @@ publish.workspace = true
 
 [features]
 # The loader for recorded fixtures and the replay doubles. Tests only.
-testing = ["dep:flate2"]
+testing = ["dep:flate2", "dep:tempfile"]
 
-# Dependencies are listed for all packages of DESIGN.md section 7, so that none of them has to
-# edit this file for the usual ones.
 [dependencies]
 base64 = "0.23.1"
 flate2 = { version = "1.1", optional = true }
@@ -21,6 +19,7 @@ regex = "1.13.2"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order", "raw_value"] }
 sha2 = "0.11.0"
+tempfile = { version = "3.27.0", optional = true }
 thiserror = "2.0.24"
 tokio = { version = "1.55.0", features = ["fs", "io-util", "macros", "net", "rt", "sync", "time"] }
 tokio-util = "0.7.20"

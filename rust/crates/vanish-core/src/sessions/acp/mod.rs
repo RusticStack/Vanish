@@ -47,10 +47,8 @@ use crate::model::{BoxFuture, OpenSession, Opened, ProviderAdapter, ProviderResu
 
 use super::mcp::McpSessions;
 
-/// Today's driver kind.
 const DRIVER: &str = "antigravity";
 
-/// One Antigravity provider instance.
 #[derive(Debug, Clone)]
 pub struct AcpConfig {
     pub instance_id: ProviderInstanceId,

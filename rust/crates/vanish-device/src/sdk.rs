@@ -51,7 +51,6 @@ impl Sdk {
             .collect();
         let home = home(variables);
         let usual = [
-            home.as_ref().map(|home| home.join("Library/Android/sdk")),
             home.as_ref().map(|home| home.join("Android/Sdk")),
             folder(variables, "LOCALAPPDATA").map(|data| data.join("Android").join("Sdk")),
         ];

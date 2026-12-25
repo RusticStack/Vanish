@@ -67,8 +67,6 @@ impl Inner {
         let env = env::spawn_env(&SpawnEnv {
             base,
             runtime: session.runtime_env.as_ref(),
-            unset: &session.unset_env,
-            home: &options.home,
             thread_id: &session.thread_id,
             cwd: &session.cwd,
             version: &options.version,

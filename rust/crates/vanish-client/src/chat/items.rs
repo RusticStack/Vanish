@@ -2,7 +2,7 @@
 
 use vanish_contracts as contracts;
 use vanish_contracts::{
-    DateTimeUtc, OrchestrationV2ThreadProjectionTurnItemsItem as Projected,
+    OrchestrationV2ThreadProjectionTurnItemsItem as Projected,
     OrchestrationV2TurnItemStatus as Status,
 };
 
@@ -40,7 +40,6 @@ macro_rules! each_kind {
         }
     };
 }
-pub(crate) use each_kind;
 
 /// The fields every kind of turn item shares.
 pub trait TurnItemExt {
@@ -51,7 +50,6 @@ pub trait TurnItemExt {
     fn provider_turn_id(&self) -> Option<&str>;
     fn ordinal(&self) -> u64;
     fn status(&self) -> Status;
-    fn updated_at(&self) -> DateTimeUtc;
 }
 
 impl TurnItemExt for TurnItem {
@@ -75,9 +73,6 @@ impl TurnItemExt for TurnItem {
     }
     fn status(&self) -> Status {
         each_kind!(self, item => item.status)
-    }
-    fn updated_at(&self) -> DateTimeUtc {
-        each_kind!(self, item => item.updated_at)
     }
 }
 

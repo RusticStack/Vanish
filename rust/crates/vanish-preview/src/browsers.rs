@@ -123,17 +123,6 @@ struct Held {
 }
 
 impl Lease {
-    #[must_use]
-    pub fn browser(&self) -> &Browser {
-        &self.0.browser
-    }
-
-    /// Whether it ends with its last tab and leaves nothing behind.
-    #[must_use]
-    pub fn is_isolated(&self) -> bool {
-        self.0.context.is_some()
-    }
-
     /// # Errors
     /// When the browser is gone.
     pub async fn new_page(&self) -> Result<Page, PageError> {
@@ -208,11 +197,6 @@ impl Browsers {
     #[must_use]
     pub fn install(&self) -> &Install {
         &self.0.options.install
-    }
-
-    #[must_use]
-    pub fn setup_command(&self) -> &str {
-        &self.0.options.setup_command
     }
 
     /// A context of its own that shares nothing: for a tab without a profile and for the encoder of

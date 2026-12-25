@@ -55,32 +55,6 @@ pub fn spans(text: &str, max_spans: usize) -> Vec<Span<'_>> {
     out
 }
 
-/// [`spans`] grouped into lines; a run never contains a newline.
-pub fn lines(text: &str, max_spans: usize) -> Vec<Vec<Span<'_>>> {
-    let mut out = vec![Vec::new()];
-    for span in spans(text, max_spans) {
-        let pen = span.pen;
-        let parts: Vec<Cow<'_, str>> = match span.text {
-            Cow::Borrowed(text) => text.split('\n').map(Cow::Borrowed).collect(),
-            Cow::Owned(text) => text
-                .split('\n')
-                .map(|part| Cow::Owned(part.to_owned()))
-                .collect(),
-        };
-        for (i, text) in parts.into_iter().enumerate() {
-            if i > 0 {
-                out.push(Vec::new());
-            }
-            if let Some(line) = out.last_mut()
-                && !text.is_empty()
-            {
-                line.push(Span { pen, text });
-            }
-        }
-    }
-    out
-}
-
 /// Removes colors and the cursor, erase and mode controls a saved transcript cannot replay, plus
 /// charset designations (`tput sgr0` emits `ESC ( B`) and cursor save/restore and keypad modes.
 pub fn plain_text(text: &str) -> Cow<'_, str> {
@@ -138,11 +112,6 @@ const fn palette(values: [u32; 16]) -> Palette {
 pub const DARK_PALETTE: Palette = palette([
     0x3b4048, 0xf47067, 0x57ab5a, 0xc69026, 0x539bf5, 0xb083f0, 0x39c5cf, 0xadbac7, 0x768390,
     0xff938a, 0x6bc46d, 0xdaaa3f, 0x6cb6ff, 0xdcbdfb, 0x56d4dd, 0xcdd9e5,
-]);
-
-pub const LIGHT_PALETTE: Palette = palette([
-    0x24292f, 0xcf222e, 0x116329, 0x7d4e00, 0x0550ae, 0x8250df, 0x1b7c83, 0x6e7781, 0x57606a,
-    0xa40e26, 0x1a7f37, 0x633c01, 0x0969da, 0x6639ba, 0x3192aa, 0x8c959f,
 ]);
 
 /// A pen resolved against a palette; `None` colors are the view's own.

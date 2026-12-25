@@ -2,15 +2,6 @@
 
 use serde::Serialize;
 
-/// Why a `git` or forge process exited with a non-zero status.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum FailureKind {
-    Authentication,
-    RateLimited,
-    CommandFailed,
-}
-
 /// Which half of publishing a checkpoint's objects failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StorageStage {
@@ -70,7 +61,6 @@ pub enum VcsError {
         context: CommandContext,
         exit_code: i32,
         detail: String,
-        failure_kind: Option<FailureKind>,
         retryable: bool,
     },
     #[error(
@@ -131,23 +121,6 @@ pub enum VcsError {
 }
 
 impl VcsError {
-    /// The `_tag` of this error on the wire.
-    #[must_use]
-    pub fn tag(&self) -> &'static str {
-        match self {
-            Self::Spawn { .. } => "VcsProcessSpawnError",
-            Self::Exit { .. } => "VcsProcessExitError",
-            Self::Timeout { .. } => "VcsProcessTimeoutError",
-            Self::OutputRead { .. } => "VcsProcessOutputReadError",
-            Self::OutputLimit { .. } => "VcsProcessOutputLimitError",
-            Self::MissingExitCode { .. } => "VcsProcessMissingExitCodeError",
-            Self::RepositoryDetection { .. } => "VcsRepositoryDetectionError",
-            Self::Unsupported { .. } => "VcsUnsupportedOperationError",
-            Self::CheckpointStorage { .. } => "VcsCheckpointStorageError",
-            Self::Cancelled => "Interrupted",
-        }
-    }
-
     /// The short explanation, without the command it happened in.
     #[must_use]
     pub fn detail(&self) -> String {
@@ -176,7 +149,6 @@ impl VcsError {
             },
             exit_code,
             detail: detail.into(),
-            failure_kind: None,
             retryable: false,
         }
     }

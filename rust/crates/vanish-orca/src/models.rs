@@ -2,74 +2,15 @@
 
 use std::collections::HashMap;
 
-use serde::Deserialize;
-
 use crate::types::Provider;
-
-/// Older names of Codex models.
-const CODEX_ALIASES: [(&str, &str); 6] = [
-    ("gpt-5-codex", "gpt-5.4"),
-    ("5.4", "gpt-5.4"),
-    ("5.3", "gpt-5.3-codex"),
-    ("gpt-5.3", "gpt-5.3-codex"),
-    ("5.3-spark", "gpt-5.3-codex-spark"),
-    ("gpt-5.3-spark", "gpt-5.3-codex-spark"),
-];
 
 const LEVELS: [&str; 6] = ["minimal", "low", "medium", "high", "xhigh", "max"];
 
-/// The models that can be chosen, by name and alias.
+/// The models that can be chosen.
 #[derive(Debug, Clone, Default)]
 pub struct Models(HashMap<(Provider, String), String>);
 
 impl Models {
-    /// The models of a `model-manifest.json`.
-    ///
-    /// # Errors
-    ///
-    /// When the text is not a manifest.
-    pub fn from_manifest(json: &str) -> Result<Self, serde_json::Error> {
-        #[derive(Deserialize)]
-        struct Model {
-            slug: String,
-            #[serde(default)]
-            aliases: Vec<String>,
-        }
-        #[derive(Deserialize)]
-        struct Driver {
-            #[serde(default)]
-            models: Vec<Model>,
-        }
-        #[derive(Deserialize)]
-        struct Manifest {
-            providers: HashMap<String, Driver>,
-        }
-        let manifest: Manifest = serde_json::from_str(json)?;
-        let mut models = Self::default();
-        for (driver, listed) in manifest.providers {
-            let provider = match driver.as_str() {
-                "claudeAgent" => Provider::Claude,
-                "codex" => Provider::Codex,
-                "antigravity" => Provider::Antigravity,
-                _ => continue,
-            };
-            for model in listed.models {
-                models.add(provider, &model.slug);
-                for alias in model.aliases {
-                    models
-                        .0
-                        .insert((provider, alias.to_lowercase()), model.slug.clone());
-                }
-            }
-        }
-        for (alias, slug) in CODEX_ALIASES {
-            models
-                .0
-                .insert((Provider::Codex, alias.to_owned()), slug.to_owned());
-        }
-        Ok(models)
-    }
-
     /// A model a program listed itself, such as what `agy` offers or a user's own.
     pub fn add(&mut self, provider: Provider, id: &str) {
         self.0.insert((provider, id.to_lowercase()), id.to_owned());
@@ -133,14 +74,10 @@ mod tests {
     use super::*;
 
     #[test]
-    #[allow(clippy::unwrap_used)]
     fn names_become_ids() {
-        let manifest = std::fs::read_to_string(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../vanish-providers/model-manifest.json"
-        ))
-        .unwrap();
-        let mut models = Models::from_manifest(&manifest).unwrap();
+        let mut models = Models::default();
+        models.add(Provider::Claude, "claude-opus-4-5");
+        models.add(Provider::Codex, "gpt-x");
         models.add(Provider::Antigravity, "gem-x");
         let id = |provider, name| models.resolve(provider, name).map(|(id, _)| id);
         let opus = Some("claude-opus-4-5".to_owned());
@@ -151,10 +88,7 @@ mod tests {
         );
         assert_eq!(id(Provider::Claude, "claude-opus-4-5@20251101[1m]"), opus);
         assert_eq!(id(Provider::Claude, "claude-nothing-1"), None);
-        assert_eq!(
-            id(Provider::Codex, "gpt-5-codex"),
-            Some("gpt-5.4".to_owned())
-        );
+        assert_eq!(id(Provider::Codex, "gpt-x"), Some("gpt-x".to_owned()));
         assert_eq!(id(Provider::Codex, "gpt-unknown"), None);
         assert_eq!(
             models.resolve(Provider::Antigravity, "gem-x-high"),

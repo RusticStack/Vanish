@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::Value;
-use vanish_core::testing::{Fixture, check_decision, decide_case, empty_store};
+use vanish_core::testing::{Fixture, check_decision, decide_case, empty_store, folder};
 
 /// The command types.
 const TYPES: &[&str] = &[
@@ -159,7 +159,7 @@ async fn recorded_decisions() {
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(2);
-    let folder = tempfile::tempdir().expect("a folder");
+    let folder = folder().expect("a folder");
     let mut tallies: BTreeMap<String, Tally> = BTreeMap::new();
     let cases = fixtures
         .iter()
@@ -177,7 +177,7 @@ async fn recorded_decisions() {
         let command_id = case["command"]["commandId"].as_str().unwrap_or_default();
         let difference = match fixture.decision(case) {
             Ok(decision) => {
-                let store = empty_store(folder.path(), &format!("case{index}"))
+                let store = empty_store(&folder, &format!("case{index}"))
                     .await
                     .expect("a store");
                 match decide_case(&store, decision).await {

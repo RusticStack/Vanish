@@ -302,34 +302,16 @@ fn run(data: &mut ChatData, mut run: contracts::OrchestrationV2Run, changes: &mu
     changes.timeline |= visibility::recompute(data, left_queue.then_some(Some(&*id)));
 }
 
-/// Whitespace collapsed, as the server's reasoning preview is.
-fn collapse(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
 fn turn_item(
     data: &mut ChatData,
-    mut item: TurnItem,
+    item: TurnItem,
     occurred_at: DateTimeUtc,
     cleanup: bool,
     window: Window,
     changes: &mut ChatChanges,
 ) {
     let previous = data.turn_items.get(item.id()).cloned();
-    if let Some(previous) = previous.as_deref() {
-        keep_deferred_work(&mut item, previous);
-        // Keep already streamed reasoning on screen while its final detail is fetched.
-        if let (TurnItem::Reasoning(next), TurnItem::Reasoning(held)) = (&mut item, previous)
-            && next.text_omitted.is_some()
-            && held.text_omitted.is_none()
-            && held.text.len() > next.text.len()
-        {
-            let preview = next.text.strip_suffix('…').unwrap_or(&next.text);
-            if collapse(&held.text).starts_with(&collapse(preview)) {
-                next.text.clone_from(&held.text);
-            }
-        }
-    } else if visibility::below_window(data, &item, window) {
+    if previous.is_none() && visibility::below_window(data, &item, window) {
         return;
     }
     let previous_ordinal = previous.as_deref().map(TurnItemExt::ordinal);
@@ -363,15 +345,6 @@ fn place(
     } else {
         visibility::remove_row(data, id)
     };
-}
-
-fn keep_deferred_work(item: &mut TurnItem, previous: &TurnItem) {
-    super::items::each_kind!(previous, held => {
-        if let Some(work) = &held.deferred_work {
-            let work = work.clone();
-            super::items::each_kind!(item, next => next.deferred_work = Some(work));
-        }
-    });
 }
 
 struct Append<'a> {

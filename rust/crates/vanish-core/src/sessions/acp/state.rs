@@ -394,7 +394,7 @@ impl State {
         if let Some(sent) = self.unanswered.remove(&id) {
             let reason = result.as_ref().map(|answer| answer["stopReason"].as_str());
             if matches!(reason, Ok(reason) if !matches!(reason, Some("cancelled" | "refusal"))) {
-                self.memory.delivered(sent.delivery, true);
+                self.memory.delivered(sent.delivery);
             }
             return;
         }
@@ -403,8 +403,7 @@ impl State {
             Ok(response) => {
                 let (delivered, end) = turn.answered(id, &response, &mut around!(self));
                 if let Some(delivered) = delivered {
-                    self.memory
-                        .delivered(delivered.delivery, delivered.with_notes);
+                    self.memory.delivered(delivered);
                 }
                 end
             }
