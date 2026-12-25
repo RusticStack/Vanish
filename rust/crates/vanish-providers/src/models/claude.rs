@@ -183,7 +183,6 @@ fn with_ultracode_switch(capabilities: ModelCapabilities) -> ModelCapabilities {
     }
     ModelCapabilities {
         option_descriptors: Some(list),
-        ..capabilities
     }
 }
 
@@ -559,7 +558,6 @@ pub(crate) fn with_own_models(
 ) -> Vec<ServerProviderModel> {
     let none = ModelCapabilities {
         option_descriptors: Some(Vec::new()),
-        ..ModelCapabilities::default()
     };
     let mut models = super::with_custom_models(models, own, Some(&none));
     for model in models.iter_mut().filter(|model| model.is_custom) {

@@ -307,7 +307,6 @@ impl Known {
                                 .map(ProviderOptionDescriptor::Select)
                                 .collect(),
                         ),
-                        ..ModelCapabilities::default()
                     }),
                     ..plain_model(id, &shown)
                 }

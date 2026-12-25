@@ -234,7 +234,6 @@ impl From<OrcaPicks> for contracts::OrcaChoices {
                     (pick.key, choice)
                 })
                 .collect(),
-            ..Self::default()
         }
     }
 }

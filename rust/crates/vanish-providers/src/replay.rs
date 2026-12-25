@@ -33,7 +33,6 @@ impl ReplayAccount {
             .map(|scene| ServerProviderModel {
                 capabilities: Some(ModelCapabilities {
                     option_descriptors: Some(Vec::new()),
-                    ..ModelCapabilities::default()
                 }),
                 ..plain_model(&scene.id, &scene.name)
             })

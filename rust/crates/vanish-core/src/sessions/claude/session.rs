@@ -1920,15 +1920,15 @@ impl Actor {
     }
 
     fn metadata(&mut self) -> &mut OrchestrationV2ProviderThreadNativeMetadata {
-        self.record.native_metadata.get_or_insert_with(|| {
-            OrchestrationV2ProviderThreadNativeMetadata {
+        self.record
+            .native_metadata
+            .get_or_insert(OrchestrationV2ProviderThreadNativeMetadata {
                 model_selection: None,
                 title: None,
                 updated_at: None,
                 item_identity_version: None,
                 claude_attachment_budget: None,
-            }
-        })
+            })
     }
 
     /// Ends the turn and writes what follows from it.
