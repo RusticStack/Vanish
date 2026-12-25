@@ -10,7 +10,6 @@ name = "vanish"
 path = "src/main.rs"
 
 [dependencies]
-base64 = "0.23.1"
 bytes = "1"
 dunce = "1.0.5"
 getrandom = "0.4"
@@ -66,6 +65,7 @@ vanish-ssh = { path = "../vanish-ssh" }
 windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
+base64 = "0.23.1"
 tempfile = "3"
 tokio = { version = "1.55.0", features = ["test-util"] }
 vanish-client = { path = "../vanish-client" }
