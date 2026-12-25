@@ -11,7 +11,7 @@ const GRACE: Duration = Duration::from_secs(60);
 /// Dropping it lets the computer sleep again.
 type Hold = Box<dyn Send>;
 
-/// Keeps the computer awake while at least one guard exists, and for a minute after the last.
+/// Keeps the computer awake while at least one guard exists, and for `GRACE` after the last.
 #[derive(Clone)]
 pub struct KeepAwake {
     shared: Arc<Shared>,

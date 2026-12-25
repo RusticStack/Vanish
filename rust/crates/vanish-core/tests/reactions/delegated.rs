@@ -18,7 +18,7 @@ use vanish_core::react::Reactors;
 use vanish_core::sessions::Sessions;
 use vanish_core::store::Store;
 use vanish_core::streams::Live;
-use vanish_core::testing::{FixedSettings, Fixture, StepClock};
+use vanish_core::testing::{FixedSettings, Fixture, StepClock, folder};
 use vanish_db::Database;
 
 struct Idle {
@@ -52,7 +52,6 @@ struct Delegated {
     dispatcher: Arc<Dispatcher>,
     parent: ThreadId,
     child: ThreadId,
-    _dir: tempfile::TempDir,
 }
 
 async fn delegated() -> Delegated {
@@ -79,8 +78,8 @@ async fn delegated() -> Delegated {
         if adapters.is_empty() {
             continue;
         }
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::open(dir.path().join("store.sqlite")).unwrap();
+        let dir = folder().unwrap();
+        let db = Database::open(dir.join("store.sqlite")).unwrap();
         let store = Store::open(db).await.unwrap();
         let state = decision.state;
         store.transact(move |tx| tx.load(&state)).await.unwrap();
@@ -113,7 +112,6 @@ async fn delegated() -> Delegated {
             dispatcher,
             parent: task.thread_id,
             child,
-            _dir: dir,
         };
     }
     panic!("no recorded request made a child thread here");

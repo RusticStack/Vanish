@@ -7,17 +7,17 @@ The browser that agents and the user share: Chrome's headless shell, driven by t
 ## What it covers
 
 - **Install** (`install`): one pinned version of the headless shell from Chrome for Testing, checked by size and SHA-256, on first use. Linux setup (`setup`, `vanish browser setup`): AppArmor profile, libraries, fonts.
-- **Browsers** (`browsers`): one process for each profile, because Chromium locks a profile's folder, and one shared process with a context of its own for each incognito tab. A process starts with its first tab and ends five minutes after its last.
-- **Tabs** (`tabs`, `manager`): navigation, dialogs, sign-ins, downloads, file pickers, windows a page opens, sizes, zoom, light and dark, crashes. At most 8 tabs of one agent and 32 of all agents, and 20 windows that the user's pages open in one chat; an agent's tab nobody looks at closes when it was not used for 30 minutes.
-- **Tools** (`agent`, `tools`): `Preview::tool` answers the 14 tools as the original did, `tests/tools.rs` compares.
+- **Browsers** (`browsers`): one process for each profile, because Chromium locks a profile's folder, and one shared process with a context of its own for each incognito tab. A process starts with its first tab and ends some minutes after its last.
+- **Tabs** (`tabs`, `manager`): navigation, dialogs, sign-ins, downloads, file pickers, windows a page opens, sizes, zoom, light and dark, crashes. The tabs of one agent, those of all agents and the windows that the user's pages open in one chat are limited; an agent's tab nobody looks at closes when it was not used for a while.
+- **Tools** (`agent`, `tools`): `Preview::tool` answers the browser tools of agents as the original did, `tests/tools.rs` compares.
 - **Stream** (`viewer`): JPEG pictures over a WebSocket, only while somebody looks and something changes, each one acknowledged; the user's mouse, wheel, keys, text, dropdowns and control of the tab.
 - **Notes** (`viewer/note`): the viewer marks elements, regions and drawings over the page, tries other styles on them, and gets what is marked with a picture. A script of ours draws the marks in a world the page does not see; the page hears nothing of that input and has its styles back afterwards. What a component is called and where its source is comes from `react-grab` (0.1.44, MIT, `src/react-grab`), which reads the page's own React and is told as the page's word.
-- **Search** (`viewer/find`): what the user looks for, marked by a script of ours in that same world, though the page could read which places have a mark: across inline elements, in shadow roots and in frames, without regard to case and accents, at most 2,000 places.
+- **Search** (`viewer/find`): what the user looks for, marked by a script of ours in that same world, though the page could read which places have a mark: across inline elements, in shadow roots and in frames, without regard to case and accents, up to a limit.
 - **Right click** (`viewer/place`): what is there (a link, a picture, selected text, a field), for the app's menu, unless the page keeps the click for a menu of its own.
 - **For the user** (`viewer/keep`): a picture of what is drawn for the message, and a recording that ends when the user says so or the tab closes. Agents neither stop nor replace it.
-- **At rest** (`tabs/painting`): a page nobody looks at or works with for two minutes is hidden like a tab in the background. It draws no more; its timers and connections go on.
-- **Recording** (`recording`): a page of its own turns the pictures into a video, MP4 or WebM as the browser can, at most 50 MB.
-- **Pictures of pages that agents write** (`shot`, `Preview::picture`): HTML in, a PNG and what the page said out. A process apart from the tabs, two at once, gone 30 seconds after the last one.
+- **At rest** (`tabs/painting`): a page nobody looks at or works with for a while is hidden like a tab in the background. It draws no more; its timers and connections go on.
+- **Recording** (`recording`): a page of its own turns the pictures into a video, MP4 or WebM as the browser can, up to `MAX_BYTES`.
+- **Pictures of pages that agents write** (`shot`, `Preview::picture`): HTML in, a PNG and what the page said out. A process apart from the tabs, a few pages at once, gone soon after the last one.
 
 ## How it talks to the browser
 
@@ -43,8 +43,8 @@ Pages are untrusted. Each line names its test.
 | A server without a port (over SSH) gives the browser one on 127.0.0.1 that answers only reads of files, each by its own key | `files_door::only_files_can_be_read` in `vanish-server` |
 | Profiles share nothing, incognito tabs neither, and leave nothing behind | `protect::profiles_do_not_share_cookies_and_can_be_cleared`, `protect::nothing_is_left_after_the_end` |
 | Passwords appear neither in texts nor in pictures for agents | `protect::a_password_is_neither_told_nor_drawn` |
-| Downloads go into a folder of their tab with a safe name, at most 10 at once and 20 of 1 GB kept, and end with the tab | `protect::a_download_stays_in_its_folder_and_goes_with_its_tab`, `protect::a_download_that_goes_on_ends_with_its_tab` |
-| Files from the user's computer: only for a picker that is open, at most 20 and 100 MB | `preview::names_of_uploads_stay_in_their_folder`, `stream::questions_files_windows_and_lists_reach_the_user` |
+| Downloads go into a folder of their tab with a safe name, are limited in number and size, and end with the tab | `protect::a_download_stays_in_its_folder_and_goes_with_its_tab`, `protect::a_download_that_goes_on_ends_with_its_tab` |
+| Files from the user's computer: only for a picker that is open, limited in number and size | `preview::names_of_uploads_stay_in_their_folder`, `stream::questions_files_windows_and_lists_reach_the_user` |
 | Limits for tabs, windows, texts, results, console and network entries | `protect::tabs_are_limited`, `protect::a_page_cannot_flood_a_chat_with_windows`, `tools` |
 | A page that hangs, or says too much at once, ends neither an agent's turn nor the browser | `protect::a_page_that_hangs_holds_no_action_and_keeps_no_key`, `shot::a_page_that_never_ends_holds_no_other`, `cdp::a_message_that_is_too_long_fails_alone` |
 

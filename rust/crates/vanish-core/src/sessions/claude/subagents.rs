@@ -1,6 +1,5 @@
 //! Claude's subagents and workflows: the card in the parent's timeline and the child thread
-//! with what they say and run (`updateClaudeSubagentNode`). A task outlives the turn that
-//! started it.
+//! with what they say and run. A task outlives the turn that started it.
 
 use indexmap::IndexMap;
 use serde_json::json;
@@ -579,7 +578,7 @@ impl Subagents {
             .any(|task| task.status == Status::Running)
     }
 
-    /// The ids and titles of the running tasks `filter` keeps.
+    /// The ids of the running tasks `filter` keeps.
     pub(super) fn running(
         &self,
         filter: impl Fn(Option<&vanish_contracts::RunId>, bool) -> bool,
@@ -620,11 +619,11 @@ impl Subagents {
         out.extend(task.card.child_root_update());
     }
 
-    /// How a task ended, for who stopped it.
     pub(super) fn started_at(&self, task_id: &str) -> Option<DateTimeUtc> {
         self.tasks.get(task_id)?.card.task.started_at
     }
 
+    /// How a task ended, for who stopped it.
     pub(super) fn outcome(
         &self,
         task_id: &str,

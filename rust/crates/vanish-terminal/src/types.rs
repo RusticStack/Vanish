@@ -32,7 +32,6 @@ pub struct OpenInput {
     pub cols: Option<u16>,
     pub rows: Option<u16>,
     pub env: Option<Env>,
-    pub provider_instance_id: Option<String>,
     pub stop_on_settle: Option<bool>,
 }
 
@@ -59,7 +58,6 @@ pub struct AttachInput {
     pub cols: Option<u16>,
     pub rows: Option<u16>,
     pub env: Option<Env>,
-    pub provider_instance_id: Option<String>,
     pub stop_on_settle: Option<bool>,
     #[serde(default)]
     pub restart_if_not_running: bool,
@@ -212,7 +210,7 @@ pub struct Event {
     pub body: EventBody,
 }
 
-/// What an attached or observing viewer receives.
+/// What an attached viewer receives.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(untagged)]
 pub enum AttachEvent {

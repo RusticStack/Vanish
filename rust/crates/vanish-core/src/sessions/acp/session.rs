@@ -246,7 +246,6 @@ impl AcpSession {
         let message = input::message(
             &turn.message.text,
             &turn.message.attachments,
-            &turn.app_context,
             &self.shared.host.attachments_dir(),
             &info,
         )
@@ -289,7 +288,6 @@ impl AcpSession {
         let message = input::message(
             &input.message.text,
             &input.message.attachments,
-            &input.app_context,
             &self.shared.host.attachments_dir(),
             &info,
         )
@@ -370,7 +368,6 @@ impl AcpSession {
             &forked,
         )
         .ok_or_else(|| Fault::Text("The copy's record could not be built.".into()))?;
-        thread.owner_node_id.clone_from(&input.owner_node_id);
         thread.forked_from = Some(vanish_contracts::OrchestrationV2ProviderThreadForkedFrom {
             provider_thread_id: source.id.clone(),
             provider_turn_id: input.provider_turn_id.clone(),

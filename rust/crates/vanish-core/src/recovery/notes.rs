@@ -238,7 +238,7 @@ pub(crate) fn merge_restart_cancelled_background_work<'a>(
     let identity = |entry: &Work| match &entry.id {
         None => format!("label:{}:{}", entry.kind.as_str(), entry.label),
         Some(id) if entry.kind != WorkKind::Subagent => format!("work:{id}"),
-        // Older Codex records stored the turn item for "<call id>:<child thread id>".
+        // The turn item of a Codex subagent is named "<call id>:<child thread id>".
         Some(id) => format!("subagent:{}", codex_child(id).unwrap_or_else(|| id.clone())),
     };
     let mut seen = BTreeSet::new();

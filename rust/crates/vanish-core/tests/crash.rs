@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use vanish_contracts::{CommandId, DateTimeUtc, ThreadId};
 use vanish_core::model::{ClaimOptions, Commit, DomainEvent, Error, PendingEffect, Plan};
 use vanish_core::store::{Store, reads};
-use vanish_core::testing::{Fixture, decode};
+use vanish_core::testing::{Fixture, decode, folder};
 use vanish_db::Database;
 use vanish_db::rusqlite::Connection;
 
@@ -161,8 +161,8 @@ fn check(conn: &Connection) -> Result<i64, Error> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_killed_writer_never_leaves_half_a_command() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("store.sqlite");
+    let dir = folder().unwrap();
+    let path = dir.join("store.sqlite");
     let path = path.to_str().unwrap().to_owned();
     drop(open(&path).await);
     let program = std::env::current_exe().unwrap();

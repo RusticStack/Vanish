@@ -20,7 +20,7 @@ use crate::model::{
 use crate::store::{Store, reads};
 use crate::supervise;
 
-use super::{LaneLimits, lane_limits};
+use super::LaneLimits;
 
 /// Attempts before an effect fails.
 pub const MAX_ATTEMPTS: u32 = 5;
@@ -581,9 +581,4 @@ async fn sleep_until(deadline: Option<Instant>) {
         Some(deadline) => tokio::time::sleep_until(deadline).await,
         None => std::future::pending().await,
     }
-}
-
-#[must_use]
-pub const fn default_limits(lane: EffectLane) -> LaneLimits {
-    lane_limits(lane)
 }

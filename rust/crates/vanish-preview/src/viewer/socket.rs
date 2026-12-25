@@ -86,7 +86,7 @@ async fn flush<W: AsyncWrite + Unpin>(writer: &mut Writer<W>) -> std::io::Result
         .map_err(|_| std::io::Error::from(std::io::ErrorKind::TimedOut))?
 }
 
-async fn attach(service: &Service, open: &Open, can_operate: bool) -> Result<Seat, Refused> {
+async fn attach(service: &Service, open: &Open) -> Result<Seat, Refused> {
     loop {
         let tab = service
             .find(&open.thread_id, &open.tab_id)
@@ -99,7 +99,7 @@ async fn attach(service: &Service, open: &Open, can_operate: bool) -> Result<Sea
             },
             quality: open.quality,
             paused: open.paused,
-            can_operate: can_operate && open.interactive,
+            can_operate: open.interactive,
         };
         match Viewer::attach(&tab, service.number(), look).await {
             Ok(seat) => return Ok(seat),
@@ -114,12 +114,11 @@ async fn attach(service: &Service, open: &Open, can_operate: bool) -> Result<Sea
 pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Send>(
     service: &Service,
     open: &Open,
-    can_operate: bool,
     socket: WebSocket<S>,
     stopped: impl Future<Output = ()>,
 ) {
     let (mut reader, mut writer) = socket.max_message_bytes(MAX_MESSAGE).split();
-    let ended = match attach(service, open, can_operate).await {
+    let ended = match attach(service, open).await {
         Ok(seat) => stream(&seat.0, &mut reader, &mut writer, stopped).await,
         Err(refused) => {
             let (message, code, reason) = refusal(&refused);

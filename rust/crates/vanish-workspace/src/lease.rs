@@ -173,10 +173,7 @@ impl Leases {
 
     /// Turn startup can recreate the checkout: apart from terminal startup and local Git
     /// changes, but free to overlap publishing an already prepared branch.
-    pub fn turn_start(&self, cwd: &str) -> Lease {
-        self.turn_starts(&[cwd])
-    }
-
+    ///
     /// Several folders at once, in one order whatever order they are listed in.
     pub fn turn_starts(&self, roots: &[&str]) -> Lease {
         let mut keys: Vec<String> = roots.iter().map(|root| key(root)).collect();

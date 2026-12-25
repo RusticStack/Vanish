@@ -110,14 +110,6 @@ return {
     return injected.checkElementStates(node, states, frameVisible);
   },
 
-  connected(node) {
-    return node.isConnected;
-  },
-
-  mark(node) {
-    if (node.nodeType === 1) injected.markTargetElements(new Set([node]));
-  },
-
   scrollIntoView(node, options) {
     if (node.nodeType === 1) node.scrollIntoView({ ...options, behavior: "instant" });
     return "done";
@@ -141,12 +133,6 @@ return {
       refusal: () => (typeof result === "string" ? result : null),
       stop: () => (typeof result === "string" ? "done" : result.stop()),
     };
-  },
-
-  options(node) {
-    return node.tagName === "SELECT"
-      ? Array.from(node.options, ({ value, label }) => ({ value, label }))
-      : null;
   },
 
   async select(node, options, frameVisible) {
@@ -206,18 +192,6 @@ return {
 
   async dragStarted() {
     return (await this.dragEnd?.()) ?? false;
-  },
-
-  isFrame(node) {
-    return node.nodeName === "IFRAME" || node.nodeName === "FRAME";
-  },
-
-  scrollBy(node, x, y) {
-    (node ?? globalThis).scrollBy(x, y);
-  },
-
-  includesText(text) {
-    return (document.body?.innerText ?? "").includes(text);
   },
 
   title() {

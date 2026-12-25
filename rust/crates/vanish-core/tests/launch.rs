@@ -25,7 +25,7 @@ use vanish_core::model::{BoxFuture, Command, EventExt as _, ProviderAdapter};
 use vanish_core::sessions::Sessions;
 use vanish_core::sessions::replay::{self, ReplayConfig};
 use vanish_core::streams::Live;
-use vanish_core::testing::{FixedClock, FixedSettings, Fixture, empty_store};
+use vanish_core::testing::{FixedClock, FixedSettings, Fixture, empty_store, folder};
 use vanish_git::{DriverPaths, Git, GitDriver, GitOptions};
 use vanish_setup::WorktreeSetups;
 use vanish_workspace::lease::Leases;
@@ -100,12 +100,6 @@ impl TaskHost for Records {
         _: WorktreeLayoutCommandKind,
     ) -> Result<Option<String>, String> {
         Ok(None)
-    }
-    fn layout_commands_denied(&self) -> Option<String> {
-        None
-    }
-    fn full_access_denied(&self) -> Option<String> {
-        None
     }
     fn run_layout_command(
         &self,
@@ -299,16 +293,16 @@ struct World {
     host: Arc<Host>,
     records: Arc<Records>,
     setups: WorktreeSetups,
-    folder: tempfile::TempDir,
+    folder: PathBuf,
 }
 
 /// The projects `project-1`, a repository with `library` tracked beside it if asked, and
 /// `plain`, a folder without a repository.
 async fn world(library: bool) -> Outcome<World> {
-    let folder = tempfile::tempdir()?;
-    let root = repository(&folder.path().join("repository"))?;
-    let beside = repository(&folder.path().join("library"))?;
-    let plain = folder.path().join("plain");
+    let folder = folder()?;
+    let root = repository(&folder.join("repository"))?;
+    let beside = repository(&folder.join("library"))?;
+    let plain = folder.join("plain");
     std::fs::create_dir(&plain)?;
     let plain = plain.to_string_lossy().into_owned();
     let clock = Arc::new(FixedClock("2026-12-24T10:00:00.000Z".parse()?));
@@ -316,7 +310,7 @@ async fn world(library: bool) -> Outcome<World> {
         "providerInstances": { "replay": { "driver": "replay", "enabled": true } },
     }))?;
     let env = Env {
-        store: empty_store(folder.path(), "core").await?,
+        store: empty_store(&folder, "core").await?,
         ids: Arc::new(RandomIds::new(clock.clone())),
         clock,
         settings: Arc::new(FixedSettings(Arc::new(settings))),
@@ -328,7 +322,7 @@ async fn world(library: bool) -> Outcome<World> {
             env.clone(),
             ReplayConfig {
                 instance_id: serde_json::from_value(json!(instance_id))?,
-                attachments_dir: folder.path().join("attachments"),
+                attachments_dir: folder.join("attachments"),
                 longest_pause: Some(Duration::ZERO),
             },
         )));
@@ -355,18 +349,18 @@ async fn world(library: bool) -> Outcome<World> {
                 tracked_folders: Vec::new(),
             },
         ],
-        worktrees: folder.path().join("tasks").to_string_lossy().into_owned(),
+        worktrees: folder.join("tasks").to_string_lossy().into_owned(),
         folders: Mutex::default(),
         gate: Mutex::default(),
     });
     let driver = GitDriver::new(
         Git::new(GitOptions {
-            ceiling_directory: Some(folder.path().to_path_buf()),
+            ceiling_directory: Some(folder.clone()),
             env: Vec::new(),
         }),
         DriverPaths {
-            worktrees_dir: folder.path().join("worktrees"),
-            home_dir: folder.path().to_path_buf(),
+            worktrees_dir: folder.join("worktrees"),
+            home_dir: folder.clone(),
         },
     );
     let host = Arc::new(Host {
@@ -375,7 +369,7 @@ async fn world(library: bool) -> Outcome<World> {
             records.clone(),
             records.clone(),
             Leases::default(),
-            folder.path().to_string_lossy().into_owned(),
+            folder.to_string_lossy().into_owned(),
         )),
         scripts: Mutex::default(),
         closed: Mutex::default(),
@@ -406,11 +400,11 @@ async fn world(library: bool) -> Outcome<World> {
 
 impl World {
     fn repository(&self) -> PathBuf {
-        self.folder.path().join("repository")
+        self.folder.join("repository")
     }
 
     fn library(&self) -> PathBuf {
-        self.folder.path().join("library")
+        self.folder.join("library")
     }
 
     /// The next worktree has a setup script; it runs until the test sends its exit code.
@@ -646,7 +640,7 @@ async fn several_repositories_stand_side_by_side_and_go_together() -> Outcome {
 #[tokio::test(flavor = "multi_thread")]
 async fn threads_that_share_a_worktree_get_its_new_name_and_keep_it() -> Outcome {
     let world = world(false).await?;
-    let path = world.folder.path().join("shared");
+    let path = world.folder.join("shared");
     let shared = path.to_string_lossy().into_owned();
     let temporary = "vanish/0a1b2c3d";
     git(
@@ -903,7 +897,7 @@ async fn a_task_folder_without_snapshots_of_its_own_restores_its_repositories() 
         .ok_or("the recorded rewind")?;
     for linked in [false, true] {
         let world = world(false).await?;
-        let root = world.folder.path().join("task");
+        let root = world.folder.join("task");
         let project = root.join("plain");
         std::fs::create_dir_all(&project)?;
         let path = |path: &Path| path.to_string_lossy().into_owned();
@@ -927,8 +921,8 @@ async fn a_task_folder_without_snapshots_of_its_own_restores_its_repositories() 
         let folder = TaskFolder {
             root: path(&root),
             project_id: ProjectId::new("plain")?,
-            project_root: path(&world.folder.path().join("plain")),
-            anchor: path(world.folder.path()),
+            project_root: path(&world.folder.join("plain")),
+            anchor: path(&world.folder),
             project_path: path(&project),
             project_is_worktree: !linked,
             repositories: vec![TaskFolderRepository {

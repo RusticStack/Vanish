@@ -89,31 +89,6 @@ impl ProcessTree {
         }
     }
 
-    /// The processes of the tree that are still running.
-    pub fn pids(&self) -> Vec<u32> {
-        #[cfg(windows)]
-        {
-            self.job.pids()
-        }
-        #[cfg(unix)]
-        {
-            let group = self.group.as_raw_nonzero().get().to_string();
-            crate::process::process_table()
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|p| {
-                    crate::process::table::read_stat(p.pid)
-                        .and_then(|stat| {
-                            crate::process::table::parse_stat(&stat)
-                                .map(|(_, f)| f.get(2) == Some(&group.as_str()))
-                        })
-                        .unwrap_or(false)
-                })
-                .map(|p| p.pid)
-                .collect()
-        }
-    }
-
     /// Ends every process of the tree at once.
     pub fn kill(&self) {
         #[cfg(windows)]

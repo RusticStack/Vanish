@@ -89,7 +89,6 @@ pub struct Error {
     pub detail: String,
 }
 
-/// A file sent with a message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Attachment {
     pub name: String,
@@ -190,10 +189,8 @@ struct Request {
     operation: Operation,
     cwd: PathBuf,
     prompt: String,
-    /// The JSON schema of the answer.
     schema: &'static str,
     attachments: Vec<Attachment>,
-    /// How long the model may take.
     limit: Option<Duration>,
 }
 

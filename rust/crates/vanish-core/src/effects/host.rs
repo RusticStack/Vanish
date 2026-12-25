@@ -3,7 +3,7 @@
 
 use vanish_contracts::{ModelSelection, OrchestrationV2AppThread, ProviderInstanceId, ThreadId};
 
-use crate::model::{AppContextNote, BoxFuture, Error, ProjectRecord};
+use crate::model::{BoxFuture, Error, ProjectRecord};
 use vanish_contracts::{ChatAttachment, ProjectId};
 
 /// A lease held until it is dropped.
@@ -56,8 +56,8 @@ pub struct TitleForkSource {
 }
 
 pub trait Host: Send + Sync + 'static {
-    /// One title from one short run of the provider's program (`textGeneration`): every call
-    /// is a model call. The error is what the program said.
+    /// One title from one short run of the provider's program: every call is a model call. The
+    /// error is what the program said.
     fn generate_title<'a>(
         &'a self,
         request: &'a TitleRequest,
@@ -95,9 +95,6 @@ pub trait Host: Send + Sync + 'static {
         text: &'a str,
         sent_by_person: bool,
     ) -> BoxFuture<'a, Option<PromptCommandResult>>;
-
-    /// Context apps attached to the next message of this thread.
-    fn app_context<'a>(&'a self, thread_id: &'a ThreadId) -> BoxFuture<'a, Vec<AppContextNote>>;
 
     /// The tracked Git folders and submodules the thread reaches besides its own; `None` when
     /// they cannot be read.

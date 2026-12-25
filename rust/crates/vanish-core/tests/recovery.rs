@@ -14,7 +14,7 @@ use vanish_core::model::{
 };
 use vanish_core::recovery::{self, Recovered};
 use vanish_core::store::{Store, reads};
-use vanish_core::testing::{Fixture, StepClock, decode, diff, lost_process};
+use vanish_core::testing::{Fixture, StepClock, decode, diff, folder, lost_process};
 
 /// Keeps the commands it is given.
 #[derive(Default)]
@@ -148,8 +148,8 @@ fn effect_as_recorded(effect: &Effect) -> Value {
 
 /// Where one case differs, at its first step that does.
 async fn replay(case: &Value) -> Option<String> {
-    let dir = tempfile::tempdir().unwrap();
-    let server = Server::open(dir.path(), case).await;
+    let dir = folder().unwrap();
+    let server = Server::open(&dir, case).await;
     let (mut sequence, _) = events_after(&server.env.store, 0).await;
     for (index, step) in case["steps"].as_array().unwrap().iter().enumerate() {
         let name = step["do"].as_str().unwrap();
@@ -265,8 +265,8 @@ async fn two_thousand_threads_of_which_twenty_are_unfinished() {
     );
     let mut empty = finished.clone();
     empty["events"] = json!([]);
-    let dir = tempfile::tempdir().unwrap();
-    let server = Server::open(dir.path(), &empty).await;
+    let dir = folder().unwrap();
+    let server = Server::open(&dir, &empty).await;
     let now = server.clock.now();
     // A planned stop with 20 turns at work, then a crash with 20 others.
     let rounds: [(std::ops::Range<usize>, &[&str]); 2] = [
@@ -327,8 +327,6 @@ async fn two_thousand_threads_of_which_twenty_are_unfinished() {
             println!("{name}: {:?} {result}", started.elapsed());
         }
     }
-    let size = std::fs::metadata(dir.path().join("store.sqlite"))
-        .unwrap()
-        .len();
+    let size = std::fs::metadata(dir.join("store.sqlite")).unwrap().len();
     println!("database {} MB", size / 1_000_000);
 }

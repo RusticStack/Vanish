@@ -16,7 +16,6 @@ fn shot(html: &str) -> PageShot {
         scale: 2.0,
         max_height: 4_000,
         transparent: false,
-        fragment: String::new(),
         limit: Duration::from_secs(60),
         install: false,
     }
@@ -42,11 +41,10 @@ async fn a_page_is_drawn_and_told() {
         <div id=box></div>
         <script>
           console.log("%s of %d", "one", 2);
-          console.warn(location.hash, typeof RTCPeerConnection, isSecureContext);
+          console.warn(typeof RTCPeerConnection, isSecureContext);
           throw new Error("on purpose");
         </script>"##;
     let mut asked = shot(page);
-    asked.fragment = "#theme".to_owned();
     asked.transparent = true;
     let picture = running.preview.picture(&asked).await.unwrap();
     assert_eq!(
@@ -60,7 +58,7 @@ async fn a_page_is_drawn_and_told() {
         .map(|message| (message.level, message.text.as_str()))
         .collect();
     assert_eq!(said[0], ("log", "one of 2"));
-    assert_eq!(said[1], ("warning", "#theme undefined true"));
+    assert_eq!(said[1], ("warning", "undefined true"));
     assert_eq!(said[2].0, "error");
     assert!(
         said[2]

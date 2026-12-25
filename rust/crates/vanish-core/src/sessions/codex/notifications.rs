@@ -48,15 +48,10 @@ fn seconds(value: &Value) -> Option<DateTimeUtc> {
 /// A message `Message` of the items that restore extra context after a compaction.
 fn context_message(key: &str, entry: &Value) -> Value {
     let value = entry["value"].as_str().unwrap_or_default();
-    let (role, tag) = if entry["kind"] == "untrusted" {
-        ("user", format!("external_{key}"))
-    } else {
-        ("developer", key.to_owned())
-    };
     json!({
         "type": "message",
-        "role": role,
-        "content": [{ "type": "input_text", "text": format!("<{tag}>{value}</{tag}>") }],
+        "role": "developer",
+        "content": [{ "type": "input_text", "text": format!("<{key}>{value}</{key}>") }],
     })
 }
 

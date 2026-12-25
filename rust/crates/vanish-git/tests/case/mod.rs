@@ -88,8 +88,12 @@ impl<'a> Case<'a> {
     }
 
     pub fn answer(&mut self, step: &str, answer: Value) {
+        self.answer_without(step, answer, &[]);
+    }
+
+    pub fn answer_without(&mut self, step: &str, answer: Value, gone: &[&str]) {
         let answer = without_nulls(normalized(&self.base, &answer));
-        self.recorded.answer(step, &answer);
+        self.recorded.answer_without(step, &answer, gone);
     }
 
     pub fn state(&mut self, step: &str) {
@@ -101,6 +105,10 @@ impl<'a> Case<'a> {
             state.push_str(&run(&remote, &["for-each-ref", format]));
         }
         self.recorded.state(step, state);
+    }
+
+    pub fn skip(&mut self, step: &str) {
+        self.recorded.skip(step);
     }
 
     pub fn check(&mut self, step: &str, answer: Value) {
@@ -121,8 +129,18 @@ pub fn without_nulls(value: Value) -> Value {
     }
 }
 
+/// The name an error is recorded under.
+pub fn tag(error: &DriverError) -> &'static str {
+    match error {
+        DriverError::Git(_) => "GitCommandError",
+        DriverError::NothingToCommit { .. } => "GitNothingToCommitError",
+        DriverError::Cancelled => "Interrupted",
+        _ => "unknown",
+    }
+}
+
 pub fn error_json(error: &DriverError) -> Value {
-    let mut out = json!({ "tag": error.tag(), "detail": error.detail() });
+    let mut out = json!({ "tag": tag(error), "detail": error.detail() });
     if let DriverError::NothingToCommit { operation, .. } = error {
         out["operation"] = json!(operation);
     }
@@ -135,9 +153,6 @@ pub fn error_json(error: &DriverError) -> Value {
         out["stderrLength"] = json!(command.stderr_length);
         out["outputLength"] = json!(command.output_length);
         out["reason"] = json!(command.reason);
-    }
-    if let DriverError::PushHooksUnapproved { hooks, .. } = error {
-        out["hooks"] = json!(hooks);
     }
     without_nulls(out)
 }

@@ -77,8 +77,6 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-// ---- helpers ----
-
 fn chat(id: &str) -> ThreadId {
     ThreadId::new(id).unwrap()
 }
@@ -198,8 +196,6 @@ async fn told(android: &Android, count: usize) -> Vec<String> {
     assert!(arrived.is_ok(), "only {calls:#?}");
     calls
 }
-
-// ---- tests ----
 
 async fn does_nothing_while_switched_off() {
     let android = Android::new().await;

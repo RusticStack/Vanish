@@ -66,7 +66,6 @@ impl Subagents {
         self.children.contains_key(thread_id)
     }
 
-    /// Whether a subagent of the session is still running.
     pub(super) fn has_running(&self, token: u64) -> bool {
         self.children
             .values()
@@ -77,13 +76,6 @@ impl Subagents {
         self.children
             .get(thread_id)
             .map(|child| child.parent_turn.as_str())
-    }
-
-    /// Whether the native thread is a subagent of this session.
-    pub(super) fn serves(&self, thread_id: &str, session: u64) -> bool {
-        self.children
-            .get(thread_id)
-            .is_some_and(|child| child.session == session)
     }
 
     pub(super) fn is_parent(&self, turn_id: &str) -> bool {

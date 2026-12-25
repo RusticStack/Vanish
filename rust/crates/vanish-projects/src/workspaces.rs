@@ -118,8 +118,7 @@ impl Workspaces {
         input: ProjectCreateNewInput,
     ) -> Result<ProjectCreateNewResult, ManagedError> {
         let folders = Arc::clone(&self.folders);
-        let made =
-            tokio::task::spawn_blocking(move || folders.create_named_project(&input.name, None));
+        let made = tokio::task::spawn_blocking(move || folders.create_named_project(&input.name));
         let made = made.await.map_err(|error| ManagedError::NamedProject {
             cause: error.to_string(),
         })??;

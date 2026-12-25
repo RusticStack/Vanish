@@ -612,7 +612,7 @@ fn age(path: &Path) {
 }
 
 #[tokio::test]
-async fn only_old_rotated_logs_and_artifacts_are_removed() {
+async fn only_old_logs_out_of_use_and_artifacts_are_removed() {
     let world = World::new();
     world.rules(json!({}));
     world.patch(json!({"storageCleanup": {"logsAfterDays": 1, "browserArtifactsAfterDays": 1}}));
@@ -620,20 +620,22 @@ async fn only_old_rotated_logs_and_artifacts_are_removed() {
     let outside = world.root.join("outside");
     let files = [
         logs.join("server.log"),
-        logs.join("server.log.1"),
-        logs.join("fresh.log.1"),
+        logs.join("server.1.log"),
+        logs.join("server.2.log"),
+        logs.join("server.3.log"),
+        logs.join("start.log"),
         world.paths.browser_artifacts_dir.join("shot.png"),
-        outside.join("other.log.1"),
+        outside.join("server.1.log"),
     ];
     for file in &files {
         write(file, "x");
         age(file);
     }
-    write(&logs.join("fresh.log.1"), "x");
+    write(&logs.join("server.1.log"), "x");
     link_folder(&logs.join("linked"), &outside);
     world.sweep().await;
     let left: Vec<bool> = files.iter().map(|file| file.exists()).collect();
-    assert_eq!(left, [true, false, true, false, true]);
+    assert_eq!(left, [true, true, false, false, true, false, true]);
 }
 
 #[tokio::test]

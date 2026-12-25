@@ -59,7 +59,6 @@ fn request_kind(kind: ApprovalKind) -> &'static str {
         ApprovalKind::Command => "command",
         ApprovalKind::FileRead => "file-read",
         ApprovalKind::FileChange => "file-change",
-        ApprovalKind::Permissions => "permission",
         ApprovalKind::McpElicitation => "mcp-elicitation",
     }
 }
@@ -80,7 +79,6 @@ fn decision(decision: ProviderApprovalDecision) -> Decision {
     }
 }
 
-/// The records of one request.
 struct Records {
     updates: [Update; 3],
     request_id: RuntimeRequestId,
@@ -235,7 +233,6 @@ impl State {
         {
             return None;
         }
-        // The saved setting still names our server as older settings files do.
         let server = match tool.server.as_str() {
             "vanish" => "vanish",
             "vanish-direct" => "vanish-direct",
@@ -313,9 +310,6 @@ impl State {
                         "decision": option.decision,
                         "label": option.label,
                     });
-                    if let Some(warning) = &option.warning {
-                        value["warning"] = json!(warning);
-                    }
                     if option.decision == Decision::AcceptAlways && own_server {
                         if !has_project {
                             return None;

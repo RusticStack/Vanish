@@ -141,22 +141,6 @@ pub enum Change {
     MergeQueueRemoved { reason: Option<String> },
 }
 
-impl Change {
-    #[must_use]
-    pub fn kind(&self) -> &'static str {
-        match self {
-            Self::ChecksFailed(_) => "checks-failed",
-            Self::ChecksPassed { .. } => "checks-passed",
-            Self::ChecksFinished { .. } => "checks-finished",
-            Self::AwaitingApproval(_) => "checks-awaiting-approval",
-            Self::Remarks(_) => "remarks",
-            Self::NoChecks { .. } => "no-checks",
-            Self::Conflicting => "conflicting",
-            Self::MergeQueueRemoved { .. } => "merge-queue-removed",
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct Report {
     pub changes: Vec<Change>,

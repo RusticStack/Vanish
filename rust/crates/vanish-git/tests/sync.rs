@@ -140,30 +140,6 @@ async fn fetches_as_recorded() {
     };
     let cases: Vec<(&str, &str, Value, bool)> = vec![
         (
-            "fetch",
-            "fetchRemote",
-            at(json!({ "remoteName": "origin" })),
-            true,
-        ),
-        (
-            "fetch a ref",
-            "fetchRemote",
-            at(json!({ "remoteName": "origin", "refName": "topic" })),
-            true,
-        ),
-        (
-            "fetch a missing ref",
-            "fetchRemote",
-            at(json!({ "remoteName": "origin", "refName": "nope" })),
-            true,
-        ),
-        (
-            "fetch a missing remote",
-            "fetchRemote",
-            at(json!({ "remoteName": "nope" })),
-            false,
-        ),
-        (
             "fetch into a branch",
             "fetchRemoteBranch",
             at(json!({ "remoteName": "origin", "remoteBranch": "topic", "localBranch": "review" })),

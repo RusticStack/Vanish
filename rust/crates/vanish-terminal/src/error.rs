@@ -25,15 +25,6 @@ pub enum TerminalError {
         thread_id: String,
         terminal_id: String,
     },
-    #[error("Provider instance is not available: {provider_instance_id}")]
-    ProviderInstanceNotFound { provider_instance_id: String },
-    #[error(
-        "Could not prepare the terminal environment for provider instance: {provider_instance_id}"
-    )]
-    ProviderEnvironment {
-        provider_instance_id: String,
-        source: Box<dyn std::error::Error + Send + Sync>,
-    },
     #[error("Terminal is not running for thread: {thread_id}, terminal: {terminal_id}")]
     NotRunning {
         thread_id: String,
@@ -65,23 +56,6 @@ pub enum TerminalError {
 }
 
 impl TerminalError {
-    /// The `_tag` of the error on the wire.
-    pub fn tag(&self) -> &'static str {
-        match self {
-            Self::CwdNotFound { .. } => "TerminalCwdNotFoundError",
-            Self::CwdNotDirectory { .. } => "TerminalCwdNotDirectoryError",
-            Self::CwdStat { .. } => "TerminalCwdStatError",
-            Self::History { .. } => "TerminalHistoryError",
-            Self::SessionLookup { .. } => "TerminalSessionLookupError",
-            Self::ProviderInstanceNotFound { .. } => "TerminalProviderInstanceNotFoundError",
-            Self::ProviderEnvironment { .. } => "TerminalProviderEnvironmentError",
-            Self::NotRunning { .. } => "TerminalNotRunningError",
-            Self::ProcessChanged => "TerminalProcessChangedError",
-            Self::Write { .. } => "TerminalWriteError",
-            Self::Resize { .. } => "TerminalResizeError",
-        }
-    }
-
     pub(crate) fn lookup(input: &SessionInput) -> Self {
         Self::SessionLookup {
             thread_id: input.thread_id.clone(),

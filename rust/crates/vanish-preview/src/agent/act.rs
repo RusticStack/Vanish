@@ -533,8 +533,6 @@ impl Acting<'_> {
         self.answer(scrolled, self.left()).await
     }
 
-    // Typing ----------------------------------------------------------------------------------
-
     /// The page's answer. Finding an element has Playwright's timeout, a page that stops answering
     /// has not.
     async fn answer<T>(
@@ -776,8 +774,6 @@ impl Acting<'_> {
             pressed => Ok(pressed?),
         }
     }
-
-    // Reading ---------------------------------------------------------------------------------
 
     /// Evaluates in the page's own world, as its console does. A script that is too slow is ended,
     /// or it would block the tab for everyone.

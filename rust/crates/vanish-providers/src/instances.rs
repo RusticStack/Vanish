@@ -21,13 +21,13 @@ pub enum Driver {
 }
 
 impl Driver {
-    /// The drivers that have an account without the user adding one.
     #[expect(clippy::expect_used, reason = "the names are constants")]
     #[must_use]
     pub fn id(self) -> ProviderDriverKind {
         ProviderDriverKind::new(self.kind()).expect("valid driver name")
     }
 
+    /// The drivers that have an account without the user adding one.
     pub const DEFAULTS: [Self; 3] = [Self::Codex, Self::Claude, Self::Antigravity];
 
     #[must_use]

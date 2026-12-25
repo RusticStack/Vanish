@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::Value;
-use vanish_contracts::{DateTimeUtc, ThreadId};
+use vanish_contracts::ThreadId;
 use vanish_core::read;
 use vanish_core::testing::{Fixture, decode, diff};
 
@@ -41,7 +41,7 @@ async fn recorded_reads() {
         if only.is_some_and(|only| only != index) {
             continue;
         }
-        let (_dir, store) = match apply(case).await {
+        let store = match apply(case).await {
             Ok(applied) => applied,
             Err(error) => {
                 failures.add(index, "apply", &error);
@@ -168,19 +168,6 @@ async fn recorded_reads() {
                 }
                 if let Some(difference) = compare(&reads["shell"], Some(&actual)) {
                     found.push(("shell snapshot", difference));
-                }
-                checked.push("older settled");
-                let before: DateTimeUtc = decode(&"9999-01-01T00:00:00.000Z".into(), "time").unwrap();
-                let (ids, counts) = read::older_settled(conn, before, None, None, 5)?;
-                let actual = serde_json::json!({
-                    "threadIds": ids,
-                    "counts": counts
-                        .iter()
-                        .map(|(project, count)| serde_json::json!({ "projectId": project, "count": count }))
-                        .collect::<Vec<_>>(),
-                });
-                if let Some(difference) = diff(&reads["olderSettled"], &actual, &[]) {
-                    found.push(("older settled", difference));
                 }
                 Ok::<_, vanish_core::model::Error>((found, checked))
             })

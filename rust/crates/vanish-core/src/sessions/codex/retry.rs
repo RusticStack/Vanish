@@ -596,7 +596,6 @@ impl State {
         self.start_continuation(token, turn_id.to_owned(), input, retry);
     }
 
-    /// The continuation could not start: the run ends with the failed turn.
     /// Ends a retry that has no native turn yet.
     pub(super) fn drop_continuation(&mut self, token: u64, cause: &str) {
         let Some(continuation) = self

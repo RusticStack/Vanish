@@ -44,9 +44,6 @@ impl std::fmt::Display for Stream {
     }
 }
 
-/// Receives every chunk of stdout, including bytes past the buffered limit.
-pub type ChunkSink = Box<dyn FnMut(&[u8]) + Send>;
-
 pub struct RunInput {
     pub command: String,
     pub args: Vec<String>,
@@ -57,10 +54,8 @@ pub struct RunInput {
     /// Changes to the inherited environment; `None` removes a variable.
     pub env: Vec<(String, Option<String>)>,
     pub stdin: Option<Vec<u8>>,
-    pub on_stdout_chunk: Option<ChunkSink>,
     pub max_output_bytes: usize,
     pub output_mode: OutputMode,
-    pub truncated_marker: String,
     pub timeout_behavior: TimeoutBehavior,
 }
 
@@ -74,10 +69,8 @@ impl Default for RunInput {
             timeout: Duration::from_secs(60),
             env: Vec::new(),
             stdin: None,
-            on_stdout_chunk: None,
             max_output_bytes: 8 * 1024 * 1024,
             output_mode: OutputMode::Error,
-            truncated_marker: String::new(),
             timeout_behavior: TimeoutBehavior::Error,
         }
     }
@@ -89,10 +82,6 @@ pub struct RunOutput {
     pub stderr: String,
     pub code: Option<i32>,
     pub timed_out: bool,
-    pub stdout_truncated: bool,
-    pub stderr_truncated: bool,
-    pub stdout_invalid_utf8: bool,
-    pub stderr_invalid_utf8: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -234,9 +223,7 @@ impl Collector {
         stream: Stream,
         mode: OutputMode,
         invocation: &str,
-        sink: Option<&mut ChunkSink>,
     ) -> Result<(), RunError> {
-        let mut sink = sink;
         let mut buffer = vec![0; 16 * 1024];
         loop {
             let length = pipe
@@ -250,13 +237,10 @@ impl Collector {
             if length == 0 {
                 return Ok(());
             }
-            let chunk = &buffer[..length];
-            if let Some(sink) = sink.as_mut() {
-                sink(chunk);
-            }
             if self.truncated {
                 continue;
             }
+            let chunk = &buffer[..length];
             let remaining = self.max - self.bytes.len();
             if chunk.len() > remaining {
                 if mode == OutputMode::Error {
@@ -274,8 +258,7 @@ impl Collector {
         }
     }
 
-    /// The text, and whether the bytes were not UTF-8.
-    fn finish(mut self, marker: &str) -> (String, bool, bool) {
+    fn finish(mut self) -> String {
         // A byte cap can cut the last character; drop that valid incomplete tail.
         if self.truncated
             && let Err(error) = std::str::from_utf8(&self.bytes)
@@ -283,14 +266,8 @@ impl Collector {
         {
             self.bytes.truncate(error.valid_up_to());
         }
-        let (mut text, invalid) = match String::from_utf8(self.bytes) {
-            Ok(text) => (text, false),
-            Err(error) => (String::from_utf8_lossy(error.as_bytes()).into_owned(), true),
-        };
-        if self.truncated {
-            text.push_str(marker);
-        }
-        (text, self.truncated, invalid)
+        String::from_utf8(self.bytes)
+            .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
     }
 }
 
@@ -319,16 +296,15 @@ async fn communicate(
         truncated: false,
     };
     let (mut out, mut err) = (collector(), collector());
-    let sink = input.on_stdout_chunk.as_mut();
     let read_out = async {
         match stdout {
-            Some(pipe) => out.read(pipe, Stream::Stdout, mode, invocation, sink).await,
+            Some(pipe) => out.read(pipe, Stream::Stdout, mode, invocation).await,
             None => Ok(()),
         }
     };
     let read_err = async {
         match stderr {
-            Some(pipe) => err.read(pipe, Stream::Stderr, mode, invocation, None).await,
+            Some(pipe) => err.read(pipe, Stream::Stderr, mode, invocation).await,
             None => Ok(()),
         }
     };
@@ -359,17 +335,11 @@ async fn communicate(
             },
         });
     };
-    let (stdout, stdout_truncated, stdout_invalid_utf8) = out.finish(&input.truncated_marker);
-    let (stderr, stderr_truncated, stderr_invalid_utf8) = err.finish(&input.truncated_marker);
     Ok(RunOutput {
-        stdout,
-        stderr,
+        stdout: out.finish(),
+        stderr: err.finish(),
         code: Some(code),
         timed_out: false,
-        stdout_truncated,
-        stderr_truncated,
-        stdout_invalid_utf8,
-        stderr_invalid_utf8,
     })
 }
 

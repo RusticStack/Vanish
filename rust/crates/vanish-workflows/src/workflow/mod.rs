@@ -83,7 +83,6 @@ pub struct Config {
 pub struct Start {
     /// A start with a key already used gives the run made then.
     pub key: Option<String>,
-    pub version: Option<u32>,
     /// The run and step that wait for this one.
     pub parent: Option<(String, String)>,
 }
@@ -263,7 +262,7 @@ impl Workflows {
         queue: &mut Queue,
     ) -> Result<String, Error> {
         let loaded = self.loaded();
-        let found = loaded.find(workflow, start.version).ok_or_else(|| {
+        let found = loaded.find(workflow, None).ok_or_else(|| {
             if loaded.is_empty() {
                 Error::NoneDefined
             } else {

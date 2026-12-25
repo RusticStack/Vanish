@@ -1,8 +1,5 @@
 //! Turns one provider update into stored events. The reads and the write share one transaction, so
 //! no lock of the thread is needed.
-//!
-//! Missing: the out-of-memory reason of a systemd scope. The usage refresh after a limit is the
-//! server's, from the stored error item.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -99,7 +96,7 @@ impl Ingest {
     }
 }
 
-/// The guards and switches of `ingestNormalized`.
+/// The write of `events`, with the guards the update calls for.
 fn write_for(input: &IngestInput, events: Vec<DomainEvent>) -> Write {
     let guard_pending_request_cancellations = match &input.update {
         Update::TurnTerminal(_) | Update::ProviderTurnUpdated { .. } => true,
@@ -399,7 +396,7 @@ impl Events<'_> {
                 // Adapters send an unchanged node again with each text delta. Compare with the
                 // stored node, not the last one sent, because the server also writes nodes.
                 if reads::node(conn, &node.id)?.as_ref() == Some(node.as_ref()) {
-                    // Today the event has its id before the store drops it as unchanged.
+                    // An unchanged node takes an id in the recordings too.
                     self.meta(Some(&node.thread_id))?;
                     return Ok(());
                 }
@@ -934,7 +931,7 @@ fn is_ended(status: &OrchestrationV2ProviderTurnStatus) -> bool {
     )
 }
 
-/// `modelSelectionsEqual`: the same options in any order, the first of a repeated id counting.
+/// The options may be in any order.
 fn same_selection(left: &ModelSelection, right: &ModelSelection) -> bool {
     let options = |selection: &ModelSelection| {
         let mut options: Vec<_> = selection
@@ -1020,7 +1017,7 @@ fn step_durations(
     }
 }
 
-/// The one failure row of a failed turn (`makeProviderFailureTurnItem`).
+/// The one failure row of a failed turn.
 pub(super) fn failure_item(
     driver: &ProviderDriverKind,
     terminal: &TurnTerminal,

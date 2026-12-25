@@ -49,11 +49,11 @@ skills are compared field by field.
   token, the account in `.claude.json`, the SDK's private `getSettings`. Claude in Chrome is not
   switched on by itself: whether the user turned it off stands only in `.claude.json`, beside the
   account. `--chrome` in the launch arguments does it.
-- Antigravity: the sign-in helper that reads its token file, its usage and the account's address.
+- Antigravity: the sign-in helper that reads its token file, its usage (`agy usage` needs that file,
+  `agy acp` reports none) and the account's address.
 - Codex: "Sign in with ChatGPT" for apps and its shared token broker, OpenAI's models endpoint, the
   originator override.
-- CLIProxyAPI, the model list fetched from another project, version lookups of our own (`npm` is
-  asked), private copies of the programs.
+- Version lookups of our own (`npm` is asked), private copies of the programs.
 
 ## Decisions
 
@@ -63,7 +63,7 @@ skills are compared field by field.
 - Claude always signs in with the code its page shows.
 - The Codex process of a check stays 30 seconds for the next question, then ends.
 - Antigravity needs 1.5.30 (one sign-in per folder). A check runs only `agy --version`; whether it is
-  signed in shows after a sign-in, a model refresh or a chat. No Gemini Enterprise.
+  signed in shows after a sign-in, a model refresh or a chat.
 - Effort caps and addresses of Claude come from its settings files, not from Windows policies.
 - `/feedback` of Codex, which sends the chat and logs to OpenAI, is not offered.
 - A program installed while the server runs is looked for when an app comes to the front, on "Check

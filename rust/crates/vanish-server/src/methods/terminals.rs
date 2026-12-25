@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use vanish_contracts::{
-    self as wire, Empty, Never, ProviderInstanceId, TerminalAttachInput, TerminalClearInput,
-    TerminalCloseInput, TerminalOpenError, TerminalOpenInput, TerminalResizeInput,
-    TerminalWriteInput, ThreadId, methods as m,
+    self as wire, Empty, Never, TerminalAttachInput, TerminalClearInput, TerminalCloseInput,
+    TerminalOpenError, TerminalOpenInput, TerminalResizeInput, TerminalWriteInput, ThreadId,
+    methods as m,
 };
 use vanish_terminal::types::{self, Snapshot};
 use vanish_terminal::{OutputStream, TerminalError};
@@ -20,7 +20,6 @@ fn cause(error: &dyn std::error::Error) -> serde_json::Value {
 
 fn failure(error: TerminalError) -> TerminalOpenError {
     use TerminalOpenError as Wire;
-    let provider = |id: &str| ProviderInstanceId::new(id);
     match error {
         TerminalError::CwdNotFound { cwd } => {
             Wire::TerminalCwdNotFoundError(wire::TerminalCwdNotFoundError {
@@ -56,30 +55,6 @@ fn failure(error: TerminalError) -> TerminalOpenError {
             thread_id,
             terminal_id,
         } => lookup(thread_id, terminal_id),
-        TerminalError::ProviderInstanceNotFound {
-            provider_instance_id: id,
-        } => match provider(&id) {
-            Ok(provider_instance_id) => Wire::TerminalProviderInstanceNotFoundError(
-                wire::TerminalProviderInstanceNotFoundError {
-                    tag: Default::default(),
-                    provider_instance_id,
-                },
-            ),
-            Err(_) => lookup(String::new(), id),
-        },
-        TerminalError::ProviderEnvironment {
-            provider_instance_id: id,
-            source,
-        } => match provider(&id) {
-            Ok(provider_instance_id) => {
-                Wire::TerminalProviderEnvironmentError(wire::TerminalProviderEnvironmentError {
-                    tag: Default::default(),
-                    provider_instance_id,
-                    cause: cause(&*source),
-                })
-            }
-            Err(_) => lookup(String::new(), id),
-        },
         TerminalError::NotRunning {
             thread_id,
             terminal_id,

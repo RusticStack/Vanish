@@ -1,13 +1,9 @@
 //! The single-answer reads of the `orchestration.*` methods.
 
 use indexmap::IndexMap;
-use serde_json::Value;
 use vanish_contracts::{
-    OrchestrationV2ArchivedShellSnapshot as Archived, OrchestrationV2GetThreadProjectionInput,
-    OrchestrationV2GetTurnItemInput, OrchestrationV2GetTurnItemResult,
-    OrchestrationV2OlderSettledCount as Count, OrchestrationV2OlderSettledThreadsPage as Page,
-    OrchestrationV2ThreadFamily as Family, OrchestrationV2ThreadLinkMetadata as LinkMetadata,
-    ProjectId, ThreadId, lit,
+    OrchestrationV2ArchivedShellSnapshot as Archived, OrchestrationV2GetTurnItemInput,
+    OrchestrationV2GetTurnItemResult, OrchestrationV2ThreadFamily as Family, ThreadId,
 };
 use vanish_db::rusqlite::{Connection, OptionalExtension as _};
 
@@ -21,40 +17,6 @@ fn stored(error: serde_json::Error) -> Error {
         table: "projection",
         cause: error.to_string(),
     }
-}
-
-/// The projection, with only the lists asked for when `fields` names some.
-pub(super) fn projection(
-    conn: &Connection,
-    input: &OrchestrationV2GetThreadProjectionInput,
-) -> Result<Value, Error> {
-    let mut projection =
-        crate::read::wire_thread_projection(conn, &input.thread_id)?.ok_or_else(|| {
-            Error::ThreadNotFound {
-                thread_id: input.thread_id.clone(),
-            }
-        })?;
-    if input.omit_checkpoint_files == Some(true) {
-        for checkpoint in &mut projection.checkpoints {
-            checkpoint.files.clear();
-        }
-    }
-    let mut value = serde_json::to_value(&projection).map_err(stored)?;
-    if let Some(fields) = &input.fields {
-        let wanted = fields
-            .iter()
-            .map(serde_json::to_value)
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(stored)?;
-        for (name, list) in value.as_object_mut().into_iter().flatten() {
-            if let Value::Array(list) = list
-                && !wanted.iter().any(|w| w.as_str() == Some(name))
-            {
-                list.clear();
-            }
-        }
-    }
-    Ok(value)
 }
 
 /// One item in full, with the live tail of a command that still runs.
@@ -83,44 +45,6 @@ pub(super) fn turn_item(
         None => None,
     };
     Ok(OrchestrationV2GetTurnItemResult { item })
-}
-
-/// The shell rows of `ids`, in that order.
-fn rows(
-    conn: &Connection,
-    ids: &[ThreadId],
-) -> Result<Vec<vanish_contracts::OrchestrationV2ThreadShell>, Error> {
-    let mut found = Vec::with_capacity(ids.len());
-    let mut statement = conn.prepare_cached("SELECT body FROM shell WHERE thread_id = ?1")?;
-    for id in ids {
-        let body: Option<String> = statement
-            .query_row([id.as_str()], |row| row.get(0))
-            .optional()?;
-        if let Some(body) = body {
-            found.push(decode("shell", &body)?);
-        }
-    }
-    Ok(found)
-}
-
-pub(super) fn older_settled(
-    conn: &Connection,
-    before: vanish_contracts::DateTimeUtc,
-    before_id: Option<&ThreadId>,
-    projects: Option<&[ProjectId]>,
-    limit: usize,
-) -> Result<Page, Error> {
-    let (ids, counts) = crate::read::older_settled(conn, before, before_id, projects, limit)?;
-    Ok(Page {
-        snapshot_sequence: reads::latest_sequence(conn, None)?,
-        threads: rows(conn, &ids)?,
-        counts: counts
-            .into_iter()
-            .map(|(project_id, count)| Count { project_id, count })
-            .collect(),
-        compact_shell: None,
-        id_table: None,
-    })
 }
 
 pub(super) fn archived(conn: &Connection, identities: &Identities) -> Result<Archived, Error> {
@@ -163,11 +87,11 @@ pub(super) fn family(conn: &Connection, thread_id: &ThreadId) -> Result<Family, 
     })
 }
 
-/// Title and project of the threads among `ids` that exist.
-pub(super) fn link_metadata(
+/// The titles of the threads among `ids` that exist.
+pub(super) fn titles(
     conn: &Connection,
     ids: &[ThreadId],
-) -> Result<IndexMap<ThreadId, LinkMetadata>, Error> {
+) -> Result<IndexMap<ThreadId, String>, Error> {
     let mut statement = conn.prepare_cached(
         "SELECT s.body FROM threads t JOIN shell s ON s.thread_id = t.id
          WHERE t.id = ?1 AND t.deleted_at IS NULL",
@@ -179,19 +103,7 @@ pub(super) fn link_metadata(
             .optional()?;
         let Some(body) = body else { continue };
         let row: vanish_contracts::OrchestrationV2ThreadShell = decode("shell", &body)?;
-        found.insert(
-            id.clone(),
-            LinkMetadata {
-                title: row.title,
-                project_id: Some(row.project_id),
-            },
-        );
+        found.insert(id.clone(), row.title);
     }
     Ok(found)
-}
-
-pub(super) fn older_settled_flags(mut page: Page, compact: bool, intern: bool) -> Page {
-    page.compact_shell = compact.then_some(lit::True);
-    page.id_table = intern.then_some(lit::True);
-    page
 }

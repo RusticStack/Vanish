@@ -8,10 +8,9 @@ use std::time::Duration;
 use bytes::Bytes;
 use http::{HeaderMap, HeaderName, HeaderValue, Method, Request, Response, StatusCode, header};
 use http_body_util::BodyExt as _;
-use percent_encoding::percent_decode_str;
 use sha2::{Digest as _, Sha256};
 use vanish_http::{Body, empty, full, matches_if_none_match};
-use vanish_workspace::assets::{RenderIntent, ResolvedAsset};
+use vanish_workspace::assets::ResolvedAsset;
 use vanish_workspace::attachments::{UPLOAD_ROUTE_PREFIX, UploadClaims, upload_claims};
 use vanish_workspace::media::extension;
 use vanish_workspace::serve;
@@ -19,24 +18,19 @@ use vanish_workspace::serve;
 use crate::body::{BodyReader, FileBody, Patience, drain};
 use crate::images::{Image, icns_png};
 use crate::token::Claims;
-use crate::{Assets, now_ms, scripts};
+use crate::{Assets, now_ms};
 
 /// Uploads up to this size must arrive within [`UPLOAD_LIMIT`]; larger ones must not pause as long.
 const LARGE_UPLOAD: u64 = 50 * 1024 * 1024;
 const UPLOAD_LIMIT: Duration = Duration::from_secs(5 * 60);
-/// An MCP app's page, with room for the policy stored in it.
-const MCP_APP_LIMIT: u64 = (5 * 1024 + 128) * 1024;
 const ICNS_LIMIT: u64 = 32 * 1024 * 1024;
 const ICON_MIN_WIDTH: usize = 96;
-const HTML: &str = "text/html; charset=utf-8";
 
 enum Answer {
     Missing,
     /// Bytes that are no file of their own.
     Bytes(Image),
-    /// With what follows the file.
-    File(serve::Response, &'static str),
-    AppTooLarge,
+    File(serve::Response),
 }
 
 /// What a request asks for, kept across the move to a blocking thread.
@@ -47,9 +41,6 @@ struct Asked {
     range: Option<String>,
     if_range: bool,
     if_none_match: Option<String>,
-    fullscreen: bool,
-    /// A frame is opening the page, rather than a script reading it.
-    navigation: bool,
 }
 
 fn text(status: StatusCode, message: impl Into<String>) -> Response<Body> {
@@ -116,11 +107,11 @@ fn bytes_response(image: Image, asked: &Asked) -> Option<Response<Body>> {
 }
 
 /// `None` when a header cannot be sent; one that keeps a page in its sandbox must not be dropped.
-fn file_response(answer: serve::Response, tail: &'static str) -> Option<Response<Body>> {
+fn file_response(answer: serve::Response) -> Option<Response<Body>> {
     let body = match answer.body {
         serve::Body::Empty => full(Bytes::new()),
         serve::Body::Bytes(bytes) => full(bytes),
-        serve::Body::File(file) => FileBody::new(file, tail).boxed_unsync(),
+        serve::Body::File(file) => FileBody::new(file).boxed_unsync(),
     };
     let mut response = Response::new(body);
     *response.status_mut() = StatusCode::from_u16(answer.status).ok()?;
@@ -133,59 +124,7 @@ fn file_response(answer: serve::Response, tail: &'static str) -> Option<Response
     Some(response)
 }
 
-/// Drops what describes the file as it is on disk, for an answer that differs from it.
-fn forget_file(answer: &mut serve::Response) {
-    answer.headers.retain(|(name, _)| {
-        !["etag", "last-modified", "accept-ranges", "content-length"]
-            .iter()
-            .any(|dropped| name.eq_ignore_ascii_case(dropped))
-    });
-}
-
-fn mcp_app(mut asset: ResolvedAsset, asked: &Asked) -> io::Result<Answer> {
-    let mut bytes = Vec::new();
-    File::open(&asset.path)?
-        .take(MCP_APP_LIMIT + 1)
-        .read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MCP_APP_LIMIT {
-        return Ok(Answer::AppTooLarge);
-    }
-    let proof = asset.mcp_app_document_proof.take();
-    let page = scripts::mcp_app(
-        &String::from_utf8_lossy(&bytes),
-        proof.is_none() || asked.navigation,
-        proof.as_deref(),
-    );
-    let head = serve::Request {
-        head: true,
-        ..serve::Request::default()
-    };
-    let mut answer = serve::respond(asset, head, b"")?;
-    forget_file(&mut answer);
-    if proof.is_some() {
-        answer
-            .headers
-            .retain(|(name, _)| !name.eq_ignore_ascii_case("cache-control"));
-        answer
-            .headers
-            .push(("Cache-Control", "private, no-store".to_owned()));
-    }
-    answer
-        .headers
-        .push(("Referrer-Policy", "no-referrer".to_owned()));
-    answer
-        .headers
-        .push(("Content-Length", page.len().to_string()));
-    if !asked.head {
-        answer.body = serve::Body::Bytes(page.into_bytes());
-    }
-    Ok(Answer::File(answer, ""))
-}
-
 fn file(asset: ResolvedAsset, asked: &Asked) -> io::Result<Answer> {
-    if asset.render_intent == Some(RenderIntent::McpApp) && !asset.download {
-        return mcp_app(asset, asked);
-    }
     // Browsers cannot draw an .icns; only project icons are ever served from one.
     if asset.file.is_none() && !asset.download && extension(&asset.path) == ".icns" {
         let mut bytes = Vec::new();
@@ -203,31 +142,11 @@ fn file(asset: ResolvedAsset, asked: &Asked) -> io::Result<Answer> {
     }
     let request = serve::Request {
         head: asked.head,
-        range: asked.range.as_deref().filter(|_| !asked.fullscreen),
+        range: asked.range.as_deref(),
         if_range: asked.if_range,
         if_none_match: asked.if_none_match.as_deref(),
     };
-    let download = asset.download;
-    let mut answer = serve::respond(asset, request, scripts::PREVIEW_SCROLL.as_bytes())?;
-    let whole_page = asked.fullscreen
-        && !download
-        && answer.status == 200
-        && answer.header("Content-Type") == Some(HTML);
-    if whole_page && let serve::Body::File(page) = &answer.body {
-        let length = page.limit() + scripts::ESCAPE.len() as u64;
-        forget_file(&mut answer);
-        answer.headers.push(("Content-Length", length.to_string()));
-        return Ok(Answer::File(answer, scripts::ESCAPE));
-    }
-    Ok(Answer::File(answer, ""))
-}
-
-/// Whether a page can load this file at all; anything else is no part of it.
-fn is_dependency(path: &str) -> bool {
-    !path.contains(['\0', ':'])
-        && !path
-            .split(['/', '\\'])
-            .any(|part| part.is_empty() || part.starts_with('.'))
+    Ok(Answer::File(serve::respond(asset, request)?))
 }
 
 impl Assets {
@@ -248,14 +167,6 @@ impl Assets {
                 return not_found();
             };
             let headers = request.headers();
-            let fullscreen = request.uri().query().is_some_and(|query| {
-                query
-                    .split('&')
-                    .any(|pair| pair.split('=').next() == Some(scripts::FULLSCREEN_PARAM))
-            });
-            let sent = |name: &str, expected: &str| {
-                value(headers, name).is_none_or(|value| value == expected)
-            };
             let asked = Asked {
                 token: token.to_owned(),
                 relative: relative.to_owned(),
@@ -263,10 +174,6 @@ impl Assets {
                 range: value(headers, header::RANGE).map(str::to_owned),
                 if_range: headers.contains_key(header::IF_RANGE),
                 if_none_match: value(headers, header::IF_NONE_MATCH).map(str::to_owned),
-                fullscreen,
-                navigation: !headers.contains_key(header::ORIGIN)
-                    && sent("sec-fetch-mode", "navigate")
-                    && sent("sec-fetch-dest", "iframe"),
             };
             return self.asset(asked).await;
         }
@@ -284,17 +191,14 @@ impl Assets {
 
     async fn asset(&self, asked: Asked) -> Response<Body> {
         let now = now_ms();
-        let Some(claims) = self.tokens.verify(&asked.token, now) else {
-            return not_found();
-        };
-        if let Claims::ToolOutputImage {
+        if let Some(Claims::ToolOutputImage {
             thread_id,
             item_id,
             index,
             ..
-        } = &claims
+        }) = self.tokens.verify(&asked.token, now)
         {
-            return match self.tool_image(thread_id, item_id, *index).await {
+            return match self.tool_image(&thread_id, &item_id, index).await {
                 Ok(Some(image)) => bytes_response(image, &asked).unwrap_or_else(internal_error),
                 Ok(None) => not_found(),
                 Err(error) => {
@@ -305,17 +209,16 @@ impl Assets {
         }
         let this = self.clone();
         let served = tokio::task::spawn_blocking(move || {
-            let answer = this.serve(claims, &asked, now);
+            let answer = match this.files.resolve(&asked.token, &asked.relative, now) {
+                Some(asset) => file(asset, &asked),
+                None => Ok(Answer::Missing),
+            };
             (asked, answer)
         });
         match served.await {
             Ok((asked, Ok(Answer::Bytes(image)))) => bytes_response(image, &asked),
-            Ok((_, Ok(Answer::File(answer, tail)))) => file_response(answer, tail),
+            Ok((_, Ok(Answer::File(answer)))) => file_response(answer),
             Ok((_, Ok(Answer::Missing))) => Some(not_found()),
-            Ok((_, Ok(Answer::AppTooLarge))) => Some(text(
-                StatusCode::PAYLOAD_TOO_LARGE,
-                "MCP app is too large to preview.",
-            )),
             Ok((_, Err(error))) => {
                 tracing::warn!(%error, "an asset could not be read");
                 None
@@ -326,19 +229,6 @@ impl Assets {
             }
         }
         .unwrap_or_else(internal_error)
-    }
-
-    fn serve(&self, claims: Claims, asked: &Asked, now_ms: u64) -> io::Result<Answer> {
-        if let Some((page, folder)) = claims.page()
-            && let Ok(name) = percent_decode_str(&asked.relative).decode_utf8()
-            && is_dependency(&name)
-        {
-            self.revisions.observe(&page, &format!("{folder}{name}"));
-        }
-        match self.files.resolve(&asked.token, &asked.relative, now_ms) {
-            Some(asset) => file(asset, asked),
-            None => Ok(Answer::Missing),
-        }
     }
 
     async fn upload<B>(&self, claims: Option<UploadClaims>, request: Request<B>) -> Response<Body>

@@ -172,12 +172,13 @@ mod tests {
 
     use super::*;
     use crate::store::Store;
+    use crate::testing::folder;
     use vanish_db::Database;
 
     #[tokio::test]
     async fn every_read_uses_its_index() {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::open(dir.path().join("store.sqlite")).unwrap();
+        let dir = folder().unwrap();
+        let db = Database::open(dir.join("store.sqlite")).unwrap();
         let store = Store::open(db).await.unwrap();
         for (sql, index) in [
             (OPEN, "threads_unsettled"),

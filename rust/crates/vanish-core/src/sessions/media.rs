@@ -120,8 +120,8 @@ fn size(named: &str, folder: Option<&str>) -> Option<AssetImageDimensions> {
     })
 }
 
-/// The path a destination names on this computer, which is also its key among the sizes
-/// (`markdownImageSizeKey`). `None` for the web and for what is no path.
+/// The path a destination names on this computer, which is also its key among the sizes. `None` for
+/// the web and for what is no path.
 fn named(destination: &str) -> Option<String> {
     static ELSEWHERE: LazyLock<Option<Regex>> =
         LazyLock::new(|| Regex::new(r"^(?:[A-Za-z][A-Za-z0-9+.-]*:|~[/\\]|//|[#?])").ok());

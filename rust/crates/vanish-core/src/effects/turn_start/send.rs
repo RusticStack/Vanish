@@ -155,8 +155,7 @@ impl Effects {
             restart_note: notes.restart_note_continuation,
             resume: request.manual_resume && request.unsent.is_none(),
         };
-        let app_context = self.inner.host.app_context(&start.loaded.thread.id).await;
-        let turn = self.turn_input(&start, &running, &prompt, app_context)?;
+        let turn = self.turn_input(&start, &running, &prompt)?;
         let fell_back = opened.fell_back;
         self.send(&start, handoffs, turn, prompt, retry, handed_off, fell_back)
             .await
@@ -511,18 +510,12 @@ impl Effects {
             Ok(meta.event(body))
         };
         let mut events = Vec::new();
-        for (body, _) in [
-            (
-                EventBody::ProviderSession(
-                    record(Value::from("provider-session.updated"))?,
-                    session.provider_session.clone(),
-                ),
-                false,
+        for body in [
+            EventBody::ProviderSession(
+                record(Value::from("provider-session.updated"))?,
+                session.provider_session.clone(),
             ),
-            (
-                EventBody::ProviderThreadUpdated(Box::new(running.clone())),
-                false,
-            ),
+            EventBody::ProviderThreadUpdated(Box::new(running.clone())),
         ] {
             let mut meta = self.meta(&loaded.thread.id)?;
             meta.driver = Some(stored.driver.clone());
@@ -662,7 +655,6 @@ impl Effects {
         start: &Start,
         running: &OrchestrationV2ProviderThread,
         prompt: &Prompt,
-        app_context: Vec<crate::model::AppContextNote>,
     ) -> Result<TurnInput, Error> {
         let loaded = &start.loaded;
         let native = Native::of(loaded, running);
@@ -700,12 +692,11 @@ impl Effects {
             inline_context_length: 0,
             model_selection: loaded.run.model_selection.clone(),
             runtime_policy: start.policy.clone(),
-            app_context,
         })
     }
 
-    /// `startWithHandoffs`: hands the history over, injected into the session or ahead of the
-    /// prompt, and builds the turn that goes.
+    /// Hands the history over, injected into the session or ahead of the prompt, and builds the
+    /// turn that goes.
     async fn parcel(
         &self,
         start: &Start,

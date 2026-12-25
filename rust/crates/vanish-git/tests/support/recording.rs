@@ -103,11 +103,23 @@ pub struct Scenario<'a> {
 
 impl Scenario<'_> {
     pub fn answer(&mut self, step: &str, ours: &Value) {
-        if let Some(recorded) = self.next(step, ours.clone())
-            && recorded != *ours
-        {
-            self.differ(step, &pretty(&recorded), &pretty(ours));
+        self.answer_without(step, ours, &[]);
+    }
+
+    /// As [`Self::answer`], leaving out members this crate no longer fills.
+    pub fn answer_without(&mut self, step: &str, ours: &Value, gone: &[&str]) {
+        let Some(recorded) = self.next(step, ours.clone()) else {
+            return;
+        };
+        let (recorded, ours) = (without(recorded, gone), without(ours.clone(), gone));
+        if recorded != ours {
+            self.differ(step, &pretty(&recorded), &pretty(&ours));
         }
+    }
+
+    /// Passes over the recorded answer of something this crate no longer does.
+    pub fn skip(&mut self, step: &str) {
+        self.next(step, Value::Null);
     }
 
     /// Everything a step could have changed, as [`super::snapshot`] writes it.
@@ -162,6 +174,18 @@ impl Scenario<'_> {
             around(&recorded),
             around(&ours)
         ));
+    }
+}
+
+fn without(value: Value, gone: &[&str]) -> Value {
+    match value {
+        Value::Object(map) => map
+            .into_iter()
+            .filter(|(key, _)| !gone.contains(&key.as_str()))
+            .map(|(key, value)| (key, without(value, gone)))
+            .collect(),
+        Value::Array(items) => items.into_iter().map(|item| without(item, gone)).collect(),
+        other => other,
     }
 }
 

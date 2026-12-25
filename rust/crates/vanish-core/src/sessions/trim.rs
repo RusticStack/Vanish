@@ -7,7 +7,7 @@ use regex::Regex;
 use serde_json::{Map, Value};
 use vanish_contracts::OrchestrationV2TurnItem;
 
-/// UTF-16 units, as the original counts.
+/// In UTF-16 units.
 const MAX_STORED_TEXT: usize = 128 * 1024;
 const REMOVED_MARKER_LENGTH: usize = 64;
 const MAX_DETAIL_BYTES: usize = 32 * 1024;
@@ -17,7 +17,6 @@ const MAX_IMAGES: usize = 8;
 const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
 const MAX_IMAGE_BASE64: usize = MAX_IMAGE_BYTES.div_ceil(3) * 4;
 const MIN_IMAGE_BODY: usize = 64;
-const MCP_APP_KEY: &str = "vanishMcpApp";
 
 pub(crate) fn trim_for_storage(item: &mut OrchestrationV2TurnItem) {
     match item {
@@ -36,14 +35,6 @@ pub(crate) fn trim_for_storage(item: &mut OrchestrationV2TurnItem) {
                 && let Some(stripped) = strip_unserved_images(output, preview)
             {
                 tool.output = Some(stripped);
-            }
-            // An MCP app's frame receives its call's exact arguments and result.
-            if tool
-                .output
-                .as_ref()
-                .is_some_and(|output| output.get(MCP_APP_KEY).is_some())
-            {
-                return;
             }
             cap_strings(&mut tool.input, 0);
             if let Some(output) = &mut tool.output {
@@ -139,7 +130,7 @@ fn truncate_detail(text: &mut String) {
     text.push_str(DETAIL_MARKER);
 }
 
-/// `readToolOutputImage`: an image content block of a type a turn can send.
+/// An image content block of a type a turn can send.
 fn is_image_block(block: &Value) -> bool {
     if block["type"] != "image" {
         return false;
@@ -177,7 +168,7 @@ fn served_images(source: &Value) -> Vec<&Value> {
     }
 }
 
-/// Whether a tool's viewed image previews from its file (`viewedImagePreviewPath`).
+/// Whether a tool's viewed image previews from its file.
 fn previews_image(path: &str) -> bool {
     const EXTENSIONS: [&str; 15] = [
         ".apng", ".avif", ".bmp", ".gif", ".ico", ".heic", ".heif", ".jfif", ".jpeg", ".jpg",
@@ -208,34 +199,15 @@ fn strip_unserved_images(output: &Value, previewed: bool) -> Option<Value> {
     if !output.is_object() && !output.is_array() {
         return None;
     }
-    // An MCP app receives `result` as its tool result, so those images are served too.
-    let source = match output.get("result") {
-        Some(result) if output.get(MCP_APP_KEY).is_some_and(is_mcp_app_reference) => result,
-        _ => output,
-    };
     let strip = Strip {
         served: if previewed {
             Vec::new()
         } else {
-            served_images(source)
+            served_images(output)
         },
         data_urls: previewed,
     };
     strip.value(output, None, 0)
-}
-
-fn is_mcp_app_reference(value: &Value) -> bool {
-    let name = |key: &str| {
-        value[key]
-            .as_str()
-            .is_some_and(|name| !name.trim().is_empty() && name.chars().count() <= 256)
-    };
-    name("attachmentId")
-        && name("server")
-        && name("tool")
-        && value["resourceUri"]
-            .as_str()
-            .is_some_and(|uri| uri.len() <= 4096 && uri.starts_with("ui://"))
 }
 
 struct Strip<'a> {

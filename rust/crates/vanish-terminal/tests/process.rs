@@ -2,7 +2,7 @@
 // Clippy allows these in tests, but not in their helper functions.
 #![allow(clippy::unwrap_used, clippy::panic)]
 
-use std::sync::{Arc, Mutex};
+use std::path::Path;
 use std::time::Duration;
 
 use vanish_terminal::process::{
@@ -43,7 +43,7 @@ async fn returns_both_streams_the_exit_code_and_stdin() {
     assert_eq!(output.stdout, "got hi");
     assert_eq!(output.stderr, "warn");
     assert_eq!(output.code, Some(3));
-    assert!(!output.timed_out && !output.stdout_truncated && !output.stdout_invalid_utf8);
+    assert!(!output.timed_out);
 }
 
 #[tokio::test]
@@ -75,8 +75,6 @@ async fn words_spawn_failures_and_limits_like_the_original() {
         "Failed to spawn process 'vanish-no-such-program'"
     );
 
-    let seen = Arc::new(Mutex::new(0));
-    let counted = Arc::clone(&seen);
     let mut big = if cfg!(windows) {
         shell(
             "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); \
@@ -87,13 +85,8 @@ async fn words_spawn_failures_and_limits_like_the_original() {
     };
     big.max_output_bytes = 11;
     big.output_mode = OutputMode::Truncate;
-    big.truncated_marker = "[cut]".into();
-    big.on_stdout_chunk = Some(Box::new(move |c| *counted.lock().unwrap() += c.len()));
     let output = run(big).await.unwrap();
-    assert!(output.stdout_truncated && output.stdout.ends_with("[cut]"));
-    assert!(!output.stdout_invalid_utf8);
-    // The sink sees everything, also what is not kept.
-    assert!(*seen.lock().unwrap() > 1000);
+    assert_eq!(output.stdout, "ééééé", "no half letter at the cut");
 
     let mut limited = shell("echo 0123456789012345678901234567890123456789");
     limited.max_output_bytes = 8;
@@ -105,33 +98,28 @@ async fn words_spawn_failures_and_limits_like_the_original() {
     assert!(error.to_string().contains("exceeding the 8 byte limit"));
 }
 
-/// Starts a grandchild, reports its id, then waits far longer than the test allows.
-fn with_grandchild(pid: &Arc<Mutex<String>>) -> RunInput {
-    let mut input = if cfg!(windows) {
-        shell(
-            "$p = Start-Process ping.exe -ArgumentList '-n','120','127.0.0.1' \
-             -WindowStyle Hidden -PassThru; [Console]::Out.Write(\"$($p.Id):\"); \
-             Start-Sleep 120",
-        )
-    } else {
-        shell("sleep 120 & printf '%s:' $!; wait")
-    };
-    let pid = Arc::clone(pid);
-    input.on_stdout_chunk = Some(Box::new(move |chunk| {
-        pid.lock()
-            .unwrap()
-            .push_str(&String::from_utf8_lossy(chunk));
-    }));
-    input
+/// Starts a grandchild, writes its id into a file, then waits far longer than the test allows.
+fn with_grandchild(folder: &Path) -> RunInput {
+    RunInput {
+        cwd: Some(folder.to_owned()),
+        ..if cfg!(windows) {
+            shell(
+                "$p = Start-Process ping.exe -ArgumentList '-n','120','127.0.0.1' \
+                 -WindowStyle Hidden -PassThru; [IO.File]::WriteAllText(\"$PWD\\pid\", \"$($p.Id):\"); \
+                 Start-Sleep 120",
+            )
+        } else {
+            shell("sleep 120 & printf '%s:' $! >pid; wait")
+        }
+    }
 }
 
-async fn gone(reported: &Mutex<String>) {
-    let pid: u32 = reported
-        .lock()
-        .unwrap()
-        .trim_end_matches(':')
-        .parse()
-        .unwrap();
+fn reported(folder: &Path) -> Option<u32> {
+    let text = std::fs::read_to_string(folder.join("pid")).ok()?;
+    text.strip_suffix(':')?.parse().ok()
+}
+
+async fn gone(pid: u32) {
     tokio::time::timeout(Duration::from_secs(10), async {
         while process_table().unwrap().iter().any(|p| p.pid == pid) {
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -143,15 +131,15 @@ async fn gone(reported: &Mutex<String>) {
 
 #[tokio::test]
 async fn a_timeout_ends_the_whole_tree() {
-    let pid = Arc::default();
-    let mut input = with_grandchild(&pid);
+    let folder = tempfile::tempdir().unwrap();
+    let mut input = with_grandchild(folder.path());
     input.timeout = Duration::from_secs(8);
     let error = run(input).await.unwrap_err();
     assert!(
         error.to_string().ends_with("timed out after 8000ms"),
         "{error}"
     );
-    gone(&pid).await;
+    gone(reported(folder.path()).unwrap()).await;
 
     let mut quiet = if cfg!(windows) {
         shell("Start-Sleep 60")
@@ -166,15 +154,18 @@ async fn a_timeout_ends_the_whole_tree() {
 
 #[tokio::test]
 async fn a_dropped_run_ends_the_whole_tree() {
-    let pid = Arc::<Mutex<String>>::default();
-    let task = tokio::spawn(run(with_grandchild(&pid)));
-    tokio::time::timeout(Duration::from_secs(30), async {
-        while !pid.lock().unwrap().ends_with(':') {
+    let folder = tempfile::tempdir().unwrap();
+    let task = tokio::spawn(run(with_grandchild(folder.path())));
+    let pid = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            if let Some(pid) = reported(folder.path()) {
+                return pid;
+            }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
     .await
     .unwrap();
     task.abort();
-    gone(&pid).await;
+    gone(pid).await;
 }

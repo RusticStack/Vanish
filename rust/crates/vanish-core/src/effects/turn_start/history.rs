@@ -7,9 +7,8 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use vanish_contracts::{
     ChatAttachment, ContextTransferId, MessageId, OrchestrationV2ContextHandoff,
-    OrchestrationV2ContextTransfer, OrchestrationV2ConversationMessage,
-    OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn, OrchestrationV2Run,
-    OrchestrationV2TurnItem, RunId,
+    OrchestrationV2ContextTransfer, OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn,
+    OrchestrationV2Run, OrchestrationV2TurnItem, RunId,
 };
 
 use crate::decide::handoff::history::{BudgetInput, handoff_budget};
@@ -53,7 +52,6 @@ pub(super) struct ForkSource {
     pub turn: Option<OrchestrationV2ProviderTurn>,
     /// Rolled-back turns are no longer in the source conversation, so they cannot bound a fork.
     pub kept_turns: Vec<OrchestrationV2ProviderTurn>,
-    pub message: Option<OrchestrationV2ConversationMessage>,
 }
 
 /// Puts the prompt's added references into its history row, so the handoff keeps the item ids.
@@ -72,7 +70,8 @@ fn with_prompt_reference(items: &mut [HistoryItem], reference: Option<&(MessageI
 }
 
 impl Effects {
-    /// `prepareRetryHandoff`. `fell_back`: the whole thread is summarized already.
+    /// The history of the runs the native thread `target` missed, and their attachments.
+    /// `fell_back`: the whole thread is summarized already.
     pub(super) async fn retry_handoff(
         &self,
         start: &Start,
@@ -160,7 +159,7 @@ impl Effects {
             .await
     }
 
-    /// `recoveryRecords`: the summary handoff, its transfer and the row showing it.
+    /// The summary handoff, its transfer and the row showing it.
     pub(super) async fn recovery(&self, start: &Start) -> Result<Recovery, Error> {
         if let Some(rewound) = &start.rewound {
             return Ok(Recovery {
@@ -431,14 +430,12 @@ impl Effects {
                     })
                     .cloned()
                     .collect();
-                let message = reads::message(conn, &run.user_message_id)?;
                 Ok(Some(Arc::new(ForkSource {
                     runs,
                     run,
                     provider_thread,
                     turn,
                     kept_turns,
-                    message,
                 })))
             })
             .await
@@ -548,7 +545,6 @@ impl Effects {
         self.write_events(events).await
     }
 
-    /// An event of the starting run.
     pub(super) fn run_event(&self, start: &Start, body: EventBody) -> Result<DomainEvent, Error> {
         let run = &start.loaded.run;
         let mut meta = self.meta(&run.thread_id)?;

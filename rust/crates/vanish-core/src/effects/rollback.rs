@@ -100,9 +100,9 @@ fn client_message(failure: &Failure) -> &'static str {
     }
 }
 
-/// The checkpoint a file rewind to run `target` restores a tracked repository to
-/// (`repositoryRewindCheckpoint`). Its records are sparse: the first snapshot at or after the
-/// target is the target's own, or the baseline before the first later run that changed it.
+/// The checkpoint a file rewind to run `target` restores a tracked repository to. Its records are
+/// sparse: the first snapshot at or after the target is the target's own, or the baseline before
+/// the first later run that changed it.
 fn repository_target<'a>(
     checkpoints: &[&'a OrchestrationV2Checkpoint],
     target: u64,
@@ -127,8 +127,7 @@ fn repository_target<'a>(
     (!unrecorded).then_some(*first)
 }
 
-/// The full-thread handoff a failed first run left for the thread that replaced it
-/// (`findProviderHandoffAtRewindBoundary`).
+/// The full-thread handoff a failed first run left for the thread that replaced it.
 fn handoff_at_boundary(
     provider_thread: &OrchestrationV2ProviderThread,
     predecessor: &OrchestrationV2Run,
@@ -496,9 +495,7 @@ impl Effects {
         {
             return Err(invalid_target(thread_id, rewind));
         }
-        let target = self
-            .rollback_target(thread_id, rewind, &context, intermediate)
-            .await?;
+        let target = Self::rollback_target(rewind, &context, intermediate)?;
 
         let provider_thread = &context.provider_thread;
         let adapter = self
@@ -720,16 +717,13 @@ impl Effects {
         Ok(set_aside)
     }
 
-    async fn rollback_target(
-        &self,
-        thread_id: &ThreadId,
+    fn rollback_target(
         rewind: &Rewind,
         context: &Context,
         intermediate: bool,
     ) -> Result<RollbackTarget, Failure> {
-        let checkpoint_id = context.checkpoint.id.clone();
         if context.target_ordinal == 0 || intermediate {
-            return Ok(RollbackTarget::ThreadStart { checkpoint_id });
+            return Ok(RollbackTarget::ThreadStart);
         }
         let Some(turn) = context
             .target_turn
@@ -741,30 +735,9 @@ impl Effects {
                 rewind.checkpoint_id, rewind.provider_thread_id
             )));
         };
-        let (thread_id, attempt_id) = (thread_id.clone(), turn.run_attempt_id.clone());
-        let message = self
-            .inner
-            .env
-            .store
-            .read(move |conn| {
-                let attempts = reads::run_attempts(conn, &thread_id)?;
-                let Some(attempt) = attempts
-                    .iter()
-                    .find(|found| Some(&found.id) == attempt_id.as_ref())
-                else {
-                    return Ok(None);
-                };
-                match reads::run(conn, &attempt.run_id)? {
-                    Some(run) => reads::message(conn, &run.user_message_id),
-                    None => Ok(None),
-                }
-            })
-            .await?;
         Ok(RollbackTarget::ProviderTurn {
-            checkpoint_id,
             app_run_ordinal: context.target_ordinal,
             provider_turn: Box::new(turn),
-            message: message.map(Box::new),
         })
     }
 

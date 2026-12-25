@@ -282,7 +282,7 @@ pub(in crate::sessions) fn end_item(
 }
 
 impl OpenSubagents {
-    /// Everything still open, ended as `cut` (`cascadeTerminalizeRunOwnedSubagents`).
+    /// Everything still open, ended as `cut`.
     pub fn ended(
         &self,
         run_thread: &ThreadId,

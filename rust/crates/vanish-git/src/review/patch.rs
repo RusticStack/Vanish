@@ -26,8 +26,6 @@ pub(super) struct RawMeta {
 pub(super) struct Numstat {
     pub files: Vec<FileStat>,
     pub raw: HashMap<String, RawMeta>,
-    /// Paths numstat counts as binary.
-    pub binary: HashSet<String>,
 }
 
 fn change_type(status: &str) -> ChangeType {
@@ -97,9 +95,6 @@ pub(super) fn parse_numstat(stdout: &str) -> Numstat {
                 .all(|mode| matches!(mode.as_str(), "120000" | "160000" | "000000"))
         });
         let binary = added == "-" || (!links_only && is_binary_format(path));
-        if binary {
-            parsed.binary.insert(path.to_owned());
-        }
         let number = |text: &str| if binary { 0 } else { text.parse().unwrap_or(0) };
         parsed.files.push(FileStat {
             path: path.to_owned(),

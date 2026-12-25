@@ -21,15 +21,14 @@ use vanish_contracts::{
     OrchestrationV2CommandOutputError as CommandOutputError,
     OrchestrationV2GetShellSnapshotError as ShellError,
     OrchestrationV2GetThreadProjectionError as ProjectionError,
-    OrchestrationV2SearchThreadError as FindError,
-    OrchestrationV2SearchThreadsResult as SearchThreadsResult, ThreadId,
+    OrchestrationV2SearchThreadError as FindError, ThreadId,
 };
 use vanish_rpc::{Exit, Pacing, Request, Service, Sink};
 
 use crate::Env;
 use crate::model::Error;
 use crate::read::Identities;
-pub use live::{Live, Viewing};
+pub use live::Live;
 
 use feed::{Outlet, Stop};
 
@@ -42,12 +41,9 @@ const GET_THREAD_PROJECTION: &str = "orchestration.getThreadProjection";
 const GET_TURN_ITEM: &str = "orchestration.getTurnItem";
 const SEARCH_THREADS: &str = "orchestration.searchThreads";
 const SEARCH_THREAD: &str = "orchestration.searchThread";
-const SEARCH_THREAD_STREAM: &str = "orchestration.searchThreadStream";
-const GET_OLDER_SETTLED: &str = "orchestration.getOlderSettledThreads";
 const GET_ARCHIVED_SHELL: &str = "orchestration.getArchivedShellSnapshot";
 const GET_THREAD_FAMILY: &str = "orchestration.getThreadFamily";
 const GET_THREAD_TITLES: &str = "orchestration.getThreadTitles";
-const GET_THREAD_LINK_METADATA: &str = "orchestration.getThreadLinkMetadata";
 
 /// The core's side of the subscribe methods and of the reads that answer once.
 pub struct CoreStreams {
@@ -85,12 +81,9 @@ impl CoreStreams {
         GET_TURN_ITEM,
         SEARCH_THREADS,
         SEARCH_THREAD,
-        SEARCH_THREAD_STREAM,
-        GET_OLDER_SETTLED,
         GET_ARCHIVED_SHELL,
         GET_THREAD_FAMILY,
         GET_THREAD_TITLES,
-        GET_THREAD_LINK_METADATA,
     ];
 
     #[must_use]
@@ -266,8 +259,14 @@ impl CoreStreams {
             GET_THREAD_PROJECTION => {
                 let input: vanish_contracts::OrchestrationV2GetThreadProjectionInput =
                     decoded(payload)?;
-                let thread_id = input.thread_id.clone();
-                let found = self.read(move |conn| unary::projection(conn, &input)).await;
+                let thread_id = input.thread_id;
+                let wanted = thread_id.clone();
+                let found = self
+                    .read(move |conn| {
+                        crate::read::wire_thread_projection(conn, &wanted)?
+                            .ok_or(Error::ThreadNotFound { thread_id: wanted })
+                    })
+                    .await;
                 Ok(match found {
                     Ok(value) => Exit::success(&value),
                     Err(error) => self.projection_exit(
@@ -294,23 +293,14 @@ impl CoreStreams {
             }
             SEARCH_THREADS => {
                 let input: vanish_contracts::OrchestrationV2SearchThreadsInput = decoded(payload)?;
-                // Older settled threads are never left out of the shell, so their rows are
-                // not asked for again.
-                let found = if input.titles_only == Some(true) {
-                    Ok(SearchThreadsResult {
-                        matches: Vec::new(),
-                        snapshot_sequence: None,
-                        threads: None,
-                    })
-                } else {
-                    let limit = input.limit.unwrap_or(50).min(200);
-                    let limit = usize::try_from(limit).unwrap_or(50);
-                    self.read(move |conn| {
+                let limit = input.limit.unwrap_or(50).min(200);
+                let limit = usize::try_from(limit).unwrap_or(50);
+                let found = self
+                    .read(move |conn| {
                         let projects = input.project_ids.as_deref();
                         crate::read::search_threads(conn, &input.query, limit, projects)
                     })
-                    .await
-                };
+                    .await;
                 found.map(|found| Exit::success(&found)).map_err(|error| {
                     Failure::Declared(Exit::fail(&SearchThreadsError {
                         tag: lit::OrchestrationSearchThreadsError,
@@ -319,7 +309,7 @@ impl CoreStreams {
                     }))
                 })
             }
-            SEARCH_THREAD | SEARCH_THREAD_STREAM => {
+            SEARCH_THREAD => {
                 let input: vanish_contracts::OrchestrationV2SearchThreadInput = decoded(payload)?;
                 self.read(move |conn| crate::read::search_thread(conn, &input))
                     .await
@@ -330,30 +320,6 @@ impl CoreStreams {
                             cause: cause(&error),
                         }))
                     })
-            }
-            GET_OLDER_SETTLED => {
-                let input: vanish_contracts::OrchestrationV2GetOlderSettledThreadsInput =
-                    decoded(payload)?;
-                let before: vanish_contracts::DateTimeUtc =
-                    serde_json::from_value(Value::from(input.before.settled_at.as_str()))
-                        .map_err(|error| Failure::Payload(error.to_string()))?;
-                let limit = usize::try_from(input.limit).unwrap_or(usize::MAX).min(500);
-                let (compact, intern) = (
-                    input.compact_shell == Some(true),
-                    input.compact_ids == Some(true),
-                );
-                self.read(move |conn| {
-                    unary::older_settled(
-                        conn,
-                        before,
-                        input.before.thread_id.as_ref(),
-                        input.project_ids.as_deref(),
-                        limit,
-                    )
-                })
-                .await
-                .map(|page| Exit::success(&unary::older_settled_flags(page, compact, intern)))
-                .map_err(|error| shell_failure("Failed to load older settled threads", &error))
             }
             GET_ARCHIVED_SHELL => {
                 let input: vanish_contracts::OrchestrationV2GetArchivedShellSnapshotInput =
@@ -386,24 +352,10 @@ impl CoreStreams {
             GET_THREAD_TITLES => {
                 let input: vanish_contracts::OrchestrationV2GetThreadTitlesInput =
                     decoded(payload)?;
-                self.read(move |conn| unary::link_metadata(conn, &input.thread_ids))
+                self.read(move |conn| unary::titles(conn, &input.thread_ids))
                     .await
-                    .map(|found| {
-                        let titles: indexmap::IndexMap<_, _> = found
-                            .into_iter()
-                            .map(|(id, thread)| (id, thread.title))
-                            .collect();
-                        Exit::success(&titles)
-                    })
+                    .map(|titles| Exit::success(&titles))
                     .map_err(|error| shell_failure("Failed to load thread titles", &error))
-            }
-            GET_THREAD_LINK_METADATA => {
-                let input: vanish_contracts::OrchestrationV2GetThreadTitlesInput =
-                    decoded(payload)?;
-                self.read(move |conn| unary::link_metadata(conn, &input.thread_ids))
-                    .await
-                    .map(|found| Exit::success(&found))
-                    .map_err(|error| shell_failure("Failed to load thread link metadata", &error))
             }
             other => Err(Failure::Payload(format!("Unknown request tag: {other}"))),
         }
@@ -428,13 +380,6 @@ impl CoreStreams {
                     Err(failure) => Err(failure),
                 }
             }
-            SEARCH_THREAD_STREAM => match self.answer(tag, payload).await {
-                Ok(Exit::Success { value }) => {
-                    let _ = out.send(&[value]).await;
-                    Ok(Exit::void())
-                }
-                other => other,
-            },
             _ => self.answer(tag, payload).await,
         };
         match answered {

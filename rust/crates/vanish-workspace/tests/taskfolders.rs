@@ -202,12 +202,6 @@ impl TaskHost for Host {
     fn approved_command_hash(&self, _: &ProjectId, kind: Kind) -> Result<Option<String>, String> {
         Ok(self.0.lock().unwrap().approvals.get(&kind).cloned())
     }
-    fn layout_commands_denied(&self) -> Option<String> {
-        None
-    }
-    fn full_access_denied(&self) -> Option<String> {
-        None
-    }
     fn run_layout_command(
         &self,
         folder: &str,
@@ -252,12 +246,7 @@ impl ProjectHost for Host {
         });
         Ok(id)
     }
-    fn create_project(
-        &self,
-        _: &str,
-        _: &str,
-        _: Option<&[vanish_contracts::ProjectScript]>,
-    ) -> Result<ProjectId, CreateFailure> {
+    fn create_project(&self, _: &str, _: &str) -> Result<ProjectId, CreateFailure> {
         Ok(ProjectId::new("named").unwrap())
     }
     fn initial_commit(&self, folder: &str) -> Result<(), String> {
@@ -588,7 +577,7 @@ fn new_projects_and_scratch_folders() {
     let temp = temp();
     let host = Arc::new(Host::default());
     let folders = ManagedFolders::new(git(), host.clone(), temp.path.clone());
-    let first = folders.create_named_project("My Shop", None).unwrap();
+    let first = folders.create_named_project("My Shop").unwrap();
     assert_eq!(first.workspace_root, at(&temp.path, "projects/my-shop"));
     assert_eq!(first.commit_error, None);
     assert_eq!(
@@ -596,7 +585,7 @@ fn new_projects_and_scratch_folders() {
         "README.md\nassets/icon.svg"
     );
     host.0.lock().unwrap().commit_error = Some("Author identity unknown".to_owned());
-    let second = folders.create_named_project("My Shop", None).unwrap();
+    let second = folders.create_named_project("My Shop").unwrap();
     assert_eq!(second.workspace_root, at(&temp.path, "projects/my-shop-2"));
     assert!(second.commit_error.unwrap().starts_with("Git has no name"));
 

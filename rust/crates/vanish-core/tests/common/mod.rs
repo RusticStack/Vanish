@@ -11,7 +11,7 @@ use serde_json::json;
 use vanish_core::Env;
 use vanish_core::model::{DomainEvent, EventExt as _, IdRequest, IdSource, ProjectCommit, Write};
 use vanish_core::store::Store;
-use vanish_core::testing::{FixedClock, FixedSettings, decode};
+use vanish_core::testing::{FixedClock, FixedSettings, decode, folder};
 use vanish_db::Database;
 
 struct NoIds;
@@ -35,11 +35,10 @@ pub fn env(store: Store) -> Env {
     }
 }
 
-pub async fn empty_store() -> (tempfile::TempDir, Store) {
-    let dir = tempfile::tempdir().unwrap();
-    let db = Database::open(dir.path().join("store.sqlite")).unwrap();
-    let store = Store::open(db).await.unwrap();
-    (dir, store)
+pub async fn empty_store() -> Store {
+    let dir = folder().unwrap();
+    let db = Database::open(dir.join("store.sqlite")).unwrap();
+    Store::open(db).await.unwrap()
 }
 
 /// Writes one recorded batch: thread events, or project events one commit each.
@@ -81,13 +80,13 @@ pub async fn apply_batch(store: &Store, batch: &Value, command: &mut u32) -> Res
     Ok(())
 }
 
-pub async fn apply(case: &Value) -> Result<(tempfile::TempDir, Store), String> {
-    let (dir, store) = empty_store().await;
+pub async fn apply(case: &Value) -> Result<Store, String> {
+    let store = empty_store().await;
     let mut command = 0;
     for batch in case["batches"].as_array().unwrap() {
         apply_batch(&store, batch, &mut command).await?;
     }
-    Ok((dir, store))
+    Ok(store)
 }
 
 /// Failures by the path they differ at, so that one fault does not hide the others.

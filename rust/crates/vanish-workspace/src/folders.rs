@@ -5,7 +5,7 @@ use std::fs;
 use std::io::Read;
 use std::path::Path;
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::blocking;
@@ -27,13 +27,11 @@ const CODE_WORKSPACE: &str = ".code-workspace";
 #[error("Could not read {0}.")]
 pub struct ScanError(String);
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThreadFolder {
     pub name: String,
     pub path: String,
     pub is_git_repository: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub repository_path: Option<String>,
 }
 

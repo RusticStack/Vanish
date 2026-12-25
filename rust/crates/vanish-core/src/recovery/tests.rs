@@ -7,7 +7,7 @@ use vanish_contracts::ThreadId;
 
 use super::*;
 use crate::model::Clock as _;
-use crate::testing::{Fixture, lost_process};
+use crate::testing::{Fixture, folder, lost_process};
 
 fn case<'a>(fixture: &'a Fixture, name: &str) -> &'a Value {
     let named = |case: &&Value| case["name"].as_str() == Some(name);
@@ -62,8 +62,8 @@ async fn a_crash_during_recovery_neither_loses_nor_doubles_a_turn() {
     let fixture = Fixture::load("recovery").unwrap();
     let ten = case(&fixture, "ten agents at work / crash");
     for done in [0, 1, 6, 10] {
-        let dir = tempfile::tempdir().unwrap();
-        let (env, clock) = lost_process(dir.path(), ten).await.unwrap();
+        let dir = folder().unwrap();
+        let (env, clock) = lost_process(&dir, ten).await.unwrap();
         cut_recovery(&env, done).await;
         clock.advance(1000);
         at_start(&env).await.unwrap();
@@ -93,10 +93,8 @@ async fn a_crash_before_the_resends_are_queued_keeps_the_prompts() {
         ),
     ];
     for (name, run, starts) in states {
-        let dir = tempfile::tempdir().unwrap();
-        let (env, clock) = lost_process(dir.path(), case(&fixture, name))
-            .await
-            .unwrap();
+        let dir = folder().unwrap();
+        let (env, clock) = lost_process(&dir, case(&fixture, name)).await.unwrap();
         prepare_for_shutdown(&env).await.unwrap();
         after_shutdown(&env).await.unwrap();
         clock.advance(1000);
@@ -115,8 +113,8 @@ async fn one_damaged_thread_does_not_keep_the_others_from_recovering() {
     let fixture = Fixture::load("recovery").unwrap();
     let ten = case(&fixture, "ten agents at work / crash");
     for at_stop in [false, true] {
-        let dir = tempfile::tempdir().unwrap();
-        let (env, _) = lost_process(dir.path(), ten).await.unwrap();
+        let dir = folder().unwrap();
+        let (env, _) = lost_process(&dir, ten).await.unwrap();
         env.store
             .transact(|tx| {
                 tx.conn()
@@ -144,10 +142,8 @@ async fn one_damaged_thread_does_not_keep_the_others_from_recovering() {
 /// A start costs what is unfinished, not what is stored.
 #[tokio::test]
 async fn finding_unfinished_work_reads_no_whole_table() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = crate::testing::empty_store(dir.path(), "plan")
-        .await
-        .unwrap();
+    let dir = folder().unwrap();
+    let store = crate::testing::empty_store(&dir, "plan").await.unwrap();
     store
         .read(|conn| {
             let names = |sql: &str| -> Vec<String> {
@@ -210,8 +206,8 @@ async fn a_limit_that_still_holds_is_reported_before_the_effects_start() {
             event["payload"]["status"] = "failed".into();
         }
     }
-    let dir = tempfile::tempdir().unwrap();
-    let (env, clock) = lost_process(dir.path(), &state).await.unwrap();
+    let dir = folder().unwrap();
+    let (env, clock) = lost_process(&dir, &state).await.unwrap();
     let now = clock.now();
     let events = state["events"].as_array().unwrap();
     let root = events

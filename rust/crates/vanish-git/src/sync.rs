@@ -1,35 +1,25 @@
 //! Talking to remotes: adding them, fetching, following remote branches and pulling.
 
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
-use crate::branches::{BranchOperations, git_dir_args};
+use crate::branches::BranchOperations;
 use crate::driver::{
     Cmd, DriverError, GitDriver, Result, blocking, canonical, classify_git_failure, failure_detail,
     is_match, pattern, trim_ascii,
 };
 use crate::error::GitCommandError;
-use crate::git::EnvChanges;
 use crate::paths;
-use crate::refs::{
-    branch_name_from_head_ref, parse_remote_names, parse_remote_ref, repository_cwd,
-};
+use crate::refs::{branch_name_from_head_ref, parse_remote_names, parse_remote_ref};
 use crate::remote_url::normalize_git_remote_url;
 
 const FETCH_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 /// A fetch that moves less than this many bytes a second for this long is aborted and rerun.
 const LOW_SPEED_BYTES_PER_SECOND: &str = "1000";
 const LOW_SPEED_SECONDS: &str = "30";
-const REMOTE_HEAD_TIMEOUT: Duration = Duration::from_secs(5);
-/// How often a background refresh asks a remote for its default branch.
-const REMOTE_HEAD_INTERVAL: Duration = Duration::from_secs(5 * 60);
-const REMOTE_HEAD_CAPACITY: usize = 2_048;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -110,8 +100,6 @@ pattern!(
     UNTRACKABLE_START_POINT,
     r"(?m)^fatal: cannot set up tracking information; starting point '.+' is not a branch$"
 );
-pattern!(SYMBOLIC_REMOTE_HEAD, r"(?m)^ref: refs/heads/(.+)\tHEAD$");
-pattern!(REMOTE_HEAD_ID, r"(?m)^([0-9a-f]+)\tHEAD$");
 pattern!(INVALID_BRANCH_CHARS, r"[\x00-\x20\x7f~^:?*\[\\]|\.\.|@\{");
 
 fn any_line(stderr: &str, pattern: &crate::driver::Pattern) -> bool {
@@ -222,35 +210,6 @@ fn lock_index(index: &Path, lock: &Path) -> std::io::Result<IndexLock> {
 }
 
 impl GitDriver {
-    /// The environment that keeps a fetch nobody is watching from prompting for credentials.
-    #[must_use]
-    pub fn upstream_refresh_env(&self) -> Vec<(OsString, Option<OsString>)> {
-        let set = |name: &str, value: OsString| (OsString::from(name), Some(value));
-        let preserve = self
-            .environment("VANISH_GIT_PRESERVE_ASKPASS")
-            .is_some_and(|value| value == "1");
-        let askpass = preserve
-            .then(|| self.environment("GIT_ASKPASS"))
-            .flatten()
-            .unwrap_or_default();
-        vec![
-            set("GCM_INTERACTIVE", "never".into()),
-            set("GIT_ASKPASS", askpass),
-            set("GIT_TERMINAL_PROMPT", "0".into()),
-            set("SSH_ASKPASS", OsString::new()),
-            set("SSH_ASKPASS_REQUIRE", "never".into()),
-        ]
-    }
-
-    /// Held by whoever fetches `remote` of a repository, so a pull and a background fetch do not
-    /// contend for the same ref locks.
-    #[must_use]
-    pub fn fetch_lock(&self, common_dir: &Path, remote: &str) -> Arc<Mutex<()>> {
-        self.shared
-            .fetch_locks
-            .get((common_dir.to_path_buf(), remote.to_owned()))
-    }
-
     /// The name of a remote for `url`, adding one under `preferred_name` if none has it.
     ///
     /// # Errors
@@ -318,61 +277,23 @@ impl GitDriver {
         }
     }
 
-    /// Fetches a remote, or just one of its branches. A branch the remote no longer has fetches
-    /// everything instead.
-    ///
-    /// # Errors
-    /// If the fetch fails.
-    pub async fn fetch_remote(
-        &self,
-        cwd: &Path,
-        remote: &str,
-        ref_name: Option<&str>,
-        cancel: &CancellationToken,
-    ) -> Result<()> {
-        let result = match self.fetch_remote_ref(cwd, remote, ref_name, cancel).await {
-            Ok(false) => self
-                .fetch_remote_ref(cwd, remote, None, cancel)
-                .await
-                .map(drop),
-            other => other.map(drop),
-        };
-        self.invalidate_after(cwd).await;
-        result
-    }
-
-    /// `false` when the remote has no branch of that name.
+    /// Fetches one branch of a remote; `false` when the remote has no branch of that name.
     async fn fetch_remote_ref(
         &self,
         cwd: &Path,
         remote: &str,
-        ref_name: Option<&str>,
+        branch: &str,
         cancel: &CancellationToken,
     ) -> Result<bool> {
-        let fallback = format!("git fetch {remote} failed");
-        let env = self.upstream_refresh_env();
-        let branch = ref_name.map(|name| {
-            parse_remote_ref(name, &[remote])
-                .map_or_else(|| name.to_owned(), |parsed| parsed.branch_name)
-        });
-        let args = match &branch {
-            None => vec![
-                "fetch".to_owned(),
-                "--quiet".into(),
-                "--".into(),
-                remote.into(),
-            ],
-            Some(branch) => vec![
-                "fetch".to_owned(),
-                "--quiet".into(),
-                "--no-tags".into(),
-                "--".into(),
-                remote.into(),
-                format!("+refs/heads/{branch}:refs/remotes/{remote}/{branch}"),
-            ],
-        };
+        let refspec = format!("+refs/heads/{branch}:refs/remotes/{remote}/{branch}");
+        let args = ["fetch", "--quiet", "--no-tags", "--", remote, &refspec];
+        // Nobody is there to answer a prompt for credentials.
         let cmd = Cmd::new("GitVcsDriver.fetchRemote", cwd, args)
-            .envs(&env)
+            .env("GCM_INTERACTIVE", "never")
+            .env("GIT_ASKPASS", "")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("SSH_ASKPASS", "")
+            .env("SSH_ASKPASS_REQUIRE", "never")
             .timeout(FETCH_TIMEOUT)
             .allow_failure();
         let stall_bounded = cmd
@@ -389,156 +310,15 @@ impl GitDriver {
             output = self.exec(cmd.clone(), cancel).await?;
         }
         if output.exit_code != 0 {
-            if let Some(branch) = &branch {
-                let missing = format!("fatal: couldn't find remote ref refs/heads/{branch}");
-                if output.stderr.lines().any(|line| line == missing) {
-                    return Ok(false);
-                }
+            let missing = format!("fatal: couldn't find remote ref refs/heads/{branch}");
+            if output.stderr.lines().any(|line| line == missing) {
+                return Ok(false);
             }
-            let detail = fetch_failure_detail(&output.stderr).map_or(fallback, str::to_owned);
+            let detail = fetch_failure_detail(&output.stderr)
+                .map_or_else(|| format!("git fetch {remote} failed"), str::to_owned);
             return Err(cmd.failed(&output, detail).into());
         }
-        if branch.is_none()
-            && let Ok(common_dir) = self.common_dir(cwd, cancel).await
-        {
-            self.refresh_remote_head(&common_dir, remote, None, cancel)
-                .await;
-        }
         Ok(true)
-    }
-
-    /// Follows a remote's change of default branch, which fetch never does before Git 2.48.
-    /// Passing `background` (extra environment for the connection) throttles it. Errors are
-    /// ignored: the old default stays.
-    pub async fn refresh_remote_head(
-        &self,
-        common_dir: &Path,
-        remote: &str,
-        background: Option<&[(OsString, Option<OsString>)]>,
-        cancel: &CancellationToken,
-    ) {
-        {
-            let mut refreshed = self
-                .shared
-                .remote_head_refreshed
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            let key = (common_dir.to_path_buf(), remote.to_owned());
-            if background.is_some()
-                && refreshed
-                    .get(&key)
-                    .is_some_and(|at| at.elapsed() < REMOTE_HEAD_INTERVAL)
-            {
-                return;
-            }
-            if refreshed.len() >= REMOTE_HEAD_CAPACITY
-                && let Some(oldest) = refreshed
-                    .iter()
-                    .min_by_key(|(_, at)| **at)
-                    .map(|(key, _)| key.clone())
-            {
-                refreshed.remove(&oldest);
-            }
-            refreshed.insert(key, Instant::now());
-        }
-        if let Err(error) = self
-            .follow_remote_head(common_dir, remote, background.unwrap_or_default(), cancel)
-            .await
-        {
-            tracing::debug!(%error, "could not follow the remote's default branch");
-        }
-    }
-
-    async fn follow_remote_head(
-        &self,
-        common_dir: &Path,
-        remote: &str,
-        extra_env: &[(OsString, Option<OsString>)],
-        cancel: &CancellationToken,
-    ) -> Result<()> {
-        let cwd = repository_cwd(common_dir);
-        let command = |args: &[&str]| {
-            let mut all = git_dir_args(Some(common_dir));
-            all.extend(args.iter().map(OsString::from));
-            Cmd::new("GitVcsDriver.refreshRemoteHead", cwd, all).allow_failure()
-        };
-        // Git's own opt-outs from moving `<remote>/HEAD` on fetch.
-        let follow = format!("remote.{remote}.followRemoteHEAD");
-        let follow = self
-            .stdout(command(&["config", "--get", &follow]), cancel)
-            .await?;
-        let follow = trim_ascii(&follow);
-        if follow == "never" || follow == "warn" || follow.starts_with("warn-if-not-") {
-            return Ok(());
-        }
-        let before = self
-            .default_branch_name_in(cwd, remote, Some(common_dir), cancel)
-            .await?;
-        // `set-head --auto` rewrites the ref and its reflog even when nothing changed, so ask.
-        let mut env: EnvChanges = self.upstream_refresh_env();
-        env.extend_from_slice(extra_env);
-        let listed = self
-            .exec(
-                command(&["ls-remote", "--symref", "--", remote, "HEAD"])
-                    .envs(&env)
-                    .timeout(REMOTE_HEAD_TIMEOUT),
-                cancel,
-            )
-            .await?;
-        if listed.exit_code != 0 {
-            return Ok(());
-        }
-        let capture = |pattern: &crate::driver::Pattern| {
-            pattern
-                .as_ref()
-                .and_then(|regex| regex.captures(&listed.stdout))
-                .map(|found| found[1].to_owned())
-        };
-        let remote_default = capture(&SYMBOLIC_REMOTE_HEAD);
-        if remote_default == before {
-            return Ok(());
-        }
-        if let Some(remote_default) = remote_default {
-            // Fails without writing when the new default has not been fetched yet.
-            self.exec(
-                command(&["remote", "set-head", "--", remote, &remote_default]),
-                cancel,
-            )
-            .await?;
-        } else {
-            // Without a symref `set-head --auto` guesses from object ids. Skip it while the
-            // current default still points where the remote's HEAD does.
-            let Some(head_id) = capture(&REMOTE_HEAD_ID) else {
-                return Ok(());
-            };
-            if before.is_some() {
-                let head = format!("refs/remotes/{remote}/HEAD");
-                let local = self
-                    .exec(
-                        command(&["rev-parse", "--verify", "--quiet", &head]),
-                        cancel,
-                    )
-                    .await?;
-                if local.exit_code == 0 && trim_ascii(&local.stdout) == head_id {
-                    return Ok(());
-                }
-            }
-            self.exec(
-                command(&["remote", "set-head", "--auto", "--", remote])
-                    .envs(&env)
-                    .timeout(REMOTE_HEAD_TIMEOUT),
-                cancel,
-            )
-            .await?;
-        }
-        if self
-            .default_branch_name_in(cwd, remote, Some(common_dir), cancel)
-            .await?
-            != before
-        {
-            self.invalidate_snapshots(common_dir);
-        }
-        Ok(())
     }
 
     /// Fetches one branch and makes the local branch `local_branch` point at it.
@@ -866,7 +646,7 @@ impl GitDriver {
         let remote_ref_name = format!("{remote_name}/{branch_name}");
         // A missing remote branch can leave a stale tracking ref; never resolve it.
         let fetched = self
-            .fetch_remote_ref(cwd, &remote_name, Some(&remote_ref_name), cancel)
+            .fetch_remote_ref(cwd, &remote_name, &branch_name, cancel)
             .await;
         self.invalidate_after(cwd).await;
         if !fetched? {
@@ -1186,16 +966,6 @@ impl GitDriver {
             .into());
         };
         let remote_key = format!("branch.{ref_name}.remote");
-        let _fetching = match self.read_config_value(cwd, &remote_key, cancel).await? {
-            Some(remote) => {
-                let lock = self.fetch_lock(&self.common_dir(cwd, cancel).await?, &remote);
-                Some(tokio::select! {
-                    () = cancel.cancelled() => return Err(DriverError::Cancelled),
-                    guard = lock.lock_owned() => guard,
-                })
-            }
-            None => None,
-        };
         let before = self
             .head_commit("GitVcsDriver.pullCurrentBranch.beforeSha", cwd, cancel)
             .await?;

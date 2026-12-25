@@ -83,7 +83,7 @@ impl Default for Live {
 
 /// A subscriber looking at a thread, until dropped.
 #[derive(Debug)]
-pub struct Viewing {
+pub(super) struct Viewing {
     viewers: Arc<Mutex<HashMap<ThreadId, u32>>>,
     thread_id: ThreadId,
 }

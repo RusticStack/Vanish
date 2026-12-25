@@ -26,22 +26,14 @@ agent Vanish drives. Nothing here reads a vendor's token files or calls a vendor
 - `configured_mcp_servers`: the MCP servers a profile's `mcp_config.json` makes `agy` start by
   itself, so that nobody starts them twice. Servers of its plugins are not looked up.
 
-## What needs which `agy`
-
-Only documented interfaces are used. Older releases lack them:
-
-| From | What |
-| --- | --- |
-| 1.5.0 | `agy acp` as documented, with a second prompt steering the running turn |
-| 1.5.10 | replies after a turn ended arrive as ordinary updates |
-| 1.5.23 | `session/fork`, announced as `sessionCapabilities.fork` (`SessionInfo::can_fork`) |
-| 1.5.30 | one sign-in per profile; older releases share one for all |
+Only documented interfaces are used. `agy` has to be 1.5.30 or newer (`MINIMUM_VERSION`): older
+releases share one sign-in between all profiles.
 
 ## Not here
 
 - Installing `agy` (`vanish-providers` does); the caller passes the executable's path.
-- Gemini Enterprise as its own sign-in choice, and the fake `SSH_CONNECTION` and `BROWSER`
-  helper (`agy` may open a browser on the server).
+- Anything that keeps `agy` from opening a browser on the server during a sign-in on Windows. On
+  Linux it gets no display.
 - ACP `authenticate` for a Google account: a signed-out `agy` surfaces as
   `Error::AuthRequired`.
 - Anything read from `agy`'s logs, databases or local server: allowance, the work of

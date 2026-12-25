@@ -1,21 +1,15 @@
-//! The user message of a prompt: skill mentions as the program's commands, attachments, and the
-//! app's context notes.
+//! The user message of a prompt: skill mentions as the program's commands, and attachments.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use indexmap::IndexMap;
 use regex::Regex;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use vanish_claude::message::{Attachment, AttachmentBudget, AttachmentKind, UserMessage};
 use vanish_contracts::ChatAttachment;
 
-use super::model::is_slash_command;
-use crate::model::{AppContextNote, ProviderError, ProviderErrorKind};
+use crate::model::{ProviderError, ProviderErrorKind};
 use crate::sessions::attachments::{attachment_path, text_with_attachment_paths};
 
 /// A skill the app found for the thread's folder.
@@ -130,29 +124,6 @@ pub(super) fn is_goal_command(text: &str, attachments: &[ChatAttachment]) -> boo
             .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
 }
 
-fn digest(text: &str) -> String {
-    URL_SAFE_NO_PAD.encode(Sha256::digest(text.as_bytes()))
-}
-
-/// The notes the conversation has not been told, or was told otherwise.
-pub(super) fn unseen<'a>(
-    notes: &'a [AppContextNote],
-    seen: Option<&IndexMap<String, String>>,
-) -> Vec<&'a AppContextNote> {
-    notes
-        .iter()
-        .filter(|note| seen.and_then(|s| s.get(&note.key)) != Some(&digest(&note.text)))
-        .collect()
-}
-
-/// What to remember once `notes` were delivered.
-pub(super) fn digests(notes: &[AppContextNote]) -> IndexMap<String, String> {
-    notes
-        .iter()
-        .map(|note| (note.key.clone(), digest(&note.text)))
-        .collect()
-}
-
 pub(super) struct Prompt<'a> {
     /// The text with the words of the model's effort, when it has any.
     pub text: &'a str,
@@ -161,8 +132,6 @@ pub(super) struct Prompt<'a> {
     pub attachments: &'a [ChatAttachment],
     pub attachments_dir: &'a Path,
     pub skills: Option<&'a HashMap<String, Skill>>,
-    /// Only the notes to be sent now.
-    pub notes: &'a [&'a AppContextNote],
     pub uuid: Option<String>,
     /// Set for a steer.
     pub priority: Option<&'a str>,
@@ -231,7 +200,6 @@ pub(super) async fn build(
         Some(found) => (found.leading, found.command),
         None => (None, text),
     };
-    let command = last.starts_with('/');
     let message = UserMessage {
         text: last,
         priority: prompt.priority.map(str::to_owned),
@@ -244,31 +212,7 @@ pub(super) async fn build(
         .map_err(|error| ProviderError::new(ProviderErrorKind::Protocol, error.to_string()))?;
     if let Some(leading) = &leading {
         prepend(&mut message, vec![text_block(leading)], budget);
-    } else if command
-        && message["message"]["content"]
-            .as_str()
-            .is_some_and(is_slash_command)
-    {
-        // A note before a command would keep the program from running it.
-        return Ok(message);
     }
-    let notes = prompt
-        .notes
-        .iter()
-        .map(|note| {
-            let updated = note
-                .updated_at
-                .as_ref()
-                .map(|at| format!(" updated_at=\"{at}\""))
-                .unwrap_or_default();
-            text_block(&format!(
-                "<external_{key}{updated}>{}</external_{key}>",
-                note.text,
-                key = note.key
-            ))
-        })
-        .collect();
-    prepend(&mut message, notes, budget);
     Ok(message)
 }
 

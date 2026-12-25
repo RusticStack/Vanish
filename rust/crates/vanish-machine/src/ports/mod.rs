@@ -54,8 +54,6 @@ struct Shared {
     command_stops: OnceLock<(&'static str, Arc<dyn CommandStops>)>,
 }
 
-type Members = Arc<dyn Fn() -> Vec<u32> + Send + Sync>;
-
 /// Told when the user stops a server that is a command of an agent, so that the command's end is
 /// not taken for one the agent waits for.
 pub trait CommandStops: Send + Sync {
@@ -68,7 +66,6 @@ pub trait CommandStops: Send + Sync {
 #[derive(Default)]
 struct Registry {
     terminals: HashMap<(String, String), Vec<u32>>,
-    agents: HashMap<u64, (ThreadId, Members)>,
     /// The configured addresses of every watcher.
     watchers: HashMap<u64, Vec<Url>>,
     /// Servers outlive their agent and a restart, so one more scan looks for them.
@@ -99,20 +96,6 @@ enum Owner {
     Terminal(DiscoveredLocalServerTerminal),
     #[cfg(unix)]
     Agent(ThreadId),
-}
-
-/// A running agent. Dropping it says that the agent has ended.
-pub struct AgentRun {
-    servers: LocalServers,
-    id: u64,
-}
-
-impl Drop for AgentRun {
-    fn drop(&mut self) {
-        let mut registry = self.servers.registry();
-        registry.agents.remove(&self.id);
-        registry.wants_agent_scan = true;
-    }
 }
 
 /// The servers as one client sees them.
@@ -221,25 +204,7 @@ impl LocalServers {
         }
     }
 
-    /// Counts a running agent until the result is dropped. `members` returns the processes of the
-    /// agent, itself first; only Windows asks, where an environment cannot be read safely.
-    #[must_use]
-    pub fn track_agent(
-        &self,
-        thread_id: ThreadId,
-        members: impl Fn() -> Vec<u32> + Send + Sync + 'static,
-    ) -> AgentRun {
-        let id = self.new_id();
-        self.registry()
-            .agents
-            .insert(id, (thread_id, Arc::new(members)));
-        AgentRun {
-            servers: self.clone(),
-            id,
-        }
-    }
-
-    /// Scans every three seconds for as long as the watch lives (`subscribeDiscoveredLocalServers`).
+    /// Scans for as long as the watch lives (`subscribeDiscoveredLocalServers`).
     #[must_use]
     pub fn watch(&self, configured_urls: &[String]) -> LocalServersWatch {
         let configured = normalize(configured_urls);
@@ -292,7 +257,14 @@ impl LocalServers {
         scanner.agents.clear();
     }
 
+    /// Whether an agent of one of these chats left a server running. Windows cannot tell.
+    #[cfg(windows)]
+    pub async fn has_agent_server(&self, _thread_ids: &HashSet<ThreadId>) -> bool {
+        false
+    }
+
     /// Whether an agent of one of these chats left a server running.
+    #[cfg(unix)]
     pub async fn has_agent_server(&self, thread_ids: &HashSet<ThreadId>) -> bool {
         if thread_ids.is_empty() || !self.shared.is_enabled {
             return false;
@@ -309,29 +281,10 @@ impl LocalServers {
             .filter_map(|listener| listener.pid)
             .filter(|pid| !terminals.contains_key(pid))
             .collect();
-        #[cfg(unix)]
-        {
-            let pids: Vec<u32> = pids.into_iter().collect();
-            let owners = scanner.agent_owners(pids).await;
-            owners
-                .values()
-                .any(|owner| matches!(owner, Owner::Agent(id) if thread_ids.contains(id)))
-        }
-        #[cfg(windows)]
-        {
-            let agents: Vec<Members> = {
-                let registry = self.registry();
-                let ours = registry
-                    .agents
-                    .values()
-                    .filter(|(id, _)| thread_ids.contains(id));
-                ours.map(|(_, members)| members.clone()).collect()
-            };
-            // The agent itself may listen too.
-            agents
-                .iter()
-                .any(|members| members().iter().skip(1).any(|pid| pids.contains(pid)))
-        }
+        let owners = scanner.agent_owners(pids.into_iter().collect()).await;
+        owners
+            .values()
+            .any(|owner| matches!(owner, Owner::Agent(id) if thread_ids.contains(id)))
     }
 
     fn terminal_owners(&self) -> HashMap<u32, Owner> {
@@ -374,7 +327,7 @@ impl LocalServers {
         let may_have_agents = {
             let mut registry = self.registry();
             let wants = std::mem::take(&mut registry.wants_agent_scan);
-            wants || !registry.agents.is_empty() || scanner.agents.has_any()
+            wants || scanner.agents.has_any()
         };
         let mut listeners = Vec::new();
         if self.shared.is_enabled
@@ -803,29 +756,6 @@ mod tests {
         port
     }
 
-    #[cfg(windows)]
-    #[tokio::test]
-    async fn a_server_below_an_agent_keeps_its_session() {
-        let _listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let servers = LocalServers::new(|| true);
-        let id = ThreadId::new("chat").unwrap();
-        let asked = HashSet::from([id.clone()]);
-        let run = servers.track_agent(id.clone(), || vec![std::process::id()]);
-        assert!(
-            !servers.has_agent_server(&asked).await,
-            "the agent's own port"
-        );
-        let below = servers.track_agent(id, || vec![1, std::process::id()]);
-        assert!(servers.has_agent_server(&asked).await);
-        assert!(
-            !servers
-                .has_agent_server(&HashSet::from([ThreadId::new("other").unwrap()]))
-                .await
-        );
-        drop((run, below));
-        assert!(!servers.has_agent_server(&asked).await);
-    }
-
     #[cfg(unix)]
     #[test]
     #[ignore = "the server that another test starts"]
@@ -874,7 +804,7 @@ mod tests {
 
         let servers = LocalServers::new(|| true);
         let id = ThreadId::new("chat").unwrap();
-        let _run = servers.track_agent(id.clone(), Vec::new);
+        servers.registry().wants_agent_scan = true;
         let listed = servers.read(&[]).await;
         let listed = listed
             .into_iter()

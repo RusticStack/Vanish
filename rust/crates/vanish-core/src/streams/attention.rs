@@ -239,9 +239,6 @@ fn waiting_note(item: &TurnItem) -> Option<Note> {
             &item.status,
             format!("{}: {}", item.label, item.reason),
         ),
-        TurnItem::LinkRequest(item) => {
-            (&item.thread_id, &item.id, &item.status, item.reason.clone())
-        }
         TurnItem::HandoffRequest(item) => (
             &item.thread_id,
             &item.id,

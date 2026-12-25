@@ -352,7 +352,7 @@ async fn falls_back_to_the_next_shell_and_reports_a_total_failure() {
         )
         .await
         .unwrap_err();
-    assert_eq!(not_running.tag(), "TerminalNotRunningError");
+    assert!(matches!(not_running, TerminalError::NotRunning { .. }));
     f.manager.shutdown().await;
 }
 
@@ -378,7 +378,7 @@ async fn reports_bad_folders_and_unknown_terminals() {
     std::fs::write(&file, "").unwrap();
     input.cwd = file.to_string_lossy().into_owned();
     let error = f.manager.open(input).await.unwrap_err();
-    assert_eq!(error.tag(), "TerminalCwdNotDirectoryError");
+    assert!(matches!(error, TerminalError::CwdNotDirectory { .. }));
     assert_eq!(
         f.manager
             .write(write("x"), None)

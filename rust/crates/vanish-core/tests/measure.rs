@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use vanish_contracts::{OrchestrationV2AppThread, OrchestrationV2TurnItem};
 use vanish_core::model::{DomainEvent, Records, Write};
 use vanish_core::store::{Store, reads};
-use vanish_core::testing::{Fixture, decode};
+use vanish_core::testing::{Fixture, decode, folder};
 use vanish_db::Database;
 
 /// A recorded thread and assistant message item to copy.
@@ -80,8 +80,8 @@ fn batch(id: &str, items: u64, round: u64) -> Vec<DomainEvent> {
 async fn streaming_commits() {
     const ROUNDS: u64 = 400;
     const CHATS: [(&str, u64); 2] = [("short", 50), ("long", 5_000)];
-    let dir = tempfile::tempdir().unwrap();
-    let db = Database::open(dir.path().join("store.sqlite")).unwrap();
+    let dir = folder().unwrap();
+    let db = Database::open(dir.join("store.sqlite")).unwrap();
     let store = Store::open(db).await.unwrap();
     for (id, items) in CHATS {
         seed(&store, id, items).await;
@@ -116,8 +116,8 @@ async fn streaming_commits() {
 #[tokio::test]
 #[ignore = "a measurement"]
 async fn open_a_large_database() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("store.sqlite");
+    let dir = folder().unwrap();
+    let path = dir.join("store.sqlite");
     let db = Database::open(&path).unwrap();
     let store = Store::open(db).await.unwrap();
     let start = Instant::now();
@@ -148,16 +148,13 @@ async fn open_a_large_database() {
         let start = Instant::now();
         let store = Store::open(Database::open(&path).unwrap()).await.unwrap();
         let opened = start.elapsed();
-        let unfinished = store.read(reads::recovery_thread_ids).await.unwrap();
-        let recovered = start.elapsed();
         let id = vanish_contracts::ThreadId::new("thread-999").unwrap();
         let items = store
             .read(move |conn| reads::turn_items(conn, &id))
             .await
             .unwrap();
         println!(
-            "open {attempt}: {opened:?}, recovery list ({}) at {recovered:?}, one chat of {} items at {:?}",
-            unfinished.len(),
+            "open {attempt}: {opened:?}, one chat of {} items at {:?}",
             items.len(),
             start.elapsed()
         );

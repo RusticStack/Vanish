@@ -68,7 +68,6 @@ pub(super) enum Command {
     Fork(Box<ForkInput>, Answer<Box<OrchestrationV2ProviderThread>>),
     Rollback(
         Box<RollbackTarget>,
-        Vec<OrchestrationV2ProviderTurn>,
         Answer<Box<OrchestrationV2ProviderThread>>,
     ),
     Close(Answer<()>),
@@ -237,8 +236,6 @@ pub(super) struct Actor {
     gate: Option<Gate>,
     /// Until the next turn end, what arrives belongs to a turn of the program's own.
     diverting: bool,
-    /// The app context sent with the running turn, kept once it completes.
-    sent_notes: IndexMap<String, String>,
     closed: bool,
 }
 
@@ -335,7 +332,6 @@ impl Actor {
             continuing: false,
             gate: None,
             diverting: false,
-            sent_notes: IndexMap::new(),
             closed: false,
         }
     }
@@ -498,8 +494,8 @@ impl Actor {
                 let result = self.fork(*input).await;
                 let _ = answer.send(result.map(Box::new));
             }
-            Command::Rollback(target, turns, answer) => {
-                let result = self.rollback(*target, &turns).await;
+            Command::Rollback(target, answer) => {
+                let result = self.rollback(*target).await;
                 let _ = answer.send(result.map(Box::new));
             }
             Command::Close(answer) => {
@@ -946,17 +942,6 @@ impl Actor {
                 } else {
                     None
                 };
-            let seen = self
-                .record
-                .native_metadata
-                .as_ref()
-                .and_then(|m| m.claude_delivered_app_context.as_ref());
-            let notes = message::unseen(&input.app_context, seen);
-            self.sent_notes = if input.app_context.is_empty() {
-                IndexMap::new()
-            } else {
-                message::digests(&input.app_context)
-            };
             message::build(
                 Prompt {
                     text: &text,
@@ -964,7 +949,6 @@ impl Actor {
                     attachments: &message.attachments,
                     attachments_dir: &config.attachments_dir,
                     skills: skills.as_ref(),
-                    notes: &notes,
                     uuid: Some(uuid),
                     priority: None,
                 },
@@ -1035,12 +1019,6 @@ impl Actor {
             None => uuid_v4()?,
         };
         let text = query.model.prompt(&message.text);
-        let seen = self
-            .record
-            .native_metadata
-            .as_ref()
-            .and_then(|m| m.claude_delivered_app_context.as_ref());
-        let notes = message::unseen(&input.app_context, seen);
         let value = message::build(
             Prompt {
                 text: &text,
@@ -1049,7 +1027,6 @@ impl Actor {
                 attachments_dir: &config.attachments_dir,
                 // One that is called was declined above.
                 skills: None,
-                notes: &notes,
                 uuid: Some(uuid.clone()),
                 priority: Some("next"),
             },
@@ -1308,9 +1285,6 @@ impl Actor {
                 }
             }
             Event::Withdrawn { id } => self.requests.cancel(Some(id), now, &mut out),
-            Event::Mcp { server, .. } => {
-                tracing::debug!("no in-process MCP server {server}");
-            }
             Event::Subagent(subagent) => self.subagent(&subagent, &mut out),
             Event::Usage { usage, start } => {
                 if let Some(turn) = &mut self.turn {
@@ -1377,7 +1351,6 @@ impl Actor {
             Event::Plan { id, markdown } => {
                 self.plan(Some(id), PlanBody::Markdown(markdown), &mut out);
             }
-            Event::Context { .. } => {}
             Event::RateLimit(limit) => self.limits.observe(&limit),
             Event::Compaction {
                 id,
@@ -2066,16 +2039,9 @@ impl Actor {
             pages_used: u64::from(self.budget.pages_used),
         };
         let title = self.title.clone();
-        let notes = std::mem::take(&mut self.sent_notes);
         let metadata = self.metadata();
         metadata.claude_attachment_budget = Some(budget);
         metadata.title = title.map(Some);
-        if turn.compacted {
-            // The summary need not hold them any more.
-            metadata.claude_delivered_app_context = None;
-        } else if completed && !notes.is_empty() {
-            metadata.claude_delivered_app_context = Some(notes);
-        }
         let pending = !self.background.is_empty() || self.subagents.has_running();
         self.last = Some(turn);
         self.thread_update(Some(pending));
@@ -2261,9 +2227,7 @@ impl Actor {
     async fn rollback(
         &mut self,
         target: RollbackTarget,
-        turns: &[OrchestrationV2ProviderTurn],
     ) -> ProviderResult<OrchestrationV2ProviderThread> {
-        let _ = turns;
         if self.turn.is_some() {
             return Err(error(
                 ProviderErrorKind::RollbackThread,
@@ -2275,7 +2239,7 @@ impl Actor {
         self.tasks.clear();
         self.ledger = None;
         match target {
-            RollbackTarget::ThreadStart { .. } => {
+            RollbackTarget::ThreadStart => {
                 let native_id = uuid_v4()?;
                 let mut record = new_thread(
                     &self.driver,
@@ -2295,7 +2259,6 @@ impl Actor {
             RollbackTarget::ProviderTurn {
                 app_run_ordinal,
                 provider_turn,
-                ..
             } => {
                 let cursor = cursor(&provider_turn).ok_or_else(|| {
                     error(
@@ -2355,7 +2318,6 @@ impl Actor {
             &native_id,
             self.now(),
         );
-        record.owner_node_id = input.owner_node_id;
         record.forked_from = source.map(|turn| OrchestrationV2ProviderThreadForkedFrom {
             provider_thread_id: self.record.id.clone(),
             provider_turn_id: Some(turn.id.clone()),

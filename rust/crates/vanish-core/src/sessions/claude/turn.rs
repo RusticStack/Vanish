@@ -1,5 +1,5 @@
 //! One native turn, from the prompt to its terminal: what the program says in it becomes the
-//! provider turn's items (`ActiveClaudeTurnContext`).
+//! provider turn's items.
 
 use std::time::Duration;
 
@@ -40,7 +40,6 @@ const MOVE_WINDOW: Duration = Duration::from_secs(15);
 const STOP_HOOK: &str = "Stop hook asked Claude to continue";
 const BYPASS_DOWNGRADE: &str = "Vanish could not confirm Claude bypass permissions here, so Full access is running with approval checks.";
 
-/// What a turn is started with.
 pub(super) struct TurnStart<'a> {
     pub driver: &'a ProviderDriverKind,
     pub thread_id: &'a ThreadId,
@@ -126,7 +125,6 @@ pub(super) struct Turn {
     todo_tool: Option<String>,
     plan_ids: IndexMap<String, PlanId>,
     answer: Option<(String, String, Position)>,
-    notices: u64,
 }
 
 pub(super) fn program_failure(
@@ -230,7 +228,6 @@ impl Turn {
             todo_tool: None,
             plan_ids: IndexMap::new(),
             answer: None,
-            notices: 0,
         }
     }
 
@@ -675,7 +672,6 @@ impl Turn {
         now: DateTimeUtc,
         out: &mut Vec<Update>,
     ) {
-        self.notices += 1;
         if let Some(feedback) = message
             .strip_prefix(STOP_HOOK)
             .and_then(|rest| rest.strip_prefix(": "))

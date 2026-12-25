@@ -340,8 +340,6 @@ impl State {
     pub(super) fn receive(&mut self, received: Received) {
         match received {
             Received::Notification { method, params } => self.notification(&method, params),
-            // The request also arrives as an event, which says what to show.
-            Received::Request { .. } => {}
             Received::Event(event) => self.event(event),
             Received::Closed(error) => self.closed(Some(&error)),
         }

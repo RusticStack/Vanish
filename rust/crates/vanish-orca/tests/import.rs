@@ -44,11 +44,10 @@ fn claude_session(pc: &Pc, id: &str, cwd: &Path, request: &str) {
 
 /// Invented names, so the test does not move with the real list.
 fn models() -> Models {
-    Models::from_manifest(
-        r#"{"providers": {"claudeAgent": {"models": [{"slug": "claude-test-1"}]},
-            "codex": {"models": [{"slug": "gpt-test"}]}}}"#,
-    )
-    .unwrap()
+    let mut models = Models::default();
+    models.add(Provider::Claude, "claude-test-1");
+    models.add(Provider::Codex, "gpt-test");
+    models
 }
 
 fn codex_records(id: &str, cwd: &Path, request: &str) -> Vec<Value> {

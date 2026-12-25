@@ -140,23 +140,18 @@ fn shape(kind: &str, item: &str) -> String {
 }
 
 struct Server {
-    _dir: tempfile::TempDir,
     store: Store,
     streams: Arc<CoreStreams>,
 }
 
 impl Server {
     async fn start() -> Self {
-        let (dir, store) = empty_store().await;
+        let store = empty_store().await;
         let streams = Arc::new(CoreStreams::new(
             env(store.clone()),
             Arc::new(Live::default()),
         ));
-        Self {
-            _dir: dir,
-            store,
-            streams,
-        }
+        Self { store, streams }
     }
 
     async fn commit(&self, events: Vec<Value>) {

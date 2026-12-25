@@ -49,7 +49,6 @@ fn load(
     })
 }
 
-/// The tail of a stored output.
 fn stored_tail(output: Option<&str>) -> (String, bool) {
     let Some(output) = output else {
         return (String::new(), false);

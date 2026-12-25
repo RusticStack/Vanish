@@ -73,21 +73,6 @@ pub enum FileError {
     UnknownWorkspace(#[from] UnknownWorkspace),
 }
 
-impl FileError {
-    /// The wire's name for what went wrong.
-    #[must_use]
-    pub fn failure(&self) -> &'static str {
-        match self {
-            Self::Operation { .. } | Self::UnknownWorkspace(_) => "operation_failed",
-            Self::ResolvedOutsideRoot { .. } => "resolved_path_outside_root",
-            Self::NotFile { .. } => "path_not_file",
-            Self::Binary { .. } => "binary_file",
-            Self::Changed { .. } => "changed_on_disk",
-            Self::OutsideRoot(_) => "workspace_path_outside_root",
-        }
-    }
-}
-
 /// Length in UTF-16 units and SHA-256, as clients compute it for `ifRevisions`.
 #[must_use]
 pub fn content_revision(contents: &str) -> String {

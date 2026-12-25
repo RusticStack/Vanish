@@ -14,7 +14,6 @@ const INCOMING: usize = 64;
 /// Lines waiting for an agent that does not read. More means it is stuck.
 const OUTGOING: usize = 1024;
 
-/// One thing read from the agent.
 #[derive(Debug)]
 pub enum Incoming {
     /// The answer to the request with this id.
@@ -35,7 +34,6 @@ pub enum Incoming {
     Closed(Option<String>),
 }
 
-/// A JSON-RPC error object.
 #[derive(Debug, Clone)]
 pub struct RpcError {
     pub code: i64,

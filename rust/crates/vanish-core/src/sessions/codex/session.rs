@@ -468,8 +468,8 @@ impl CodexSession {
         })
     }
 
-    /// `turn/start` for the run's turn (`startNativeTurn`). `restart_goal` says the turn goes
-    /// on with a goal a restart cut off; `budget` is what is left of a retry.
+    /// `turn/start` for the run's turn. `restart_goal` says the turn goes on with a goal a restart
+    /// cut off; `budget` is what is left of a retry.
     pub(super) async fn start_native(
         &self,
         input: Arc<TurnInput>,
@@ -1075,27 +1075,9 @@ impl CodexSession {
             self.apply_service_tier(selection).await;
         }
         let message = input.message.clone();
-        let mut items = self
+        let items = self
             .input_items(&message, message.text.clone(), &target.model)
             .await?;
-        // turn/steer takes no context, so notes the thread has not been sent go as quoted
-        // input, the way a compaction restores them.
-        let unsent: Vec<(String, String)> = input
-            .app_context
-            .iter()
-            .filter(|note| {
-                target
-                    .context
-                    .as_ref()
-                    .and_then(|context| context.get(&note.key))
-                    .is_none_or(|entry| entry["value"] != note.text)
-            })
-            .map(|note| (note.key.clone(), note.text.clone()))
-            .collect();
-        let notes = unsent
-            .iter()
-            .map(|(key, text)| Input::Text(format!("<external_{key}>{text}</external_{key}>")));
-        items.splice(0..0, notes.collect::<Vec<_>>());
         // Registered before sending: Codex can record the steer before it answers.
         let turn_id = target.turn_id.clone();
         let run_id = input.run_id.clone();
@@ -1126,17 +1108,6 @@ impl CodexSession {
             self.with(move |state| state.drop_steer(&turn_id, run_id, &id, status))
                 .await?;
             return Err(error);
-        }
-        if !unsent.is_empty() {
-            self.with(move |state| {
-                if let Some(session) = state.sessions.get_mut(&token) {
-                    let context = session.context.get_or_insert_with(Default::default);
-                    for (key, text) in unsent {
-                        context.insert(key, json!({ "kind": "untrusted", "value": text }));
-                    }
-                }
-            })
-            .await?;
         }
         Ok(())
     }
@@ -1588,7 +1559,7 @@ impl CodexSession {
         let mut thread = self.provider_thread().await?;
         let native = self.native_id.clone();
         let (reverted, head) = match &target {
-            RollbackTarget::ThreadStart { .. } => (
+            RollbackTarget::ThreadStart => (
                 turns.iter().filter(|turn| is_terminal(turn)).collect(),
                 None,
             ),
@@ -1792,7 +1763,7 @@ impl CodexSession {
             "providerInstanceId": self.shared.config.instance_id,
             "providerSessionId": session_id,
             "appThreadId": input.target_thread_id,
-            "ownerNodeId": input.owner_node_id,
+            "ownerNodeId": null,
             "nativeThreadRef": strong_ref(driver, &fork.id),
             "nativeConversationHeadRef": null,
             "status": "idle",
@@ -1876,7 +1847,6 @@ struct Steerable {
     turn_id: String,
     native_thread_id: String,
     model: String,
-    context: Option<serde_json::Map<String, Value>>,
 }
 
 enum StopPlan {
@@ -2225,7 +2195,6 @@ impl State {
             continuation.waiters.push(waiter);
             return SteerTarget::Wait(changed);
         }
-        let context = session.context.clone();
         let found = self
             .latest_turn(token, provider_turn_id)
             .filter(|turn| turn.is_active())
@@ -2247,7 +2216,6 @@ impl State {
                 .clone()
                 .unwrap_or_else(|| turn.input.model_selection.model.clone()),
             turn_id,
-            context,
         })
     }
 
@@ -2592,16 +2560,6 @@ impl State {
         self.close_stream(token);
     }
 
-    /// Whether one of these native threads is the session's or one of its subagents'.
-    fn has_thread(&self, token: u64, threads: &[String]) -> bool {
-        let Some(session) = self.sessions.get(&token) else {
-            return false;
-        };
-        threads
-            .iter()
-            .any(|thread| *thread == session.native_id || self.subagents.serves(thread, token))
-    }
-
     fn has_background_work(&self, token: u64) -> bool {
         self.sessions
             .get(&token)
@@ -2907,19 +2865,9 @@ impl ProviderSession for CodexSession {
     fn has_pending_background_work(&self) -> BoxFuture<'_, bool> {
         Box::pin(async move {
             let token = self.token;
-            let pending = self
-                .with(move |state| state.has_background_work(token))
+            self.with(move |state| state.has_background_work(token))
                 .await
-                .unwrap_or(false);
-            if pending {
-                return true;
-            }
-            let workers = self.shared.host.shell_worker_threads().await;
-            !workers.is_empty()
-                && self
-                    .with(move |state| state.has_thread(token, &workers))
-                    .await
-                    .unwrap_or(false)
+                .unwrap_or(false)
         })
     }
 

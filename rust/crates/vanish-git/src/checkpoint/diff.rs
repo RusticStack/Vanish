@@ -36,8 +36,6 @@ pub struct DiffInput {
     pub cwd: PathBuf,
     pub from_checkpoint_ref: String,
     pub to_checkpoint_ref: String,
-    /// Compare from HEAD when `from_checkpoint_ref` is gone.
-    pub fallback_from_to_head: bool,
     pub ignore_whitespace: bool,
     pub format: DiffFormat,
     /// Defaults to [`DIFF_MAX_OUTPUT_BYTES`].
@@ -287,7 +285,7 @@ impl Checkpoints {
         let _guard = cancel.clone().drop_guard();
         let cwd = input.cwd.as_path();
         let exclusions = excluded_pathspecs(&input.exclude_paths);
-        let mut from = match &input.range {
+        let from = match &input.range {
             Some(range) => range.from.clone(),
             None => {
                 self.resolve_turn_start(
@@ -299,24 +297,6 @@ impl Checkpoints {
                 .await?
             }
         };
-        if input.fallback_from_to_head
-            && input.range.is_none()
-            && self
-                .resolve_checkpoint(cwd, &input.from_checkpoint_ref, &cancel)
-                .await?
-                .is_none()
-        {
-            let Some(head) = self.resolve_head(cwd, &cancel).await? else {
-                return Err(VcsError::exit(
-                    DIFF_OPERATION,
-                    "git diff",
-                    cwd,
-                    1,
-                    "Checkpoint ref is unavailable for diff operation.",
-                ));
-            };
-            from = head;
-        }
         let to = input
             .range
             .as_ref()

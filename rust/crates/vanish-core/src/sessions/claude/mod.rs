@@ -386,9 +386,9 @@ impl ProviderSession for ClaudeSession {
     fn rollback(
         &self,
         target: RollbackTarget,
-        turns: Vec<OrchestrationV2ProviderTurn>,
+        _: Vec<OrchestrationV2ProviderTurn>,
     ) -> BoxFuture<'_, ProviderResult<OrchestrationV2ProviderThread>> {
-        let back = self.ask(|answer| Command::Rollback(Box::new(target), turns, answer));
+        let back = self.ask(|answer| Command::Rollback(Box::new(target), answer));
         Box::pin(async move { back.await.map(|thread| *thread) })
     }
 

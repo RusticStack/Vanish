@@ -57,7 +57,7 @@ pub struct WrapInput {
     pub env: Option<Env>,
     /// Terminals outlive a server restart; agents must stay eligible for cleanup.
     pub survives_restart: bool,
-    /// Serves several threads, so none of them can force-stop it or be charged its memory.
+    /// Serves several threads, so none of them is charged its memory.
     pub shared: bool,
 }
 
@@ -82,12 +82,10 @@ struct Systemd {
 struct Tracked {
     thread_id: String,
     unit: String,
-    shared: bool,
     oom_killed: bool,
     pid: Option<u32>,
     /// Kills counted while the agent was still alive, so a tool's.
     tool_oom_kills: u64,
-    force_killed: bool,
     diagnosed: bool,
 }
 
@@ -621,10 +619,9 @@ impl AgentScopes {
         self.apply_memory_limits().await;
         // An agent outlives a tool's OOM kill. Terminals and browsers have no agent to spare.
         let continuing = systemd.oom_policy && (input.shared || input.thread_id.is_some());
-        let owned = input.thread_id.is_some() && !(continuing && input.shared);
+        let owned = input.thread_id.is_some();
         if let Some(thread_id) = &input.thread_id {
-            self.track(thread_id, owned.then(|| unit.clone()), input.shared)
-                .await;
+            self.track(thread_id, unit.clone()).await;
         }
         let slice = if input.survives_restart {
             AGENT_SLICE
@@ -800,20 +797,16 @@ impl AgentScopes {
         Some(tracked.remove(at))
     }
 
-    async fn track(self: &Arc<Self>, thread_id: &str, unit: Option<String>, shared: bool) {
+    async fn track(self: &Arc<Self>, thread_id: &str, unit: String) {
         let previous = self.untrack(thread_id);
-        if let Some(unit) = unit {
-            self.tracked().push(Tracked {
-                thread_id: thread_id.to_owned(),
-                unit,
-                shared,
-                oom_killed: false,
-                pid: None,
-                tool_oom_kills: 0,
-                force_killed: false,
-                diagnosed: false,
-            });
-        }
+        self.tracked().push(Tracked {
+            thread_id: thread_id.to_owned(),
+            unit,
+            oom_killed: false,
+            pid: None,
+            tool_oom_kills: 0,
+            diagnosed: false,
+        });
         if let Some(previous) = previous {
             self.forget(previous.unit);
         }
@@ -945,11 +938,11 @@ impl AgentScopes {
             .tracked()
             .iter()
             .find(|t| t.unit == unit && !t.diagnosed)
-            .map(|t| (t.thread_id.clone(), t.force_killed));
-        if let Some((thread_id, force_killed)) = owner
+            .map(|t| t.thread_id.clone());
+        if let Some(thread_id) = owner
             && systemd.oom_policy
         {
-            if sigkill && !force_killed {
+            if sigkill {
                 // memory.events names no victim: a kill counted since the agent was last seen
                 // alive is taken for the agent's own.
                 let alive = self.agent_alive(unit, &state);
@@ -1003,40 +996,6 @@ impl AgentScopes {
             }
             tracing::warn!(unit, "gave up stopping an exited agent's scope");
         });
-    }
-
-    /// SIGKILLs everything in the thread's own scope, which works even while it is throttled.
-    pub async fn kill(&self, thread_id: &str) -> bool {
-        let Some(systemd) = &self.systemd else {
-            return false;
-        };
-        let Some((unit, shared)) = self.entry(thread_id, |t| (t.unit.clone(), t.shared)) else {
-            return false;
-        };
-        if shared {
-            return false;
-        }
-        let args = [
-            "--user",
-            "show",
-            &unit,
-            "--property=ActiveState,ControlGroup",
-        ];
-        let Some(shown) = quick(&systemd.ctl, &args).await else {
-            return false;
-        };
-        if shown.code != Some(0) || key_value(&shown.stdout, "ActiveState") != "active" {
-            return false;
-        }
-        self.entry(thread_id, |t| t.force_killed = true);
-        // cgroup.kill (Linux 5.14+) ends the whole tree at once; systemd's kill is the fallback.
-        let group = key_value(&shown.stdout, "ControlGroup");
-        if !group.is_empty()
-            && std::fs::write(format!("/sys/fs/cgroup{group}/cgroup.kill"), "1").is_ok()
-        {
-            return true;
-        }
-        succeeds(&systemd.ctl, &["--user", "kill", "--signal=SIGKILL", &unit]).await
     }
 
     /// Forgets the thread's scope before a new session is opened for it.

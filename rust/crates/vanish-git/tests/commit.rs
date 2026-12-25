@@ -20,8 +20,6 @@ use tokio_util::sync::CancellationToken;
 use vanish_git::commit::{CommitOptions, CommitStage, PatchDetail};
 use vanish_git::error::OutputStream;
 use vanish_git::exec::CommandProgress;
-use vanish_git::hooks::HookPolicy;
-use vanish_git::push::PushOptions;
 use vanish_git::status::Status;
 
 /// A repository on `main` with a few files and an identity of its own.
@@ -541,12 +539,9 @@ fn ahead(root: &Path) {
 #[derive(Default, Clone, Copy)]
 struct Push<'a> {
     fallback: Option<&'a str>,
-    remote_name: Option<&'a str>,
     expected_branch: Option<&'a str>,
     /// The base-branch resolver belongs to status; scenarios say what it would find.
     comparable_base: bool,
-    /// `Some`: push under an approval, of what is there when `true`.
-    approve: Option<bool>,
 }
 
 async fn check_push(recording: &Recording, context: &str, setup: impl Fn(&Path), push: Push<'_>) {
@@ -555,56 +550,23 @@ async fn check_push(recording: &Recording, context: &str, setup: impl Fn(&Path),
     let driver = driver(&case.state);
     let work = case.work();
 
-    let hooks = driver.push_hooks(&work, &cancel).await;
-    let digest = hooks
-        .as_ref()
-        .ok()
-        .and_then(|hooks| hooks.as_ref().map(|hooks| hooks.digest.clone()));
-    // The digest covers the paths of the files.
-    let strip = |mut value: Value| {
-        for place in ["/ok", "/error/hooks"] {
-            if let Some(hooks) = value.pointer_mut(place).and_then(Value::as_object_mut) {
-                hooks.remove("digest");
-            }
-        }
-        value
-    };
-    case.check("hooks", strip(answer(hooks)));
+    case.skip("hooks");
+    case.state("hooks");
 
     let status = Status::new(git(), Box::new(|| Duration::from_secs(30)));
     let mut state = push_state(&status, &work).await.unwrap_or_default();
     status.shutdown();
     state.has_comparable_base = push.comparable_base;
-    if let Some(branch) = &state.branch {
-        let target = driver
-            .resolve_push_target(&work, branch, state.has_upstream, &cancel)
-            .await;
-        case.check("target", answer(target));
+    if state.branch.is_some() {
+        case.skip("target");
+        case.state("target");
     }
 
-    let driver = match push.approve {
-        Some(is_matching) => driver.with_hooks(HookPolicy::ApprovedPush {
-            digest: if is_matching {
-                digest
-            } else {
-                Some("stale".into())
-            },
-        }),
-        None => driver,
-    };
     let pushed = driver
-        .push_current_branch(
-            &work,
-            &state,
-            push.fallback,
-            PushOptions {
-                remote_name: push.remote_name,
-                expected_branch: push.expected_branch,
-            },
-            &cancel,
-        )
+        .push_current_branch(&work, &state, push.fallback, push.expected_branch, &cancel)
         .await;
-    case.check("push", strip(answer(pushed)));
+    case.answer_without("push", answer(pushed), &["pushRemote"]);
+    case.state("push");
 }
 
 #[tokio::test]
@@ -693,22 +655,6 @@ async fn pushes_as_recorded() {
         plain,
     )
     .await;
-    check_push(
-        recording,
-        "requested remote",
-        |root| {
-            ahead(root);
-            run(root, &["init", "-q", "--bare", "fork.git"]);
-            let work = root.join("work");
-            run(&work, &["remote", "add", "fork", "../fork.git"]);
-            run(&work, &["config", "branch.autoSetupRebase", "always"]);
-        },
-        Push {
-            remote_name: Some("fork"),
-            ..plain
-        },
-    )
-    .await;
     let diverged = |root: &Path| {
         ahead(root);
         let work = root.join("work");
@@ -761,91 +707,4 @@ async fn pushes_as_recorded() {
         );
     };
     check_push(recording, "stopped by pre-push", failing_hook, plain).await;
-    let hooked = |root: &Path| {
-        ahead(root);
-        let work = root.join("work");
-        hook(&work, "pre-push", "echo ran >> .git/ran\n");
-        run(
-            &work,
-            &["config", "hook.audit.command", "echo audit >> .git/ran"],
-        );
-        run(&work, &["config", "hook.audit.event", "pre-push"]);
-    };
-    check_push(
-        recording,
-        "approved hooks",
-        hooked,
-        Push {
-            approve: Some(true),
-            ..plain
-        },
-    )
-    .await;
-    check_push(
-        recording,
-        "hooks that changed since approval",
-        hooked,
-        Push {
-            approve: Some(false),
-            ..plain
-        },
-    )
-    .await;
-    check_push(
-        recording,
-        "husky shim",
-        |root| {
-            ahead(root);
-            let work = root.join("work");
-            run(&work, &["config", "core.hooksPath", ".husky/_"]);
-            write_hook(
-                &work,
-                ".husky/_/pre-push",
-                "#!/usr/bin/env sh\n. \"$(dirname \"$0\")/h\"",
-            );
-            write(
-                &work,
-                ".husky/_/h",
-                "sh \"$(dirname \"$0\")/../$(basename \"$0\")\"\n",
-            );
-            write(&work, ".husky/pre-push", "echo husky >> .git/ran\n");
-        },
-        Push {
-            approve: Some(true),
-            ..plain
-        },
-    )
-    .await;
-}
-
-#[tokio::test]
-async fn a_range_is_read_as_recorded() {
-    let recording = Recording::open("range_context");
-    let mut case = Case::new(&recording, "topic", |root| {
-        basic(root);
-        let work = root.join("work");
-        run(&work, &["checkout", "-q", "-b", "topic"]);
-        let large: String = (0..6000).map(|n| format!("generated line {n}\n")).collect();
-        write(&work, "large.txt", large);
-        write(&work, "image.png", b"\x89PNG\0\x01\x02");
-        commit_all(&work, "topic work: ünïcode subject");
-        write(&work, "a.txt", "changed\n");
-        commit_all(&work, "second");
-    });
-    // For a base that is not there all three reads fail, and the driver names whichever
-    // failed first.
-    let whichever_failed = |mut answer: Value| {
-        if let Some(error) = answer.get_mut("error").and_then(Value::as_object_mut) {
-            for field in ["operation", "argumentCount", "stderrLength"] {
-                error.remove(field);
-            }
-        }
-        answer
-    };
-    for base in ["main", "no-such-branch"] {
-        let range = driver(&case.state)
-            .read_range_context(&case.work(), base, &CancellationToken::new())
-            .await;
-        case.check(base, whichever_failed(answer(range)));
-    }
 }

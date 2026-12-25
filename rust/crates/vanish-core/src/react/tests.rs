@@ -8,13 +8,14 @@ use super::startup::{
 };
 use crate::decide::limit_recovery::CANDIDATES;
 use crate::store::Store;
+use crate::testing::folder;
 
 /// What the reactions look for after a restart is found through an index, so a long history costs
 /// nothing.
 #[tokio::test]
 async fn startup_reads_no_table_from_end_to_end() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = Database::open(dir.path().join("store.sqlite")).unwrap();
+    let dir = folder().unwrap();
+    let db = Database::open(dir.join("store.sqlite")).unwrap();
     let store = Store::open(db).await.unwrap();
     for sql in [
         UNREAD_STEERS,
