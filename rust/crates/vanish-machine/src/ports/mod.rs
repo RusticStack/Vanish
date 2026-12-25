@@ -824,7 +824,10 @@ mod tests {
     #[cfg(windows)]
     #[test]
     #[ignore = "the shell that another test starts"]
-    #[expect(clippy::zombie_processes, reason = "it ends before the server it leaves")]
+    #[expect(
+        clippy::zombie_processes,
+        reason = "it ends before the server it leaves"
+    )]
     fn leaves_a_server_for_another_test() {
         if let Ok(tell) = std::env::var(TELL) {
             myself("listens_for_another_test", &tell).spawn().unwrap();
