@@ -1310,7 +1310,7 @@ mod tests {
         assert_eq!(format_tokens(12_345), "12.3K");
         assert_eq!(format_tokens(999_499), "999K");
         assert_eq!(format_tokens(999_500), "1M");
-        // Only an all-zero fraction is dropped, as `toFixed` and the trim do.
+        // Only an all-zero fraction is dropped.
         assert_eq!(format_tokens(2_500_000_000), "2.50B");
     }
 }

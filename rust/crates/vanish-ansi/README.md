@@ -10,8 +10,8 @@ and the app. Its only dependency is `unicode-width`.
   and RGB colors, and sequences split across chunks.
 - `TerminalOutput`: the viewer's fold, a screen plus its current text. For a replace frame start
   from a new one; call `mark_truncated` before `append` when the frame says so.
-- `normalize`, `plain_text`, `spans` and `lines` (runs of `Pen` and text), `Pen::style` with the
-  two palettes.
+- `normalize`, `plain_text`, `spans` (runs of `Pen` and text) and `Pen::style`, which draws them
+  with `DARK_PALETTE`.
 
 Budgets count UTF-16 code units, as clients do. There is no wrapping, only the last 64 lines are
 cursor-addressable, and lines and runs are bounded. A line is a deque of cells indexed by column, so
