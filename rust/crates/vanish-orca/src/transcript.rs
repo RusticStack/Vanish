@@ -41,10 +41,20 @@ pub struct History {
     pub messages: Vec<Message>,
     /// Older messages exist in the vendor's transcript and are not included.
     pub truncated: bool,
-    /// The last model the transcript names, as one of ours. `None` when it is not one.
+    /// The last model, as the transcript names it.
     pub model: Option<String>,
     /// The reasoning level that model last ran at.
     pub reasoning: Option<String>,
+}
+
+impl History {
+    /// The id of the model the chat last ran on, with its reasoning level. `None` when `models`
+    /// does not have it.
+    #[must_use]
+    pub fn choice(&self, provider: Provider, models: &Models) -> Option<(String, Option<String>)> {
+        let (model, level) = models.resolve(provider, self.model.as_deref()?)?;
+        Some((model, self.reasoning.clone().or(level)))
+    }
 }
 
 #[derive(Debug, Default)]
@@ -151,21 +161,7 @@ fn parse(
 /// # Errors
 ///
 /// When the transcript cannot be opened or read.
-pub fn read_history(provider: Provider, path: &Path, models: &Models) -> io::Result<History> {
-    let mut history = read_messages(provider, path)?;
-    let found = history
-        .model
-        .take()
-        .and_then(|name| models.resolve(provider, &name));
-    let effort = history.reasoning.take();
-    if let Some((model, level)) = found {
-        history.model = Some(model);
-        history.reasoning = effort.or(level);
-    }
-    Ok(history)
-}
-
-fn read_messages(provider: Provider, path: &Path) -> io::Result<History> {
+pub fn read_history(provider: Provider, path: &Path) -> io::Result<History> {
     let base = match provider {
         Provider::Codex => codex::history_base(path)?,
         Provider::Claude | Provider::Antigravity => Vec::new(),
