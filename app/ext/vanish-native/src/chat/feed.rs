@@ -653,9 +653,7 @@ impl Open {
         ChatState {
             last_said: overview::last_said(&self.timeline),
             needs: server.and_then(|server| standing::needs(server, thread)),
-            stop: data.and_then(|data| {
-                standing::stop(data, server, waiting.is_some() || yours.is_some())
-            }),
+            stop: data.and_then(|data| standing::stop(data, waiting.is_some() || yours.is_some())),
             waiting,
             yours,
             rest: server.and_then(|server| standing::rest(server, thread, now())),

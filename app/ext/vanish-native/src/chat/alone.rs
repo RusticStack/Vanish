@@ -4,8 +4,7 @@ use nsh_core::prelude::*;
 use vanish_client::chat::{effort_name, model_name};
 use vanish_client::contracts::{
     DateTimeUtc, OrchestrationV2AppThreadLineageRelationshipToParent as Relationship,
-    OrchestrationV2CreationSource as CreationSource, OrchestrationV2GetNativeChildWorkInput,
-    OrchestrationV2NativeChildStep, OrchestrationV2ShellThreadStatus as Status, ThreadId, methods,
+    OrchestrationV2CreationSource as CreationSource, OrchestrationV2ShellThreadStatus as Status,
 };
 use vanish_client::{ChatKey, Client, ServerKey, ThreadCommand};
 
@@ -21,60 +20,12 @@ pub struct ChatLone {
     pub provider: Option<Provider>,
     pub model: SharedString,
     pub effort: Option<SharedString>,
-    /// The provider keeps what the agents of this agent did.
-    pub has_work: bool,
     pub state: ChatAgentState,
     /// "Needs approval", "Needs input".
     pub needs: Option<SharedString>,
     /// Epoch milliseconds.
     pub started_at: Option<f64>,
     pub ended_at: Option<f64>,
-}
-
-/// One step of an agent that only its provider knows.
-#[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct ChatChildStep {
-    /// `Run command`, with ` · Failed` unless it is done.
-    pub label: SharedString,
-    /// Its tool calls, one per line.
-    pub calls: Option<SharedString>,
-    pub text: Option<SharedString>,
-}
-
-/// What an agent did that only its provider knows.
-#[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct ChatChild {
-    pub id: SharedString,
-    pub role: SharedString,
-    pub prompt: SharedString,
-    /// Earlier steps are left out.
-    pub cut: bool,
-    /// Null while the provider has no record.
-    pub steps: Option<Vec<ChatChildStep>>,
-}
-
-/// `TOOL_CALL` as `Tool call`.
-fn spoken(word: &str) -> String {
-    let words = word.to_lowercase().replace('_', " ");
-    let mut letters = words.chars();
-    let first = letters.next().map(|first| first.to_uppercase().to_string());
-    first.unwrap_or_default() + letters.as_str()
-}
-
-fn child_step(step: OrchestrationV2NativeChildStep) -> ChatChildStep {
-    let mut label = spoken(&step.r#type);
-    if let Some(status) = step.status.filter(|status| status != "DONE") {
-        label = format!("{label} · {}", spoken(&status));
-    }
-    let calls = step.tool_calls.iter();
-    let calls: Vec<String> = calls
-        .map(|call| format!("{} {}", call.name, call.input))
-        .collect();
-    ChatChildStep {
-        label: shared(label),
-        calls: (!calls.is_empty()).then(|| shared(calls.join("\n"))),
-        text: step.text.map(shared),
-    }
 }
 
 /// Follows a chat for as long as nobody can write to it.
@@ -132,30 +83,6 @@ impl ChatAlone {
         });
         work.await.map(|_| ())
     }
-
-    /// What the agents of such a chat did, which its provider keeps.
-    pub async fn work(server: String, thread: String) -> Result<Vec<ChatChild>, String> {
-        let input = OrchestrationV2GetNativeChildWorkInput {
-            thread_id: ThreadId::new(thread).map_err(|error| error.to_string())?,
-        };
-        let done = live::command(|client| {
-            client.call::<methods::GetNativeChildWork>(ServerKey::new(server), &input)
-        });
-        let children = done.await?.children.into_iter().map(|child| ChatChild {
-            id: shared(&child.conversation_id),
-            role: shared(if child.role.is_empty() {
-                "Subagent"
-            } else {
-                &child.role
-            }),
-            prompt: shared(&child.prompt),
-            cut: child.truncated,
-            steps: child
-                .steps
-                .map(|steps| steps.into_iter().map(child_step).collect()),
-        });
-        Ok(children.collect())
-    }
 }
 
 const fn state(status: &Status) -> ChatAgentState {
@@ -194,18 +121,16 @@ fn alone(client: &Client, server: &ServerKey, thread: &str) -> Option<ChatLone> 
                 "user_input" | "mcp_elicitation" => "Needs input",
                 _ => "Needs approval",
             });
-    let account = provider(server.config.as_deref(), shell);
     let effort = server.config.as_deref();
     let effort = effort.and_then(|config| effort_name(&config.providers, &shell.model_selection));
     Some(ChatLone {
         effort: effort.map(shared),
-        has_work: account == Some(Provider::Antigravity),
         parent: shell
             .lineage
             .parent_thread_id
             .as_ref()
             .map(|parent| shared(parent.as_str())),
-        provider: account,
+        provider: provider(server.config.as_deref(), shell),
         model: shared(server.config.as_deref().map_or_else(
             || shell.model_selection.model.to_string(),
             |config| {

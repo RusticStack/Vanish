@@ -119,7 +119,6 @@ pub enum SidebarStatus {
     Connecting,
     Reconnecting,
     Offline,
-    Pending,
     Preparing,
     Working,
     Goal,
@@ -137,11 +136,10 @@ impl From<side::RowStatus> for SidebarStatus {
     fn from(status: side::RowStatus) -> Self {
         use side::RowStatus as From;
         match status {
-            From::None => Self::None,
+            From::None | From::Pending => Self::None,
             From::Connecting => Self::Connecting,
             From::Reconnecting => Self::Reconnecting,
             From::Offline => Self::Offline,
-            From::Pending => Self::Pending,
             From::Preparing => Self::Preparing,
             From::Working => Self::Working,
             From::Goal => Self::Goal,
