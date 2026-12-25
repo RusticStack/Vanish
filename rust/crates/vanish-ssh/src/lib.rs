@@ -3,7 +3,7 @@
 //! Everything goes through the system's own `ssh` program with the user's config, keys, agent and
 //! known hosts. No key file is read and no password is written anywhere. The server this crate starts
 //! on the other machine listens on a Unix socket that only its account can open, and is reached
-//! through an SSH tunnel to it. See API.md.
+//! through an SSH tunnel to it.
 //!
 //! A WSL distribution of this computer is a second way to the same: `wsl.exe` runs the scripts that
 //! `ssh` runs elsewhere, and one more of it carries the connections, see `relay`.
