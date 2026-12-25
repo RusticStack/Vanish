@@ -24,7 +24,7 @@ use crate::records::{self, Record, Speed, name};
 use crate::sources::{self, ANTIGRAVITY, CLAUDE, CODEX, Places};
 use crate::{antigravity, pricing, sample, time};
 
-/// Version of the summary's shape, `USAGE_CONTRACT_VERSION` of the contracts.
+/// Version of the summary's shape.
 const CONTRACT_VERSION: u32 = 6;
 
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
