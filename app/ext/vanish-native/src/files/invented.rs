@@ -3,7 +3,7 @@
 //!
 //! What goes wrong is chosen by what is asked: a text with "CONFLICT" finds the file changed on
 //! disk, one with "DISK FULL" cannot be written, comparing with `fix/upload-timeout` fails, with
-//! `feature/health-check` finds nothing, with `origin/release/2.3` never ends.
+//! `feature/health-check` finds nothing.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -15,7 +15,7 @@ use vanish_client::files::document::revision;
 use vanish_client::files::search::letters;
 use vanish_client::files::wire::Turn;
 
-use crate::ask::{SILENCE, because};
+use crate::ask::because;
 
 const HARBOR: &str = "C:/work/harbor-api";
 const QUEUE: &str = "C:/work/worktrees/harbor-api/refactor-queue";
@@ -457,10 +457,8 @@ fn many() -> Vec<Change> {
 
 fn preview(folder: &str, input: &Value) -> Result<Value, String> {
     let base = input["baseRef"].as_str().unwrap_or("main");
-    match base {
-        "fix/upload-timeout" => return Err(format!("fatal: bad revision '{base}'")),
-        "origin/release/2.3" => return Err(SILENCE.to_owned()),
-        _ => {}
+    if base == "fix/upload-timeout" {
+        return Err(format!("fatal: bad revision '{base}'"));
     }
     if folder == LANTERN {
         return Ok(answered(

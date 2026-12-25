@@ -8,7 +8,6 @@ use super::worktree::{below, same, within};
 pub struct Tracked {
     pub name: String,
     pub path: String,
-    /// It is a Git repository.
     pub git: bool,
     /// Without a commit there is nothing to make a worktree from.
     pub empty: bool,

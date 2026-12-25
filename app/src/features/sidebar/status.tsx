@@ -17,11 +17,10 @@ const info = { text: "text-info-foreground", tint: "tint-info-foreground" };
 const warning = { text: "text-warning-foreground", tint: "tint-warning-foreground" };
 const question = { text: "text-indigo-300", tint: "tint-indigo-300" };
 
-export const statusLooks: Record<Exclude<RowStatus, "none">, Look> = {
+const statusLooks: Record<Exclude<RowStatus, "none">, Look> = {
   connecting: { label: "Connecting", icon: "unplug", ...muted },
   reconnecting: { label: "Reconnecting", icon: "unplug", ...muted },
   offline: { label: "Offline", icon: "unplug", ...muted },
-  pending: { label: "Pending", icon: "circle-dashed", ...muted },
   preparing: { label: "Setting up", icon: "circle-dashed", ...info },
   working: { label: "Working", icon: "circle-dashed", ...info },
   goal: { label: "Goal", icon: "circle-dashed", ...info },

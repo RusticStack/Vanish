@@ -112,7 +112,7 @@ export function TimeInput(props: { label: string; value: string; disabled?: bool
 }
 
 /** Text that is saved on Enter or when the field is left, and kept as typed until then. */
-export function TextControl(props: { label: string; placeholder: string; lines?: boolean; bound: Bound; class?: string }) {
+export function TextControl(props: { label: string; placeholder: string; lines?: boolean; bound: Bound }) {
   const typed = signal<string | null>(null);
   const mixed = () => props.bound.server()?.mixed === true;
   const saved = () => (mixed() ? "" : String(props.bound.value() ?? ""));
@@ -123,7 +123,7 @@ export function TextControl(props: { label: string; placeholder: string; lines?:
   };
   return (
     <Input
-      class={props.class ?? (props.lines ? "w-full" : "w-64")}
+      class={props.lines ? "w-full" : "w-64"}
       multiline={props.lines}
       accessibilityLabel={props.label}
       placeholder={mixed() ? "Mixed. Type to use one text everywhere." : props.placeholder}

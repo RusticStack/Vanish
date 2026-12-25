@@ -5,7 +5,6 @@ import { setting } from "./settings";
 export const DEFAULT_PROFILE = "default";
 export const INCOGNITO_PROFILE = "incognito";
 
-/** Every profile a tab can be opened in. */
 export const browserProfiles = (): readonly BrowserProfileRow[] => [
   { id: DEFAULT_PROFILE, name: "Default", incognito: false },
   { id: INCOGNITO_PROFILE, name: "Incognito", incognito: true },

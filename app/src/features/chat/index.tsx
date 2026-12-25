@@ -32,10 +32,10 @@ function Notice(props: { view: ChatView }) {
   const late = signal(false);
   const timer = setTimeout(() => late.set(true), PATIENCE);
   cleanup(() => clearTimeout(timer));
-  const strange = computed(() => props.view.chat !== null && !client().connections().some((one) => one.server === props.view.chat!.server));
+  const strange = computed(() => !client().connections().some((one) => one.server === props.view.chat.server));
   const error = () => (strange() ? null : props.view.state().error);
   // Without a connection the message field says so.
-  const offline = computed(() => client().connections().some((one) => one.server === props.view.chat?.server && !one.connected));
+  const offline = computed(() => client().connections().some((one) => one.server === props.view.chat.server && !one.connected));
   return (
     <If when={!props.view.state().deleted} else={<EmptyState icon="message-square" title="Thread unavailable" description="This thread is no longer available." />}>
       <If when={strange()}>

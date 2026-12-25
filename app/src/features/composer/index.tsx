@@ -89,8 +89,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
   const backToField = onPhone() ? () => undefined : focusField;
 
   // What the agent asks.
-  const gate = typingGate();
-  gate.reset(untracked(data.requests));
+  const gate = typingGate(untracked(data.requests));
   effect(() => gate.arrived(data.requests()));
   // The list of chats marks what is not sent. Files of an earlier run come a little later.
   let attached = 0;
@@ -374,8 +373,8 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
   const length = computed(() => (question() ? null : tooLong(text().trim().length)));
   const notices = (): Notice[] => {
     const own: Notice[] = [];
-    const add = (id: string, tone: Notice["tone"], title: string, detail: string | null, action?: string) =>
-      own.push({ id, tone, title, detail, actions: action ? [{ id, label: action }] : [], dismissible: false });
+    const add = (id: string, title: string, detail: string | null, action?: string) =>
+      own.push({ id, tone: "info", title, detail, actions: action ? [{ id, label: action }] : [], dismissible: false });
     if (offline() && !later()) {
       const at = data.server();
       own.push({
@@ -388,13 +387,13 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
       });
     }
     if (question()) {
-      if (out.held()) add("held", "info", "Answered once the files are uploaded", null, "Cancel");
+      if (out.held()) add("held", "Answered once the files are uploaded", null, "Cancel");
       return own;
     }
-    if (state.editing()) add("editing", "info", "Editing a waiting message", null, "Cancel");
-    if (state.fresh()) add("fresh", "info", "Your next message starts a fresh session", "The agent will not see earlier messages.", "Keep the session");
-    if (later()) add("held", "info", "Sent once your computer is back", "It goes out while Vanish is open.", "Cancel");
-    else if (out.held()) add("held", "info", "Sending once the files are uploaded", null, "Cancel");
+    if (state.editing()) add("editing", "Editing a waiting message", null, "Cancel");
+    if (state.fresh()) add("fresh", "Your next message starts a fresh session", "The agent will not see earlier messages.", "Keep the session");
+    if (later()) add("held", "Sent once your computer is back", "It goes out while Vanish is open.", "Cancel");
+    else if (out.held()) add("held", "Sending once the files are uploaded", null, "Cancel");
     return [...data.notices(), ...own];
   };
   const act = (notice: Notice, action: string | null) => {
@@ -608,14 +607,14 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
           </If>
           <View class={cx("min-h-11 flex-row items-center px-2 pb-2 pt-1", !onPhone() && "gap-1")}>
             <If when={files()}>
-              <AttachButton data={data} ref={(view) => (afterField = view)} disabled={false} onFiles={attach} onSecret={question() ? null : () => addingSecret.set("new")} onClosed={backToField} />
+              <AttachButton data={data} ref={(view) => (afterField = view)} onFiles={attach} onSecret={question() ? null : () => addingSecret.set("new")} onClosed={backToField} />
             </If>
             <If when={!question()}>
               <If
                 when={step() < 3}
                 else={<MoreMenu data={data} plan={severalModels(target).length === 0} permissions={target.chat !== null} usage={step() === 4} onClosed={backToField} />}
               >
-                <If when={severalModels(target).length === 0}><PlanSwitch data={data} words={step() === 0 && !onPhone()} disabled={false} /></If>
+                <If when={severalModels(target).length === 0}><PlanSwitch data={data} words={step() === 0 && !onPhone()} /></If>
               </If>
               <StashButton data={data} onTake={(entry) => void unstash(entry)} onDrop={(entry) => clearContexts(stashKey(entry.id))} onClosed={backToField} />
             </If>
@@ -626,9 +625,9 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
             <If when={!question()}>
               <If when={step() < 4}><UsageMeter data={data} words={step() === 0 && !onPhone()} /></If>
               <View class="min-w-0 shrink">
-                <ModelPicker data={data} words={step() < 2} room={modelRoom(width(), step(), guests(running()), onPhone())} message={state.editing() ? editedModel : null} several={target.chat === null && target.projectId !== null ? { models: () => severalModels(target), set: (models) => setSeveralModels(target, models) } : null} disabled={false} onClosed={backToField} />
+                <ModelPicker data={data} words={step() < 2} room={modelRoom(width(), step(), guests(running()), onPhone())} message={state.editing() ? editedModel : null} several={target.chat === null && target.projectId !== null ? { models: () => severalModels(target), set: (models) => setSeveralModels(target, models) } : null} onClosed={backToField} />
               </View>
-              <If when={target.chat !== null && step() < 3}><PermissionMenu data={data} size="sm" words={step() === 0 && !onPhone() && data.runtimeMode() !== "full-access"} disabled={false} onClosed={backToField} /></If>
+              <If when={target.chat !== null && step() < 3}><PermissionMenu data={data} size="sm" words={step() === 0 && !onPhone() && data.runtimeMode() !== "full-access"} onClosed={backToField} /></If>
             </If>
             <If when={offersCompaction()}>
               <Button

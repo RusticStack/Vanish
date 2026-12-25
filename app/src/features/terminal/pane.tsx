@@ -10,10 +10,8 @@ import { phoneText, type Home } from "./state";
 
 /** What an area asks of the terminal in front. */
 export interface PaneRef {
-  focus(): void;
   find(): void;
   clear(): void;
-  paste(): void;
   selectAll(): void;
   restart(): void;
 }
@@ -138,10 +136,8 @@ export function Pane(props: {
   };
 
   untracked(() => props.ref)({
-    focus: () => untracked(view)?.focus(),
     find: openFind,
     clear: () => untracked(view)?.clear(),
-    paste: () => untracked(view)?.paste(),
     selectAll: () => untracked(view)?.selectAll(),
     restart: () => untracked(view)?.restart(),
   });

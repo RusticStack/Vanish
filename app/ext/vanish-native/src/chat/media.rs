@@ -34,7 +34,7 @@ pub async fn save(chat: &ChatKey, resource: AssetResource, to: PathBuf) -> Resul
     while let Some(step) = steps.next().await {
         match step {
             FeedEvent::Value(SaveStep::Saved) => return Ok(()),
-            FeedEvent::Value(SaveStep::Received { .. }) | FeedEvent::Restarted => {}
+            FeedEvent::Value(SaveStep::Received) | FeedEvent::Restarted => {}
             FeedEvent::Failed(error) => return Err(error.to_string()),
         }
     }

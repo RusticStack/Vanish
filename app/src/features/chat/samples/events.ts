@@ -1,4 +1,4 @@
-// A chat with every kind of thing a chat can show.
+// A chat with many kinds of things a chat can show.
 import type { Step, Turn } from "./build";
 
 const item = (type: string, rest: Record<string, unknown>): Step => ({ item: { type, ...rest } });

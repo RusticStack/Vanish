@@ -4,7 +4,7 @@ import type { KeyRule } from "../../../shell/api";
 import { sameWhen } from "./when";
 
 /** "app": fixed by the app; it is not in the server's file. */
-export type Source = "default" | "custom" | "project" | "app";
+type Source = "default" | "custom" | "project" | "app";
 
 export interface KeyRow {
   id: string;
@@ -20,7 +20,7 @@ export interface KeyRow {
   clashes: readonly string[];
 }
 
-export interface KeyGroup {
+interface KeyGroup {
   title: string;
   rows: readonly KeyRow[];
 }
@@ -32,7 +32,7 @@ const defaults: readonly KeyRule[] = DEFAULT_KEYBINDINGS.map((rule) => ({ ...rul
 
 /** Commands without a shortcut of their own at first. */
 const unbound = [
-  "rightPanel.toggleMaximized", "composer.cycleHost", "chat.citeSelection", "thread.previousTurn", "thread.nextTurn", "thread.recent.next", "thread.recent.previous",
+  "composer.cycleHost", "chat.citeSelection", "thread.previousTurn", "thread.nextTurn", "thread.recent.next", "thread.recent.previous",
   "thread.toggleRead", "thread.popout", "thread.regenerateTitle",
 ];
 const known = new Set([...defaults.map((rule) => rule.command), ...unbound]);
@@ -66,7 +66,7 @@ export function commandLabel(command: string): string {
 }
 
 /** The same chord always reads the same: here `mod` is Control. */
-export function chord(keys: string): string {
+function chord(keys: string): string {
   const known = chords.get(keys);
   if (known !== undefined) return known;
   const parts = keys.toLowerCase().split("+");

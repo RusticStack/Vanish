@@ -60,7 +60,7 @@ export function jumps(view: ChatView) {
   });
   effect(() => {
     const asked = askedToShow();
-    if (!asked || !view.chat || chatKey(asked.chat) !== chatKey(view.chat)) return;
+    if (!asked || chatKey(asked.chat) !== chatKey(view.chat)) return;
     askedToShow.set(null);
     view.wanted.set({ item: asked.message, quote: asked.quote });
   });

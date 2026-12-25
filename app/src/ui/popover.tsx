@@ -7,7 +7,7 @@ import { BottomSheet } from "./sheet";
 const widths = { auto: "", sm: "w-64", md: "w-80", lg: "w-96" };
 const paddings = { default: "p-4", compact: "px-3 py-2", none: "" };
 
-export interface PopoverProps {
+interface PopoverProps {
   trigger: JSX.Element;
   children: JSX.Element;
   width?: keyof typeof widths;

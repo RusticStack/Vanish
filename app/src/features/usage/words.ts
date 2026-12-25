@@ -14,7 +14,7 @@ export function dollars(value: number): string {
 }
 
 /** "12,345" */
-export const count = (value: number) => `${value < 0 ? "-" : ""}${grouped(String(Math.abs(Math.round(value))))}`;
+const count = (value: number) => `${value < 0 ? "-" : ""}${grouped(String(Math.abs(Math.round(value))))}`;
 
 const units = ["K", "M", "B", "T"];
 
@@ -38,7 +38,7 @@ export function percent(share: number): string {
   return `${value.toFixed(1)}%`;
 }
 
-export const plural = (value: number, one: string, many = `${one}s`) => `${count(value)} ${Math.round(value) === 1 ? one : many}`;
+export const plural = (value: number, one: string) => `${count(value)} ${Math.round(value) === 1 ? one : `${one}s`}`;
 
 /** "2d 4h", "2h 5m", "7m". Less than a minute is still one. */
 export function duration(ms: number): string {

@@ -3,7 +3,7 @@ import type { IconName, MenuEntry } from "../../../ui";
 import { attempt } from "../accounts/parts";
 import type { ConnectionsData, Machine, MachineIcon } from "./data";
 
-export const machineIcons: Record<MachineIcon, { label: string; icon: IconName }> = {
+const machineIcons: Record<MachineIcon, { label: string; icon: IconName }> = {
   server: { label: "Server", icon: "server" },
   cloud: { label: "Cloud VM", icon: "cloud" },
   linux: { label: "Linux/WSL", icon: "linux" },
@@ -19,10 +19,8 @@ export const isMachineIcon = (name: string | null | undefined): name is MachineI
 /** Without a word from the owner or the computer itself. */
 const guess = (machine: Machine): MachineIcon => ({ local: "desktop", tailscale: "laptop", ssh: "server", wsl: "linux" } as const)[machine.kind];
 
-export const machineIcon = (machine: Machine): IconName =>
-  !machine.icon && machine.os === "android" ? "smartphone" : machineIcons[machine.icon ?? machine.seenAs ?? guess(machine)].icon;
+export const machineIcon = (machine: Machine): IconName => machineIcons[machine.icon ?? machine.seenAs ?? guess(machine)].icon;
 
-/** The line "Icon" of a computer's menu. */
 export function iconEntry(machine: Machine, data: ConnectionsData): MenuEntry {
   const found = machine.seenAs ?? guess(machine);
   return {

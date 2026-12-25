@@ -93,7 +93,7 @@ function Models(props: { report: UsageReport; metric: "cost" | "tokens" }) {
 function Times(props: { report: UsageReport }) {
   const providers = () => props.report.providers;
   const sum = (values: readonly number[]) => values.reduce((all, value) => all + value, 0);
-  // The newest first; what is not there yet is not a row.
+  // The newest first.
   const rows = () => [...props.report.periods].reverse();
   const heads = () => [...providers().map((row) => providerLabels[row.provider]), "Total", "Tokens"];
   return (
@@ -152,7 +152,6 @@ export function Breakdown(props: { report: UsageReport; metric: "cost" | "tokens
           Breakdown
         </Text>
         <Tabs
-          variant="segmented"
           accessibilityLabel="Usage breakdown"
           tabs={[{ value: "model", label: "Model" }, { value: "time", label: props.report.hourly ? "Hour" : "Day" }, { value: "account", label: "Account" }]}
           value={by()}

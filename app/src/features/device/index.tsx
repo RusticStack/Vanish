@@ -13,7 +13,7 @@ const Loading = (props: { label: string }) => (
   </View>
 );
 
-function Panel(props: { session: Session } & PanelProps) {
+function Panel(props: { session: Session; surface: PanelProps["surface"] }) {
   const device = () => (props.surface.resource === undefined ? undefined : props.session.find(props.surface.resource));
   return (
     <If when={props.surface.resource !== undefined} else={<DeviceList session={props.session} surface={props.surface} />}>
@@ -31,7 +31,7 @@ export function DevicePanel(props: PanelProps) {
         <Loading label="Looking for devices" />
       </If>
       <Each of={session() ? [session()!] : []} key={(session: Session) => `${homeKey(session.home)}/${props.surface.id}`}>
-        {(session) => <Panel session={session()} chat={props.chat} surface={props.surface} />}
+        {(session) => <Panel session={session()} surface={props.surface} />}
       </Each>
     </>
   );

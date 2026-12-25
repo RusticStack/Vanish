@@ -653,9 +653,7 @@ impl Open {
         ChatState {
             last_said: overview::last_said(&self.timeline),
             needs: server.and_then(|server| standing::needs(server, thread)),
-            stop: data.and_then(|data| {
-                standing::stop(data, server, waiting.is_some() || yours.is_some())
-            }),
+            stop: data.and_then(|data| standing::stop(data, waiting.is_some() || yours.is_some())),
             waiting,
             yours,
             rest: server.and_then(|server| standing::rest(server, thread, now())),
@@ -1218,10 +1216,9 @@ impl ChatFeed {
     pub fn linked_chat(&self, address: String) -> Option<ChatLinked> {
         let (environment, thread) = links::thread(&address)?;
         let chat = self.shared.open.borrow().chat.clone();
-        let server = environment.and_then(|environment| {
-            let client = live::client()?;
-            about::server_of(&client, &chat.as_ref()?.server, &environment)
-        });
+        let server = live::client()
+            .zip(chat)
+            .and_then(|(client, chat)| about::server_of(&client, &chat.server, &environment));
         Some(ChatLinked {
             server,
             thread: shared(thread),
@@ -1530,36 +1527,6 @@ impl ChatFeed {
         let chat = self.shared.open.borrow().chat.clone();
         chat.map(Commands)
             .ok_or_else(|| "Not connected to a server.".to_owned())
-    }
-
-    /// Text added to a streaming answer of a sample.
-    pub fn append(&self, item: String, text: String) {
-        self.shared.change(|open, change| {
-            let update = open.timeline.append_text(&item, &text);
-            open.apply(&update, change);
-        });
-    }
-
-    /// An item of a sample added or replaced, as the protocol sends it.
-    pub fn upsert(&self, json: String) -> Result<(), String> {
-        let item = serde_json::from_str(&json).map_err(|error| error.to_string())?;
-        self.shared.change(|open, change| {
-            let update = open.timeline.upsert_item(item);
-            open.apply(&update, change);
-        });
-        Ok(())
-    }
-
-    /// The worktree setup a sample shows, as the protocol sends it.
-    pub fn setup(&self, json: String) -> Result<(), String> {
-        let setup: WorktreeSetupSnapshot =
-            serde_json::from_str(&json).map_err(|error| error.to_string())?;
-        self.shared.change(|open, change| {
-            open.client.worktree_setup = Some(Arc::new(setup));
-            let update = open.timeline.set_client(open.client.clone());
-            open.apply(&update, change);
-        });
-        Ok(())
     }
 }
 

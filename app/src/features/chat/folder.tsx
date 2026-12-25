@@ -57,10 +57,10 @@ export function MissingFolder(props: { view: ChatView; folder: ChatMissingFolder
           </View>
         </View>
       </View>
-      <If when={choosing() ? props.view.chat : null}>
-        {(chat) => (
+      <If when={choosing()}>
+        {() => (
           <FolderDialog
-            server={chat().server}
+            server={props.view.chat.server}
             title={props.folder.ofProject ? "Change project folder" : "Choose folder"}
             description="The conversation stays with the thread."
             action={props.folder.ofProject ? "Change folder" : "Choose folder"}

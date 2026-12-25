@@ -4,7 +4,7 @@ import type { OrcaChat, OrcaChoices, OrcaOutcome, OrcaProject, OrcaReport, OrcaS
 /** Items the owner switched, by key; the others follow the rules below. */
 export type Switched = ReadonlyMap<string, boolean>;
 
-export interface Plan {
+interface Plan {
   /** What would be added. */
   taken: ReadonlySet<string>;
   present: ReadonlySet<string>;
@@ -101,10 +101,10 @@ export function choicesOf(scan: OrcaScan, switched: Switched, plan: Plan): OrcaC
   }
   // What was removed comes back only when it is named.
   for (const key of plan.removed) if (plan.taken.has(key)) items[key] = take(key);
-  return { items, hiddenProjects: false, historyOnly: false, copyOpenChats: false };
+  return { items };
 }
 
-const plural = (count: number, one: string, many = `${one}s`) => `${count.toLocaleString()} ${count === 1 ? one : many}`;
+const plural = (count: number, one: string) => `${count.toLocaleString()} ${count === 1 ? one : `${one}s`}`;
 
 export const totalsText = (totals: { accounts: number; servers: number; projects: number; chats: number }) => {
   const parts = [

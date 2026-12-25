@@ -10,7 +10,7 @@ import { visited } from "./history";
  * Whose pages they are: those of the chat on screen, those of a side chat, which only float because the panel has
  * those of the other, or one that has a window of its own.
  */
-export type Role = "chat" | "beside" | "window";
+type Role = "chat" | "beside" | "window";
 
 export interface Session {
   home: ChatHome;
@@ -28,7 +28,7 @@ export interface Session {
 }
 
 export const KIND = "preview";
-export const surfaceId = (tab: string) => `${KIND}:${tab}`;
+const surfaceId = (tab: string) => `${KIND}:${tab}`;
 
 const sessions = signal<readonly Session[]>([]);
 /** The browser of the chat on screen. */
@@ -48,7 +48,6 @@ export const titleOf = (tab: BrowserTab) => tab.title || (tab.phase === "empty" 
 /** A tab as another one is, for a new one like it. */
 export const like = (tab: BrowserTab): Partial<BrowserStart> => ({ url: tab.url || undefined, size: tab.size, zoom: tab.zoom, appearance: tab.appearance, profile: tab.profile });
 
-/** Shows a tab in the panel. */
 export const showInPanel = (home: ChatHome, tab: string, title: string, replaces?: string) => shell.showInPanel(home, KIND, tab, title, replaces);
 
 /** Follows the tabs of a chat for as long as its owner is there. */
@@ -75,7 +74,7 @@ export function startSession(home: ChatHome, role: Role = "chat", onNews?: (news
         profile: firstBrowserProfile(),
       }));
       let tab: string | null = null;
-      const opening = tabs.open({ ...defaults, reveal: false, ...start }).then((id) => (tab = id));
+      const opening = tabs.open({ ...defaults, ...start }).then((id) => (tab = id));
       return (await attempt("Unable to open browser", opening)) ? tab : null;
     },
     resize: (tab, size) => attempt("Unable to change the browser tab", tabs.resize(tab, size)),

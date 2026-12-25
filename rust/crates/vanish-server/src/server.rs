@@ -729,7 +729,6 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         host: Arc::new(ProjectsHost {
             identities: Arc::clone(&identities),
             favicons: Arc::clone(assets.favicons()),
-            restorer: Arc::clone(&disk.restorer),
             setups: setups.clone(),
             scheduled: scheduled.clone(),
             source: Arc::clone(&source.host),

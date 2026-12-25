@@ -12,7 +12,7 @@ const LEAST = 240;
 const MOST = 3840;
 const AREA = 3840 * 2160;
 
-export const isPageSize = (width: number, height: number) =>
+const isPageSize = (width: number, height: number) =>
   Number.isInteger(width) && Number.isInteger(height) && Math.min(width, height) >= LEAST && Math.max(width, height) <= MOST && width * height <= AREA;
 
 const clamp = (value: number, least: number, most: number) => Math.min(most, Math.max(least, value));

@@ -4,7 +4,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SCENE=bench-stream source scripts/real-server.sh
-cd "${VANISH_APP_DIR:-.}"
 "${NSH:-nsh}" test Quit.test.tsx --filter "keep running" "$@"
 "$first_chat" running "$data" || { echo "The server ended although its agents were to go on."; exit 1; }
 sleep 5

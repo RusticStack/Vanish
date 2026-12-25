@@ -1,5 +1,5 @@
 export interface InventedFile { path: string; previousPath: string | null; changeType: string; additions: number; deletions: number; patch: string }
-export interface Invented { title: string; cwd: string; branch: string; files: Record<string, { text?: string; base64?: string }>; ignored: string[]; scopes: { branch: InventedFile[]; workingTree: InventedFile[] }; commits: { sha: string; subject: string; committedAt: string; files: InventedFile[] }[]; turns: { number: number; at: string; diff: string }[]; refs: { name: string; remote: boolean }[] }
+interface Invented { title: string; cwd: string; branch: string; files: Record<string, { text?: string; base64?: string }>; ignored: string[]; scopes: { branch: InventedFile[]; workingTree: InventedFile[] }; commits: { sha: string; subject: string; committedAt: string; files: InventedFile[] }[]; turns: { number: number; at: string; diff: string }[]; refs: { name: string; remote: boolean }[] }
 export const invented: Invented = {
  "title": "harbor-api",
  "cwd": "C:/work/worktrees/harbor-api/refactor-queue",

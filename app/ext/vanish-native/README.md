@@ -6,7 +6,7 @@ What the TSX of the app gets from Rust. `vanish-client` holds the state of every
 
 1. The client applies what a server sent and, at most once per 16 ms, wakes NSH's thread.
 2. `live::run` takes the set of changes (which chats, which connections, not their content) and asks every part it concerns to read its snapshot again. A part nobody listens to is only marked, not read.
-3. A part compares with what TSX has and posts the difference: a value, the splices of a list, the new end of a text.
+3. A part compares with what TSX has and posts the difference: a value or the splices of a list.
 4. `src/shell/live.ts` turns that into signals. Only what reads a changed signal is drawn.
 
 While nothing changes, nothing runs. TSX never sees JSON and keeps no copy.
@@ -111,10 +111,6 @@ impl Terminals {
 }
 ```
 
-### A text that streams
-
-`LiveText` posts only what was added, `liveText(source)` puts it together. The reply of a chat has its own way, `chat.rs`.
-
 ### Anything else
 
 `live::client()` is the client, `live::listen` calls a function with every set of changes, `live::open_chat` opens one chat and calls a function with its changes until the returned value is dropped. All on NSH's thread: do nothing slow there. A thread of your own may hold a `Feed`.
@@ -136,7 +132,3 @@ Call them with `live::tell(&listener, value)`, never with `listener.post(value)`
 `VANISH_FIXTURES=1`, and every headless test, shows `src/fixtures` and starts no client. An area whose module is not behind `client()` checks `Live.fixtures()` in one place and uses `fixtureList(rows, keyOf)` or a signal instead.
 
 `VANISH_SERVER=ws://127.0.0.1:<port>` connects to that server instead of the one of this computer; more addresses after a comma are more computers. `cargo run --example fake_server -- 2000 3` (in `rust/`, package `vanish-client`) is a server with 2,000 invented threads of which 3 stream; `scripts/live-test.sh` runs `Live.test.tsx` against it.
-
-## Checks
-
-`cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test` here, `nsh check` and `nsh test` in `app/`.

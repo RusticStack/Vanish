@@ -34,7 +34,6 @@ function Range(props: { shown: string }) {
   return (
     <View class="mb-6 flex-row flex-wrap items-center gap-2">
       <Tabs
-        variant="segmented"
         accessibilityLabel="Time"
         tabs={periods.map((period) => ({ value: String(period.days), label: period.label }))}
         value={String(days())}

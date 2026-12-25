@@ -1,4 +1,4 @@
-//! The snooze menu, own wake times and the labels of both.
+//! The snooze menu.
 //!
 //! Wall-clock times are worked out with one UTC offset, the present one. A wake on the far side of
 //! a clock change is off by that change.
@@ -32,7 +32,6 @@ pub struct Zone {
 /// One choice of the snooze menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Preset {
-    pub id: String,
     pub label: String,
     /// The wake time beside the label; empty for "Indefinitely".
     pub when: String,
@@ -130,13 +129,6 @@ fn duration_label(minutes: u64) -> String {
     format!("In {count} {unit}{plural}")
 }
 
-fn preset_id(setting: &Setting) -> String {
-    match setting {
-        Setting::After(after) => format!("after:{}", after.minutes),
-        Setting::At(at) => format!("at:{}:{}", at.day, at.time),
-    }
-}
-
 /// None for a time of today that has passed.
 fn preset(setting: &Setting, now: Millis, zone: Zone) -> Option<Preset> {
     let today = zone.day(now);
@@ -184,12 +176,7 @@ fn preset(setting: &Setting, now: Millis, zone: Zone) -> Option<Preset> {
             format!("{month} {date_of_month}, {year} {time}")
         }
     };
-    Some(Preset {
-        id: preset_id(setting),
-        label,
-        when,
-        until,
-    })
+    Some(Preset { label, when, until })
 }
 
 /// The snooze menu from the server's `snooze_presets` setting: soonest first, one row per wake
@@ -204,7 +191,6 @@ pub fn presets(now: Millis, zone: Zone, settings: &[Setting]) -> Vec<Preset> {
     presets.sort_by_key(minute);
     presets.dedup_by_key(|preset| minute(preset));
     presets.push(Preset {
-        id: "indefinite".to_owned(),
         label: "Indefinitely".to_owned(),
         when: String::new(),
         until: INDEFINITE,

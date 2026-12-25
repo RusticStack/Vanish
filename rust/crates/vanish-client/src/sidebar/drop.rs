@@ -40,12 +40,8 @@ pub struct Drag<'a> {
 /// Where a drop would put the dragged row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
-    /// `Pinned`, `Active` or `Settled`.
-    pub section: Section,
     /// The visible row that would follow; None at the end of the section.
     pub before: Option<Arc<str>>,
-    /// The group it would be in.
-    pub group: Option<Arc<str>>,
     pub verb: Verb,
 }
 
@@ -78,7 +74,7 @@ impl Verb {
 /// Where a drop would land; None where it would change nothing or is not possible.
 ///
 /// `list` is the one on screen, made with `options`. A list with folders has no places to drag a
-/// thread to, only projects: see [`project`].
+/// thread to, only projects: see [`move_to`].
 #[must_use]
 pub fn target(
     servers: &[ServerSnapshot],
@@ -119,9 +115,7 @@ fn resolve(
     let sections = Sections::new(&world, &directory, scope.as_ref(), options);
     let commands = plan::plan(&world, options, list, &items, &landing, &sections.grouped)?;
     let target = Target {
-        section: landing.section,
         before: landing.next.clone(),
-        group: landing.group.map(Into::into),
         verb: Verb::new(landing.from, landing.section),
     };
     // Each key is made for the order the ones before it give.

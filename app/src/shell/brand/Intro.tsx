@@ -77,7 +77,7 @@ export function Intro(props: { still: boolean; onDone: () => void }) {
   );
 }
 
-/** Every later start: a third of a second over the app, which takes input all along. */
+/** Every later start: over the app, which takes input all along. */
 export function QuickIntro(props: { onDone: () => void }) {
   const time = clock(QUICK_SECONDS, () => props.onDone());
   return (

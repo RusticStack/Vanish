@@ -101,8 +101,6 @@ pub struct DeviceList {
     pub error: Option<String>,
     /// The setting "Use devices" of the server.
     pub enabled: bool,
-    /// Its setting "Agents can use devices".
-    pub agents: bool,
     /// The devices were read once.
     pub listed: bool,
     /// The folder of the Android SDK; null when none was found.
@@ -570,7 +568,6 @@ impl Shared {
             ready: true,
             error,
             enabled: state.enabled,
-            agents: state.agent_access_enabled,
             listed: state.listed,
             sdk: state.tools.sdk.clone(),
             adb: state.tools.adb,

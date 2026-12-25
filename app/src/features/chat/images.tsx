@@ -67,7 +67,7 @@ function Playing(props: { view: ChatView; asset: Asset; class: string }) {
   );
 }
 
-/** Stands for a video until it is played, in the large view. */
+/** Stands for a video until it is played. */
 export function Playable(props: { name: string; class: string; onPress: () => void }) {
   return (
     <View role="button" accessibilityLabel={`Play ${props.name}`} class={cx("items-center justify-center gap-2 bg-black focus-visible:ring-2 focus-visible:ring-ring", props.class)} onPress={props.onPress}>
@@ -80,7 +80,7 @@ export function Playable(props: { name: string; class: string; onPress: () => vo
 }
 
 /** The way to a picture of the web that cannot be shown here. */
-export const Original = (props: { view: ChatView; asset: Asset }) => (
+const Original = (props: { view: ChatView; asset: Asset }) => (
   <If when={isWebPage.test(props.asset.at)}><TextButton label="Open original" onPress={() => void openWeb(props.view, props.asset.at)} /></If>
 );
 

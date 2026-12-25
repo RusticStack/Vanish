@@ -191,7 +191,6 @@ export function RightPanel(props: { sheet?: boolean }) {
   );
 }
 
-/** What a surface shows. */
 export function SurfaceBody(props: { surface: Surface }) {
   const Body = bodies[untracked(() => props.surface.kind)];
   return (

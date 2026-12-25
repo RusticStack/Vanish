@@ -1,4 +1,3 @@
-// Pages of the web.
 import { openInBrowser, openWebLink } from "../../shell/browser";
 import type { MenuEntry } from "../../ui";
 import type { ChatView } from "./view";
@@ -13,7 +12,6 @@ export async function openWeb({ chat }: ChatView, url: string, place?: "here" | 
   await openWebLink(url, place ? true : undefined, chat?.server);
 }
 
-/** Both places a page can open in. */
 export const webMenu = (view: ChatView, url: string): MenuEntry[] => [
   { label: "Open in Vanish", icon: "globe", onSelect: () => void openWeb(view, url, "here") },
   { label: "Open in your browser", icon: "external-link", onSelect: () => void openWeb(view, url, "outside") },

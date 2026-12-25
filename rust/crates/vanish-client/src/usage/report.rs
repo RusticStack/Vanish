@@ -111,7 +111,6 @@ pub struct AccountRow {
     pub server: Option<String>,
     pub cost: f64,
     pub tokens: u64,
-    pub sessions: u64,
 }
 
 /// An hour or a day, with a number for every provider in the order of `providers`.
@@ -505,7 +504,6 @@ fn accounts(merged: &Merged, picked: &[&Reading], several: bool) -> Vec<AccountR
                 .map(|reading| reading.label.clone()),
             cost: sum.cost,
             tokens: sum.tokens,
-            sessions: sum.sessions,
         }
     };
     folders.into_iter().map(row).collect()

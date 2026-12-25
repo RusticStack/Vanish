@@ -14,7 +14,7 @@ export function duration(ms: number): string {
   return seconds > 0 ? `${hours}h ${seconds}s` : `${hours}h`;
 }
 
-/** The same for a column: always tenths below ten seconds. */
+/** The same for a column: tenths below ten seconds, except on a whole second. */
 export function stepTime(ms: number): string {
   if (ms < 9950 && ms % 1000 !== 0) return `${(Math.max(ms, 100) / 1000).toFixed(1)}s`;
   const seconds = Math.round(ms / 1000);
@@ -34,7 +34,7 @@ export function nthTry(count: number) {
   return `${count}${teen ? "th" : (["th", "st", "nd", "rd"][count % 10] ?? "th")} try`;
 }
 
-export const counted = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+export const counted = (count: number, one: string) => `${count} ${count === 1 ? one : `${one}s`}`;
 
 /** Two letters and one of `colors` colors for a workflow, the same wherever it shows. */
 export function chip(workflow: string, colors: number) {

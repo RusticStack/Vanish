@@ -44,8 +44,6 @@ pub struct ChatStop {
     pub since: f64,
     /// It did not answer in time.
     pub unresponsive: bool,
-    /// The server can end its processes.
-    pub can_force: bool,
 }
 
 /// What a background task is.
@@ -85,7 +83,6 @@ pub struct ChatTask {
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ChatWatched {
     pub number: f64,
-    pub repository: SharedString,
     pub title: SharedString,
     pub state: ChatPullState,
     pub head: SharedString,
@@ -187,7 +184,6 @@ pub(super) fn watched(link: &ThreadPullRequestLink) -> Option<ChatWatched> {
     let flat = |value: Option<String>| value.filter(|_| is_open).map(shared);
     Some(ChatWatched {
         number: number(link.number),
-        repository: shared(&link.repository),
         title: shared(&now.title),
         state: match now.state {
             PullRequestState::Open if now.is_draft => ChatPullState::Draft,
@@ -458,11 +454,7 @@ pub fn needs(server: &ServerSnapshot, thread: &str) -> Option<ChatNeeds> {
 
 /// The last stop, until the run ends. Of a run that is over, only one that its background work
 /// ignores, while there still `is_background` work.
-pub fn stop(
-    data: &ChatData,
-    server: Option<&ServerSnapshot>,
-    is_background: bool,
-) -> Option<ChatStop> {
+pub fn stop(data: &ChatData, is_background: bool) -> Option<ChatStop> {
     let started = data
         .runs
         .values()
@@ -494,13 +486,10 @@ pub fn stop(
         return None;
     }
     let at = request.started_at.as_ref().unwrap_or(&request.updated_at);
-    let config = server.and_then(|server| server.config.as_ref());
     Some(ChatStop {
         run: shared(run.id.as_str()),
         since: number(at.epoch_millis()),
         unresponsive,
-        can_force: config
-            .is_some_and(|config| config.environment.capabilities.thread_force_stop == Some(true)),
     })
 }
 

@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Runs Live.test.tsx against the invented server: scripts/live-test.sh [threads] [streaming chats]
-# NSH names the nsh program; CARGO_TARGET_DIR is used by both builds. VANISH_APP_DIR is the app to
-# test when it is not this one, such as the copy of scripts/mirror/live.mjs. VANISH_FAKE_SERVER is
+# NSH names the nsh program; CARGO_TARGET_DIR is used by both builds. VANISH_FAKE_SERVER is
 # fake_server already built.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -15,5 +14,4 @@ address=$(mktemp)
 server=$!
 trap 'kill $server; rm -f "$address"' EXIT
 until [ -s "$address" ]; do sleep 0.1; done
-cd "${VANISH_APP_DIR:-.}"
 VANISH_SERVER=$(cat "$address") "${NSH:-nsh}" test Live.test.tsx

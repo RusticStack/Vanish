@@ -30,7 +30,6 @@ impl fmt::Display for ServerKey {
     }
 }
 
-/// One chat on one server.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ChatKey {
     pub server: ServerKey,

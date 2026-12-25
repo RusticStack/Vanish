@@ -13,7 +13,7 @@ import { moveNewChatId } from "./new-chat";
 import { focusRegion } from "./regions";
 
 /** A chat, or the new chat of a project. */
-export interface Place {
+interface Place {
   chat: ChatRef | null;
   server: string;
   projectId: string | null;

@@ -1,6 +1,5 @@
-// What a finger does to a row of the list, as the settings say: without another choice it settles
-// the thread to the left and asks until when to snooze it to the right. The menu of a long press
-// has all of it as well.
+// What a finger does to a row of the list, as the settings say. The menu of a long press has all of
+// it as well.
 import { computed, createAnimatedValue, effect, reduceMotion, signal, untracked, View, windowSize, type JSX, type PanEvent } from "nsh";
 import { Haptics } from "nsh/mobile";
 import { setting, type ChatRef } from "../../shell/api";

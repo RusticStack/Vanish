@@ -10,7 +10,7 @@ import { assetAt, isPicture, mediaMenu, type Asset } from "./assets";
 import { partsOf } from "./chip-text";
 import { Picture, show } from "./images";
 import { Quote } from "./quote";
-import { openChat, openPlace, opens, placeOf, places, type ChatPlace } from "./links";
+import { openPlace, opens, placeOf, places, type ChatPlace } from "./links";
 import { appendHere } from "./answer";
 import { PullCard, PullLink, pulls } from "./pulls";
 import { type ChatView } from "./view";
@@ -256,7 +256,7 @@ function PullChip(props: { view: ChatView; context: ChatPromptContext; pull: Cha
 /** Another chat, called what it is called now, or else as the text calls it. */
 function ThreadChip(props: { view: ChatView; server?: string | null; thread: string; title: string }) {
   const { view } = props;
-  const chat = { server: props.server ?? view.chat?.server ?? "local", thread: props.thread };
+  const chat = { server: props.server ?? view.chat.server, thread: props.thread };
   const title = () => findThread(chat)?.title || props.title || "Thread";
   const place = (): ChatPlace => ({ ...chat, title: title() });
   return (
@@ -326,7 +326,7 @@ function NamedChip(props: { view: ChatView; kind: "skill" | "model"; label: stri
 }
 
 /** One thing the user attached. */
-export function ContextChip(props: { view: ChatView; context: ChatPromptContext; /** All that came with the message. */ beside?: readonly ChatPromptContext[] }) {
+function ContextChip(props: { view: ChatView; context: ChatPromptContext; /** All that came with the message. */ beside?: readonly ChatPromptContext[] }) {
   const { context, view } = props;
   const look = kinds[context.kind];
   const target = context.target;

@@ -7,35 +7,21 @@ import { Icon, type IconName } from "./icon";
 import { ContextMenu, type MenuEntry } from "./menu";
 import { tooltip } from "./tooltip";
 
-export interface TabOption {
+interface TabOption {
   value: string;
   label: string;
   icon?: IconName;
   disabled?: boolean;
 }
 
-/**
- * Switches what one area shows. `line` underlines the current tab; `segmented`
- * is the compact pill set for a few settings values.
- */
 export function Tabs(props: {
   tabs: readonly TabOption[];
   value: string;
   accessibilityLabel: string;
-  variant?: "line" | "segmented";
-  class?: string;
   onChange: (value: string) => void;
 }) {
-  const segmented = () => props.variant === "segmented";
   return (
-    <Base
-      accessibilityLabel={props.accessibilityLabel}
-      class={cx(
-        "flex-row",
-        segmented() ? "gap-0.5 self-start rounded-lg bg-input/40 p-0.5" : "gap-1 border-b border-border",
-        props.class,
-      )}
-    >
+    <Base accessibilityLabel={props.accessibilityLabel} class="flex-row gap-0.5 self-start rounded-lg bg-input/40 p-0.5">
       <Each of={props.tabs} key={(tab) => tab.value}>
         {(tab) => (
           <Tab
@@ -43,11 +29,9 @@ export function Tabs(props: {
             disabled={tab().disabled}
             accessibilityLabel={tab().label}
             class={cx(
-              "flex-row items-center justify-center gap-1.5 disabled:opacity-64",
+              "flex-row items-center justify-center gap-1.5 rounded-md text-muted-foreground hover:text-foreground selected:bg-input/72 selected:text-foreground disabled:opacity-64",
               focusRing,
-              segmented()
-                ? cx("rounded-md text-muted-foreground hover:text-foreground selected:bg-input/72 selected:text-foreground", onPhone() ? "min-h-10 px-3.5 text-sm" : "min-h-6 px-2.5 text-xs")
-                : cx("border-b-2 border-transparent text-sm text-muted-foreground hover:text-foreground selected:border-primary selected:text-foreground", onPhone() ? "min-h-12 px-3.5" : "min-h-8 px-2.5"),
+              onPhone() ? "min-h-10 px-3.5 text-sm" : "min-h-6 px-2.5 text-xs",
             )}
             onPress={() => props.onChange(tab().value)}
           >
@@ -65,7 +49,7 @@ export function Tabs(props: {
 
 const DOUBLE_CLICK = 500;
 
-export interface DocumentTab {
+interface DocumentTab {
   id: string;
   label: string;
   icon?: IconName;
@@ -80,14 +64,12 @@ export function DocumentTabs(props: {
   tabs: readonly DocumentTab[];
   active: string | null;
   accessibilityLabel: string;
-  class?: string;
   onActivate: (id: string) => void;
   onClose: (id: string) => void;
   /** A double click on a tab in italics. */
   onKeep?: (id: string) => void;
   /** Tabs can be dragged to another place in the row. */
   onMove?: (id: string, to: number) => void;
-  /** The menu of a tab. */
   menu?: (id: string) => readonly MenuEntry[];
 }) {
   let strip: ScrollRef | undefined;
@@ -107,7 +89,7 @@ export function DocumentTabs(props: {
     requestAnimationFrame(() => views.get(id)?.reveal({ horizontal: "nearest", vertical: "nearest", animated: !untracked(reduceMotion) }));
   });
   return (
-    <View class={cx("min-w-0 shrink flex-row items-center gap-1", props.class)}>
+    <View class="min-w-0 shrink flex-row items-center gap-1">
       <Scroll
         ref={(view: ScrollRef) => (strip = view)}
         horizontal

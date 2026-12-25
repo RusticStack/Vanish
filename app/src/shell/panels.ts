@@ -40,7 +40,7 @@ export interface Surface {
   place?: { line?: number; endLine?: number; column?: number; request: number };
 }
 
-export interface PanelState {
+interface PanelState {
   open: boolean;
   maximized: boolean;
   terminal: boolean;
@@ -169,7 +169,7 @@ function byHand() {
   setTimeout(() => (opening = false), 0);
 }
 
-export interface OpenSurfaceOptions {
+interface OpenSurfaceOptions {
   resource?: string;
   title?: string;
   chat?: ChatRef;
@@ -212,7 +212,6 @@ export const keepSurface = (id: string) =>
       : state,
   );
 
-/** Puts a tab at another place in the row. */
 export const moveSurface = (id: string, to: number) =>
   here((state) => {
     const surface = state.surfaces.find((item) => item.id === id);

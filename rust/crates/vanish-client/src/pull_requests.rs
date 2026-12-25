@@ -34,7 +34,6 @@ impl PullRequestPlace {
         })
     }
 
-    /// The address of its page.
     #[must_use]
     pub fn address(&self) -> String {
         format!(

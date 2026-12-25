@@ -1,6 +1,6 @@
 # Vanish
 
-Vanish is an app for working with coding agents (Claude Code, Codex and Antigravity), for Windows, Linux and Android. A Rust server runs the agents and keeps projects, chats and schedules; the app connects to one or several servers and shows them. It is written for one person and their own computers.
+Vanish is an app for working with coding agents (Claude Code, Codex and Antigravity) on Windows, Linux and Android. It is written for one person and their own computers.
 
 It began as a port of T3 Code. Nothing of that program is left in the repository except its license, notes of origin and recordings of its behaviour that tests compare with.
 
@@ -14,24 +14,12 @@ It began as a port of T3 Code. Nothing of that program is left in the repository
 - **No telemetry, English only, dark only.**
 - **Nothing the user wrote is lost.** The connection may break at any moment, and the server may be killed at any moment.
 
-## Where things are
+## Where code belongs
 
-| Folder | What |
-| --- | --- |
-| `app/` | The app: TSX on Native Shell (NSH). Start with `app/README.md` |
-| `app/src/ui` | The controls. Read its README before you build a screen, and `app/DESIGN.md` for colors, sizes and motion |
-| `app/src/shell` | Window, navigation, shortcuts, settings of the device, the phone's frame |
-| `app/src/features/<name>` | One folder for each screen; a feature never imports another one |
-| `app/ext/vanish-native` | What TSX gets from Rust. A Cargo workspace of its own |
-| `rust/crates/vanish-client` | Connections and live state of the app, without any UI |
-| `rust/crates/vanish-server` | The program `vanish`: puts the other crates together |
-| `rust/crates/vanish-core` | Commands, events, stored state, effects, provider sessions. Its README first |
-| `rust/crates/vanish-contracts`, `vanish-rpc` | What goes over the wire, and how |
-| `rust/crates/vanish-{claude,codex,acp}` | The vendors' programs. `vanish-claude/worker` is the only Node code that ships |
-| `skills/vanish-workflows` | The format of workflow files, for agents. `vanish-mcp` hands it out |
-| `docs/user` | For users. Every sentence is true for the app as it is |
-
-Every crate has a README or says at the top of `src/lib.rs` what it does. Logic that is not drawing belongs in Rust, where it is tested without a screen: what an area shows in `vanish-client`, what the server decides in the server's crates. TSX never reads the server's JSON and keeps no copy of its state.
+- Logic that is not drawing belongs in Rust, where it is tested without a screen: what an area shows in `vanish-client`, what the server decides in the server's crates. TSX never reads the server's JSON and keeps no copy of its state.
+- New code in `app/src/features/<name>` imports from `src/ui` and `src/shell/api`, not from another feature.
+- Before you build a screen, read `app/src/ui/README.md` for the controls and `app/DESIGN.md` for colors, sizes and motion.
+- `skills/vanish-workflows/SKILL.md` is compiled into the server, which hands it to agents.
 
 ## Build and test
 
@@ -45,16 +33,11 @@ cargo clippy -p vanish-git --all-targets
 cargo fmt -p vanish-git              # without -p it formats everybody's files
 ```
 
-```sh
-cd app                               # nsh 0.11.0
-nsh check                            # types
-node scripts/screens-test.mjs files.test.tsx   # screens with invented data, without cargo; no name runs all of them
-```
+The commands of the app are in `app/README.md`. `app/ext/vanish-native` is a Cargo workspace of its own.
 
 - Tests of the app with the real server: `app/scripts/server-test.sh` and `app/scripts/*-live.mjs`; each says at its top what it needs.
 - Pictures: `app.screenshot(path)` in a test that runs with `--target windows --headless`, with `VANISH_LOG_DIR` set to an empty folder. Look at every picture of a screen you changed.
 - A new or changed dependency: write the notices again (`app/scripts/licenses.mjs`).
-- Tests marked `#[ignore]` say what they need. Run a measurement in release.
 
 ### Recordings
 
@@ -74,13 +57,11 @@ Files in `tests/fixtures` and `tests/recorded` hold what the original did with t
 
 - `app/NSH-ISSUES.md` lists the faults of NSH that were met, with the way around each. Add to it.
 - `x() ? <A /> : null` builds the branch anew whenever anything that `x()` reads changes: focus and scrolling are lost. Use `<If when={...}>`.
-- `spawn` panics in functions and classes that TSX calls, and only in the running app. Use `live::keep_running`. Tell TSX things only through `live::tell`, which keeps their order.
-- `measure_text` in Rust rounds up to whole points. Measure a long repetition and divide.
+- `spawn` panics in functions and classes that TSX calls, and only in the running app. Use `live::keep_running`.
 - What must survive a closed panel lives in a signal at module level, keyed by chat.
 
 **Rust**
 
-- `vanish-contracts` derives `Read`, not `Deserialize`: serde's own derive took 4 GB to compile.
 - A new method needs its type in the contracts, its handler, a capability if clients must know, and a client that sends it.
 - What happens later is found again from stored rows, not only from a timer: timers stand still while the computer sleeps, and a restart forgets them.
 - The database has numbered versions. A change of the schema is a new step, never an edit of an old one.

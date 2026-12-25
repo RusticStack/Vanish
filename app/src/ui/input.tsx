@@ -5,13 +5,13 @@ import { trackEditable } from "./focus";
 import { onPhone } from "./form";
 import { Icon, type IconName } from "./icon";
 
-export type InputSize = "sm" | "compact" | "default" | "lg";
+type InputSize = "sm" | "compact" | "default";
 
 const boxes: Record<InputSize, string> = onPhone()
-  ? { sm: "min-h-12 px-3.5 rounded-xl", compact: "min-h-11 px-3 rounded-lg", default: "min-h-12 px-3.5 rounded-xl", lg: "min-h-12 px-3.5 rounded-xl" }
-  : { sm: "min-h-7 px-2 rounded-lg", compact: "min-h-7 px-2 rounded-md", default: "min-h-8 px-2.5 rounded-lg", lg: "min-h-9 px-3 rounded-lg" };
+  ? { sm: "min-h-12 px-3.5 rounded-xl", compact: "min-h-11 px-3 rounded-lg", default: "min-h-12 px-3.5 rounded-xl" }
+  : { sm: "min-h-7 px-2 rounded-lg", compact: "min-h-7 px-2 rounded-md", default: "min-h-8 px-2.5 rounded-lg" };
 
-export interface InputProps {
+interface InputProps {
   value?: string;
   defaultValue?: string;
   placeholder?: string;
@@ -92,12 +92,10 @@ export function Input(props: InputProps) {
   );
 }
 
-/** A field with the search icon. */
 export function SearchInput(props: Omit<InputProps, "icon">) {
   return <Input {...props} icon="search" />;
 }
 
-/** A caption above a control, with help or error text below it. */
 export function Field(props: { label: string; help?: string; error?: string; children?: JSX.Element; class?: string }) {
   return (
     <View class={cx("gap-1.5", props.class)}>

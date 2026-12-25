@@ -1,4 +1,4 @@
-// Times as rows show them. A clock runs only while something on screen reads it.
+// Times as rows show them.
 import { setting } from "../../shell/api";
 import { timeUntil as until, useClock } from "../../shell/time";
 

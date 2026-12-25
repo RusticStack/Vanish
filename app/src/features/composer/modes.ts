@@ -1,5 +1,4 @@
 // Names and pictures of the choices a message goes out with.
-import type { Provider } from "../../shell/api";
 import type { IconName } from "../../ui";
 import type { ModelSelection, ProviderInstance, RuntimeMode } from "./data";
 import { optionValue, reasoningOption } from "./logic";
@@ -11,8 +10,6 @@ export const runtimeModes: Record<RuntimeMode, { label: string; description: str
   "full-access": { label: "Full access", description: "Allow commands and edits without asking.", icon: "shield-off" },
 };
 
-export const providerNames: Record<Provider, string> = { claude: "Claude", codex: "Codex", antigravity: "Antigravity" };
-
 export const instanceOf = (providers: readonly ProviderInstance[], selection: ModelSelection | null) =>
   providers.find((instance) => instance.instanceId === selection?.instanceId);
 
@@ -20,7 +17,7 @@ export const modelOf = (providers: readonly ProviderInstance[], selection: Model
   instanceOf(providers, selection)?.models.find((model) => model.slug === selection?.model);
 
 /** What the button says behind the model's name: "High · 1M". `effort` is false where bars show it. */
-export function optionsText(providers: readonly ProviderInstance[], selection: ModelSelection | null, effort = true): string {
+export function optionsText(providers: readonly ProviderInstance[], selection: ModelSelection | null, effort: boolean): string {
   const model = modelOf(providers, selection);
   if (!model || !selection) return "";
   const parts: string[] = [];
@@ -46,7 +43,7 @@ const MAX_BARS = 7;
 /** The effort as bars, one for each ordinary level and filled up to the chosen one. Null where only its name says it. */
 export function effortBars(providers: readonly ProviderInstance[], selection: ModelSelection | null): { count: number; filled: number } | null {
   const option = selection && reasoningOption(modelOf(providers, selection));
-  if (!option || option.type === "boolean") return null;
+  if (!option) return null;
   const value = optionValue(option, selection);
   const levels = option.choices.map((choice) => choice.id).filter((id) => !NAMED.has(id));
   if (OFF.has(levels.at(-1) ?? "")) levels.reverse();

@@ -46,7 +46,6 @@ pub enum RowKind {
     HtmlRender(HtmlRenderRow),
     /// A message the agent sent with `send_to_user`.
     SentMessage(Text),
-    McpApp(Box<McpAppRow>),
     WorktreeSetup(Box<WorktreeSetupRow>),
 }
 
@@ -167,7 +166,6 @@ pub enum Icon {
     PullRequest,
     Vanish,
     Wrench,
-    X,
     Zap,
 }
 
@@ -410,13 +408,6 @@ pub struct PagePicture {
     /// In CSS pixels, as the height.
     pub width: u32,
     pub height: u32,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct McpAppRow {
-    /// The app reference: `attachmentId`, `server`, `tool`, `resourceUri`,
-    /// `csp`, `permissions`, `prefersBorder`.
-    pub app: Arc<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

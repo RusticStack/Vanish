@@ -4,22 +4,8 @@ import { cx } from "./cx";
 import { Icon, type IconName } from "./icon";
 import { icons } from "./icons";
 
-const sizes = { xs: "size-4", sm: "size-5", md: "size-6", lg: "size-8", xl: "size-10" };
-const letters = { xs: "text-3xs", sm: "text-3xs", md: "text-2xs", lg: "text-xs", xl: "text-sm" };
-
-/** A person or account: the picture, or initials while there is none. */
-export function Avatar(props: { name: string; src?: string | ImageAsset; size?: keyof typeof sizes; class?: string }) {
-  const size = () => props.size ?? "md";
-  return (
-    <Base
-      src={props.src}
-      name={props.name}
-      class={cx("shrink-0 overflow-hidden rounded-full", sizes[size()], props.class)}
-      imageClass="rounded-full"
-      fallbackClass={cx("items-center justify-center rounded-full bg-input font-medium text-foreground", letters[size()])}
-    />
-  );
-}
+const sizes = { xs: "size-4", sm: "size-5", md: "size-6", lg: "size-8" };
+const letters = { xs: "text-3xs", sm: "text-3xs", md: "text-2xs", lg: "text-xs" };
 
 const hues = ["bg-info/24", "bg-success/24", "bg-warning/24", "bg-destructive/24", "bg-primary/32", "bg-input"];
 
@@ -68,11 +54,11 @@ export const markBackground = (mark: ProjectMark | null | undefined) => markColo
 const isIcon = (name: string): name is IconName => name in icons;
 
 /** A project's mark: its own picture or icon, else its letters on a color of its name. */
-export function ProjectIcon(props: { name: string; src?: string | ImageAsset; mark?: ProjectMark | null; icon?: IconName; size?: keyof typeof sizes; class?: string; onFailed?: () => void }) {
+export function ProjectIcon(props: { name: string; src?: string | ImageAsset; mark?: ProjectMark | null; size?: keyof typeof sizes; class?: string; onFailed?: () => void }) {
   const size = () => props.size ?? "sm";
   const color = () => (props.mark && props.mark.kind !== "emoji" ? markColors[props.mark.color ?? ""] : undefined);
   /** A symbol this app does not have shows the letters in its color. */
-  const symbol = (): IconName | undefined => (props.mark?.kind === "lucide" && isIcon(props.mark.value) ? props.mark.value : props.icon);
+  const symbol = (): IconName | undefined => (props.mark?.kind === "lucide" && isIcon(props.mark.value) ? props.mark.value : undefined);
   const hue = () => {
     let sum = 0;
     for (let index = 0; index < props.name.length; index++) sum = (sum * 31 + props.name.charCodeAt(index)) >>> 0;
@@ -84,7 +70,7 @@ export function ProjectIcon(props: { name: string; src?: string | ImageAsset; ma
         when={symbol()}
         else={<Text class={cx("font-semibold", color()?.text ?? "text-foreground", letters[size()])}>{props.mark && props.mark.kind !== "lucide" ? props.mark.value : monogram(props.name)}</Text>}
       >
-        <Icon name={symbol()!} size={size() === "lg" || size() === "xl" ? "md" : "xs"} tone="foreground" class={color()?.tint} />
+        <Icon name={symbol()!} size={size() === "lg" ? "md" : "xs"} tone="foreground" class={color()?.tint} />
       </If>
     </View>
   );

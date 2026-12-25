@@ -1,4 +1,3 @@
-// Making a scheduled task, or changing one.
 import { computed, signal, Text, untracked, View } from "nsh";
 import type { ScheduleKind, TaskDraft, TaskField, TaskPlace, TaskThread, WebhookFilter } from "vanish-native";
 import { attempt, client, confirm } from "../../../shell/api";
@@ -321,7 +320,7 @@ export function TaskForm(props: { server: string; draft: TaskDraft; servers: rea
         </View>
         <If when={draft().thread === "continue"}>
           <Field label="While the thread works" help={draft().steer ? "The prompt goes into the turn that runs, when it can take it. Otherwise it waits for its turn." : "The prompt waits for the turn that runs to end, then starts a new one."}>
-            <Tabs variant="segmented" accessibilityLabel="While the thread works" tabs={[{ value: "queue", label: "Queue" }, { value: "auto", label: "Steer or start" }]} value={draft().steer ? "auto" : "queue"} onChange={(value) => change({ steer: value === "auto" })} />
+            <Tabs accessibilityLabel="While the thread works" tabs={[{ value: "queue", label: "Queue" }, { value: "auto", label: "Steer or start" }]} value={draft().steer ? "auto" : "queue"} onChange={(value) => change({ steer: value === "auto" })} />
           </Field>
         </If>
         <Field label="Prompt" error={at("prompt")}>
@@ -334,7 +333,6 @@ export function TaskForm(props: { server: string; draft: TaskDraft; servers: rea
           <View class="flex-row flex-wrap items-center gap-3">
             <Text class="min-w-0 flex-1 text-sm font-medium text-foreground">Schedule</Text>
             <Tabs
-              variant="segmented"
               accessibilityLabel="Kind of schedule"
               tabs={kinds}
               value={draft().kind}

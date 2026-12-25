@@ -90,10 +90,6 @@ impl Host for Server {
 
     fn forget(&self, _: &[&str]) {}
 
-    fn is_managed_worktree(&self, path: &str) -> bool {
-        path.contains("worktrees")
-    }
-
     fn workspace_is_held(&self, thread: &ThreadId) -> bool {
         self.held.lock().unwrap().contains(thread)
     }
@@ -789,20 +785,4 @@ async fn a_new_project_starts_with_a_commit() {
     git(Path::new(&made.workspace_root), &["rev-parse", "HEAD"]);
     let project = world.projects.get(&made.project_id).await.unwrap().unwrap();
     assert_eq!(project.title, "My Site");
-
-    // A thread's removed worktree is looked up in its project.
-    let removed = paths::text(&world.path("worktrees/gone"));
-    world
-        .thread(
-            "chat",
-            made.project_id.as_str(),
-            json!({
-                "worktreePath": removed, "branch": "topic",
-            }),
-        )
-        .await;
-    assert_eq!(
-        world.projects.workspace_scan_directory(&removed).await,
-        made.workspace_root
-    );
 }

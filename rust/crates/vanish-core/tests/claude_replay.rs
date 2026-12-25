@@ -872,6 +872,9 @@ async fn an_imported_chat_resumes_the_programs_conversation() {
     }
 }
 
+/// The file in a scripted chat's folder that holds the program's stored conversation.
+const HISTORY: &str = "history.json";
+
 /// A chat on the scripted fake, whose prompts are commands.
 struct Scripted {
     run: Run,
@@ -908,8 +911,11 @@ impl Scripted {
         policy: &Value,
         record: Option<OrchestrationV2ProviderThread>,
     ) -> (Run, OrchestrationV2ProviderThread) {
-        let adapter =
-            ClaudeAdapter::new(env.clone(), config(&worker()), Arc::new(App::default())).unwrap();
+        let mut config = config(&worker());
+        let history = format!("{}/{HISTORY}", policy["cwd"].as_str().unwrap());
+        let variables = config.account.base_env.get_or_insert_default();
+        variables.insert("VANISH_HISTORY".into(), history);
+        let adapter = ClaudeAdapter::new(env.clone(), config, Arc::new(App::default())).unwrap();
         let opened = adapter
             .open(vanish_core::model::OpenSession {
                 thread_id: serde_json::from_value(json!(THREAD)).unwrap(),
@@ -1006,6 +1012,64 @@ impl Scripted {
     fn said(&self, text: &str) -> bool {
         self.seen.items.iter().any(|(_, item)| item["text"] == text)
     }
+}
+
+/// Only what is left of a conversation takes room from new attachments.
+#[tokio::test]
+async fn a_rewind_counts_the_room_for_attachments_anew() {
+    let (mut chat, policy) = Scripted::open().await;
+    let stored = |role: &str, uuid: &str, content: Value| json!({ "type": role, "uuid": uuid, "message": { "content": content } });
+    let picture = json!([{ "type": "image", "source": { "data": "x".repeat(1000) } }]);
+    let history = json!([
+        stored("user", "u1", json!("echo first")),
+        stored("assistant", "a1", json!([])),
+        stored("user", "u2", picture),
+        stored("assistant", "a2", json!([])),
+    ]);
+    let folder = PathBuf::from(policy["cwd"].as_str().unwrap());
+    std::fs::write(folder.join(HISTORY), history.to_string()).unwrap();
+    let used = |thread: &OrchestrationV2ProviderThread| {
+        let metadata = thread.native_metadata.as_ref().unwrap();
+        let budget = metadata.claude_attachment_budget.as_ref().unwrap();
+        (budget.bytes_used, budget.pages_used)
+    };
+    let length = |text: &str| json!(text).to_string().len() as u64;
+    let long = format!("echo {}", "x".repeat(1000));
+    chat.turn(&policy, "echo first").await;
+    chat.turn(&policy, &long).await;
+    let before = length("echo first") + length(&long);
+    assert_eq!(
+        used(chat.seen.provider_thread.as_ref().unwrap()),
+        (before, 0)
+    );
+
+    let mut turn = serde_json::to_value(&chat.seen.turns[0]).unwrap();
+    let mut back_to = |uuid: &str| {
+        turn["nativeTurnRef"]["nativeId"] = json!(uuid);
+        RollbackTarget::ProviderTurn {
+            app_run_ordinal: 1,
+            provider_turn: serde_json::from_value(turn.clone()).unwrap(),
+        }
+    };
+    let turns = chat.seen.turns.clone();
+    let rewound = chat
+        .run
+        .session
+        .rollback(back_to("a1"), turns.clone())
+        .await;
+    let rewound = rewound.unwrap();
+    assert_eq!(used(&rewound), (length("echo first"), 0));
+    chat.seen.provider_thread = Some(rewound);
+    chat.turn(&policy, "echo third").await;
+    let after = length("echo first") + length("echo third");
+    assert_eq!(
+        used(chat.seen.provider_thread.as_ref().unwrap()),
+        (after, 0)
+    );
+
+    // The program lists nothing from before its last compaction, so it counts as full.
+    let rewound = chat.run.session.rollback(back_to("a0"), turns).await;
+    assert_eq!(used(&rewound.unwrap()), (28 * 1024 * 1024, 100));
 }
 
 #[tokio::test]

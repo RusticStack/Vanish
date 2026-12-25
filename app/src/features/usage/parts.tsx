@@ -16,7 +16,7 @@ export function Metric(props: { label: string; value: string; large?: boolean; s
   );
 }
 
-export interface Segment {
+interface Segment {
   label: string;
   value: number;
   color: string;
@@ -26,7 +26,7 @@ export interface Segment {
 const shades = { cacheRead: "#404040", other: "#5c5c5c", input: "#7b7b7b", cacheWrite: "#9e9e9e", output: "#f5f5f5" };
 
 /** What a whole is made of. The legend has every figure, so the bar itself is only for the eye. */
-export function ShareBar(props: { label: string; segments: readonly Segment[]; format: (value: number) => string; aside?: JSX.Element }) {
+function ShareBar(props: { label: string; segments: readonly Segment[]; format: (value: number) => string; aside?: JSX.Element }) {
   const parts = () => props.segments.filter((segment) => segment.value > 0);
   const total = () => parts().reduce((sum, segment) => sum + segment.value, 0);
   const share = (segment: Segment) => percent(segment.value / total());

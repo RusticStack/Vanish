@@ -242,7 +242,6 @@ fn a_summary_replaces_what_was_measured_before_it() {
             input: None,
             cached: None,
             output: None,
-            compact_at: None,
         })
     };
     assert_eq!(context_use(&data(chat.clone())), used(150_000));

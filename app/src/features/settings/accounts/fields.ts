@@ -2,7 +2,7 @@
 // ClaudeSettings, CodexSettings and AntigravitySettings in vanish-contracts.
 import type { Provider } from "../../../shell/api";
 
-export interface ConfigField {
+interface ConfigField {
   key: string;
   label: string;
   description: string;
@@ -24,7 +24,7 @@ const idleCompaction = [
 
 export const idleCompactionModes = idleCompaction.slice(1);
 
-export const configFields: Record<Provider, readonly ConfigField[]> = {
+const configFields: Record<Provider, readonly ConfigField[]> = {
   claude: [
     { key: "binaryPath", label: "Program path", description: "The Claude Code program this account uses.", placeholder: "claude", control: "text" },
     { key: "homePath", label: "Account folder", description: "Claude Code keeps this account's sign-in and history here (CLAUDE_CONFIG_DIR).", placeholder: "~/.claude", control: "text" },

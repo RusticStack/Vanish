@@ -32,7 +32,6 @@ const diff = `@@ -8,3 +8,7 @@
 +}
 `;
 
-/** Every kind of step, all finished. */
 export const showcase: Turn[] = [
   {
     user: "Add `clamp` next to `sum` and run the tests.",
@@ -59,7 +58,6 @@ export const showcase: Turn[] = [
   },
 ];
 
-/** A turn in progress. */
 export const running: Turn[] = [
   ...showcase.slice(0, 1),
   {

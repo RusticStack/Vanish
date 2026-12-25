@@ -3,20 +3,15 @@
 import { effect, keymap, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
 
-/** One terminal of a chat, as its server lists it. */
-export interface TerminalInfo {
+interface TerminalInfo {
   id: string;
-  /** What runs in it, else its name. */
   label: string;
-  /** Its shell is there. */
   running: boolean;
-  /** The shell runs something. */
   busy: boolean;
   exitCode: number | null;
 }
 
 export interface TerminalListing {
-  /** Another one after the server started anew. */
   run: string;
   terminals: TerminalInfo[];
 }
@@ -25,12 +20,10 @@ export interface TerminalState {
   status: "connecting" | "starting" | "running" | "exited" | "closed" | "failed";
   exitCode: number | null;
   signal: number | null;
-  /** What went wrong, for the user. */
   message: string | null;
 }
 
 export interface TerminalFind {
-  /** From 1, the newest; 0 without matches. */
   current: number;
   count: number;
 }
@@ -42,7 +35,7 @@ export interface TerminalLink {
   column: number | null;
 }
 
-export interface TerminalExcerpt {
+interface TerminalExcerpt {
   text: string;
   firstLine: number;
   lastLine: number;

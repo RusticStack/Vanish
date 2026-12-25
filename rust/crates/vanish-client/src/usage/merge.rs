@@ -100,7 +100,6 @@ pub(crate) struct FolderSum {
     pub path: String,
     pub cost: f64,
     pub tokens: u64,
-    pub sessions: u64,
 }
 
 /// An hour or a day, by provider in the order of [`PROVIDERS`].
@@ -140,7 +139,6 @@ pub(crate) struct Answer<'a> {
     pub summary: &'a UsageSummary,
 }
 
-/// What of the answers is wanted.
 pub(crate) struct Wanted<'a> {
     pub hidden: &'a [UsageProviderKind],
     pub model: Option<(UsageProviderKind, &'a str)>,
@@ -372,7 +370,6 @@ pub(crate) fn merge(
                 merged.providers[place(print.provider)].sessions += owner.sessions;
                 let sum = merged.folders.entry(folder.clone());
                 let sum = sum.or_insert_with(|| FolderSum::new(answer.server, print));
-                sum.sessions += owner.sessions;
                 // It may have been met first through a reading that only adds to it.
                 sum.server.clone_from(answer.server);
                 sum.path.clone_from(&print.resolved_home_path);
@@ -435,7 +432,6 @@ impl FolderSum {
             path: print.resolved_home_path.clone(),
             cost: 0.0,
             tokens: 0,
-            sessions: 0,
         }
     }
 }

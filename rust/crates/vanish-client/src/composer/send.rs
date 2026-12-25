@@ -62,7 +62,6 @@ pub enum OutgoingTarget {
         /// `None`: the server keeps a project for chats that have none.
         project: Option<Id>,
         workspace: Workspace,
-        /// The thread group it starts in.
         group: Option<ThreadGroup>,
         /// What the chat is called at first.
         title: String,
@@ -201,7 +200,6 @@ async fn deliver(core: &Rc<Core>, chat: ChatKey, message: Outgoing) -> Result<()
     }
     let send = SendMessage {
         thread: chat.thread,
-        message_id: None,
         text: message.text,
         attachments: message.attachments,
         context: message.context,

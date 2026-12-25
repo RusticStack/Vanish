@@ -222,7 +222,7 @@ impl Desk {
                 provisional: Some(true),
                 ..input.clone()
             };
-            // An older server does not know this question.
+            // When it fails, the question below says why.
             if let Ok(true) = self.ask_once(place, quick).await {
                 return Ok(());
             }

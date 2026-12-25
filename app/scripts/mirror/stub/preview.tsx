@@ -3,47 +3,47 @@
 import { effect, Image, signal, untracked, View } from "nsh";
 import picture from "./browser-page.jpeg";
 
-export type BrowserPhase = "empty" | "loading" | "loaded" | "failed" | "file";
+type BrowserPhase = "empty" | "loading" | "loaded" | "failed" | "file";
 export type BrowserAppearance = "system" | "light" | "dark";
 export type BrowserSearch = "duckduckgo" | "google" | "bing" | "brave" | "kagi" | "ecosia" | "custom";
 export interface BrowserSize { width: number; height: number; device?: string | null }
-export interface BrowserFile { id: string; name: string }
-export interface BrowserFailure { code: number; name: string; file?: BrowserFile | null }
+interface BrowserFile { id: string; name: string }
+interface BrowserFailure { code: number; name: string; file?: BrowserFile | null }
 export interface BrowserTab {
   id: string; phase: BrowserPhase; url: string; title: string; failure?: BrowserFailure | null; back: boolean; forward: boolean;
   size?: BrowserSize | null; zoom: number; appearance: BrowserAppearance; profile: string; quiet: boolean;
 }
 export interface BrowserTabList { ready: boolean; current: boolean; error?: string | null; tabs: BrowserTab[] }
-export interface BrowserReveal { tab: string; force: boolean }
-export interface BrowserClosed { tab: string; opener?: string | null }
+interface BrowserReveal { tab: string; force: boolean }
+interface BrowserClosed { tab: string; opener?: string | null }
 export interface BrowserNews { revealed: BrowserReveal[]; closed: BrowserClosed[] }
-export interface BrowserStart { url?: string | null; size?: BrowserSize | null; zoom?: number | null; appearance?: BrowserAppearance | null; profile?: string | null; reveal: boolean }
+export interface BrowserStart { url?: string | null; size?: BrowserSize | null; zoom?: number | null; appearance?: BrowserAppearance | null; profile?: string | null }
 export interface BrowserAdjustment { zoom?: number | null; appearance?: BrowserAppearance | null; hardReload?: boolean | null; clear?: "cookies" | "cache" | null }
-export interface BrowserDevice { id: string; name: string; kind: "phone" | "tablet"; width: number; height: number }
-export interface BrowserVisit { url: string; key: string; label: string }
+interface BrowserDevice { id: string; name: string; kind: "phone" | "tablet"; width: number; height: number }
+interface BrowserVisit { url: string; key: string; label: string }
 export interface BrowserProfileRow { id: string; name: string; incognito: boolean }
-export interface BrowserServer { program?: string | null; place: string; url: string }
-export interface BrowserSetup { need: "sandbox" | "libraries"; command: string }
+interface BrowserServer { program?: string | null; place: string; url: string }
+interface BrowserSetup { need: "sandbox" | "libraries"; command: string }
 export interface BrowserDialog { id: string; kind: "alert" | "confirm" | "prompt" | "leave" | "signIn"; message: string; text: string }
-export interface BrowserAnswer { accept: boolean; text?: string | null; name?: string | null; password?: string | null }
-export interface BrowserChooser { id: string; multiple: boolean; endings: string[] }
+interface BrowserAnswer { accept: boolean; text?: string | null; name?: string | null; password?: string | null }
+interface BrowserChooser { id: string; multiple: boolean; endings: string[] }
 export interface BrowserMenu { id: string; options: { label: string; disabled: boolean }[]; selected: number; x: number; y: number; width: number; height: number }
 export type BrowserNoteTool = "select" | "region" | "draw" | "erase";
 export interface BrowserNoteMarks { tool: BrowserNoteTool; elements: number; regions: number; strokes: number; first?: string | null; style: { property: string; value: string }[] }
 export interface BrowserNote { pageUrl: string; pageTitle?: string | null; summary: string; details: unknown; picture?: Uint8Array | null }
-export interface BrowserFound { query: string; count: number; at: number; more: boolean }
+interface BrowserFound { query: string; count: number; at: number; more: boolean }
 export type BrowserConsoleLevel = "error" | "warning" | "info" | "debug";
 export interface BrowserConsoleLine { number: number; level: BrowserConsoleLevel; text: string; place?: string | null }
 export interface BrowserShot { name: string; bytes: Uint8Array }
 export interface BrowserPlace { x: number; y: number; link?: string | null; image?: string | null; selected: boolean; editable: boolean }
-export type BrowserEdit = "cut" | "copy" | "paste" | "selectAll";
+type BrowserEdit = "cut" | "copy" | "paste" | "selectAll";
 export interface BrowserPageState {
   link: "connecting" | "live" | "gone" | "unavailable" | "setup"; message?: string | null; setup?: BrowserSetup | null;
   controller?: "you" | "agent" | "other" | "nobody" | null; canOperate: boolean; dialog?: BrowserDialog | null; chooser?: BrowserChooser | null;
   menu?: BrowserMenu | null; note?: BrowserNoteMarks | null; found?: BrowserFound | null; recording: boolean; drawn: boolean; stalled: boolean; ratio?: number | null;
 }
 export interface BrowserPointer { x: number; y: number; click: boolean }
-export interface BrowserDownload { id: string; name: string; bytes: number }
+export interface BrowserDownload { id: string; name: string }
 export interface BrowserPageViewRef {
   focus(): void; navigate(url: string): boolean; go(delta: number): void; reload(): void; stop(): void; takeControl(): void; releaseControl(): void;
   answer(answer: BrowserAnswer): void; choose(menu: string, option: number): void; note(tool: BrowserNoteTool | null): void; noteStyle(property: string, value: string): void; noteDone(): void; retry(): void;
@@ -108,11 +108,9 @@ const consoleLines: BrowserConsoleLine[] = [
   { number: 4, level: "error", text: "Uncaught TypeError: Cannot read properties of undefined (reading 'crane')\n    at free (http://localhost:5173/src/berths.js:12:31)\n    at http://localhost:5173/src/orders.js:24:5", place: "http://localhost:5173/src/berths.js:12:31" },
   { number: 5, level: "error", text: "Failed to load resource: the server responded with a status of 404 (Not Found)", place: "http://localhost:5173/api/tides:1" },
 ];
-/** The tabs whose console was told. */
 const consoleTold = new Set<string>();
 
 const noMarks = { elements: 0, regions: 0, strokes: 0, first: null, style: [] };
-/** A press with a tool, wherever it is. */
 const mark = (marks: BrowserNoteMarks): BrowserNoteMarks => {
   if (marks.tool === "select") return { ...marks, elements: 1, first: "button.primary", style: [{ property: "color", value: "rgb(255, 255, 255)" }, { property: "font-size", value: "14px" }] };
   if (marks.tool === "region") return { ...marks, regions: marks.regions + 1 };
@@ -138,7 +136,7 @@ export class BrowserTabs {
     const empty: BrowserTab = { id, phase: "empty", url: "", title: "", back: false, forward: false, size: start.size, zoom: start.zoom ?? 1, appearance: start.appearance ?? "system", profile: start.profile ?? "default", quiet: false };
     pages.set(id, live);
     this.chat.tabs = [...this.chat.tabs, start.url ? go(empty, start.url) : empty];
-    tell(this.chat, start.reveal ? { revealed: [{ tab: id, force: false }] } : {});
+    tell(this.chat, {});
     return id;
   }
   async resize(tab: string, size: BrowserSize | null): Promise<void> {
@@ -247,7 +245,7 @@ export function BrowserPageView(props: {
     },
     record(on) {
       update(props.tab!, { recording: on });
-      if (!on) props.onDownload?.({ id: "recording_1", name: "recording.webm", bytes: 184_320 });
+      if (!on) props.onDownload?.({ id: "recording_1", name: "recording.webm" });
       return true;
     },
     console(on) {

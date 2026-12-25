@@ -203,7 +203,7 @@ pub struct CommitDriver {
 
 impl CommitDriver {
     #[must_use]
-    pub fn new(git: Git, _state_dir: impl Into<PathBuf>) -> Self {
+    pub fn new(git: Git) -> Self {
         Self {
             git,
             gate: None,

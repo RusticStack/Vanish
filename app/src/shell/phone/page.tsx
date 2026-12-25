@@ -4,7 +4,7 @@ import { NavPage } from "nsh/base";
 import { Button, cx } from "../../ui";
 import { goBack } from "../navigation";
 
-export interface PageProps {
+interface PageProps {
   title: string;
   /** Muted, under the title. */
   subtitle?: string;
@@ -37,7 +37,7 @@ export function AboveKeyboard(props: { children: JSX.Element }) {
   );
 }
 
-/** The same without a stack around it. */
+/** A `Page` without a stack around it. */
 export function Frame(props: PageProps) {
   const back = () => (props.onBack === undefined ? goBack : props.onBack);
   const title = () => (

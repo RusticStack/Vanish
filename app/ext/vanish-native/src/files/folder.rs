@@ -9,7 +9,7 @@ use vanish_client::files::wire::{self, Turn};
 use vanish_client::{ChatKey, Client, ServerKey};
 
 use super::touched::folder_of;
-use super::{invented, shared, small};
+use super::{invented, shared};
 use crate::git::{FolderStatus, Hearing};
 use crate::live::{self, Listening};
 use crate::work::Listeners;
@@ -52,8 +52,6 @@ pub struct ChatFolderState {
     pub local: bool,
     /// The server runs on Windows.
     pub windows: bool,
-    /// Files that differ from the last commit.
-    pub changes: u32,
     /// The chat was read: its turns are known.
     pub ready: bool,
     /// Newest first.
@@ -159,7 +157,6 @@ impl Shared {
             windows: config.map_or(cfg!(windows), |config| {
                 config.environment.platform.os == Os::Windows
             }),
-            changes: local.map_or(0, |local| small(local.files.len())),
             ready: turns.is_some(),
             turns: turns.unwrap_or_default(),
         }

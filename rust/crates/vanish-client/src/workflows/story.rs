@@ -52,7 +52,6 @@ pub enum LineTone {
     Ended,
 }
 
-/// One line of the story.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Line {
     pub key: String,
@@ -60,8 +59,6 @@ pub struct Line {
     pub tone: LineTone,
     /// One of the steps of the fork above it.
     pub inside: bool,
-    /// The last of them.
-    pub last: bool,
     pub name: String,
     /// What came of it.
     pub note: Option<String>,
@@ -73,7 +70,6 @@ pub struct Line {
     pub ended_at: Option<i64>,
     /// The workflow of the run it invoked.
     pub workflow: Option<String>,
-    /// The agent that works on it.
     pub agent: Option<Agent>,
 }
 
@@ -92,7 +88,6 @@ pub enum CardKind {
     End,
 }
 
-/// What somebody answered.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Answer {
     /// None when it was the person at a Vanish client.
@@ -181,7 +176,6 @@ pub struct Pause {
 /// What stands above the story.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RunHead {
-    pub run_id: String,
     pub title: String,
     pub workflow: String,
     /// Its state.
@@ -653,9 +647,6 @@ impl Story {
                         for line in &mut told {
                             line.inside = true;
                         }
-                        if let Some(last) = told.last_mut() {
-                            last.last = true;
-                        }
                     }
                     lines.append(&mut told);
                 }
@@ -718,7 +709,6 @@ impl Story {
         let held = children.iter().any(|child| board.needs_person(&child.run));
         let (word, tone) = state(&run, !asked.is_empty(), held);
         let head = RunHead {
-            run_id: run.run_id.clone(),
             title: run.title.clone(),
             workflow: run.workflow.clone(),
             word: word.to_owned(),

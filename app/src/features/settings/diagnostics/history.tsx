@@ -75,7 +75,7 @@ export function History(props: { server: string }) {
       description={history.value() ? `Checked ${ago(history.value()!.at, now())}. The server keeps it until it restarts.` : "The server keeps it until it restarts."}
       actions={
         <View class="flex-row items-center gap-1.5">
-          <Tabs variant="segmented" accessibilityLabel="Period" tabs={periods} value={minutes()} onChange={minutes.set} />
+          <Tabs accessibilityLabel="Period" tabs={periods} value={minutes()} onChange={minutes.set} />
           <Button size="icon-sm" variant="ghost-muted" icon="refresh-cw" loading={history.busy()} accessibilityLabel="Refresh the resource history" hint="Refresh" onPress={() => void history.again()} />
         </View>
       }

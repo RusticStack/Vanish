@@ -83,11 +83,7 @@ pub enum TabEvent {
     /// The page opened this other tab.
     Popup(String),
     /// The page downloaded a file; [`Client::save_browser_download`] brings it here.
-    Downloaded {
-        id: String,
-        name: String,
-        bytes: u64,
-    },
+    Downloaded { id: String, name: String },
     /// The user copied this text in the page.
     Copied(String),
     /// Whether the page takes text at a place that was asked about.
@@ -400,14 +396,9 @@ impl Inner {
             }
             FromServer::Clipboard { text } => self.event(TabEvent::Copied(text)),
             FromServer::Popup { tab_id } => self.event(TabEvent::Popup(tab_id)),
-            FromServer::Download {
-                id,
-                file_name,
-                size_bytes,
-            } => self.event(TabEvent::Downloaded {
+            FromServer::Download { id, file_name, .. } => self.event(TabEvent::Downloaded {
                 id,
                 name: file_name,
-                bytes: size_bytes,
             }),
             FromServer::FileChooser {
                 id,

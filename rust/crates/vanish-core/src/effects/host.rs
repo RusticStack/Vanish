@@ -87,6 +87,15 @@ pub trait Host: Send + Sync + 'static {
         compaction: bool,
     ) -> BoxFuture<'a, Result<(), WorkspaceFailure>>;
 
+    /// What a chat that was imported starts with when its account does not have the model it was
+    /// given; `None` when it has. The error is for the person: the account cannot tell.
+    fn offered_selection<'a>(
+        &'a self,
+        _selection: &'a ModelSelection,
+    ) -> BoxFuture<'a, Result<Option<ModelSelection>, String>> {
+        Box::pin(std::future::ready(Ok(None)))
+    }
+
     /// A command of the server typed as a message, such as `/logout`; `None` when it is not
     /// one and the text goes to the agent. Only a person's own message can sign out.
     fn prompt_command<'a>(

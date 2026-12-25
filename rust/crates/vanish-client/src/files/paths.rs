@@ -1,7 +1,7 @@
 //! Paths of a server's files. The server may run on another system than this client, so the path
 //! itself says how it is written.
 
-/// `C:/a`, `/a` or `\\\\server\\share`.
+/// `C:/a`, `/a` or `\\server\share`.
 #[must_use]
 pub fn is_absolute(path: &str) -> bool {
     let bytes = path.as_bytes();

@@ -282,9 +282,8 @@ impl Checkout {
             Ok(name) => {
                 let branch = name.unwrap_or(self.branch);
                 on_branch(&self.there, &branch, self.is_default);
-                let moved = follow(&self.at, branch.clone(), self.worktree.clone()).await;
+                let moved = follow(&self.at, branch, self.worktree.clone()).await;
                 moved.map(|()| PickedBranch {
-                    branch,
                     worktree_path: self.worktree,
                 })
             }
@@ -337,9 +336,8 @@ pub async fn pick(place: GitPlace, name: String) -> Result<PickedBranch, String>
         chosen.name.clone()
     };
     if target.reuses && !target.stays {
-        follow(&at, branch.clone(), target.worktree.clone()).await?;
+        follow(&at, branch, target.worktree.clone()).await?;
         return Ok(PickedBranch {
-            branch,
             worktree_path: target.worktree,
         });
     }

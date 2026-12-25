@@ -245,14 +245,6 @@ pub enum GapOpen {
     Down,
 }
 
-/// Changed lines by the kind of their files.
-#[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct PartRow {
-    pub kind: SharedString,
-    pub added: u32,
-    pub deleted: u32,
-}
-
 struct Shared {
     input: ComparisonInput,
     server: ServerKey,
@@ -640,17 +632,6 @@ impl Comparison {
             .borrow()
             .passed(&path, side.into(), line)
             .map(small)
-    }
-
-    /// Changed lines by the kind of their files.
-    pub fn parts(&self) -> Vec<PartRow> {
-        let parts = self.0.diff.borrow().parts();
-        let row = |part: &vanish_client::files::diff::Part| PartRow {
-            kind: shared(part.kind.label()),
-            added: part.added,
-            deleted: part.deleted,
-        };
-        parts.iter().map(row).collect()
     }
 }
 

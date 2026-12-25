@@ -65,7 +65,7 @@ pub struct Excerpt {
     pub parts: Vec<Part>,
     /// What find in the chat starts with.
     pub find: String,
-    /// The message; older servers do not name it.
+    /// The message, when the server names it.
     pub message: Option<String>,
 }
 

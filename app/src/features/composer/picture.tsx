@@ -63,8 +63,8 @@ async function flatten(src: string, size: Size, marks: readonly Mark[]): Promise
 const pngName = (name: string) => `${name.replace(/\.[^.]+$/, "")}.png`;
 
 /** On the dark backdrop, whatever the theme. */
-const Press = (props: { icon: IconName; label: string; keys?: string; onPress: () => void }) => (
-  <View role="button" class={cx("size-8 shrink-0 items-center justify-center rounded-lg hover:bg-white/10", focusRing)} accessibilityLabel={props.label} tooltip={tooltip(props.label, props.keys)} onPress={props.onPress}>
+const Press = (props: { icon: IconName; label: string; onPress: () => void }) => (
+  <View role="button" class={cx("size-8 shrink-0 items-center justify-center rounded-lg hover:bg-white/10", focusRing)} accessibilityLabel={props.label} tooltip={tooltip(props.label)} onPress={props.onPress}>
     <Icon name={props.icon} class="tint-white/90" />
   </View>
 );
@@ -259,7 +259,6 @@ function Drawing(props: {
             class={cx("absolute inset-0", tool() === "text" ? "cursor-text" : tool() === "erase" ? "cursor-pointer" : "cursor-crosshair")}
             role="image"
             accessibilityLabel={`Draw on ${props.name}`}
-            testID="drawing"
             onStartShouldSetResponder={() => untracked(natural) !== null && !untracked(saving)}
             onResponderGrant={(event) => down(spot(event))}
             onResponderMove={(event) => move(spot(event))}

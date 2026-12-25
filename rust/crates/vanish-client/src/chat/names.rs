@@ -130,7 +130,6 @@ fn is_reasoning(select: &SelectProviderOptionDescriptor) -> bool {
     }
 }
 
-/// One side of a handoff.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HandoffSide {
     /// The program behind the account; empty when the server does not list it.

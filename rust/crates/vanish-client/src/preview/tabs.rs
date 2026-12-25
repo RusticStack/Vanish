@@ -65,7 +65,6 @@ pub enum Step {
     Ask,
 }
 
-/// The tabs of one chat.
 #[derive(Debug, Default)]
 pub struct Tabs {
     thread: String,

@@ -124,7 +124,6 @@ pub fn shortcut(config: &ServerConfig, command: &str) -> Option<String> {
         .map(|rule| app_keys(&rule.shortcut))
 }
 
-/// The command that runs a project's script.
 #[must_use]
 pub fn script_command(id: &str) -> String {
     format!("script.{id}.run")

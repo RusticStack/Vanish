@@ -1,4 +1,4 @@
-import { signal, Text, View, type JSX, type Signal } from "nsh";
+import { signal, Text, View, type Signal } from "nsh";
 import { Button } from "./button";
 import { focusKeys } from "./focus-keys";
 import { Icon } from "./icon";
@@ -44,7 +44,7 @@ export function CommentForm(props: {
 }
 
 /** A comment that waits in the composer, under its lines. */
-export function CommentCard(props: { text: string; range: string; onDelete: () => void; children?: JSX.Element }) {
+export function CommentCard(props: { text: string; range: string; onDelete: () => void }) {
   return (
     <View class="group flex-row items-start gap-2 border-l-2 border-primary/55 bg-primary/5 px-3 py-2 font-sans" role="group" accessibilityLabel={`Comment on lines ${props.range}`}>
       <View class="pt-0.5">

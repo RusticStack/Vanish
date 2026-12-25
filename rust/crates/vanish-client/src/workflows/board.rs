@@ -97,7 +97,6 @@ pub struct Facts {
     pub skipped: u32,
     /// How many questions were answered here.
     pub answered: u32,
-    /// The kinds of what waits.
     pub kinds: Vec<Kind>,
     /// The workflows that have run, those with something going on first.
     pub workflows: Vec<String>,

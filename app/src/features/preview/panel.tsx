@@ -11,7 +11,7 @@ import { ControlBar, Stage, usePage, type Page } from "./stage";
 import { NotShown, openOutside, Start, Unreachable } from "./start";
 import { float, like, showInPanel, titleOf, type Session } from "./state";
 
-// Tabs made by the "+" of the panel: their address field takes the keyboard.
+// New tabs without an address: their address field takes the keyboard.
 const fresh = new Set<string>();
 
 async function newTab(session: Session, start: Parameters<Session["open"]>[0], replaces?: string) {

@@ -10,8 +10,8 @@ use vanish_client::contracts::{
     OrchestrationV2ShellThreadStatus as Status, OrchestrationV2ThreadHandoff as Handoff,
 };
 use vanish_client::{
-    Changes, ChatKey, Client, SendMessage, ServerConfig, ServerKey, ServerSnapshot, ThreadCommand,
-    ThreadShell, sidebar,
+    Changes, ChatKey, Client, ServerConfig, ServerKey, ServerSnapshot, ThreadCommand, ThreadShell,
+    sidebar,
 };
 
 use crate::live::{self, ListChange, LiveList, LiveValue, Rows, Same};
@@ -341,28 +341,6 @@ impl Threads {
         send(server, thread, ThreadCommand::Rename { title }).await
     }
 
-    /// Pins a thread to the top, or lets it go.
-    pub async fn set_pinned(server: String, thread: String, pinned: bool) -> Result<(), String> {
-        let command = if pinned {
-            ThreadCommand::Pin { order_key: None }
-        } else {
-            ThreadCommand::Unpin
-        };
-        send(server, thread, command).await
-    }
-
-    /// Puts a thread away as finished, or takes it back.
-    pub async fn set_settled(server: String, thread: String, settled: bool) -> Result<(), String> {
-        let command = if settled {
-            ThreadCommand::Settle
-        } else {
-            ThreadCommand::Unsettle {
-                restore_unsettled_at: None,
-            }
-        };
-        send(server, thread, command).await
-    }
-
     /// Notes that the user has seen what the thread did.
     pub fn mark_read(server: String, thread: String) {
         let key = format!("{server}/{thread}");
@@ -380,19 +358,6 @@ impl Threads {
             // It is only a mark: when it fails the thread stays unread.
             drop(client.thread_command(chat(&server, &thread), command));
         }
-    }
-
-    /// Sends a message to a thread.
-    pub async fn send(server: String, thread: String, text: String) -> Result<(), String> {
-        live::command(|client| {
-            let message = SendMessage {
-                thread: thread.as_str().into(),
-                text,
-                ..SendMessage::default()
-            };
-            client.send_message(ServerKey::new(server), message).1
-        })
-        .await
     }
 
     /// Deletes a thread and its history.

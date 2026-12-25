@@ -416,8 +416,6 @@ pub struct Machine {
     /// What it is short of.
     pub problems: String,
     pub agents: Vec<Agent>,
-    /// Its agents can be ended when they no longer answer.
-    pub can_stop: bool,
 }
 
 /// The computers that need attention, explained once for all of them.
@@ -475,11 +473,6 @@ fn machine(entry: &Strained<'_>) -> Machine {
                 }
             })
             .collect(),
-        can_stop: entry
-            .server
-            .config
-            .as_ref()
-            .is_some_and(|config| config.environment.capabilities.thread_force_stop == Some(true)),
     }
 }
 

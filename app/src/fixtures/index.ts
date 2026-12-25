@@ -1,8 +1,8 @@
 // Invented projects, chats and settings behind the client's interface, for tests, pictures and
 // `VANISH_FIXTURES=1`.
-import { signal, Storage, type Signal } from "nsh";
+import { signal, Storage } from "nsh";
 import type { Alert, LocalServerStatus, QuitEffects } from "vanish-native";
-import { chatKey, type ChatRef, type Client, type Connection, type KeyRule, type Project, type PullRequestState, type Row, type Thread } from "../shell/client";
+import { chatKey, type ChatRef, type Client, type Connection, type Project, type PullRequestState, type Thread } from "../shell/client";
 import { fixtureList } from "./list";
 
 const SERVER = "local";
@@ -50,27 +50,7 @@ const threads: Thread[] = [
   thread("notes", null, "Ideas for the release notes", { branch: null, updatedAt: hours(50), settled: true }),
 ];
 
-const code = "```ts\nclamp(12, 0, 10); // 10\nclamp(-3, 0, 10); // 0\n```";
-
-function showcase(): Row[] {
-  return [
-    { key: "u1", kind: "message", role: "user", text: "Add `clamp` next to `sum` and run the tests.", time: "11:58", streaming: false },
-    { key: "f1", kind: "turnFold", label: "Worked for 8.5s" },
-    {
-      key: "a1",
-      kind: "message",
-      role: "assistant",
-      time: "11:59",
-      streaming: false,
-      text: `### Done\n\nI added \`clamp\` next to \`sum\` and the tests pass.\n\n- Reads the manifest first\n- Asks before it writes\n- Streams a terminal result\n\n${code}\n\n| Step | Tool | Result |\n| --- | --- | --- |\n| Read | \`read\` | 1 file |\n| Edit | \`edit\` | +4 lines |\n| Test | \`execute\` | 12 passed |`,
-    },
-  ];
-}
-
-export interface FixtureOptions {
-  keybindings?: KeyRule[];
-  /** No projects and no threads: the first start against an empty server. */
-  empty?: boolean;
+interface FixtureOptions {
   /** Other servers beside the one of this computer. */
   servers?: Connection[];
   /** Why the server on this computer does not start. */
@@ -83,33 +63,30 @@ const alertListeners = new Set<(alerts: readonly Alert[]) => void>();
 /** A chat tells the user something, as if a server had sent it. */
 export const raiseAlert = (alert: Alert) => alertListeners.forEach((listener) => listener([alert]));
 
-export function fixtureClient(options: FixtureOptions = {}): Client {
-  const threadList = fixtureList<Thread>(options.empty ? [] : threads, (thread) => chatKey({ server: thread.server, thread: thread.id }));
-  const projectList = () => (options.empty ? [] : projects);
+/** What the fixtures of the areas do to its chats, besides what a server is asked for. */
+export interface FixtureClient extends Client {
+  change(chat: ChatRef, patch: Partial<Thread>): Promise<void>;
+  /** A message went to the chat. */
+  sentTo(chat: ChatRef): Promise<void>;
+}
+
+export function fixtureClient(options: FixtureOptions = {}): FixtureClient {
+  const threadList = fixtureList<Thread>(threads, (thread) => chatKey({ server: thread.server, thread: thread.id }));
   const connections = signal<readonly Connection[]>([
     { server: SERVER, label: "This computer", connected: true, text: "Connected" },
     ...(options.servers ?? []),
   ]);
-  const rows = new Map<string, Signal<readonly Row[]>>();
-  const chatRows = (chat: ChatRef) => {
-    const key = chatKey(chat);
-    let list = rows.get(key);
-    if (!list) rows.set(key, (list = signal<readonly Row[]>(chat.thread === "queue" ? showcase() : [])));
-    return list;
-  };
   const change = async (chat: ChatRef, patch: Partial<Thread>) =>
     threadList.update((list) =>
       list.map((item) => (item.server === chat.server && item.id === chat.thread ? { ...item, ...patch } : item)),
     );
-  let sent = 0;
   const localServer = signal<LocalServerStatus>(options.serverError ? { state: "failed", error: options.serverError } : { state: "running" });
   return {
     connections,
-    projects: projectList,
+    projects: () => projects,
     threads: threadList,
     waiting: () => threadList.all().filter((item) => item.attention || item.unread).length,
-    rows: (chat) => chatRows(chat)(),
-    keybindings: () => options.keybindings ?? null,
+    keybindings: () => null,
     localServer,
     working: () => threadList.all().filter((item) => item.server === SERVER && item.status === "running").length,
     onAlerts: (listener) => {
@@ -120,16 +97,11 @@ export function fixtureClient(options: FixtureOptions = {}): Client {
     endServer: async (server) => Storage.setItem(`fixture.ended.${server}`, "yes"),
     quitEffects: async () => options.quitEffects ?? [],
     renameThread: (chat, title) => change(chat, { title }),
-    setThreadPinned: (chat, pinned) => change(chat, { pinned }),
-    setThreadSettled: (chat, settled) => change(chat, { settled }),
+    change,
+    sentTo: (chat) => change(chat, { updatedAt: NOW }),
     markRead: (chat) => {
       if (threadList.find(chatKey(chat))?.unread) void change(chat, { unread: false });
     },
     deleteThread: async (chat) => threadList.update((list) => list.filter((item) => item.id !== chat.thread || item.server !== chat.server)),
-    sendMessage: async (chat, text) => {
-      sent += 1;
-      chatRows(chat).update((list) => [...list, { key: `sent-${sent}`, kind: "message", role: "user", text, time: "12:00", streaming: false }]);
-      await change(chat, { updatedAt: NOW });
-    },
   };
 }

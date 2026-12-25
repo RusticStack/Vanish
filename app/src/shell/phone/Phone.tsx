@@ -75,7 +75,6 @@ function show(page: PhonePage) {
     case "home":
     case "workflows":
     case "usage":
-    case "gallery":
       return <Home />;
     case "chat":
       return <ChatPage chat={page.chat} />;

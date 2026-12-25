@@ -22,7 +22,6 @@ export interface DeviceSettings {
   /** How often Ctrl+Q has to be pressed. */
   quitShortcut: "once" | "twice";
 
-  // The pages of `features/settings` show these; the screen that a setting changes reads it.
   notificationMode: "off" | "notifications" | "sound" | "notifications-and-sound";
   notificationsOnlyWhenNeeded: boolean;
   /** Notifications of the closed app on a phone. */

@@ -9,7 +9,6 @@ pub(crate) struct Display {
     pub status: RowStatus,
     /// Since when it works or waits.
     pub since: Option<Millis>,
-    pub unread: bool,
     pub recedes: bool,
 }
 
@@ -47,7 +46,6 @@ pub(crate) fn display(thread: &Thread, now: Millis, open: bool) -> Display {
             Standing::Waiting => thread.run.and_then(|run| run.completed),
             _ => None,
         },
-        unread,
         recedes: !open
             && match standing {
                 Standing::Preparing | Standing::Working | Standing::Waiting => true,

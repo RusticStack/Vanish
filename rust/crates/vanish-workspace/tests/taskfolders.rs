@@ -544,12 +544,11 @@ fn a_missing_worktree_is_checked_out_again() {
     restorer.restore(&thread).unwrap();
     assert_eq!(head(&path), "topic");
     assert!(!exists(&at(&path, "node_modules")));
-    assert!(restorer.pending_setup(&path));
     let running = restorer.begin_setup(&path, false).unwrap();
     assert!(restorer.begin_setup(&path, false).is_none());
     drop(running);
     restorer.setup_done(&path).unwrap();
-    assert!(!restorer.pending_setup(&path));
+    assert!(restorer.begin_setup(&path, false).is_none());
     assert_eq!(restorer.find_removed(&thread), None);
 
     // Outside the managed folders, and by a path with `..`, nothing is made.

@@ -8,7 +8,6 @@ import { WorkflowsBar, WorkflowsPage } from "../features/workflows";
 import { ContextMenu, type MenuEntry } from "../ui";
 import { CardToggle, ChatPane, PanelButtons, useCard, WithDrawer, type Card } from "./chat-pane";
 import { chatKey, findProject, findThread, type Project } from "./client";
-import { GalleryPage } from "./GalleryPage";
 import { focusWithin } from "./keys/context";
 import { PullRequestBadge } from "./PullRequestBadge";
 import { currentChat, route } from "./navigation";
@@ -24,8 +23,6 @@ import { bare, chatTarget } from "./shown";
 import { BrandCorner } from "./SidebarFrame";
 import { Slot } from "./Slot";
 import { startNewChat } from "./unsent";
-
-const pageTitles = { workflows: "Workflows", usage: "Usage", gallery: "Control gallery" } as const;
 
 /** Pages whose bar has more than a title. */
 const ownBars = { workflows: WorkflowsBar, usage: UsageBar } as const;
@@ -44,9 +41,7 @@ function Title() {
   const name = () => {
     const current = at();
     if (current.name === "settings") return settingsLabel(current.page);
-    if (current.name === "chat") return "";
-    if (current.name === "draft" || current.name === "home") return "New thread";
-    return pageTitles[current.name];
+    return current.name === "draft" || current.name === "home" ? "New thread" : "";
   };
   const chat = () => target()?.chat ?? null;
   const newThread = (project: Project) => void startNewChat({ server: project.server, projectId: project.id });
@@ -148,8 +143,6 @@ function Page(): JSX.Element {
               return <Slot name="Usage"><UsagePage /></Slot>;
             case "settings":
               return <Slot name="Settings"><SettingsContent page={current.page} /></Slot>;
-            case "gallery":
-              return <GalleryPage />;
             default:
               return null;
           }

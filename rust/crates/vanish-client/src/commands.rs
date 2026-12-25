@@ -35,7 +35,6 @@ pub struct Receipt {
     pub cancelled: bool,
 }
 
-/// A command on one thread.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ThreadCommand {
     Archive,
@@ -350,7 +349,6 @@ pub struct NewChat {
     pub runtime_mode: RuntimeMode,
     pub interaction_mode: ProviderInteractionMode,
     pub workspace: Workspace,
-    /// The thread group it starts in.
     pub group: Option<ThreadGroup>,
 }
 
@@ -367,8 +365,6 @@ pub enum Delivery {
 pub struct SendMessage {
     /// The chat's thread id; [`crate::new_id`] for a new one.
     pub thread: Id,
-    /// Made here when `None`.
-    pub message_id: Option<Id>,
     pub text: String,
     pub attachments: Vec<ChatAttachment>,
     /// The composer's context block, passed through.
@@ -380,7 +376,6 @@ pub struct SendMessage {
     pub new_chat: Option<NewChat>,
 }
 
-/// The session if there is one now.
 pub(crate) fn current_session(core: &Core, key: &ServerKey) -> Result<Rc<Session>, CommandError> {
     core.with(|state| {
         let server = state.servers.get(key).ok_or(CommandError::Stopped)?;

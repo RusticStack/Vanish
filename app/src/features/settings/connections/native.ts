@@ -10,7 +10,6 @@ const diagnosis = ({ headline, hops, steps, facts }: MachineDiagnosis): Diagnosi
 function machine({ weight: _, ...value }: NativeMachine): Machine {
   return {
     ...value,
-    os: value.os === "windows" || value.os === "linux" || value.os === "android" ? value.os : "unknown",
     activity: value.activity ?? null,
     retryAt: value.retryAt ?? null,
     diagnosis: value.diagnosis ? diagnosis(value.diagnosis) : null,

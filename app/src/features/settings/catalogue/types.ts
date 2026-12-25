@@ -2,7 +2,7 @@
 import type { DeviceSettings, SettingsPage } from "../../../shell/api";
 
 export interface Choice {
-  value: string | number | boolean | null;
+  value: string | number | boolean;
   label: string;
   /** A second line in the list. */
   description?: string;
@@ -38,7 +38,6 @@ export type Entry = {
 
 export interface Section {
   title: string;
-  description?: string;
   entries: readonly Entry[];
 }
 
@@ -47,5 +46,4 @@ export interface PageCatalogue {
   sections: readonly Section[];
 }
 
-/** `Entry` with the literal types of its values checked. */
 export const page = (page: SettingsPage, sections: readonly Section[]): PageCatalogue => ({ page, sections });

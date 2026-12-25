@@ -29,7 +29,7 @@ const outcomes: Record<CleanupEntry["outcome"], { icon: IconName; tone: IconTone
   failed: { icon: "triangle-alert", tone: "destructive", label: "Failed" },
 };
 
-export const countsText = (run: CleanupRun) =>
+const countsText = (run: CleanupRun) =>
   [`${run.removed} removed`, `${run.kept} kept`, run.failed > 0 ? `${run.failed} failed` : null].filter(Boolean).join(", ");
 
 function EntryRow(props: { entry: CleanupEntry }) {

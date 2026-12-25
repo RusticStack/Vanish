@@ -14,7 +14,6 @@ export interface Page {
   view: () => BrowserPageViewRef | null;
   /** Connected, and this app has the page. */
   ours: () => boolean;
-  /** Hears of the page from here on. */
   hear: (state: BrowserPageState) => void;
   attach: (view: BrowserPageViewRef) => void;
 }

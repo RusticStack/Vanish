@@ -3,7 +3,7 @@ import { untracked } from "nsh";
 import { Browser } from "vanish-native";
 import { remembered } from "../../shell/api";
 
-export interface Visit {
+interface Visit {
   url: string;
   /** Two addresses of one place have the same. */
   key: string;

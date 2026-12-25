@@ -104,7 +104,6 @@ export function ArchiveView(props: { document: Document }) {
               when={entry()}
               else={
                 <Table
-                  compact
                   accessibilityLabel="Archive entries"
                   columns={columns}
                   rows={rows()}

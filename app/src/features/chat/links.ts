@@ -15,7 +15,7 @@ const commit = /^https:[^?#]*\/commit\/[0-9a-f]{7,40}\b/i;
 
 /** A commit of the chat's own repository as its change, any other on the web. */
 async function openCommit(view: ChatView, url: string) {
-  const sha = view.chat && (await ChatPulls.commit(view.chat.server, view.chat.thread, url).catch(() => null));
+  const sha = await ChatPulls.commit(view.chat.server, view.chat.thread, url).catch(() => null);
   if (sha) openDiff(view.chat, { scope: { kind: "commit", sha } });
   else await openWeb(view, url);
 }
@@ -35,7 +35,7 @@ export function openLink(view: ChatView, url: string, editor = false) {
   if (file) openPlace(view, file, editor);
 }
 
-export function openPlace(view: ChatView, file: ChatFileLink, editor = false) {
+export function openPlace(view: ChatView, file: ChatFileLink, editor: boolean) {
   if (editor) void openFavorite(view.chat, file.path, placeOf(file));
   else void openFile(view.chat, file.path, placeOf(file));
 }
@@ -51,7 +51,7 @@ export interface ChatPlace {
 }
 
 const open = (view: ChatView, link: ChatPlace, inPanel: boolean) => {
-  const chat: ChatRef = { server: link.server ?? view.chat?.server ?? "local", thread: link.thread };
+  const chat: ChatRef = { server: link.server ?? view.chat.server, thread: link.thread };
   if (inPanel) openSurface("thread", { chat, title: link.title ?? "Subagent" });
   else navigate({ name: "chat", chat });
 };

@@ -186,7 +186,7 @@ test("a new chat", async () => {
 test("every settings page", async () => {
   const app = await start("./chat-app.tsx");
   await app.press("role:tab[Settings]");
-  for (const page of ["General", "Appearance", "Notifications", "Chat", "Diffs", "Providers", "Tools", "Threads", "Scheduled tasks", "Projects", "Source control", "Worktrees", "Computers", "Maintenance", "Diagnostics", "Archive", "About"]) {
+  for (const page of ["General", "Appearance", "Notifications", "Chat", "Diffs", "Providers", "Tools", "Threads", "Scheduled tasks", "Projects", "Source control", "Worktrees", "Computers", "Maintenance", "Archive", "About"]) {
     if (!app.shows(page)) continue;
     await app.press(page);
     await app.waitFor(`role:header[${page}]`);

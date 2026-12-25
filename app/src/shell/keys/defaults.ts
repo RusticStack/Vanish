@@ -1,5 +1,4 @@
-// The default shortcuts in NSH's key names, without the macOS-only rules. Extra rules go first:
-// later wins.
+// The default shortcuts in NSH's key names. Extra rules go first: later wins.
 import type { KeyRule } from "../client";
 
 /** Shortcuts of the app itself. No server has these in its file. */

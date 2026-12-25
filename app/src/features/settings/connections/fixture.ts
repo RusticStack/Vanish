@@ -1,9 +1,9 @@
-// Invented computers and servers, for tests and pictures and until the client's are wired in.
+// Invented computers and servers, for tests and pictures.
 // Nothing here reads the ssh config, starts ssh or asks Tailscale.
 import { signal, untracked } from "nsh";
 import type { ConnectionsData, DiscoveredHost, LoadBalancing, Machine, Probe, SshPrompt, SshTarget, TailscaleState } from "./data";
 
-export type ConnectionsScenario = "content" | "alone" | "loading" | "failed" | "no-tailscale";
+export type ConnectionsScenario = "content" | "failed" | "no-tailscale";
 
 const STEP = 60;
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
@@ -11,19 +11,19 @@ const VERSION = "0.1.0";
 
 const machine = (id: string, kind: Machine["kind"], label: string, address: string, rest: Partial<Machine> = {}): Machine => ({
   id, kind, label, address,
-  os: "linux", enabled: true, pinned: false, phase: "connected", activity: null, attempt: 0, retryAt: null,
+  enabled: true, pinned: false, phase: "connected", activity: null, attempt: 0, retryAt: null,
   diagnosis: null, version: VERSION, updateAvailable: false, managed: kind === "ssh" || kind === "wsl", hint: null, icon: null, seenAs: null, ...rest,
 });
 
-const local = machine("local", "local", "This computer", "DESK", { os: "windows" });
+const local = machine("local", "local", "This computer", "DESK");
 
 function invented(now: number): Machine[] {
   return [
     local,
     machine("ubuntu", "wsl", "Ubuntu", "Ubuntu", { enabled: false, phase: "off", version: null }),
-    machine("laptop", "tailscale", "Harbor laptop", "harbor-laptop", { os: "windows", seenAs: "laptop" }),
+    machine("laptop", "tailscale", "Harbor laptop", "harbor-laptop", { seenAs: "laptop" }),
     machine("attic", "tailscale", "attic-server", "attic-server", { phase: "offline", version: null, enabled: false }),
-    machine("tablet", "tailscale", "living-room-pc", "living-room-pc", { os: "windows", phase: "off", enabled: false, version: null, hint: "Vanish does not run there. Start it on that computer." }),
+    machine("tablet", "tailscale", "living-room-pc", "living-room-pc", { phase: "off", enabled: false, version: null, hint: "Vanish does not run there. Start it on that computer." }),
     machine("build", "ssh", "build", "ada@build.harbor.example:2222", { pinned: true, seenAs: "cloud", version: "0.0.9", updateAvailable: true }),
     machine("gpu", "ssh", "gpu-box", "ada@gpu.lantern.example", {
       phase: "reconnecting", attempt: 3, retryAt: now + 14_000,
@@ -62,9 +62,9 @@ const addressOf = (target: SshTarget) => {
 };
 
 export function fixtureConnections(scenario: ConnectionsScenario = "content"): ConnectionsData {
-  const phase = signal<"loading" | "ready" | "failed">(scenario === "loading" ? "loading" : scenario === "failed" ? "failed" : "ready");
+  const phase = signal<"loading" | "ready" | "failed">(scenario === "failed" ? "failed" : "ready");
   const machines = signal<readonly Machine[]>(
-    scenario === "alone" ? [local] : scenario === "no-tailscale" ? invented(Date.now()).filter((item) => item.kind !== "tailscale") : phase() === "ready" ? invented(Date.now()) : [],
+    scenario === "no-tailscale" ? invented(Date.now()).filter((item) => item.kind !== "tailscale") : phase() === "ready" ? invented(Date.now()) : [],
   );
   const tailscale = signal<TailscaleState>(scenario === "no-tailscale" ? { phase: "missing", name: null } : { phase: "on", name: "desk" });
   const loadBalancing = signal<LoadBalancing>({ enabled: false, weights: {} });
@@ -75,11 +75,11 @@ export function fixtureConnections(scenario: ConnectionsScenario = "content"): C
   let probing = 0;
   const patch = (id: string, change: Partial<Machine>) => machines.update((list) => list.map((item) => (item.id === id ? { ...item, ...change } : item)));
   const get = (id: string) => untracked(machines).find((item) => item.id === id);
-  const ask = (destination: string, prompt: string, attempt = 1, masked = true) =>
+  const ask = (destination: string, prompt: string, attempt: number) =>
     new Promise<string | null>((done) => {
       const id = `prompt-${++serial}`;
       waiting.set(id, done);
-      prompts.update((list) => [...list, { id, destination, prompt, masked, attempt }]);
+      prompts.update((list) => [...list, { id, destination, prompt, masked: true, attempt }]);
     });
   const settle = (id: string, text: string | null) => {
     prompts.update((list) => list.filter((item) => item.id !== id));
@@ -105,7 +105,6 @@ export function fixtureConnections(scenario: ConnectionsScenario = "content"): C
     prompts,
 
     refresh: async () => {
-      if (scenario === "loading") return;
       await wait(4 * STEP);
       if (failing) {
         failing = false;

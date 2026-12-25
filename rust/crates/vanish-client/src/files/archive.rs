@@ -145,7 +145,6 @@ fn is_tar(bytes: &[u8]) -> bool {
 }
 
 impl Archive {
-    /// Reads what is inside; `name` is the name of the file.
     pub fn read(name: &str, bytes: Arc<[u8]>, password: Option<&str>) -> Result<Self, Refusal> {
         if bytes.len() as u64 > MOST_FILE {
             return Err(Refusal::FileTooLarge);

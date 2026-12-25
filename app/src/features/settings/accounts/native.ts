@@ -8,7 +8,6 @@ import type { Account, AccountsData, AccountsState, AuthInteraction, UsageLimits
 
 function limits(value: AccountLimits): UsageLimits {
   return {
-    checkedAt: value.checkedAt,
     windows: value.windows.map((window) => ({ ...window, resetsAt: window.resetsAt ?? null })),
     needsUsageAccess: value.needsUsageAccess,
     unavailable: value.unavailable ? { reason: value.unavailable, message: value.message ?? null } : null,
@@ -95,7 +94,7 @@ export function nativeAccounts(): AccountsData {
       const state = liveValue({ now: () => source.now(), onChange: (listener) => source.onChange(listener) });
       return computed(() => {
         const now = state();
-        return { ...now, operation: now.operation ?? null, totalBytes: now.totalBytes ?? null, message: now.message ?? null };
+        return { phase: now.phase, operation: now.operation ?? null, message: now.message ?? null };
       });
     },
 

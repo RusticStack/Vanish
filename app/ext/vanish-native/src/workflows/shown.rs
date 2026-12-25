@@ -388,8 +388,6 @@ pub struct WorkflowPause {
 /// What stands above a run.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct WorkflowRunHead {
-    /// The run.
-    pub run_id: String,
     /// What the work is called.
     pub title: String,
     /// Its workflow.
@@ -423,7 +421,6 @@ impl From<told::RunHead> for WorkflowRunHead {
         let (parent, parent_title) = head.parent.unzip();
         let questions = head.questions.into_iter();
         Self {
-            run_id: head.run_id,
             title: head.title,
             workflow: head.workflow,
             retired: head.retired,
@@ -470,8 +467,6 @@ pub struct WorkflowLine {
     pub tone: WorkflowLineTone,
     /// One of the steps of the fork above it.
     pub inside: bool,
-    /// The last of them.
-    pub last: bool,
     /// Its name.
     pub name: String,
     /// What came of it.
@@ -496,7 +491,6 @@ impl From<told::Line> for WorkflowLine {
             kind: line.kind.into(),
             tone: line.tone.into(),
             inside: line.inside,
-            last: line.last,
             name: line.name,
             note: line.note,
             verb: line.verb,

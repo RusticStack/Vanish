@@ -14,8 +14,7 @@ export interface SignInTarget {
   chat: string | null;
 }
 
-/** How a sign-in is started and ended. */
-export interface SignInSteps {
+interface SignInSteps {
   /** Gives the page to approve it on, null when it is done already. */
   start(): Promise<string | null>;
   finish(address: string): Promise<void>;

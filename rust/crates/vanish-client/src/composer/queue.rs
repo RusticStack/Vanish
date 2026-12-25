@@ -13,7 +13,6 @@ use super::turn::{active_run, compacts, session, steers, stop_request};
 use crate::chat::{ChatData, Message, Run};
 use crate::{ChatSnapshot, Id, Threads};
 
-/// A message that waits.
 #[derive(Debug, Clone, PartialEq)]
 pub struct QueuedMessage {
     pub run: Id,

@@ -18,7 +18,7 @@ export function TextFileDialog(props: { file: Attachment | null; read: Files["fi
         const problem = () => (typeof read() === "string" ? (read() as string) : null);
         const shown = () => (typeof read() === "object" ? (read() as { text: string; cut: boolean } | null) : null);
         return (
-          <Dialog open onOpenChange={(open) => !open && props.onClose()} title={name} description={sizeText(sizeBytes)} size="xl" testID="text-file">
+          <Dialog open onOpenChange={(open) => !open && props.onClose()} title={name} description={sizeText(sizeBytes)} size="xl">
             <If when={problem()}>{(text) => <Text class="text-sm text-muted-foreground" role="alert">{text()}</Text>}</If>
             <If when={shown()}>
               {(content) => (

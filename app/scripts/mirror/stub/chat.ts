@@ -6,30 +6,29 @@ export interface ChatRow {
   gap: number;
   body: ChatRowBody;
 }
-export type ChatRowBody = { kind: "user"; data: ChatPrompt } | { kind: "answer"; data: ChatAnswer } | { kind: "answerMeta"; data: ChatAnswerMeta } | { kind: "sent"; data: ChatSent } | { kind: "script"; data: ChatScript } | { kind: "work"; data: ChatWork } | { kind: "live"; data: ChatLive } | { kind: "group"; data: ChatGroup } | { kind: "failure"; data: ChatFailure } | { kind: "thinking"; data: ChatThinking } | { kind: "working"; data: ChatWorking } | { kind: "images"; data: ChatImages } | { kind: "turnFold"; data: ChatFold } | { kind: "attemptFold"; data: ChatFold } | { kind: "marker"; data: ChatMarker } | { kind: "agents"; data: ChatAgents } | { kind: "plan"; data: ChatPlan } | { kind: "page"; data: ChatPage } | { kind: "app"; data: ChatApp } | { kind: "setup"; data: ChatSetup };
-export type ChatIcon = "app-window" | "arrow-right-left" | "bot" | "brain" | "check" | "circle-alert" | "circle-stop" | "code-2" | "eraser" | "eye" | "git-fork" | "git-pull-request" | "globe" | "hammer" | "key-round" | "list-todo" | "message-circle" | "message-square" | "minimize-2" | "monitor-up" | "search" | "smartphone" | "square-pen" | "terminal" | "wrench" | "x" | "zap";
+export type ChatRowBody = { kind: "user"; data: ChatPrompt } | { kind: "answer"; data: ChatAnswer } | { kind: "answerMeta"; data: ChatAnswerMeta } | { kind: "sent"; data: ChatSent } | { kind: "script"; data: ChatScript } | { kind: "work"; data: ChatWork } | { kind: "live"; data: ChatLive } | { kind: "group"; data: ChatGroup } | { kind: "failure"; data: ChatFailure } | { kind: "thinking"; data: ChatThinking } | { kind: "working"; data: ChatWorking } | { kind: "images"; data: ChatImages } | { kind: "turnFold"; data: ChatFold } | { kind: "attemptFold"; data: ChatFold } | { kind: "marker"; data: ChatMarker } | { kind: "agents"; data: ChatAgents } | { kind: "plan"; data: ChatPlan } | { kind: "page"; data: ChatPage } | { kind: "setup"; data: ChatSetup };
+export type ChatIcon = "app-window" | "arrow-right-left" | "bot" | "brain" | "check" | "circle-alert" | "circle-stop" | "code-2" | "eye" | "git-fork" | "git-pull-request" | "globe" | "hammer" | "key-round" | "list-todo" | "message-circle" | "message-square" | "minimize-2" | "monitor-up" | "search" | "smartphone" | "square-pen" | "terminal" | "wrench" | "zap";
 export interface ChatTime {
   short: string;
   full: string;
 }
-export interface ChatLink {
+interface ChatLink {
   server?: string | null;
   thread: string;
   title?: string | null;
 }
-export type ChatAuthor = "you" | "agent" | "vanish" | "automation";
+type ChatAuthor = "you" | "agent" | "vanish" | "automation";
 export interface ChatFile {
   id: string;
   name: string;
-  mime: string;
   kind: ChatFileKind;
   size: string;
   pasted?: boolean;
   shot?: ChatShot | null;
 }
-export interface ChatShot { app: string; window: string; icon?: string | null; text?: string | null; tree: boolean; read: boolean }
-export type ChatFileKind = "image" | "video" | "audio" | "file";
-export interface ChatDelivery {
+export interface ChatShot { app: string; window: string; icon?: string | null; text?: string | null; read: boolean }
+type ChatFileKind = "image" | "video" | "audio" | "file";
+interface ChatDelivery {
   steer: boolean;
   note?: string | null;
   failed: boolean;
@@ -87,7 +86,7 @@ export interface ChatLogo {
   url: string;
   dark?: string | null;
 }
-export type ChatLineLook = "quiet" | "failedCall" | "notice" | "warning" | "error";
+type ChatLineLook = "quiet" | "failedCall" | "notice" | "warning" | "error";
 export interface ChatLine {
   id: string;
   label: string;
@@ -106,7 +105,7 @@ export interface ChatLine {
   signIn?: ChatSignIn | null;
 }
 export interface ChatSignIn { server: string; icon?: string | null; place: string; requested: boolean }
-export type ChatWithoutSignIn = "turnOff" | "isOff" | "doNotAsk" | "nothing";
+type ChatWithoutSignIn = "turnOff" | "isOff" | "doNotAsk" | "nothing";
 export interface ChatFailure {
   label: string;
   message?: string | null;
@@ -115,10 +114,9 @@ export interface ChatFailure {
   verifyUrl?: string | null;
   retryRun?: string | null;
 }
-/** The script of an agent's workflow. */
 export interface ChatScript { id: string; text: string; modelSwitch: string | null; fresh: boolean }
 
-export interface ChatTakenBack { text: string; parts: string[]; kept: string[] }
+interface ChatTakenBack { text: string; parts: string[]; kept: string[] }
 
 export interface ChatLive {
   group: string;
@@ -170,9 +168,7 @@ export interface ChatFold {
   open: boolean;
   agents: number;
 }
-/** A provider that has not answered yet. */
-export interface ChatStarting { label: string; provider?: Provider | null }
-/** An account and its model, as one side of a handoff. */
+interface ChatStarting { label: string; provider?: Provider | null }
 export interface ChatModel { provider?: Provider | null; name: string; hint: string }
 export interface ChatNamed { label: string; detail: string | null; path: string | null; provider: "claude" | "codex" | "antigravity" | null }
 export interface ChatHandoff { from: ChatModel[]; to: ChatModel }
@@ -195,7 +191,7 @@ export interface ChatAgents {
   hidden: number;
   open: boolean;
 }
-export type ChatAgentState = "queued" | "running" | "waiting" | "idle" | "completed" | "failed" | "stopped";
+type ChatAgentState = "queued" | "running" | "waiting" | "idle" | "completed" | "failed" | "stopped";
 export interface ChatAgent {
   id: string;
   title: string;
@@ -216,7 +212,7 @@ export interface ChatPlan {
   streaming: boolean;
   foldable: boolean;
 }
-export interface ChatPagePicture {
+interface ChatPagePicture {
   attachment: string;
   width: number;
   height: number;
@@ -226,12 +222,8 @@ export interface ChatPage {
   title: string;
   pictures: ChatPagePicture[];
 }
-export interface ChatApp {
-  server: string;
-  tool: string;
-}
-export type ChatSetupPhase = "running" | "done" | "failed" | "cancelled";
-export type ChatStageStatus = "pending" | "running" | "done" | "skipped" | "warning" | "failed";
+type ChatSetupPhase = "running" | "done" | "failed" | "cancelled";
+type ChatStageStatus = "pending" | "running" | "done" | "skipped" | "warning" | "failed";
 export interface ChatSetupStage {
   label: string;
   status: ChatStageStatus;
@@ -258,13 +250,13 @@ export interface ChatSetup {
   startedAt?: number | null;
   endedAt?: number | null;
 }
-export type ChatTurn = "working" | "needsApproval" | "needsInput" | "done" | "failed" | "stopped";
+type ChatTurn = "working" | "needsApproval" | "needsInput" | "done" | "failed" | "stopped";
 export type ChatDetail = { kind: "loading" } | { kind: "missing"; data: ChatMissing } | { kind: "command"; data: ChatCommand } | { kind: "edit"; data: ChatEdit } | { kind: "read"; data: ChatRead } | { kind: "search"; data: ChatSearch } | { kind: "web"; data: ChatWeb } | { kind: "todo"; data: ChatTodo } | { kind: "tool"; data: ChatTool } | { kind: "question"; data: ChatQuestions } | { kind: "thought"; data: ChatText } | { kind: "text"; data: ChatText };
 export interface ChatMissing {
   message: string;
   failed: boolean;
 }
-export interface ChatText {
+interface ChatText {
   text: string;
 }
 export interface ChatRun {
@@ -292,7 +284,7 @@ export interface ChatCommand {
   loading: boolean;
   missing?: ChatMissing | null;
 }
-export interface ChatEdited {
+interface ChatEdited {
   path: string;
   from?: string | null;
   operation: string;
@@ -314,11 +306,11 @@ export interface ChatRead {
   code: string;
   note?: string | null;
 }
-export interface ChatFoundLine {
+interface ChatFoundLine {
   line?: number | null;
   text: string;
 }
-export interface ChatFound {
+interface ChatFound {
   path: string;
   lines: (ChatFoundLine)[];
 }
@@ -329,7 +321,7 @@ export interface ChatSearch {
   more: number;
   failure?: string | null;
 }
-export interface ChatWebResult {
+interface ChatWebResult {
   title: string;
   url?: string | null;
   snippet?: string | null;
@@ -338,8 +330,8 @@ export interface ChatWeb {
   queries: (string)[];
   results: (ChatWebResult)[];
 }
-export type ChatStepState = "open" | "running" | "done";
-export interface ChatStep {
+type ChatStepState = "open" | "running" | "done";
+interface ChatStep {
   text: string;
   state: ChatStepState;
 }
@@ -362,7 +354,7 @@ export interface ChatTool {
   loading: boolean;
   missing?: ChatMissing | null;
 }
-export interface ChatQuestion {
+interface ChatQuestion {
   question: string;
   options: (string)[];
   answer?: string | null;
@@ -372,9 +364,9 @@ export interface ChatQuestions {
   questions: (ChatQuestion)[];
 }
 export type ChatClock = "system" | "12-hour" | "24-hour";
-export type ChatToolCalls = "showAll" | "hideSuccessful" | "hideAll" | "zen";
+type ChatToolCalls = "showAll" | "hideSuccessful" | "hideAll" | "zen";
 export type ChatFoldKind = "turn" | "attempt" | "group" | "line";
-export type ChatOriginKind = "subagent" | "side" | "workflow";
+type ChatOriginKind = "subagent" | "side" | "workflow";
 export interface ChatOrigin {
   kind: ChatOriginKind;
   id: string;
@@ -413,25 +405,25 @@ export interface ChatAddress {
   url: string;
   expiresAt: number;
 }
-export interface ChatLiveOutput {
+interface ChatLiveOutput {
   output: ChatOutputText;
   started: boolean;
   error?: string | null;
 }
-export interface ChatLinked { server: string | null; thread: string }
+interface ChatLinked { server: string | null; thread: string }
 export interface ChatFileLink {
   path: string;
   line?: number | null;
   endLine?: number | null;
   column?: number | null;
 }
-export interface ChatLinksModule {
+interface ChatLinksModule {
   fileLink(url: string): ChatFileLink | null;
 }
-export type ChatPromptContextKind = "picture" | "attachment" | "terminal" | "element" | "annotation" | "review" | "excerpt" | "pullRequest" | "mention" | "skill" | "thread" | "environment" | "response" | "other";
+type ChatPromptContextKind = "picture" | "attachment" | "terminal" | "element" | "annotation" | "review" | "excerpt" | "pullRequest" | "mention" | "skill" | "thread" | "environment" | "response" | "other";
 export interface ChatPointedPart { name: string; place?: string | null; html?: string | null; styles?: string | null }
 export interface ChatPointed { address?: string | null; parts: ChatPointedPart[]; changes: number }
-export type ChatPullState = "open" | "draft" | "merged" | "closed";
+type ChatPullState = "open" | "draft" | "merged" | "closed";
 export interface ChatPull { number: number; state: ChatPullState; url: string; head: string; base: string }
 export interface ChatPromptContext {
   id: string;
@@ -451,10 +443,10 @@ export interface ChatPromptContext {
   quote?: ChatQuote | null;
 }
 export interface ChatQuote { server: string | null; thread: string; message: string; text: string; before: string; after: string; comment: string | null }
-export interface ChatCopied { text: string; html: string }
-export interface ChatCitation { version: number; environmentId: string; threadId: string; messageId: string; text: string; start: number; end: number; prefix: string; suffix: string }
-export interface ChatReported { threadId: string; environmentId?: string | null; title: string }
-export interface ChatReply { id: string; label: string; itemId: string; citation: ChatCitation; subagents: (ChatReported)[] }
+interface ChatCopied { text: string; html: string }
+interface ChatCitation { version: number; environmentId: string; threadId: string; messageId: string; text: string; start: number; end: number; prefix: string; suffix: string }
+interface ChatReported { threadId: string; environmentId?: string | null; title: string }
+interface ChatReply { id: string; label: string; itemId: string; citation: ChatCitation; subagents: (ChatReported)[] }
 export interface ChatMark {
   key: string;
   text: string;
@@ -465,22 +457,19 @@ export interface ChatLone {
   provider?: Provider | null;
   model: string;
   effort?: string | null;
-  hasWork: boolean;
   state: ChatAgentState;
   needs?: string | null;
   startedAt?: number | null;
   endedAt?: number | null;
 }
-export interface ChatChildStep { label: string; calls?: string | null; text?: string | null }
-export interface ChatChild { id: string; role: string; prompt: string; cut: boolean; steps?: ChatChildStep[] | null }
 export interface ChatMissingFolder { path: string; ofProject: boolean; canMove: boolean; canLeave: boolean }
-export interface ChatHit {
+interface ChatHit {
   total: number;
   index: number;
   item?: string | null;
   occurrence: number;
 }
-export interface ChatOther {
+interface ChatOther {
   thread: string;
   title: string;
   question: boolean;
@@ -494,7 +483,6 @@ export interface ChatStop {
   run: string;
   since: number;
   unresponsive: boolean;
-  canForce: boolean;
 }
 export interface ChatTask {
   id: string;
@@ -510,7 +498,7 @@ export interface ChatTask {
   agent?: ChatAgent | null;
   pull?: ChatWatched | null;
 }
-export interface ChatWatched { number: number; repository: string; title: string; state: ChatPullState; head: string; base: string; author?: string | null; additions?: number | null; deletions?: number | null; checks?: string | null; conflict: boolean; review?: string | null }
+export interface ChatWatched { number: number; title: string; state: ChatPullState; head: string; base: string; author?: string | null; additions?: number | null; deletions?: number | null; checks?: string | null; conflict: boolean; review?: string | null }
 export interface ChatWaiting {
   title: string;
   detail?: string | null;
@@ -524,7 +512,6 @@ export interface ChatRest {
   at?: number | null;
 }
 
-// --- stand-ins: enough of the timeline to look at the screen, not its rules ---
 type Json = Record<string, any>;
 type Listen<T> = (value: T) => void;
 
@@ -588,7 +575,6 @@ export class ChatFeed {
   private order: string[] = [];
   private changes = new Set<Listen<ListChange>>();
   private states = new Set<Listen<ChatState>>();
-  private setupRow: ChatSetup | null = null;
   private now: ChatState = { loaded: true, live: true, clockAhead: 0, deleted: false, error: null, hasEarlier: false, loadingEarlier: false, earlierError: null, working: false, runningRun: null, turn: null, problem: null, origin: null, sent: null, lastSaid: null, names: 0, queued: 0, waiting: null };
 
   constructor(_server: string, _thread: string) {}
@@ -648,7 +634,6 @@ export class ChatFeed {
       if (running) add(`working-${run.id}`, 6, { kind: "working", data: { startedAt: Date.now() - 74_000, compacting: false, preparing: false, agents: null, group: null, open: false } });
       if (user.text === EVENTS) for (const row of events()) rows.push(row);
     }
-    if (this.setupRow) add("setup", 8, { kind: "setup", data: this.setupRow });
     const keys = rows.map((row) => row.key);
     const old = this.order;
     let head = 0;
@@ -716,7 +701,7 @@ export class ChatFeed {
   async forceStop(_run: string): Promise<string | null> { this.say({ ...this.now, stop: null }); return "The agent is still shutting down."; }
   async resume() { this.say({ ...this.now, rest: null }); }
   async stop() { this.say({ ...this.now, waiting: null }); }
-  async cancelSetup(): Promise<boolean> { if (this.setupRow) this.setupRow = { ...this.setupRow, phase: "cancelled" }; this.build(); return true; }
+  async cancelSetup(): Promise<boolean> { return true; }
   text(item: string) { return this.items.find((held) => held.id === item)?.text ?? null; }
   marks(): ChatMark[] {
     return this.runs.slice(this.from).map((run) => {
@@ -775,20 +760,6 @@ export class ChatFeed {
   model(_mention: string): ChatNamed | null { return null; }
   async rewind(_message: string, _turn: number, _files: boolean): Promise<ChatTakenBack> { throw new Error("Not connected to a server."); }
   async fork(_run: string | null, _aside: boolean, _from: string | null) { return "queue"; }
-  append(item: string, text: string) {
-    const held = this.items.find((one) => one.id === item);
-    if (held) held.text += text;
-    this.build();
-  }
-  upsert(json: string) {
-    const given = JSON.parse(json);
-    const item = given.item ?? given;
-    const at = this.items.findIndex((one) => one.id === item.id);
-    if (at < 0) this.items.push(item);
-    else this.items[at] = item;
-    this.build();
-  }
-  setup(json: string) { this.setupRow = JSON.parse(json); this.build(); }
   dispose() { this.changes.clear(); this.states.clear(); }
 }
 
@@ -802,22 +773,21 @@ export class ChatOutput {
 /** A subagent that takes no messages: two of the fixture's agents. */
 export class ChatAlone {
   static async close(_server: string, _thread: string): Promise<void> {}
-  static async work(_server: string, _thread: string): Promise<ChatChild[]> { return []; }
   constructor(_server: string, private thread: string) {}
   now(): ChatLone | null {
     const started = Date.now() - 900_000;
-    if (this.thread === "agent-review") return { parent: "queue", provider: "claude", model: "Opus 5.6", effort: "High", hasWork: false, state: "completed", needs: null, startedAt: started, endedAt: started + 180_000 };
-    if (this.thread === "agent-reader") return { parent: "queue", provider: "claude", model: "Haiku 5.5", hasWork: true, state: "running", needs: null, startedAt: Date.now() - 240_000, endedAt: null };
+    if (this.thread === "agent-review") return { parent: "queue", provider: "claude", model: "Opus 5.6", effort: "High", state: "completed", needs: null, startedAt: started, endedAt: started + 180_000 };
+    if (this.thread === "agent-reader") return { parent: "queue", provider: "claude", model: "Haiku 5.5", state: "running", needs: null, startedAt: Date.now() - 240_000, endedAt: null };
     return null;
   }
   onChange(_listener: Listen<ChatLone | null>) { return () => {}; }
   dispose() {}
 }
 
-export type ChatRewindFiles = "files" | "repositories";
+type ChatRewindFiles = "files" | "repositories";
 export interface PullRequestName { host: string; repository: string; number: number }
 export interface ChatPullLink { watched: boolean; now?: ChatWatched | null }
-export interface ChatPullsModule {
+interface ChatPullsModule {
   address(server: string, thread: string, text: string): string | null;
   linked(server: string, thread: string, address: string): ChatPullLink | null;
   name(address: string): PullRequestName | null;
@@ -861,7 +831,7 @@ function events(): ChatRow[] {
   const bodies: ChatRowBody[] = [
     { kind: "page", data: { attachment: "page", title: "Load of the last night", pictures: [{ attachment: "page-wide", width: 736, height: 220 }, { attachment: "page-narrow", width: 360, height: 300 }] } },
     prompt("p-long", long),
-    prompt("p-files", "Look at these.", { files: [{ id: "f1", name: "screenshot.png", mime: "image/png", kind: "image", size: "PNG · 1.2 MB" }, { id: "f2", name: "error-report-of-last-night.pdf", mime: "application/pdf", kind: "file", size: "PDF · 340 KB" }], modelSwitch: "Switched to Claude Opus 5.5" }),
+    prompt("p-files", "Look at these.", { files: [{ id: "f1", name: "screenshot.png", kind: "image", size: "PNG · 1.2 MB" }, { id: "f2", name: "error-report-of-last-night.pdf", kind: "file", size: "PDF · 340 KB" }], modelSwitch: "Switched to Claude Opus 5.5" }),
     prompt("p-contexts", "Why does [Terminal 1 lines 3 to 5](vanish-context://v1/terminal/c1) fail since [queue.rs](vanish-context://v1/mention/c2)? See [Seed the database](vanish-context://v1/thread/c4) and [an old excerpt](vanish-context://v1/terminal/gone).", {
       contexts: [
         { id: "c1", kind: "terminal", label: "Terminal 1 lines 3 to 5", title: "Terminal 1", note: "Lines 3–5", code: "error[E0308]: mismatched types\n  --> src/queue.rs:41:9\n   | expected `usize`, found `u32`", loose: false },
@@ -878,7 +848,7 @@ function events(): ChatRow[] {
     { kind: "thinking", data: { label: null, group: null, open: false } },
     { kind: "work", data: { grouped: false, thoughts: false, thinking: false, lines: [
       { ...base({ id: "w1", startedAt: "2026-12-23T09:41:00Z" }, "Asked: Which database?", "message-circle", { kind: "question", data: { questions: [{ files: [], question: "Which database should the tests use?", options: ["SQLite", "Postgres"], answer: "SQLite" }] } }), answer: "SQLite" },
-      { ...base({ id: "w2", startedAt: "2026-12-23T09:41:00Z" }, "Command approval declined", "x", null), look: "notice" },
+      { ...base({ id: "w2", startedAt: "2026-12-23T09:41:00Z" }, "Command approval declined", "circle-alert", null), look: "notice" },
       { ...base({ id: "w3", startedAt: "2026-12-23T09:41:00Z" }, "The model is busy, trying again in 20 s", "circle-alert", null), look: "warning" },
       { ...base({ id: "w4", startedAt: "2026-12-23T09:41:00Z" }, "Sent a message to", "message-square", null), chats: [{ thread: "flaky", title: "Fix the flaky upload test" }] },
       { ...base({ id: "w5", startedAt: "2026-12-23T09:41:00Z" }, "Read the old parser finished", "bot", null), agent: agent("w5", "Read the old parser", { state: "completed", detail: "Three callers use the old names", event: "Finished 09:41" }) },

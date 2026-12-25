@@ -469,7 +469,7 @@ async fn stored_conversations_are_read_in_the_accounts_own_process() {
     let mut account = common::account(&[]);
     account.config_dir = Some("/accounts/work".into());
     let messages = claude
-        .session_messages(&account, "s", std::path::Path::new("/project"))
+        .session_messages(&account, "s", Some(std::path::Path::new("/project")))
         .await
         .expect("messages");
     assert_eq!(messages[0]["configDir"], "/accounts/work");
@@ -494,7 +494,7 @@ async fn the_installed_sdk_reads_an_accounts_history_and_settings() {
         .session_messages(
             &account,
             "00000000-0000-4000-8000-000000000001",
-            temp.path(),
+            Some(temp.path()),
         )
         .await
         .expect("messages");

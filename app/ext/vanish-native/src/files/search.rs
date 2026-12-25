@@ -24,7 +24,6 @@ const COPIED: u64 = 48 * 1024 * 1024;
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct FoundPath {
     pub path: SharedString,
-    pub folder: bool,
     pub ignored: bool,
     /// The places of the letters that were looked for.
     pub hits: Vec<u32>,
@@ -73,7 +72,6 @@ pub struct Located {
     /// From the folder, or whole when it lies outside.
     pub path: SharedString,
     pub folder: bool,
-    pub outside: bool,
 }
 
 /// An entry of a folder.
@@ -138,7 +136,6 @@ impl Files {
             .map(|entry| FoundPath {
                 hits: search::letters(&entry.path, &query),
                 path: shared(&entry.path),
-                folder: entry.folder,
                 ignored: entry.ignored,
             });
         Ok(FoundPaths {

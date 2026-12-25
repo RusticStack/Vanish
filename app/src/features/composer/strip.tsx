@@ -149,7 +149,7 @@ export function Strip(props: { target: Target; data: Composing; several: boolean
       </If>
       <View class="flex-1" />
       <If when={projectId()}>{(project) => <BranchPicker chat={chat} server={server} projectId={project()} layout="composer" onClose={props.onClosed} />}</If>
-      {chat ? null : <PermissionMenu data={props.data} size="xs" words={props.words} disabled={false} onClosed={props.onClosed} />}
+      {chat ? null : <PermissionMenu data={props.data} size="xs" words={props.words} onClosed={props.onClosed} />}
     </View>
   );
 }

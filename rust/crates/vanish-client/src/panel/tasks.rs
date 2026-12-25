@@ -1,4 +1,4 @@
-//! The list of tasks an agent keeps while it works (`findLatestTaskList`).
+//! The list of tasks an agent keeps while it works.
 
 use vanish_contracts::{
     OrchestrationV2PlanArtifactProposedPlanStatus as ListStatus,

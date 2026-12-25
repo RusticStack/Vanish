@@ -418,7 +418,6 @@ impl Tree {
         at.to_owned()
     }
 
-    /// What a row says.
     #[must_use]
     pub fn row(&self, path: &str) -> Row {
         let changed = self.changed.contains(path);

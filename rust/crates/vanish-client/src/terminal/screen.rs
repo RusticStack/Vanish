@@ -831,8 +831,6 @@ impl Screen {
             .collect()
     }
 
-    // Search.
-
     /// Looks for `query` everywhere, newest first, and shows the newest match.
     pub fn find(&mut self, query: &str) -> FindState {
         if query.is_empty() {
@@ -870,7 +868,6 @@ impl Screen {
         self.find_state()
     }
 
-    /// Ends the search. The match that was current stays selected when `select` says so.
     pub fn stop_find(&mut self) {
         self.find = None;
     }

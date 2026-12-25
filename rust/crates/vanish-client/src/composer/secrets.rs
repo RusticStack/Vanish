@@ -128,7 +128,6 @@ static PATTERNS: LazyLock<Option<Patterns>> = LazyLock::new(|| {
     })
 });
 
-/// A key found in a pasted text.
 #[derive(Clone, PartialEq, Eq)]
 pub struct PastedKey {
     /// The name written before it, or the usual one of its kind.

@@ -69,20 +69,6 @@ pub fn append(dir: &Path, entry: &str) -> io::Result<()> {
     writeln!(file, "{} {entry}", timestamp(SystemTime::now()))
 }
 
-/// The newest lines of the log, oldest first.
-pub fn recent(dir: &Path, count: usize) -> io::Result<Vec<String>> {
-    let text = match fs::read(dir.join(LOG)) {
-        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(error),
-    };
-    let lines: Vec<&str> = text.lines().collect();
-    Ok(lines[lines.len().saturating_sub(count)..]
-        .iter()
-        .map(|line| (*line).to_owned())
-        .collect())
-}
-
 /// A run of the app, from its start to its normal end. The file stays locked while
 /// this value lives, which is how a second instance tells that it is not a new run.
 pub struct Session {
@@ -272,7 +258,10 @@ mod tests {
         fs::write(dir.join(LOG), vec![b'a'; MAX_BYTES as usize + 1]).unwrap();
         append(&dir, "start").unwrap();
         assert!(dir.join(OLD_LOG).exists());
-        assert_eq!(recent(&dir, 10).unwrap().len(), 1);
+        assert_eq!(
+            fs::read_to_string(dir.join(LOG)).unwrap().lines().count(),
+            1
+        );
         fs::remove_dir_all(&dir).unwrap();
     }
 

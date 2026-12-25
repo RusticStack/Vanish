@@ -1,10 +1,10 @@
 import { Text, View, type JSX } from "nsh";
-import { Button as Base, Tree as BaseTree, type TreeItem } from "nsh/base";
+import { Button as Base } from "nsh/base";
 import { cx, focusRing } from "./cx";
-import { onPhone, phone } from "./form";
+import { onPhone } from "./form";
 import { Icon, type IconName } from "./icon";
 
-export interface ListRowProps {
+interface ListRowProps {
   title: string;
   subtitle?: string;
   icon?: IconName;
@@ -17,7 +17,6 @@ export interface ListRowProps {
   /** Rows of the app sidebar use its own hover and selection fills. */
   surface?: "default" | "sidebar";
   accessibilityLabel?: string;
-  testID?: string;
   class?: string;
   onPress?: () => void;
 }
@@ -36,7 +35,6 @@ export function ListRow(props: ListRowProps) {
       )}
       selected={props.selected}
       accessibilityLabel={props.accessibilityLabel ?? props.title}
-      testID={props.testID}
       onPress={() => props.onPress?.()}
     >
       {props.leading}
@@ -55,67 +53,5 @@ export function ListRow(props: ListRowProps) {
       </View>
       {props.trailing}
     </Base>
-  );
-}
-
-/** How a row of a tree looks: indented by depth, with a chevron on folders. */
-export function TreeRow(props: {
-  label: string;
-  depth: number;
-  folder?: boolean;
-  expanded?: boolean;
-  icon?: IconName;
-  trailing?: JSX.Element;
-}) {
-  return (
-    <View class="min-w-0 flex-1 flex-row items-center gap-1.5" style={{ paddingLeft: props.depth * 14 }}>
-      <If when={props.folder} else={<View class="size-3.5" />}>
-        <Icon name={props.expanded ? "chevron-down" : "chevron-right"} size="sm" />
-      </If>
-      <If when={props.icon}>{(icon) => <Icon name={icon()} size="sm" />}</If>
-      <Text class="min-w-0 flex-1 text-sm text-foreground truncate">
-        {props.label}
-      </Text>
-      {props.trailing}
-    </View>
-  );
-}
-
-export type { TreeItem };
-
-/** A virtualized tree with arrow keys, expansion and typeahead. */
-export function Tree(props: {
-  items: readonly TreeItem[];
-  expanded: readonly string[];
-  selected?: string | null;
-  accessibilityLabel: string;
-  icon?: (id: string, folder: boolean) => IconName;
-  class?: string;
-  onExpandedChange: (expanded: string[]) => void;
-  onSelectedChange?: (id: string) => void;
-  /** Enter or a double press. */
-  onOpen?: (id: string) => void;
-}) {
-  return (
-    <BaseTree
-      items={props.items as TreeItem[]}
-      expanded={props.expanded as string[]}
-      selected={props.selected ?? null}
-      accessibilityLabel={props.accessibilityLabel}
-      class={cx("min-h-0 flex-1", props.class)}
-      itemClass={cx("min-h-7 flex-row items-center rounded-md px-2 hover:bg-accent selected:bg-accent focus-visible:ring-2 focus-visible:ring-ring", phone("min-h-12 px-3 active:bg-accent"))}
-      renderItem={(entry) => (
-        <TreeRow
-          label={entry.label}
-          depth={entry.depth}
-          folder={entry.folder}
-          expanded={props.expanded.includes(entry.id)}
-          icon={props.icon?.(entry.id, entry.folder) ?? (entry.folder ? "folder" : "file")}
-        />
-      )}
-      onExpandedChange={(event) => props.onExpandedChange(event.expanded)}
-      onSelectedChange={(event) => props.onSelectedChange?.(event.selected)}
-      onAction={(event) => props.onOpen?.(event.id)}
-    />
   );
 }

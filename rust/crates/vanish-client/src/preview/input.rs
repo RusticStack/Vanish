@@ -203,7 +203,6 @@ impl Hand {
         self.mouse(MouseAction::Down, Some(button), count, modifiers)
     }
 
-    /// The mouse moved.
     pub fn moved(&mut self, page: Point, modifiers: Modifiers) -> FromViewer {
         self.place = page;
         let held = Button::ALL
@@ -286,7 +285,6 @@ impl Hand {
         })
     }
 
-    /// A key came up.
     pub fn key_up(&mut self, press: KeyPress) -> FromViewer {
         let id = if press.code.is_empty() {
             &press.key

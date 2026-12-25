@@ -1,7 +1,7 @@
 //! The client side of Vanish: connections to its servers and the live state, kept once.
 //!
 //! Start a [`Client`], add servers, open chats, and read snapshots when [`Options::on_changes`]
-//! says something changed. See API.md.
+//! says something changed.
 
 pub mod accounts;
 mod activity;

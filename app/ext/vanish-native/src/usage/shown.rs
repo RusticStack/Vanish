@@ -1,7 +1,7 @@
 //! What TSX sees of usage. Times are epoch milliseconds, money is in US dollars.
 
 use nsh_core::prelude::*;
-use vanish_client::contracts::{UsageLimitWindowKind, UsageProviderKind};
+use vanish_client::contracts::UsageProviderKind;
 use vanish_client::usage as told;
 
 /// The same words as an enum of `vanish-client`, for TSX.
@@ -65,11 +65,6 @@ words! {
         Partial,
         Complete,
     }
-}
-
-words! {
-    /// What a limit counts by.
-    UsageLimitKind of UsageLimitWindowKind { Session, Weekly, Monthly, Other, }
 }
 
 /// What the page is about.
@@ -272,8 +267,6 @@ pub struct UsageByAccount {
     pub cost: f64,
     /// Its tokens.
     pub tokens: f64,
-    /// Its chats.
-    pub sessions: f64,
 }
 
 impl From<told::AccountRow> for UsageByAccount {
@@ -286,7 +279,6 @@ impl From<told::AccountRow> for UsageByAccount {
             server: row.server,
             cost: row.cost,
             tokens: row.tokens as f64,
-            sessions: row.sessions as f64,
         }
     }
 }
@@ -405,8 +397,6 @@ impl From<told::Report> for UsageReport {
 pub struct UsageLimitWindow {
     /// Tells it from the account's others.
     pub id: String,
-    /// What it counts by.
-    pub kind: UsageLimitKind,
     /// Its name.
     pub label: String,
     /// How much of it is used.
@@ -454,7 +444,6 @@ impl From<told::LimitAccount> for UsageLimitAccount {
     fn from(account: told::LimitAccount) -> Self {
         let windows = account.windows.into_iter().map(|window| UsageLimitWindow {
             id: window.id,
-            kind: window.kind.into(),
             label: window.label,
             used_percent: window.used_percent,
             resets_at: window.resets_at.map(|at| at as f64),

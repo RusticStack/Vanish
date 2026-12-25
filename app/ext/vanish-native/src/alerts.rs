@@ -25,8 +25,6 @@ pub struct Alert {
     /// The thread's title.
     pub title: String,
     pub kind: AlertKind,
-    /// Plain text, at most a few lines; may be empty.
-    pub text: String,
     /// The server the chat is on, when `server` only passes this on and cannot open the chat.
     pub origin: Option<String>,
 }
@@ -45,7 +43,6 @@ impl From<&Notification> for Alert {
                 Attention::Question => AlertKind::Question,
                 Attention::Cleared => AlertKind::Cleared,
             },
-            text: from.text.clone(),
             origin: from.origin.clone(),
         }
     }

@@ -35,8 +35,6 @@ pub struct ProcessRow {
     pub read: f64,
     /// Bytes written per second.
     pub write: f64,
-    /// Processor time since it started.
-    pub cpu_seconds: f64,
     /// It started others; they follow it in the list.
     pub children: bool,
     /// The server lets it be stopped.
@@ -56,8 +54,6 @@ pub struct ProcessView {
     pub write: f64,
     /// The process id of the server.
     pub server_pid: f64,
-    /// When it was measured, in epoch milliseconds.
-    pub at: f64,
     /// Why the numbers are old or missing.
     pub error: Option<String>,
     /// Parents before their children.
@@ -81,7 +77,6 @@ impl From<&ResourceTelemetrySnapshot> for ProcessView {
                 memory: process.resident_bytes as f64,
                 read: process.io_read_bytes_per_second,
                 write: process.io_write_bytes_per_second,
-                cpu_seconds: process.cpu_time_ms as f64 / 1_000.0,
                 children: !process.child_pids.is_empty(),
                 can_stop: diagnostics::can_stop(process.category),
             })
@@ -92,7 +87,6 @@ impl From<&ResourceTelemetrySnapshot> for ProcessView {
             read: all.io_read_bytes_per_second,
             write: all.io_write_bytes_per_second,
             server_pid: diagnostics::server_pid(snapshot) as f64,
-            at: snapshot.read_at.epoch_millis() as f64,
             error: diagnostics::failure(&snapshot.health),
             rows,
         }
@@ -108,8 +102,6 @@ pub struct UseBucket {
     pub cpu: f64,
     /// The highest share.
     pub peak: f64,
-    /// The most bytes in memory.
-    pub memory: f64,
     /// Bytes read.
     pub read: f64,
     /// Bytes written.
@@ -162,7 +154,6 @@ impl From<&ResourceTelemetryHistory> for UseHistory {
                 at: bucket.started_at.epoch_millis() as f64,
                 cpu: bucket.avg_cpu_percent,
                 peak: bucket.max_cpu_percent,
-                memory: bucket.max_rss_bytes as f64,
                 read: bucket.io_read_bytes as f64,
                 write: bucket.io_write_bytes as f64,
             })

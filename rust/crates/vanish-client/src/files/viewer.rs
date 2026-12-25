@@ -15,8 +15,6 @@ pub enum Viewer {
     Archive,
     Database,
     Font,
-    /// Nothing here shows it.
-    Other,
 }
 
 const ENDINGS: &[(Viewer, &[&str])] = &[

@@ -12,7 +12,7 @@ import { inFront } from "./notify";
 import { setting, settingsLoaded } from "./settings";
 import { remembered } from "./stored";
 
-export interface NewVersion {
+interface NewVersion {
   version: string;
   /** What changed, a line each. */
   notes: string;
@@ -20,10 +20,10 @@ export interface NewVersion {
   installs: boolean;
 }
 
-export type UpdateStep = "idle" | "looking" | "downloading" | "waiting" | "installing";
+type UpdateStep = "idle" | "looking" | "downloading" | "waiting" | "installing";
 
 /** What the page and the notice are made from. */
-export interface UpdateSource {
+interface UpdateSource {
   /** The version of an installed copy; null in one that runs from its source. */
   installed(): string | null;
   look(): Promise<NewVersion | null>;

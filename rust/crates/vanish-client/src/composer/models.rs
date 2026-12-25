@@ -97,7 +97,6 @@ pub struct ProviderInstance {
 pub struct Model {
     pub slug: String,
     pub name: String,
-    pub sub_provider: Option<String>,
     pub is_new: bool,
     pub is_legacy: bool,
     pub options: Vec<ModelOption>,
@@ -124,8 +123,6 @@ pub enum OptionKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OptionRole {
     Reasoning,
-    /// The agent's own session mode, which can skip approvals.
-    Mode,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -322,7 +319,7 @@ fn options(capabilities: Option<&ModelCapabilities>) -> Vec<ModelOption> {
                     label: select.label.clone(),
                     kind: OptionKind::Select,
                     role: match select.role {
-                        Some(Role::Mode) => Some(OptionRole::Mode),
+                        Some(Role::Mode) => None,
                         Some(Role::Reasoning) => Some(OptionRole::Reasoning),
                         None => REASONING_IDS
                             .contains(&select.id.as_str())
@@ -336,7 +333,7 @@ fn options(capabilities: Option<&ModelCapabilities>) -> Vec<ModelOption> {
                 id: boolean.id.clone(),
                 label: boolean.label.clone(),
                 kind: OptionKind::Boolean,
-                role: boolean.role.as_ref().map(|_| OptionRole::Mode),
+                role: None,
                 choices: Vec::new(),
                 default_value: Some((boolean.current_value == Some(true)).to_string()),
             }),
@@ -350,7 +347,6 @@ fn listed(model: &ServerProviderModel) -> Model {
     Model {
         slug: model.slug.clone(),
         name: model.name.clone(),
-        sub_provider: model.sub_provider.clone(),
         is_new: model.badge.is_some(),
         is_legacy: model.is_legacy == Some(true),
         options: options(model.capabilities.as_ref()),
@@ -391,7 +387,6 @@ fn custom_models(config: &ServerConfig, provider: &ServerProvider) -> Vec<Model>
             Some(Model {
                 slug: slug.to_owned(),
                 name: name.unwrap_or(slug).to_owned(),
-                sub_provider: None,
                 is_new: false,
                 is_legacy: false,
                 options: options(capabilities.as_ref()),
@@ -446,7 +441,6 @@ fn models(config: &ServerConfig, provider: &ServerProvider, kept: Option<&str>) 
         models.push(Model {
             slug: slug.to_owned(),
             name: slug.to_owned(),
-            sub_provider: None,
             is_new: false,
             is_legacy: false,
             options: Vec::new(),
@@ -499,7 +493,6 @@ pub(crate) fn find_model<'a>(
         .or_else(of_codex)
 }
 
-/// The limits of an account, as the server reports them.
 fn limits(provider: &ServerProvider) -> Vec<UsageWindow> {
     let windows = provider.usage_limits.as_ref().map(|limits| &limits.windows);
     windows

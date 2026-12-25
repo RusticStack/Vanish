@@ -330,7 +330,6 @@ export function Failure(props: { view: ChatView; failure: ChatFailure }) {
 /** The colors of the vendors' own marks. */
 const providerInk = { claude: "text-[#d97757]", codex: "text-foreground", antigravity: "text-[#5b87bf]" } as const;
 
-/** A model with the picture of its provider. */
 const ModelName = (props: { model: ChatModel; more?: boolean }) => (
   <View class="shrink-0 flex-row items-center gap-1" tooltip={tooltip(props.model.hint)}>
     <If when={props.model.provider}>{(provider) => <ProviderIcon provider={provider()} size="sm" />}</If>
@@ -398,7 +397,7 @@ export const states: Record<ChatAgent["state"], string> = {
   failed: "Failed",
   stopped: "Stopped",
 };
-export const agentRuns = (agent: ChatAgent) => agent.state === "queued" || agent.state === "running" || agent.state === "waiting";
+const agentRuns = (agent: ChatAgent) => agent.state === "queued" || agent.state === "running" || agent.state === "waiting";
 
 export function AgentTime(props: { view: ChatView; agent: ChatAgent }) {
   const since = () => props.agent.startedAt ?? 0;
@@ -416,8 +415,8 @@ export function AgentTime(props: { view: ChatView; agent: ChatAgent }) {
 
 /** What an agent runs with and how it is doing. Read when the card opens. */
 export function AboutAgent(props: { view: ChatView; agent: ChatAgent }) {
-  const agents = props.view.chat && openAgents(props.view.chat);
-  const known = computed(() => agents?.rows.keys().map((key) => agents.rows.row(key)).find((row) => row?.thread != null && row.thread === props.agent.thread));
+  const agents = openAgents(props.view.chat);
+  const known = computed(() => agents.rows.keys().map((key) => agents.rows.row(key)).find((row) => row?.thread != null && row.thread === props.agent.thread));
   return (
     <If
       when={known()}

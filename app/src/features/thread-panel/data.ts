@@ -5,7 +5,7 @@ import { chatKey, type ChatRef } from "../../shell/api";
 import { followInstance, instanceState } from "../../shell/instance";
 import { fixtureLoad, fixturePanel, fixtureServers } from "./fixture";
 
-export type { DevServer, LimitTone, LoadRow, PanelContext, PanelLimit, PanelLimits, PanelPullRequest, PanelScript, PanelScriptIcon, PanelTask, ThreadPanelState } from "vanish-native";
+export type { DevServer, LimitTone, LoadRow, PanelContext, PanelLimit, PanelLimits, PanelPullRequest, PanelScript, PanelTask, ThreadPanelState } from "vanish-native";
 
 /** A chat, or without one a new chat of the project. */
 export interface Beside {

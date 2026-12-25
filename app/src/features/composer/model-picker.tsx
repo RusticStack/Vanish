@@ -40,7 +40,7 @@ const idOf = (instance: ProviderInstance, model: Model) => `${instance.instanceI
 
 /** Lower is better; null does not match. */
 function score(words: readonly string[], row: Row): number | null {
-  const fields = [row.model.name, row.model.subProvider ?? "", row.instance.label, row.model.slug].map((field) => field.toLowerCase());
+  const fields = [row.model.name, row.instance.label, row.model.slug].map((field) => field.toLowerCase());
   let sum = 0;
   for (const word of words) {
     const slot = fields.findIndex((field) => field.includes(word));
@@ -105,7 +105,6 @@ export function ModelPicker(props: {
   words: boolean;
   /** How wide its button can be. */
   room: number;
-  disabled: boolean;
   onClosed: () => void;
 }) {
   const open = signal(false);
@@ -212,10 +211,10 @@ export function ModelPicker(props: {
   const mine = hasKeys(props.data);
   provideKeyContext("modelPickerOpen", open, mine);
   registerCommands([
-    { id: "modelPicker.toggle", title: "Choose a model", icon: "sparkles", enabled: () => !props.disabled, run: () => (untracked(open) ? close() : show()) },
-    { id: "composer.effort", title: "Choose the reasoning effort", icon: "gauge", enabled: () => !props.disabled && several().length === 0 && !!reasoningOption(model()), run: show },
-    { id: "composer.increaseEffort", enabled: () => !props.disabled && several().length === 0 && !!reasoningOption(model()), run: () => stepEffort(1) },
-    { id: "composer.decreaseEffort", enabled: () => !props.disabled && several().length === 0 && !!reasoningOption(model()), run: () => stepEffort(-1) },
+    { id: "modelPicker.toggle", title: "Choose a model", icon: "sparkles", run: () => (untracked(open) ? close() : show()) },
+    { id: "composer.effort", title: "Choose the reasoning effort", icon: "gauge", enabled: () => several().length === 0 && !!reasoningOption(model()), run: show },
+    { id: "composer.increaseEffort", enabled: () => several().length === 0 && !!reasoningOption(model()), run: () => stepEffort(1) },
+    { id: "composer.decreaseEffort", enabled: () => several().length === 0 && !!reasoningOption(model()), run: () => stepEffort(-1) },
     { id: "modelPicker.previousProvider", enabled: open, run: () => stepTab(-1) },
     { id: "modelPicker.nextProvider", enabled: open, run: () => stepTab(1) },
     ...Array.from({ length: 9 }, (_, index) => ({ id: `modelPicker.jump.${index + 1}`, enabled: open, run: () => pick(untracked(rows)[index]) })),
@@ -249,7 +248,6 @@ export function ModelPicker(props: {
         <Button
           variant="ghost-muted"
           size="sm"
-          disabled={props.disabled}
           expanded={open()}
           accessibilityLabel={[name(), options()].filter(Boolean).join(", ")}
           hint="Choose a model"
@@ -331,7 +329,7 @@ export function ModelPicker(props: {
                 // A view: a button does not tell the modifiers of a press.
                 <View
                   role="button"
-                  class={cx("h-8 flex-row items-center gap-2 rounded-md px-2", phone("h-12 gap-3 active:bg-accent"), index() === at() && !onPhone() && "bg-accent", blocked(row().instance) !== null && "opacity-50", focusRing)}
+                  class={cx("h-8 flex-row items-center gap-2 rounded-md px-2", phone("h-12 gap-3 active:bg-accent"), index() === at() && !onPhone() && "bg-accent", blocked(row().instance) !== null && "opacity-50")}
                   focusable={false}
                   accessibilityState={{ selected: isChosen(row()), disabled: blocked(row().instance) !== null }}
                   tooltip={blocked(row().instance) ? tooltip(blocked(row().instance)!) : undefined}
@@ -347,7 +345,6 @@ export function ModelPicker(props: {
                   <ProviderMark instance={row().instance} size="md" />
                   <Text class={cx("min-w-0 shrink truncate text-popover-foreground", onPhone() ? "text-base" : "text-sm")}>{row().model.name}</Text>
                   <If when={isChosen(row())}><Icon name="check" size="sm" tone="foreground" /></If>
-                  <If when={row().model.subProvider}><Text class="shrink truncate text-xs text-muted-foreground">{row().model.subProvider}</Text></If>
                   <If when={row().model.isNew}><Badge label="New" variant="info" size="sm" class="self-center" /></If>
                   <View class="flex-1" />
                   <If when={onPhone() || isFavorite(row()) || index() === at()}>
@@ -399,7 +396,7 @@ export function ModelPicker(props: {
                       const on = () => !!selection() && optionValue(levels(), selection()!) === choice().id;
                       return (
                         <Press
-                          class={cx("h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", phone("h-12"), focusRing)}
+                          class={cx("h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", focusRing)}
                           role="radio"
                           selected={on()}
                           accessibilityState={{ checked: on() }}

@@ -14,9 +14,7 @@ export interface Target {
   projectId: string | null;
 }
 
-// Models
-
-export interface OptionChoice {
+interface OptionChoice {
   id: string;
   label: string;
   description: string | null;
@@ -27,8 +25,7 @@ export interface ModelOption {
   id: string;
   label: string;
   type: "select" | "boolean";
-  /** `mode` is the agent's own session mode, which can skip approvals. */
-  role: "reasoning" | "mode" | null;
+  role: "reasoning" | null;
   choices: readonly OptionChoice[];
   defaultValue: string | null;
 }
@@ -37,7 +34,6 @@ export interface Model {
   slug: string;
   name: string;
   /** The vendor behind a model that a provider resells. */
-  subProvider: string | null;
   isNew: boolean;
   isLegacy: boolean;
   options: readonly ModelOption[];
@@ -57,7 +53,7 @@ export interface ProviderInstance {
   limits: readonly UsageWindow[];
 }
 
-export interface OptionValue {
+interface OptionValue {
   id: string;
   value: string;
 }
@@ -82,13 +78,10 @@ export interface ContextUse {
   maxTokens: number | null;
 }
 
-// The turn and what waits behind it
-
-export type TurnPhase = "idle" | "starting" | "running" | "stopping";
+type TurnPhase = "idle" | "starting" | "running" | "stopping";
 
 export interface Turn {
   phase: TurnPhase;
-  runId: string | null;
   /** A message can reach the running turn. */
   canSteer: boolean;
   /** Stop did not work for a while: it can be pressed again. */
@@ -131,11 +124,9 @@ export interface Notice {
   dismissible: boolean;
 }
 
-// What the agent asks
-
 export type ApprovalDecision = "accept" | "acceptForSession" | "acceptAlways" | "decline" | "cancel";
 
-export interface ApprovalOption {
+interface ApprovalOption {
   decision: ApprovalDecision;
   label: string;
   warning: string | null;
@@ -149,7 +140,7 @@ export interface TextMark {
   label: string;
 }
 
-export interface Approval {
+interface Approval {
   /** "Command approval". */
   title: string;
   /** The app or background task that asks. */
@@ -168,7 +159,7 @@ export interface Approval {
   supportsFeedback: boolean;
 }
 
-export interface QuestionChoice {
+interface QuestionChoice {
   label: string;
   description: string;
   value: string;
@@ -184,22 +175,21 @@ export interface Question {
   multiSelect: boolean;
   minSelections: number | null;
   allowCustomAnswer: boolean;
-  initialAnswer: string | null;
   required: boolean | null;
 }
 
-export interface QuestionSet {
+interface QuestionSet {
   questions: readonly Question[];
   /** It can be closed without an answer. */
   dismissible: boolean;
 }
 
-export interface ProposedPlan {
+interface ProposedPlan {
   title: string;
   markdown: string;
 }
 
-export interface SecretField {
+interface SecretField {
   name: string;
   label: string;
   placeholder: string | null;
@@ -207,7 +197,7 @@ export interface SecretField {
   optional: boolean;
 }
 
-export interface SecretAsk {
+interface SecretAsk {
   label: string;
   reason: string;
   /** The page where the secret is made. */
@@ -228,7 +218,7 @@ export interface HandoffPlace {
   addTo: string | null;
 }
 
-export interface HandoffAsk {
+interface HandoffAsk {
   /** Null while the machines are being asked. */
   places: readonly HandoffPlace[] | null;
 }
@@ -250,8 +240,6 @@ export interface AgentRequest {
 
 /** Answers by question id. A question left out was not answered. */
 export type Answers = Record<string, string | readonly string[]>;
-
-// What is written
 
 export interface Attachment {
   id: string;
@@ -364,9 +352,8 @@ export interface Reach {
   remote: boolean;
 }
 
-/** Everything the composer needs of one target. Reads are signals; a command rejects with the
- *  text to show. */
-/** The composer of one chat, or of a new one, with the files of its next message. */
+/** Everything the composer needs of one target, with the files of its next message. Reads are
+ *  signals; a command rejects with the text to show. */
 export interface Composing extends Files {
   /** False while the server cannot be reached. */
   connected(): boolean;

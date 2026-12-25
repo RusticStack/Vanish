@@ -81,7 +81,7 @@ export function Head(props: { view: ChatView }) {
 function PendingHandoff(props: { view: ChatView }) {
   const handoff = computed(() => {
     const { chat, feed, state } = props.view;
-    const next = chat && nextModel(chat);
+    const next = nextModel(chat);
     // Asked again when a turn starts or ends.
     state();
     return next ? feed.handoffTo(next.instance, next.model) : null;

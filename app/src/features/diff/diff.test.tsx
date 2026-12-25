@@ -1,5 +1,5 @@
 // The diff panel with the invented repository "harbor-api": comparing with some of its branches
-// fails, never ends or finds nothing.
+// fails or finds nothing.
 import { expect, open, test } from "nsh/test";
 
 const WORKER = "src/queue/worker.ts";

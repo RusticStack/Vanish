@@ -6,6 +6,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { text } from "node:stream/consumers";
 
@@ -69,19 +70,31 @@ let asked;
 /** Ends codex's turn early. */
 let stop;
 
+/** What codex says of the account in its folder: `{ signedOut, models }` in fake.json there. */
+function account() {
+  const folder = process.env.CODEX_HOME ?? join(process.env.USERPROFILE ?? process.env.HOME, ".codex");
+  const file = join(folder, "fake.json");
+  return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+}
+
 function codex({ id, method, params }) {
   const answer = (result) => say({ id, result });
   if (method === "initialize") return answer({ userAgent: "vanish/0.170.0 (fake)" });
   if (method === "account/read") {
-    const account = { type: "chatgpt", email: "nobody@example.invalid", planType: "plus" };
-    return answer({ account, requiresOpenaiAuth: true });
+    const signedIn = { type: "chatgpt", email: "nobody@example.invalid", planType: "plus" };
+    return answer({ account: account().signedOut ? null : signedIn, requiresOpenaiAuth: true });
   }
   if (method === "config/read") return answer({ config: {}, origins: {} });
-  if (method === "model/list") return answer({ data: [], nextCursor: null });
+  if (method === "model/list") {
+    const { models = [] } = account();
+    const common = { defaultReasoningEffort: "medium", supportedReasoningEfforts: [] };
+    const data = models.map((model, index) => ({ model, displayName: model, isDefault: index === 0, ...common }));
+    return answer({ data, nextCursor: null });
+  }
   if (method === "skills/list") return answer({ data: [] });
   if (method === "thread/name/set") return answer({});
   if (["thread/start", "thread/resume", "thread/fork"].includes(method)) {
-    note({ method, session: params.threadId ?? null, folder: params.cwd });
+    note({ method, session: params.threadId ?? null, folder: params.cwd, model: params.model });
     tools = Object.values(params.config ?? {}).find((server) => server?.command || (server?.url && server.http_headers));
     const thread = {
       id: method === "thread/resume" ? params.threadId : `copy-of-${params.threadId}`,

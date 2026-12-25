@@ -329,7 +329,7 @@ pub trait StackedHost: Send + Sync {
     }
 
     /// Runs after a push that sent commits.
-    fn after_push(&self, _cwd: &Path, _branch: &str) -> impl Future<Output = ()> + Send {
+    fn after_push(&self, _cwd: &Path) -> impl Future<Output = ()> + Send {
         async {}
     }
 
@@ -716,7 +716,7 @@ impl<H: StackedHost> Action<'_, H> {
             PushStatus::SkippedUpToDate => PushStepStatus::SkippedUpToDate,
         };
         if status == PushStepStatus::Pushed {
-            self.host.after_push(self.cwd, &pushed.branch).await;
+            self.host.after_push(self.cwd).await;
         }
         Ok(PushStep {
             status,

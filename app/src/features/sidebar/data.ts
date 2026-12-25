@@ -12,13 +12,10 @@ export type {
   SidebarDetails as Details,
   SidebarDraft as DraftRow,
   SidebarDrop as DropTarget,
-  SidebarEmpty as Empty,
   SidebarFolder as FolderRow,
   SidebarGroup as GroupRow,
   SidebarGroupVerb as GroupVerb,
   SidebarHit as SearchHit,
-  SidebarLook as Look,
-  SidebarMark as Mark,
   SidebarMenu as MenuState,
   SidebarMore as MoreRow,
   SidebarOptions as Options,
@@ -27,9 +24,7 @@ export type {
   SidebarRow as Row,
   SidebarSection as Section,
   SidebarShelf as ShelfRow,
-  SidebarSnooze as SnoozePreset,
   SidebarStatus as RowStatus,
-  SidebarSummary as Summary,
   SidebarThread as ThreadRow,
   SidebarVerb as Verb,
 } from "vanish-native";
@@ -44,7 +39,6 @@ export interface SidebarData {
   project(key: string): SidebarProject | undefined;
   /** Asks for the picture of a project whose `pictureOpen` is set; `projects` follows. */
   lookForPicture(project: string): void;
-  /** The picture of a project did not load. */
   pictureFailed(project: string): void;
   setOptions(options: SidebarOptions): void;
   /** Null when all of them are gone. */

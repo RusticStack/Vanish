@@ -259,7 +259,6 @@ pub fn left_out(item: &Item) -> bool {
                 || tool.input.get("truncated") == Some(&Value::Bool(true))
                     && tool.input.get("summary").is_some_and(Value::is_string)
         }
-        Item::Reasoning(thought) => thought.text_omitted.is_some(),
         Item::Notification(notice) => notice.detail_truncated == Some(true),
         _ => false,
     }

@@ -163,7 +163,6 @@ pub(crate) fn message_id(item: &TurnItem) -> Option<&str> {
     }
 }
 
-/// The message a paged turn item stands for.
 fn message_of(item: &TurnItem) -> Option<Message> {
     use contracts::OrchestrationV2LatestVisibleMessageSummaryRole as Role;
     use contracts::{OrchestrationV2Actor as Actor, OrchestrationV2CreationSource as Source};

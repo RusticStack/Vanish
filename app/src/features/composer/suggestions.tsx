@@ -44,7 +44,6 @@ export function suggestions(data: () => Composing) {
     found,
     at,
     slow,
-    answered,
     close,
     open: computed(() => trigger() !== null && (found().length > 0 || slow() || answered())),
     /** With nothing to choose, the keys stay with the text. */
@@ -79,7 +78,7 @@ export function suggestions(data: () => Composing) {
   };
 }
 
-export type Suggestions = ReturnType<typeof suggestions>;
+type Suggestions = ReturnType<typeof suggestions>;
 
 export function SuggestionList(props: { suggestions: Suggestions; anchor: ViewRef | null; width: number; onChoose: (suggestion: Suggestion) => void }) {
   const list = props.suggestions;

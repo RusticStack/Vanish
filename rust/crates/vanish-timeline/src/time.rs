@@ -49,8 +49,7 @@ pub(crate) fn clock(millis: i64, zone: &TimeZone, format: TimestampFormat) -> St
         0 => 12,
         other => other,
     };
-    // Intl separates the day period with a narrow no-break space.
-    // The space is what the app's ICU (CLDR 48) puts there.
+    // The space is a narrow no-break one, as CLDR 48 puts there.
     format!("{hour}:{minute:02} {half}")
 }
 

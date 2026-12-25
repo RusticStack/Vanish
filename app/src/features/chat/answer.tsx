@@ -19,14 +19,14 @@ export function append(chat: ChatRef, words: string) {
 
 /** Whether the open chat can be written to. If not, it says so. */
 export function ready(view: ChatView, doing: "citing the selection" | "replying" | "using the template") {
-  if (view.chat && takesMessages(view.chat)) return true;
+  if (takesMessages(view.chat)) return true;
   toast({ type: "warning", title: "The composer is not ready", description: `Try ${doing} after the connection or pending input is resolved.` });
   return false;
 }
 
 /** Puts a sentence to go on with behind what is typed already. */
 export function appendHere(view: ChatView, sentence: string) {
-  if (!ready(view, "using the template") || !view.chat) return;
+  if (!ready(view, "using the template")) return;
   const key = draftOf(view.chat);
   if (!once(() => draft(key)).trimEnd().endsWith(sentence)) append(view.chat, sentence);
   runCommand("composer.focus");
@@ -34,7 +34,7 @@ export function appendHere(view: ChatView, sentence: string) {
 
 /** The next message replies to this answer. */
 function replyTo(view: ChatView, message: string) {
-  if (!ready(view, "replying") || !view.chat) return;
+  if (!ready(view, "replying")) return;
   const reply = view.feed.reply(message);
   if (!reply) return void toast({ type: "error", title: "Could not reply to this response" });
   putContext(draftOf(view.chat), { kind: "response", ...reply });
@@ -48,7 +48,7 @@ export function Meta(props: { view: ChatView; meta: ChatAnswerMeta; always?: boo
   const fork = async (run: string) => {
     let made = "";
     const done = attempt("Failed to fork this response", props.view.feed.fork(run, false, props.meta.forkChat ?? null).then((thread) => (made = thread)));
-    if (!(await done) || !made || !props.view.chat) return;
+    if (!(await done) || !made) return;
     // Whoever went elsewhere meanwhile stays there.
     if (props.view.embedded || sameChat(once(currentChat), props.view.chat)) navigate({ name: "chat", chat: { server: props.view.chat.server, thread: made } });
   };

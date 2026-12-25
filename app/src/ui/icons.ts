@@ -12,7 +12,6 @@ import icon_arrow_left from "./icons/arrow-left.svg";
 import icon_arrow_right from "./icons/arrow-right.svg";
 import icon_arrow_right_left from "./icons/arrow-right-left.svg";
 import icon_arrow_up from "./icons/arrow-up.svg";
-import icon_arrow_up_left from "./icons/arrow-up-left.svg";
 import icon_arrow_up_right from "./icons/arrow-up-right.svg";
 import icon_bell from "./icons/bell.svg";
 import icon_blocks from "./icons/blocks.svg";
@@ -81,7 +80,6 @@ import icon_file_code from "./icons/file-code.svg";
 import icon_file_diff from "./icons/file-diff.svg";
 import icon_file_image from "./icons/file-image.svg";
 import icon_file_json from "./icons/file-json.svg";
-import icon_file_pen from "./icons/file-pen.svg";
 import icon_file_search from "./icons/file-search.svg";
 import icon_file_text from "./icons/file-text.svg";
 import icon_files from "./icons/files.svg";
@@ -113,14 +111,12 @@ import icon_globe from "./icons/globe.svg";
 import icon_grip_vertical from "./icons/grip-vertical.svg";
 import icon_hammer from "./icons/hammer.svg";
 import icon_handshake from "./icons/handshake.svg";
-import icon_hard_drive from "./icons/hard-drive.svg";
 import icon_hash from "./icons/hash.svg";
 import icon_heart from "./icons/heart.svg";
 import icon_hourglass from "./icons/hourglass.svg";
 import icon_house from "./icons/house.svg";
 import icon_image from "./icons/image.svg";
 import icon_inbox from "./icons/inbox.svg";
-import icon_infinity from "./icons/infinity.svg";
 import icon_info from "./icons/info.svg";
 import icon_kanban from "./icons/kanban.svg";
 import icon_key from "./icons/key.svg";
@@ -136,18 +132,15 @@ import icon_list_checks from "./icons/list-checks.svg";
 import icon_list_filter from "./icons/list-filter.svg";
 import icon_list_plus from "./icons/list-plus.svg";
 import icon_list_todo from "./icons/list-todo.svg";
-import icon_list_tree from "./icons/list-tree.svg";
 import icon_loader_circle from "./icons/loader-circle.svg";
 import icon_lock from "./icons/lock.svg";
 import icon_lock_open from "./icons/lock-open.svg";
-import icon_log_out from "./icons/log-out.svg";
 import icon_mail from "./icons/mail.svg";
 import icon_mail_open from "./icons/mail-open.svg";
 import icon_map from "./icons/map.svg";
 import icon_maximize from "./icons/maximize.svg";
 import icon_maximize_2 from "./icons/maximize-2.svg";
 import icon_megaphone from "./icons/megaphone.svg";
-import icon_memory_stick from "./icons/memory-stick.svg";
 import icon_message_circle from "./icons/message-circle.svg";
 import icon_message_square from "./icons/message-square.svg";
 import icon_message_square_plus from "./icons/message-square-plus.svg";
@@ -269,7 +262,6 @@ export const icons = {
   "arrow-right": icon_arrow_right,
   "arrow-right-left": icon_arrow_right_left,
   "arrow-up": icon_arrow_up,
-  "arrow-up-left": icon_arrow_up_left,
   "arrow-up-right": icon_arrow_up_right,
   "bell": icon_bell,
   "blocks": icon_blocks,
@@ -338,7 +330,6 @@ export const icons = {
   "file-diff": icon_file_diff,
   "file-image": icon_file_image,
   "file-json": icon_file_json,
-  "file-pen": icon_file_pen,
   "file-search": icon_file_search,
   "file-text": icon_file_text,
   "files": icon_files,
@@ -370,14 +361,12 @@ export const icons = {
   "grip-vertical": icon_grip_vertical,
   "hammer": icon_hammer,
   "handshake": icon_handshake,
-  "hard-drive": icon_hard_drive,
   "hash": icon_hash,
   "heart": icon_heart,
   "hourglass": icon_hourglass,
   "house": icon_house,
   "image": icon_image,
   "inbox": icon_inbox,
-  "infinity": icon_infinity,
   "info": icon_info,
   "kanban": icon_kanban,
   "key": icon_key,
@@ -393,18 +382,15 @@ export const icons = {
   "list-filter": icon_list_filter,
   "list-plus": icon_list_plus,
   "list-todo": icon_list_todo,
-  "list-tree": icon_list_tree,
   "loader-circle": icon_loader_circle,
   "lock": icon_lock,
   "lock-open": icon_lock_open,
-  "log-out": icon_log_out,
   "mail": icon_mail,
   "mail-open": icon_mail_open,
   "map": icon_map,
   "maximize": icon_maximize,
   "maximize-2": icon_maximize_2,
   "megaphone": icon_megaphone,
-  "memory-stick": icon_memory_stick,
   "message-circle": icon_message_circle,
   "message-square": icon_message_square,
   "message-square-plus": icon_message_square_plus,

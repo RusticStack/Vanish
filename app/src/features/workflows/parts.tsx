@@ -92,12 +92,12 @@ export function PageLink(props: { server: string; link: WorkflowLink }) {
 }
 
 /** A word that can be pressed, underlined, in or after a text. */
-export function TextButton(props: { label: string; accessibilityLabel?: string; disabled?: boolean; plain?: boolean; onPress: () => void }) {
+export function TextButton(props: { label: string; disabled?: boolean; plain?: boolean; onPress: () => void }) {
   return (
     <Press
       class={cx("self-start rounded-sm text-muted-foreground hover:text-foreground disabled:opacity-64", focusRing)}
       disabled={props.disabled}
-      accessibilityLabel={props.accessibilityLabel ?? props.label}
+      accessibilityLabel={props.label}
       onPress={props.onPress}
     >
       <Text class={cx("text-xs", !props.plain && "underline")}>{props.label}</Text>

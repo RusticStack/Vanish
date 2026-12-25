@@ -18,7 +18,7 @@ import { once, type ChatView } from "./view";
 import { openWeb } from "./web";
 
 /** Who wrote it: people's text is shown closer to how it was typed. */
-export type Voice = "agent" | "user" | "thought";
+type Voice = "agent" | "user" | "thought";
 
 const inlineCode = "rounded-sm bg-foreground/10 px-[5px] py-0.5 font-mono text-[12px] text-foreground";
 const parts: TextViewClasses = {
@@ -165,7 +165,6 @@ export function Markdown(props: {
   text: string;
   voice: Voice;
   streaming?: boolean;
-  class?: string;
   /** The message find knows it by. */
   item?: string;
   /** Commands in it can be run; those of a plan are the agent's to run. */
@@ -223,7 +222,7 @@ export function Markdown(props: {
       options={options()}
       extensions={extensions}
       renderCustom={(node) => <Chip view={props.view} node={node} contexts={props.contexts} />}
-      class={cx("w-full gap-2.5 text-sm leading-relaxed", props.voice === "thought" ? "text-muted-foreground" : props.voice === "agent" ? "text-foreground/90" : "text-foreground", props.class)}
+      class={cx("w-full gap-2.5 text-sm leading-relaxed", props.voice === "thought" ? "text-muted-foreground" : props.voice === "agent" ? "text-foreground/90" : "text-foreground")}
       classes={parts}
       codeBlockLanguageLabel={false}
       renderCodeBlock={(block) => (

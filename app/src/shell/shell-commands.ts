@@ -1,5 +1,4 @@
 // The commands of the shell itself. Features register theirs where they are mounted.
-import { appInfo } from "nsh";
 import { chatKey, client, findProject, findThread } from "./client";
 import { registerCommands, type Command } from "./commands";
 import { copyReference } from "./copy";
@@ -142,7 +141,6 @@ export function useShellCommands() {
         void (pullRequest ? copyReference(pullRequest.url, "Pull request link") : copyReference(`vanish://thread/${chatKey(chatInFront()!)}`, "Thread link"));
       },
     },
-    { id: "gallery.open", title: "Open control gallery", icon: "panels-top-left", enabled: () => appInfo().development, run: () => navigate({ name: "gallery" }) },
   ];
   registerCommands(commands);
 }

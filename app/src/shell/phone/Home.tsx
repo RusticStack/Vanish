@@ -1,6 +1,6 @@
 // The first page of the phone: the chats, the usage and the settings, one tab each.
 import { BackHandler } from "nsh/mobile";
-import { cleanup, computed, effect, signal, untracked, View } from "nsh";
+import { cleanup, computed, effect, signal, View } from "nsh";
 import { NavPage } from "nsh/base";
 import { ThreadList } from "../../features/sidebar";
 import { newThread } from "../../features/sidebar/actions";
@@ -19,7 +19,7 @@ import { ConnectionLine } from "./connection";
 import { Frame } from "./page";
 import { SettingsList } from "./settings";
 
-export type HomeTab = "chats" | "workflows" | "usage" | "settings";
+type HomeTab = "chats" | "workflows" | "usage" | "settings";
 export const homeTab = signal<HomeTab>("chats");
 
 const tabs: BarTab[] = [

@@ -130,7 +130,7 @@ const edges: readonly { edge: Edge; place: string; cursor: "ew-resize" | "ns-res
   { edge: "se", place: "-bottom-1 -right-1 size-3", cursor: "nwse-resize" },
 ];
 
-export interface FloatingFrameProps {
+interface FloatingFrameProps {
   home: ChatHome;
   kind: SurfaceKind;
   /** What it is, for screen readers. */

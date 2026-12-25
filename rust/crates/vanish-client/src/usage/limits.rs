@@ -7,7 +7,6 @@ use indexmap::IndexMap;
 use vanish_contracts::{
     ServerProvider, ServerProviderAvailability, ServerProviderUsageLimits,
     ServerProviderUsageLimitsUnavailableReason as Reason, ServerProviderUsageWindow,
-    UsageLimitWindowKind as Kind,
 };
 
 use super::report::{ServerRow, ServerTone, Standing};
@@ -18,7 +17,6 @@ use crate::{Phase, ServerKey, ServerSnapshot};
 #[derive(Debug, Clone, PartialEq)]
 pub struct LimitWindow {
     pub id: String,
-    pub kind: Kind,
     pub label: String,
     pub used_percent: f64,
     pub resets_at: Option<i64>,
@@ -30,7 +28,6 @@ pub struct LimitWindow {
 #[derive(Debug, Clone, PartialEq)]
 pub struct LimitAccount {
     pub key: String,
-    /// The driver's name.
     pub driver: String,
     pub name: String,
     pub plan: Option<String>,
@@ -62,7 +59,6 @@ pub struct Limits {
 fn window(window: &ServerProviderUsageWindow) -> LimitWindow {
     LimitWindow {
         id: window.id.clone(),
-        kind: window.kind,
         label: window.label.clone(),
         used_percent: window.used_percent.clamp(0.0, 100.0),
         resets_at: window.resets_at.as_deref().and_then(millis),

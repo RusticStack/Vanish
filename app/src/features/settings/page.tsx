@@ -9,7 +9,6 @@ import { revealed } from "./reveal";
 import { SettingRow } from "./row";
 import { ScopeBar } from "./ScopeBar";
 
-/** The column every settings page is. */
 export function PageColumn(props: { children: JSX.Element; wide?: boolean }) {
   return (
     <ScrollArea contentClass="items-center px-5 pb-10 pt-4">
@@ -25,7 +24,7 @@ function Rows(props: { entries: readonly Entry[]; custom?: CustomRows }) {
   return props.entries.map((entry) => props.custom?.[entry.id]?.(entry) ?? <SettingRow entry={entry} />);
 }
 
-export function CatalogueSection(props: { section: Section; custom?: CustomRows; hidden?: (entry: Entry) => boolean }) {
+function CatalogueSection(props: { section: Section; custom?: CustomRows; hidden?: (entry: Entry) => boolean }) {
   const shown = () => props.section.entries.filter((entry) => !entry.advanced && !props.hidden?.(entry));
   const advanced = props.section.entries.filter((entry) => entry.advanced);
   const open = signal(false);
@@ -33,7 +32,7 @@ export function CatalogueSection(props: { section: Section; custom?: CustomRows;
     if (advanced.some((entry) => entry.id === revealed())) open.set(true);
   });
   return (
-    <SettingsGroup title={props.section.title} description={props.section.description}>
+    <SettingsGroup title={props.section.title}>
       <Each of={shown()} key={(entry) => entry.id}>
         {(entry) => props.custom?.[entry().id]?.(entry()) ?? <SettingRow entry={entry()} />}
       </Each>
@@ -62,7 +61,7 @@ export function CatalogueSection(props: { section: Section; custom?: CustomRows;
   );
 }
 
-export interface CataloguePageProps {
+interface CataloguePageProps {
   page: SettingsPage;
   custom?: CustomRows;
   hidden?: (entry: Entry) => boolean;
