@@ -24,7 +24,6 @@ export function TerminalPanel(props: PanelProps) {
   );
 }
 
-/** The drawer under the chat. */
 export function TerminalDrawer(props: { chat: PanelProps["chat"] }) {
   const home = () => homeOf(props.chat);
   const hide = () => setTerminalOpen(false);

@@ -50,12 +50,12 @@ const allowed = signal<ReadonlySet<string>>(new Set());
 const resetsLeft = signal(2);
 const table = signal<readonly UsagePrice[]>([{ model: "gpt-6-mini", countsAs: "", input: "0.4", output: "1.6", cacheRead: "0.04", cacheWrite: "" }]);
 
-/** How busy a period was: weeks have weekends, and some days nothing happens. */
+/** How busy a period was: weeks have weekends, days have nights. */
 function busy(at: number, shift: number, hourly: boolean): number {
   if (hourly) return Math.max(0, Math.sin(((at + shift) / 24) * Math.PI * 2 - 1.2)) * 0.12 + (at > 18 ? 0.04 : 0);
   const day = (at + shift) % 7;
   const wave = 0.75 + 0.45 * Math.sin(at / 3.1 + shift) + 0.2 * Math.sin(at / 1.3 + shift * 2);
-  return Math.max(0, day >= 5 ? wave * 0.25 : wave);
+  return day >= 5 ? wave * 0.25 : wave;
 }
 
 const parts = (all: number): UsageTokens => ({
@@ -143,13 +143,13 @@ function report(filter: UsageFilter, only?: { provider: UsageProvider; model: st
   const accounts = providers.flatMap((row): UsageByAccount[] => {
     const account = (name: string, folder: string, part: number): UsageByAccount => ({
       key: folder, provider: row.provider, name, folder, server: client().connections().length > 1 && !filter.servers ? client().connections()[0]!.label : null,
-      cost: row.cost * part, tokens: row.tokens * part, sessions: Math.round(row.sessions * part),
+      cost: row.cost * part, tokens: row.tokens * part,
     });
     if (row.provider === "codex") return [account("Codex", "C:\\Users\\sam\\.codex\\sessions", 1)];
     if (row.provider === "antigravity") return [account("Antigravity", "C:\\Users\\sam\\.antigravity", 1)];
     return [account("Claude Work", "C:\\Users\\sam\\.claude-work\\projects", 0.72), account("Night shift", "C:\\Users\\sam\\.claude\\projects", 0.28)];
   });
-  const server = client().connections()[0];
+  const server = client().connections()[0]!;
   return {
     standing: "shown", servers: servers(filter, "Ready"), partial: partial === true, hourly,
     window: hourly ? `${names[0]!.long} to now` : `${names[0]!.label} to ${names.at(-1)!.label}`,
@@ -158,14 +158,14 @@ function report(filter: UsageFilter, only?: { provider: UsageProvider; model: st
     models: rows.filter((row) => all(row.tokens) > 0).sort((a, b) => (b.cost ?? 0) - (a.cost ?? 0)),
     accounts: accounts.sort((a, b) => b.cost - a.cost),
     notes: partial ? ["2 malformed or inconsistent usage record(s) were skipped; usage may be incomplete."] : [],
-    access: asks && server && !allowed().has("claude-home")
+    access: asks && !allowed().has("claude-home")
       ? [{ server: server.server, serverName: server.label, instance: "claude-home", provider: "claude", name: "Night shift", paths: ["C:\\Users\\sam\\.claude\\projects"] }]
       : [],
   };
 }
 
 function limits(filter: UsageFilter): UsageLimits {
-  const { state, asks } = sample();
+  const { state } = sample();
   const now = Date.now();
   const empty = { servers: servers(filter, "Ready"), busy: false, accounts: [], notes: [] };
   if (!filter.limits) return { ...empty, standing: "shown" };
@@ -174,13 +174,11 @@ function limits(filter: UsageFilter): UsageLimits {
   if (state === "quiet") return { ...empty, standing: "shown" };
   if (state === "failed") return { ...empty, standing: "failed", notes: ["The server gave no answer."] };
   if (weight(filter) === 0) return { ...empty, standing: "unpicked" };
-  const first = client().connections()[0];
-  const server = first?.server ?? "local";
+  const first = client().connections()[0]!;
   const account = (key: string, driver: string, name: string, more: Partial<UsageLimitAccount>): UsageLimitAccount => ({
-    key, driver, name, plan: null, color: null, servers: [first?.label ?? "This computer"], server, instance: key, checkedAt: now - 3 * MINUTE, windows: [],
+    key, driver, name, plan: null, color: null, servers: [first.label], server: first.server, instance: key, checkedAt: now - 3 * MINUTE, windows: [],
     problem: null, needsAccess: false, resets: 0, resetsExpireAt: null, ...more,
   });
-  const waits = asks === true && !allowed().has("claude-home");
   return {
     ...empty,
     standing: "shown",
@@ -188,20 +186,20 @@ function limits(filter: UsageFilter): UsageLimits {
       account("codex", "codex", "Codex", {
         plan: "Pro", resets: resetsLeft(), resetsExpireAt: now + 9 * DAY,
         windows: [
-          { id: "primary", kind: "session", label: "5 hour limit", usedPercent: resetsLeft() < 2 ? 0 : 82, resetsAt: now + 95 * MINUTE, minutes: 300 },
-          { id: "secondary", kind: "weekly", label: "Weekly limit", usedPercent: 41, resetsAt: now + 3 * DAY + 4 * HOUR, minutes: 7 * 24 * 60 },
+          { id: "primary", label: "5 hour limit", usedPercent: resetsLeft() < 2 ? 0 : 82, resetsAt: now + 95 * MINUTE, minutes: 300 },
+          { id: "secondary", label: "Weekly limit", usedPercent: 41, resetsAt: now + 3 * DAY + 4 * HOUR, minutes: 7 * 24 * 60 },
         ],
       }),
       account("claude-work", "claudeAgent", "Claude Work", {
         plan: "Max", color: "#d97757", servers: client().connections().map((connection) => connection.label),
         windows: [
-          { id: "five_hour", kind: "session", label: "Session", usedPercent: 94, resetsAt: now + 41 * MINUTE, minutes: 300 },
-          { id: "seven_day", kind: "weekly", label: "Weekly, all models", usedPercent: 48, resetsAt: now + 2 * DAY + 7 * HOUR, minutes: 7 * 24 * 60 },
-          { id: "seven_day_opus", kind: "weekly", label: "Weekly, Opus", usedPercent: 12, resetsAt: now + 2 * DAY + 7 * HOUR, minutes: 7 * 24 * 60 },
+          { id: "five_hour", label: "Session", usedPercent: 94, resetsAt: now + 41 * MINUTE, minutes: 300 },
+          { id: "seven_day", label: "Weekly, all models", usedPercent: 48, resetsAt: now + 2 * DAY + 7 * HOUR, minutes: 7 * 24 * 60 },
+          { id: "seven_day_opus", label: "Weekly, Opus", usedPercent: 12, resetsAt: now + 2 * DAY + 7 * HOUR, minutes: 7 * 24 * 60 },
         ],
       }),
       account("claude-home", "claudeAgent", "Night shift", {
-        plan: "Pro", needsAccess: waits, problem: waits ? "Allow usage access to show this account's limits." : "Could not read limits.",
+        plan: "Pro", problem: "Could not read limits.",
       }),
     ],
     notes: [],
@@ -233,7 +231,7 @@ export const invented: UsageData = {
     return "Reset applied. Your windows have cleared.";
   },
   prices: () => table(),
-  // The rules are Rust's; one of them is enough to see how a problem looks.
+  // The rules are Rust's; some of them are enough to see how a problem looks.
   priceProblems: (rows) =>
     rows.flatMap((row, index): UsagePriceProblem[] => {
       const typed = Object.values(row).some((text: string) => text.trim() !== "");

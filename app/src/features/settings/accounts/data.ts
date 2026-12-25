@@ -1,6 +1,5 @@
 // What the providers page and the first run know about the owner's accounts, and what they can ask
-// for. Names follow vanish-contracts (ServerProvider, ProviderAuthState, ProviderInstallState,
-// ServerProviderUsageLimits). Times are epoch milliseconds.
+// for. Times are epoch milliseconds.
 import type { Accessor } from "nsh";
 import type { Provider } from "../../../shell/api";
 
@@ -25,7 +24,6 @@ export interface EnvironmentVariable {
 
 export interface UsageWindow {
   id: string;
-  kind: "session" | "weekly" | "monthly" | "other";
   label: string;
   usedPercent: number;
   resetsAt: number | null;
@@ -33,7 +31,6 @@ export interface UsageWindow {
 
 /** The limits as far as the vendor's own program reports them. */
 export interface UsageLimits {
-  checkedAt: number;
   windows: readonly UsageWindow[];
   /** The owner has not allowed reading what the limits need. */
   needsUsageAccess: boolean;
@@ -54,7 +51,7 @@ export interface ProgramUpdate {
   message: string | null;
 }
 
-export type AuthStatus = "authenticated" | "unauthenticated" | "unknown";
+type AuthStatus = "authenticated" | "unauthenticated" | "unknown";
 
 /** One account: one folder of the vendor's program, with the program's own sign-in in it. */
 export interface Account {
@@ -114,11 +111,9 @@ export interface AuthState {
 
 /** The vendor's installer at work. Whether the program is there is the account's `installed`. */
 export interface InstallState {
-  phase: "idle" | "downloading" | "extracting" | "verifying" | "failed";
+  phase: "idle" | "downloading" | "verifying" | "failed";
   /** Names the running installation in the commands. */
   operation: string | null;
-  downloadedBytes: number;
-  totalBytes: number | null;
   message: string | null;
 }
 
@@ -130,9 +125,9 @@ export interface AccountsState {
 }
 
 /** What the owner can change about an account; what is left out stays. */
-export type AccountChange = Partial<Pick<Account, "name" | "color" | "enabled" | "usageAccess" | "environment" | "config">>;
+type AccountChange = Partial<Pick<Account, "name" | "color" | "enabled" | "usageAccess" | "environment" | "config">>;
 
-export interface NewAccount {
+interface NewAccount {
   provider: Provider;
   name: string;
   color: string | null;
@@ -159,7 +154,7 @@ export interface AccountsData {
 
   /** Commands reject with an Error whose message can be shown as it is. */
   refresh(server: string): Promise<void>;
-  /** Makes the account's folder and returns its id. It is not signed in yet. */
+  /** Gives the account a folder of its own and returns its id. It is not signed in yet. */
   add(server: string, account: NewAccount): Promise<string>;
   change(server: string, id: string, change: AccountChange): Promise<void>;
   changeModels(server: string, id: string, change: ModelChange): Promise<void>;

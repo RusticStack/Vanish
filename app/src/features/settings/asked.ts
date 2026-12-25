@@ -1,7 +1,7 @@
 // A question to a server that is asked when a part opens, and again on request.
 import { cleanup, effect, signal, untracked } from "nsh";
 
-export interface Asked<T> {
+interface Asked<T> {
   /** The last answer. It stays while a newer one is fetched. */
   value(): T | null;
   error(): string | null;

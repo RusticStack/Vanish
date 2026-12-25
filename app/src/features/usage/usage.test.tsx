@@ -34,7 +34,7 @@ test("the ticks of a chart are round numbers above its peak", () => {
 
 test("a limit knows whether it lasts until it starts over", () => {
   const now = 1_800_000_000_000;
-  const window = (usedPercent: number, resetsAt: number | null, minutes: number | null = 300): UsageLimitWindow => ({ id: "a", kind: "session", label: "Session", usedPercent, resetsAt, minutes });
+  const window = (usedPercent: number, resetsAt: number | null, minutes: number | null = 300): UsageLimitWindow => ({ id: "a", label: "Session", usedPercent, resetsAt, minutes });
   // Half of the five hours are over.
   const half = now + 150 * MINUTE;
   expect(evenPercent(window(0, half), now)).toBe(50);

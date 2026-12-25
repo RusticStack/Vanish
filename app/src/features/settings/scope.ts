@@ -15,8 +15,6 @@ export const scope = computed<SettingsScope>(() => {
 
 export const setScope = (next: SettingsScope) => chosen.set(next);
 
-export const projectName = (at: SettingsScope) => (at.server && at.project ? findProject(at.server, at.project)?.title : undefined);
-
 export const serverName = (server: string) =>
   client().connections().find((connection) => connection.server === server)?.label ?? "the server";
 

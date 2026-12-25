@@ -31,10 +31,10 @@ export function SignInCard(props: { view: ChatView; line: string; signIn: ChatSi
   const open = signal(false);
   const state = () => stateOf(props.view, props.line);
   const name = () => props.signIn.server;
-  const known = props.view.chat && knownTools(once(() => props.view.chat!.server));
-  const listed = () => known?.().servers?.find((row) => row.name === name());
+  const known = knownTools(once(() => props.view.chat.server));
+  const listed = () => known().servers?.find((row) => row.name === name());
   // Another client may have signed Vanish in. That helps this chat only while Vanish hands the servers out.
-  const signedIn = () => state()() === "signedIn" || (listed()?.group === "signedIn" && known?.().gatewayOff == null);
+  const signedIn = () => state()() === "signedIn" || (listed()?.group === "signedIn" && known().gatewayOff == null);
   return (
     <>
       <If

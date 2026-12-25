@@ -3,7 +3,7 @@ import { Scroll, signal, Text, untracked, View } from "nsh";
 import { attempt, chatKey, navigate, type ChatRef } from "../../shell/api";
 import { openSurface, panel, setPanelOpen } from "../../shell/panels";
 import { sideThreadPlace } from "../../shell/side-threads";
-import { Button, cx, focusRing, Icon, Menu, onPhone, phone, Spinner } from "../../ui";
+import { Button, cx, focusRing, Icon, Menu, onPhone, phone } from "../../ui";
 import { openFamily, type ChatFamily, type Family, type FamilyRow } from "./data";
 import { Computer, Elapsed, isAgent, Mark, openRow, RowExtras, stopLabel, stopRow, timed } from "./parts";
 

@@ -13,7 +13,6 @@ export function Checkbox(props: {
   label?: string;
   accessibilityLabel?: string;
   disabled?: boolean;
-  testID?: string;
   class?: string;
   onChange?: (checked: boolean) => void;
 }) {
@@ -23,7 +22,6 @@ export function Checkbox(props: {
       indeterminate={props.indeterminate}
       disabled={props.disabled}
       accessibilityLabel={props.accessibilityLabel ?? props.label ?? null}
-      testID={props.testID}
       hitSlop={onPhone() ? 12 : undefined}
       class={cx("flex-row items-center rounded disabled:opacity-64", onPhone() ? "min-h-6 gap-3" : "gap-2", focusRingApart, props.class)}
       indicatorClass={cx(box, "shrink-0 items-center justify-center rounded border border-input bg-input/32 checked:border-primary checked:bg-primary indeterminate:border-primary indeterminate:bg-primary")}

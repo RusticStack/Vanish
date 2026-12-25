@@ -1,7 +1,7 @@
 // The lines of a comparison: files under their names, what is between the changes, comments.
 import { computed, effect, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { DiffView, type DiffDecoration, type DiffFile, type DiffLineRange, type DiffSeparator, type DiffViewRef } from "nsh/base";
-import type { ComparisonState, DiffHeader, Quote } from "vanish-native";
+import type { DiffHeader, Quote } from "vanish-native";
 import { Button, CommentCard, CommentForm, ContextMenu, cx, emptyQuery, FindBar, focusRing, Icon, onePage, onPhone, tooltip, type FindQuery, type IconName, type IconTone } from "../../ui";
 import { attempt, codeFont, contextId, diffColors, DiffStat, draftContexts, draftKey, putContext, focusRegion, removeContext, setting, type ChatRef, type ReviewComment } from "../../shell/api";
 import { fileMenu, openFile } from "../../shell/files";
@@ -133,7 +133,7 @@ export function Code(props: {
   // Find
 
   const query = signal<FindQuery | null>(null);
-  const hits = signal({ count: 0, more: false, failure: null as string | null, serial: 0 });
+  const hits = signal({ count: 0, more: false, failure: null as string | null });
   const current = signal(-1);
   const visible = signal<{ old: Lines[]; new: Lines[] }>({ old: [], new: [] });
   let field: { focus(): void } | undefined;
@@ -155,7 +155,7 @@ export function Code(props: {
     let alive = true;
     void rust.find(now.text, now.matchCase, now.word, now.regex).then((found) => {
       if (!alive) return;
-      hits.update((last) => ({ count: found.hits, more: found.more, failure: found.failure ?? null, serial: last.serial + 1 }));
+      hits.set({ count: found.hits, more: found.more, failure: found.failure ?? null });
       if (untracked(current) >= found.hits) current.set(-1);
     });
     return () => (alive = false);
@@ -366,7 +366,6 @@ export function Code(props: {
           if (props.shown.offset > 0) ref.setScrollOffset({ x: 0, y: props.shown.offset });
         }}
         class="min-h-0 flex-1"
-        testID="diff"
         accessibilityLabel="Changed lines"
         patch={text()}
         layout={setting("diffLayout") === "split" && !onePage() ? "split" : "unified"}
@@ -441,5 +440,3 @@ function Comment(props: { id: string; comments: readonly ReviewComment[]; onDele
   const comment = () => props.comments.find((item) => item.id === props.id);
   return <CommentCard text={comment()?.text ?? ""} range={comment()?.rangeLabel ?? ""} onDelete={() => props.onDelete()} />;
 }
-
-export type { ComparisonState };

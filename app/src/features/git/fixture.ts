@@ -4,8 +4,8 @@ import { Git, type GitSample, type SampleBranch, type SampleChat, type SampleFil
 
 const SERVER = "local";
 const NOW = Date.UTC(2026, 11, 23, 12, 0, 0);
-export const QUEUE = "C:/work/worktrees/harbor-api/refactor-queue";
-export const HARBOR = "C:/work/harbor-api";
+const QUEUE = "C:/work/worktrees/harbor-api/refactor-queue";
+const HARBOR = "C:/work/harbor-api";
 
 const file = (path: string, insertions: number, deletions: number): SampleFile => ({ path, insertions, deletions });
 const local = (name: string, worktree: string | null = null): SampleBranch => ({ name, remote: false, worktree });
@@ -24,7 +24,7 @@ const branches: SampleBranch[] = [
   ...topics.flatMap((topic) => Array.from({ length: 12 }, (_, index) => remote(`archive/${topic}-${index + 1}`))),
 ];
 
-export const repository = (folder: string, rest: Partial<SampleRepository> = {}): SampleRepository => ({
+const repository = (folder: string, rest: Partial<SampleRepository> = {}): SampleRepository => ({
   server: SERVER,
   folder,
   repository: true,
@@ -79,7 +79,7 @@ const start: GitSample = {
 };
 
 const SENT = "fixture.git.sent";
-export type GitFixtureChange = GitSample | { sent: true };
+type GitFixtureChange = GitSample | { sent: true };
 
 export function startGitFixture() {
   Git.sample(start);

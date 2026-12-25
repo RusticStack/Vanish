@@ -2,7 +2,7 @@
 import { cleanup, computed, createMotion, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 import { Button as Press } from "nsh/base";
 import { Button, cx, focusRing, Icon, phone } from "../../ui";
-import { navigate, type ChatRef } from "../../shell/api";
+import { navigate } from "../../shell/api";
 import { ApprovalCard } from "./approval";
 import type { AgentRequest, Composing } from "./data";
 import { HandoffCard } from "./handoff";
@@ -23,7 +23,6 @@ function RequestBody(props: RequestCardProps): JSX.Element {
 const kindName = (request: AgentRequest) =>
   request.approval?.title ?? (request.question ? "Question" : request.plan ? "Plan" : request.secret ? "Secret request" : "Move request");
 
-/** Every request that waits, one at a time. */
 export function Requests(props: {
   data: Composing;
   state: ComposerState;
@@ -32,7 +31,6 @@ export function Requests(props: {
   fieldFocused: boolean;
   /** Takes the card, to give it the focus. */
   onCard: (card: ViewRef | null) => void;
-  openChat?: (chat: ChatRef) => void;
 }) {
   const front = computed(() => frontRequest(props.state, props.requests));
   const at = computed(() => props.requests.findIndex((request) => request === front()));
@@ -70,7 +68,7 @@ export function Requests(props: {
                   icon="bot"
                   label={`Asked by ${request().from}`}
                   hint="Open that chat"
-                  onPress={() => (props.openChat ?? ((chat) => navigate({ name: "chat", chat })))(request().chat)}
+                  onPress={() => navigate({ name: "chat", chat: request().chat })}
                 />
               </If>
               <View class="flex-1" />

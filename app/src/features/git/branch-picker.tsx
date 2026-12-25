@@ -22,11 +22,10 @@ const TALLEST = 224;
 /** The last line, after the branches. No branch can have this name. */
 const CREATE = "..create";
 
-const badges = { current: "current", worktree: "worktree", remote: "remote", default: "default" };
 const FROM_REMOTE =
   "Uses the latest commit of the base branch's tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.";
 
-export interface BranchPopupProps {
+interface BranchPopupProps {
   place: GitPlace;
   /** Choosing what a new worktree starts from. */
   base: boolean;
@@ -40,7 +39,7 @@ export interface BranchPopupProps {
 }
 
 /** Search, the branches and what can be made from the typed name. Lives as long as the popup is open. */
-export function BranchPopup(props: BranchPopupProps) {
+function BranchPopup(props: BranchPopupProps) {
   const branches = new Branches(untracked(() => props.place), untracked(() => props.base));
   const { state, end } = instanceState({ onChange: (hear) => branches.onState(hear), dispose: () => branches.dispose() }, () => branches.now());
   cleanup(end);
@@ -66,7 +65,7 @@ export function BranchPopup(props: BranchPopupProps) {
   const keys = focusKeys({ up: () => move(-1), down: () => move(1) }, { repeat: true });
   const badge = (branch: Branch) => {
     if (props.base && branch.name === props.chosen) return null;
-    return branch.badge ? badges[branch.badge] : null;
+    return branch.badge ?? null;
   };
 
   return (
@@ -297,7 +296,7 @@ export function BranchPicker(props: GitPickerProps) {
   );
 }
 
-/** The branch new worktrees start from, for a form: the settings of scheduled tasks. */
+/** The branch new worktrees start from, for a form. */
 export function BaseBranchPicker(props: { server: string; projectId: string; value: string | null; onChange: (branch: string) => void }) {
   const open = signal(false);
   const place = () => ({ server: props.server, project: props.projectId });

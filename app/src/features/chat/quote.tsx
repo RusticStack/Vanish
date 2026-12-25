@@ -12,9 +12,9 @@ const oneLine = (text: string) => text.replace(/\s+/g, " ");
 
 export function Quote(props: { view: ChatView; quote: ChatQuote; reply?: boolean; title?: string }) {
   const { quote, view } = props;
-  const chat = { server: quote.server ?? view.chat?.server ?? "local", thread: quote.thread };
+  const chat = { server: quote.server ?? view.chat.server, thread: quote.thread };
   const go = () => {
-    if (chat.thread === view.chat?.thread && !quote.server) return view.wanted.set({ item: quote.message, quote: quote.text });
+    if (chat.thread === view.chat.thread && !quote.server) return view.wanted.set({ item: quote.message, quote: quote.text });
     askedToShow.set({ chat, message: quote.message, quote: quote.text });
     const other = findThread(chat);
     // The list has no side chats and subagents.

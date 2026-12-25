@@ -28,7 +28,6 @@ import vue from "./languages/vue.svg";
 import wasm from "./languages/wasm.svg";
 import yml from "./languages/yml.svg";
 import zig from "./languages/zig.svg";
-import { cx } from "./cx";
 
 // Each with the names people write after a code fence, and the endings of its files.
 const marks: [ImageAsset, string][] = [
@@ -67,7 +66,6 @@ const byName = new Map(marks.flatMap(([mark, names]) => names.split(" ").map((na
 /** The mark of a language, by its name or by the name of a file in it. */
 export const languageMark = (name: string): ImageAsset | undefined => byName.get(name.slice(name.lastIndexOf(".") + 1).toLowerCase());
 
-/** A language's own mark, in its colors. */
-export function LanguageIcon(props: { mark: ImageAsset; name?: string; class?: string }) {
-  return <Image src={props.mark} class={cx("size-3.5 shrink-0", props.class)} accessibilityLabel={props.name} accessibilityElementsHidden={props.name === undefined} />;
+export function LanguageIcon(props: { mark: ImageAsset; name?: string }) {
+  return <Image src={props.mark} class="size-3.5 shrink-0" accessibilityLabel={props.name} accessibilityElementsHidden={props.name === undefined} />;
 }

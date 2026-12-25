@@ -5,30 +5,14 @@ import type { LiveList } from "./live";
 
 export type { Attention, Connection, Project, Provider, PullRequestState, Thread, ThreadStatus } from "vanish-native";
 
-/** A thread on one server. */
 export interface ChatRef {
   server: string;
   thread: string;
 }
 
-/** A map key for a chat. */
 export const chatKey = (chat: ChatRef) => `${chat.server}/${chat.thread}`;
 export const sameChat = (a: ChatRef | null | undefined, b: ChatRef | null | undefined) =>
   a?.server === b?.server && a?.thread === b?.thread;
-
-export interface WorkEntry {
-  id: string;
-  label: string;
-  failed: boolean;
-}
-
-export type Row = { key: string } & (
-  | { kind: "message"; role: "user" | "assistant"; text: string; time: string; streaming: boolean }
-  | { kind: "work"; entries: WorkEntry[] }
-  | { kind: "turnFold"; label: string }
-  | { kind: "working"; startedAt: number }
-  | { kind: "proposedPlan"; text: string }
-);
 
 /** One shortcut of the server's merged list: `keys` in NSH's syntax, `when` as written. */
 export interface KeyRule {
@@ -46,7 +30,6 @@ export interface Client {
   threads: LiveList<Thread>;
   /** How many threads wait for the user or have something unread. */
   waiting(): number;
-  rows(chat: ChatRef): readonly Row[];
   /** Null until a server sent its shortcuts: the app's own defaults apply. */
   keybindings(): readonly KeyRule[] | null;
   /** The server on this computer, which the app starts itself. */
@@ -57,11 +40,8 @@ export interface Client {
   onAlerts(listener: (alerts: readonly Alert[]) => void): () => void;
 
   renameThread(chat: ChatRef, title: string): Promise<void>;
-  setThreadPinned(chat: ChatRef, pinned: boolean): Promise<void>;
-  setThreadSettled(chat: ChatRef, settled: boolean): Promise<void>;
   markRead(chat: ChatRef): void;
   deleteThread(chat: ChatRef): Promise<void>;
-  sendMessage(chat: ChatRef, text: string): Promise<void>;
   retryLocalServer(): void;
   /** Ends the server of this computer or of one of its WSL distributions, and what its agents do. */
   endServer(server: string): Promise<unknown>;

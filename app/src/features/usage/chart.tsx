@@ -34,7 +34,7 @@ export function UsageChart(props: { report: UsageReport; metric: "cost" | "token
       const values = money() ? period.cost : period.tokens;
       return { long: period.long, a: values[0] ?? 0, b: values[1] ?? 0, c: values[2] ?? 0 };
     });
-  const series = () => props.report.providers.slice(0, fields.length).map((row, index) => ({ ...row, field: fields[index]! }));
+  const series = () => props.report.providers.map((row, index) => ({ ...row, field: fields[index]! }));
   /** The biggest first, so that no wash lies over a smaller line. */
   const drawn = () => [...series()].sort((a, b) => (money() ? b.cost - a.cost : b.tokens - a.tokens));
   const axis = () => scale(Math.max(0, ...rows().flatMap((row) => [row.a, row.b, row.c])), money() ? 0.01 : 1);

@@ -1,7 +1,7 @@
 // Where what floats is in the chat and how large, without its drawing.
 import type { Box } from "./browser-sizes";
 
-export const GAP = 12;
+const GAP = 12;
 /** The bar over the picture and the one under it. */
 export const BARS = 32 + 28;
 /** Room for the buttons of the bar, and a picture that can still be read. */
@@ -27,7 +27,7 @@ export function sized(width: number, ratio: number, room: Box): Box {
 }
 
 /** Inside the chat, a gap away from its edges. */
-export const held = (at: { x: number; y: number }, size: Box, room: Box) => ({
+const held = (at: { x: number; y: number }, size: Box, room: Box) => ({
   x: Math.round(clamp(at.x, GAP, Math.max(GAP, room.width - GAP - size.width))),
   y: Math.round(clamp(at.y, GAP, Math.max(GAP, room.height - GAP - size.height))),
 });

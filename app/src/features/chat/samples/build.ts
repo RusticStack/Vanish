@@ -4,21 +4,21 @@ type Json = Record<string, unknown>;
 
 /** One thing the agent did. */
 export type Step =
-  | { say: string; streaming?: boolean }
-  | { think: string; streaming?: boolean }
-  | { run: string; output?: string; exitCode?: number; title?: string; running?: boolean }
+  | { say: string }
+  | { think: string }
+  | { run: string; output?: string; exitCode?: number; running?: boolean }
   | { edit: string; diff?: string; added?: number; removed?: number }
   | { find: string; hits?: [file: string, line: number, preview: string][] }
   | { web: string; hits?: [title: string, url: string][] }
   | { todo: [text: string, status: "pending" | "running" | "completed"][] }
-  | { tool: string; input: unknown; output?: unknown; failed?: boolean }
+  | { tool: string; input: unknown; output?: unknown }
   | { item: Json };
 
 /** A message of the user and what followed. */
 export interface Turn {
   user: string;
   steps: Step[];
-  /** The turn's own fields: `attachments`, `senderThreadId`, … */
+  /** The message's own fields: `attachments`, `senderThreadId`, … */
   message?: Json;
   status?: "completed" | "running" | "failed" | "interrupted";
   /** How long it took. */
@@ -32,13 +32,12 @@ const iso = (at: number) => new Date(at).toISOString();
 
 function stepItem(step: Step): Json {
   if ("say" in step) {
-    return { type: "assistant_message", text: step.say, attachments: [], streaming: step.streaming ?? false };
+    return { type: "assistant_message", text: step.say, attachments: [], streaming: false };
   }
-  if ("think" in step) return { type: "reasoning", text: step.think, streaming: step.streaming ?? false };
+  if ("think" in step) return { type: "reasoning", text: step.think, streaming: false };
   if ("run" in step) {
     return {
       type: "command_execution",
-      title: step.title ?? null,
       input: step.run,
       ...(step.output !== undefined && { output: step.output }),
       ...(step.exitCode !== undefined && { exitCode: step.exitCode }),
@@ -72,7 +71,6 @@ function stepItem(step: Step): Json {
       toolName: step.tool,
       input: step.input,
       ...(step.output !== undefined && { output: step.output }),
-      ...(step.failed && { status: "failed" }),
     };
   }
   return step.item;
@@ -82,7 +80,6 @@ function stepItem(step: Step): Json {
 export function chatOf(turns: readonly Turn[]): string {
   const runs: Json[] = [];
   const attempts: Json[] = [];
-  const nodes: Json[] = [];
   const items: Json[] = [];
   const providerTurns: Json[] = [];
   const checkpoints: Json[] = [];
@@ -144,9 +141,8 @@ export function chatOf(turns: readonly Turn[]): string {
     turn.steps.forEach((step, place) => {
       const id = `item-${ordinal}-${place}`;
       const item = stepItem(step);
-      const streaming = item.streaming === true ? { status: "running", completedAt: null } : {};
       const message = item.type === "assistant_message" ? { messageId: id } : {};
-      push(id, at + Math.round(((place + 1) / (turn.steps.length + 1)) * seconds * 1000), { ...message, ...streaming, ...item });
+      push(id, at + Math.round(((place + 1) / (turn.steps.length + 1)) * seconds * 1000), { ...message, ...item });
     });
     runs.push({
       id: runId,
@@ -222,7 +218,7 @@ export function chatOf(turns: readonly Turn[]): string {
     },
     runs,
     attempts,
-    nodes,
+    nodes: [],
     subagents: [],
     providerSessions: [],
     providerThreads: [

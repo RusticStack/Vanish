@@ -13,8 +13,6 @@ export function Switch(props: {
   accessibilityLabel: string;
   size?: "default" | "sm";
   disabled?: boolean;
-  testID?: string;
-  class?: string;
   onChange?: (checked: boolean) => void;
 }) {
   const part = () => (props.size === "sm" ? smallParts : parts);
@@ -23,9 +21,8 @@ export function Switch(props: {
       checked={props.checked}
       disabled={props.disabled}
       accessibilityLabel={props.accessibilityLabel}
-      testID={props.testID}
       hitSlop={onPhone() ? 8 : undefined}
-      class={cx("shrink-0 rounded-full disabled:opacity-64", focusRingApart, props.class)}
+      class={cx("shrink-0 rounded-full disabled:opacity-64", focusRingApart)}
       trackClass={cx(
         "flex-row items-center rounded-full bg-input transition-colors duration-150 checked:bg-primary",
         part().track,

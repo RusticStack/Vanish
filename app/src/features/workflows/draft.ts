@@ -127,7 +127,6 @@ export function holdDraft(server: string, name: string, draft: Draft | null) {
 }
 export const heldNames = (server: string) => [...held().keys()].filter((key) => key.startsWith(`${server}\n`)).map((key) => key.slice(server.length + 1));
 
-/** What a new file starts as. */
 export const newFile = (name: string) => `name: ${name.replace(/\.ya?ml$/, "")}
 version: 1
 

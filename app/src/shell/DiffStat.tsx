@@ -12,7 +12,7 @@ const colors = {
 export const diffColors = () => colors[setting("diffColorScheme")];
 
 /** 950, 1.2k, 12k, 1.5m. */
-export function shortCount(count: number): string {
+function shortCount(count: number): string {
   if (count < 1000) return String(count);
   for (const [size, unit] of [[1e9, "b"], [1e6, "m"], [1e3, "k"]] as const) {
     if (count < size) continue;

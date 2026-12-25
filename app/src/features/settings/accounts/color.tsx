@@ -2,7 +2,7 @@
 // and a name always stands beside it.
 import { signal, Text, View } from "nsh";
 import { Button as Press } from "nsh/base";
-import { Button, cx, focusRing, Icon, Input, Popover, ProviderIcon, tooltip, type IconSize } from "../../../ui";
+import { Button, cx, focusRing, Icon, Input, Popover, ProviderIcon, tooltip } from "../../../ui";
 import type { Provider } from "../../../shell/api";
 
 const swatches = [
@@ -17,7 +17,7 @@ const swatches = [
 ];
 
 /** "#abc" and "abcdef" become "#aabbcc" and "#abcdef"; anything else is null. */
-export function readColor(text: string): string | null {
+function readColor(text: string): string | null {
   const hex = text.trim().replace(/^#/, "").toLowerCase();
   if (/^[0-9a-f]{6}$/.test(hex)) return `#${hex}`;
   return /^[0-9a-f]{3}$/.test(hex) ? `#${[...hex].map((digit) => digit + digit).join("")}` : null;
@@ -26,10 +26,10 @@ export function readColor(text: string): string | null {
 const colorName = (color: string) => swatches.find((swatch) => swatch.value === color)?.name ?? color;
 
 /** The provider's mark with the account's color at its corner. */
-export function AccountIcon(props: { provider: Provider; color: string | null; size?: IconSize; dimmed?: boolean }) {
+export function AccountIcon(props: { provider: Provider; color: string | null; dimmed?: boolean }) {
   return (
     <View class={cx("shrink-0", props.dimmed && "opacity-64")} accessibilityElementsHidden>
-      <ProviderIcon provider={props.provider} size={props.size ?? "lg"} />
+      <ProviderIcon provider={props.provider} size="lg" />
       <If when={props.color}>{(color) => <View class="absolute -right-0.5 -bottom-0.5 size-2 rounded-full border border-background" style={{ backgroundColor: color() }} />}</If>
     </View>
   );

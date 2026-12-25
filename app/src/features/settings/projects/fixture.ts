@@ -5,15 +5,11 @@ import { client } from "../../../shell/api";
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 export interface ProjectsScenario {
-  details?: Partial<ProjectInfo>;
   layout?: LayoutCommand[];
   /** What the server says to every change. */
   fails?: string;
-  fileProblem?: string;
   /** The same repository is a project on a second server too. */
   twin?: true;
-  /** More pictures than fit. */
-  pictures?: number;
 }
 
 const action = (id: string, name: string, command: string, more: Partial<ActionRow> = {}): ActionRow => ({ id, name, command, icon: "play", keys: "", onWorktree: false, waits: false, onSettle: false, stopOnSettle: false, preview: "", openPreview: false, ...more });
@@ -54,7 +50,7 @@ export function fixtureProjects(scenario: ProjectsScenario = {}): { ProjectDetai
   const details = kept<ProjectInfo | null>((server, id) => {
     const project = client().projects().find((entry) => entry.server === server && entry.id === id);
     if (!project) return null;
-    return { title: project.title, path: project.path, mark: marks[project.title] ?? null, file: null, picture: null, pinned: project.title === "harbor-api", archived: false, threads: 4, ...scenario.details };
+    return { title: project.title, path: project.path, mark: marks[project.title] ?? null, file: null, picture: null, pinned: project.title === "harbor-api", archived: false, threads: 4 };
   });
   const change = async (server: string, project: string, next: Partial<ProjectInfo>) => {
     await work();
@@ -79,7 +75,7 @@ export function fixtureProjects(scenario: ProjectsScenario = {}): { ProjectDetai
     rows: project ? own : defaults,
     own: project !== null,
     declared: project ? [action("lint", "Lint", "bun run lint --fix", { icon: "lint" })] : [],
-    fileProblem: project ? (scenario.fileProblem ?? null) : null,
+    fileProblem: null,
   }));
   const problem = (draft: ActionDraft) => {
     if (!draft.name.trim()) return { field: "name", text: "Enter a name." } as const;
@@ -112,7 +108,7 @@ export function fixtureProjects(scenario: ProjectsScenario = {}): { ProjectDetai
       },
       async pictures(_server, _project, query) {
         await work();
-        const files = ["public/favicon.svg", "assets/logo.png", "docs/images/harbor.png", ...Array.from({ length: scenario.pictures ?? 0 }, (_, index) => `assets/generated/picture-${index}.png`)];
+        const files = ["public/favicon.svg", "assets/logo.png", "docs/images/harbor.png"];
         return files.filter((path) => path.includes(query.trim().toLowerCase())).map((path) => ({ path, name: path.slice(path.lastIndexOf("/") + 1) }));
       },
       setPinned: (server, project, pinned) => change(server, project, { pinned }),

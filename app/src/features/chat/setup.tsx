@@ -48,7 +48,7 @@ function Stage(props: { view: ChatView; stage: ChatSetupStage; setup: ChatSetup 
   return (
     <View class={cx("w-full", props.stage.status === "pending" && "opacity-40")}>
       <View class="min-h-6 select-none flex-row items-center gap-1.5 px-0.5 py-0.5" accessible accessibilityLabel={`${props.stage.label}, ${props.stage.status}`}>
-        <LineIcon name={look().icon} tint={look().tint}>
+        <LineIcon name={look().icon}>
           <If when={props.stage.status === "running"} else={<Icon name={look().icon} class={look().tint} />}>
             <Spinner size="md" label={props.stage.label} />
           </If>
@@ -84,8 +84,8 @@ function Summary(props: { view: ChatView; setup: ChatSetup }) {
 function Facts(props: { view: ChatView; setup: ChatSetup }) {
   const project = () => {
     const { chat } = props.view;
-    const thread = chat && findThread(chat);
-    return client().projects().find((project) => project.server === chat?.server && project.id === thread?.projectId)?.path;
+    const thread = findThread(chat);
+    return client().projects().find((project) => project.server === chat.server && project.id === thread?.projectId)?.path;
   };
   const facts = () =>
     [
@@ -126,7 +126,7 @@ export function Setup(props: { view: ChatView; setup: ChatSetup }) {
     const { chat, feed } = props.view;
     const made = await feed.workLocally();
     // The worktree was ready first: the chat goes on in it.
-    if (made && chat) navigate({ name: "chat", chat: { server: chat.server, thread: made } });
+    if (made) navigate({ name: "chat", chat: { server: chat.server, thread: made } });
   };
   return (
     <View class="w-full" role="region" accessibilityLabel="Worktree setup">
@@ -155,9 +155,7 @@ export function Setup(props: { view: ChatView; setup: ChatSetup }) {
               size="xs"
               icon="square-terminal"
               label="Open terminal"
-              onPress={() => {
-                if (props.view.chat) showTerminal(props.view.chat, terminal());
-              }}
+              onPress={() => showTerminal(props.view.chat, terminal())}
             />
           )}
         </If>

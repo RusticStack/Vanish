@@ -19,7 +19,7 @@ const dots = { connected: "bg-success", connecting: "bg-info", reconnecting: "bg
 const phases = { connected: "Connected", connecting: "Connecting…", reconnecting: "Connecting again…", failed: "Not connected" };
 
 /** Adds a computer, or with `computer` changes one. */
-export function ComputerDialog(props: { computer: Computer | null; onClose: () => void }) {
+function ComputerDialog(props: { computer: Computer | null; onClose: () => void }) {
   const [host = "", port] = props.computer ? split(props.computer.address) : [];
   const save = (found: Reached) =>
     attempt("The computer was not saved", (async () => {

@@ -16,7 +16,7 @@ export interface FilePlace {
   column?: number;
 }
 
-export interface OpenFileOptions extends FilePlace {
+interface OpenFileOptions extends FilePlace {
   /** Left out: what the setting "File links" says. */
   in?: "dialog" | "panel";
   /** A tab in italics that the next one takes over. */
@@ -125,8 +125,6 @@ export function saveCopyOf(chat: ChatRef | null, path: string) {
   const at = workspaceOf(chat);
   return saveCopy(at.server, folderNow(at).path ?? "", path);
 }
-
-// Editors
 
 const FILE_MANAGER = "file-manager";
 const found = new Map<string, Signal<readonly EditorChoice[]>>();

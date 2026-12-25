@@ -28,7 +28,6 @@ export function Buttons(props: { layout: Layout; actions: Actions }) {
         accessibilityLabel="Close terminal"
         hint="Close terminal"
         keys={shortcutFor("terminal.close")}
-        disabled={props.layout.active === null}
         onPress={() => props.layout.active !== null && props.actions.close(props.layout.active)}
       />
       <If when={props.actions.hide !== undefined}>

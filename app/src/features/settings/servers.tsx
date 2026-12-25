@@ -11,7 +11,7 @@ export const serversInView = (): readonly Connection[] => {
 };
 
 /** A group for each server in view. Its title names the server when there are several. */
-export function EachServer(props: { title: string; description?: string; actions?: (server: string) => JSX.Element; children: (server: string) => JSX.Element }) {
+export function EachServer(props: { title: string; children: (server: string) => JSX.Element }) {
   return (
     <Each of={serversInView()} key={(connection) => connection.server}>
       {(connection) => {
@@ -19,8 +19,6 @@ export function EachServer(props: { title: string; description?: string; actions
         return (
           <SettingsGroup
             title={client().connections().length > 1 ? `${props.title} on ${connection().label}` : props.title}
-            description={props.description}
-            actions={connection().connected ? props.actions?.(server) : undefined}
           >
             {connection().connected ? props.children(server) : <AwayRow label={connection().label} />}
           </SettingsGroup>

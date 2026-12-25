@@ -195,7 +195,6 @@ function Panel(props: PanelProps & { chat: NonNullable<PanelProps["chat"]> }) {
         <Each of={shown() ? [shown()!] : []} key={(on) => on.key}>
           {(on) => (
             <Comparison
-              {...props}
               chat={props.chat}
               shown={on()}
               wrap={wrap()}
@@ -217,7 +216,7 @@ function Panel(props: PanelProps & { chat: NonNullable<PanelProps["chat"]> }) {
 }
 
 function Comparison(
-  props: PanelProps & {
+  props: {
     chat: NonNullable<PanelProps["chat"]>;
     shown: Shown;
     wrap: boolean;

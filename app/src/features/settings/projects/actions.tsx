@@ -121,7 +121,7 @@ function ActionForm(props: ActionDialogProps & { first: ActionDraft }) {
             <Input class="min-w-0 flex-1" accessibilityLabel="Name" placeholder="Test" value={draft().name} autoFocus={id === null} invalid={at("name") !== undefined} onChange={(name) => change({ name })} />
           </View>
         </Field>
-        <Field label="Shortcut" error={at("keys")} help="It works in every project of this server that has this action.">
+        <Field label="Shortcut" help="It works in every project of this server that has this action.">
           <View class="flex-row items-center gap-2">
             <ShortcutInput class="min-w-0 flex-1" accessibilityLabel="Shortcut" placeholder="Press the keys" value={draft().keys} onChange={(keys) => change({ keys })} />
             <If when={draft().keys !== ""}>
@@ -151,7 +151,6 @@ function ActionForm(props: ActionDialogProps & { first: ActionDraft }) {
   );
 }
 
-/** Makes or changes one action. */
 export function ActionDialog(props: ActionDialogProps) {
   const list = projectValue(settingsData().ProjectActions, () => ({ server: props.server, project: props.project }));
   const first = () => (props.id === null ? (props.draft ?? empty) : list()?.rows.find((row) => row.id === props.id));

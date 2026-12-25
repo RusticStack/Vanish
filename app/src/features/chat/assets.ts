@@ -21,7 +21,7 @@ export interface Asset {
 }
 
 const played: Record<string, Asset["media"]> = { mp4: "video", m4v: "video", mov: "video", webm: "video", mkv: "video", mp3: "audio", m4a: "audio", wav: "audio", ogg: "audio", flac: "audio" };
-export const mediaOf = (address: string) => played[/\.(\w+)(?:[?#].*)?$/.exec(address)?.[1]?.toLowerCase() ?? ""];
+const mediaOf = (address: string) => played[/\.(\w+)(?:[?#].*)?$/.exec(address)?.[1]?.toLowerCase() ?? ""];
 
 const web = /^(https?:|data:image\/)/i;
 export const isWebPage = /^https?:/i;
@@ -50,7 +50,7 @@ const EARLY = 60_000;
 /** Addresses of the servers' copies, while the app runs. */
 const known = new Map<string, Promise<ChatAddress>>();
 
-const nameOf = (view: ChatView, asset: Asset) => [view.chat ? chatKey(view.chat) : "", asset.kind, asset.at, asset.index ?? 0].join("|");
+const nameOf = (view: ChatView, asset: Asset) => [chatKey(view.chat), asset.kind, asset.at, asset.index ?? 0].join("|");
 
 export async function addressOf(view: ChatView, asset: Asset, again = false): Promise<string> {
   if (asset.kind === "web") return asset.at;
@@ -92,7 +92,7 @@ export function loading(view: ChatView, asset: () => Asset) {
     name();
     begin();
   });
-  const connected = computed(() => !client().connections().some((one) => one.server === view.chat?.server && !one.connected));
+  const connected = computed(() => !client().connections().some((one) => one.server === view.chat.server && !one.connected));
   // What could not load without the server gets another try once that is back.
   effect(() => {
     if (!connected() || !once(failed)) return;
@@ -119,7 +119,6 @@ export async function openOutside(view: ChatView, asset: Asset) {
   if (!(await openUrl(url)).opened) throw new Error("The browser could not be started.");
 }
 
-/** The name of its file. */
 function fileName(asset: Asset) {
   if (/\.\w{2,5}$/.test(asset.name)) return asset.name;
   const last = isWebPage.test(asset.at) ? decoded(asset.at.replace(/[?#].*$/, "").split("/").at(-1)!) : "";
@@ -147,14 +146,12 @@ export async function addToChat(view: ChatView, asset: Asset) {
   else await view.feed.attach(asset.kind, asset.at, asset.index ?? null, asset.name || (asset.media ? "Media" : "image.png"));
 }
 
-/** Puts the picture itself on the clipboard. */
 async function copyPicture(view: ChatView, asset: Asset) {
   const source = () => (asset.kind === "web" ? load(asset).then((bytes) => ChatFeed.pictureOf(bytes)) : view.feed.picture(asset.kind, asset.at, asset.index ?? null));
   await Clipboard.writeImage(await source());
   toast({ type: "success", title: "Image copied" });
 }
 
-/** What a right click on a picture or video offers. */
 export function mediaMenu(view: ChatView, asset: Asset): MenuEntry[] {
   const what = asset.media ?? "image";
   const inside = asset.kind === "file" ? relativePath(view.chat, asset.at) : null;

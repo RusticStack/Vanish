@@ -29,7 +29,7 @@ export function statusLabel(account: Account): string {
   return account.status === "ready" ? "Available" : "Sign-in not checked";
 }
 
-export type StatusTone = "ok" | "attention" | "quiet";
+type StatusTone = "ok" | "attention" | "quiet";
 
 export function statusTone(account: Account): StatusTone {
   if (!account.enabled || account.status === "checking") return "quiet";
@@ -70,7 +70,7 @@ const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const clock = (date: Date) => `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 
 /** "today 16:40", "Friday 09:00", "12 Jan 09:00". */
-export function moment(time: number, now: number) {
+function moment(time: number, now: number) {
   const date = new Date(time);
   const today = new Date(now);
   const midnight = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
@@ -87,15 +87,10 @@ export function resetText(time: number | null, now: number) {
   return `Resets in ${span(time - now)}, ${moment(time, now)}`;
 }
 
-const megabytes = (bytes: number) => Math.round(bytes / 1_000_000);
-
 export function programText(account: Account, state: InstallState): string {
   switch (state.phase) {
     case "downloading":
-      if (state.totalBytes === null) return state.downloadedBytes ? `Downloading, ${megabytes(state.downloadedBytes)} MB so far` : "Downloading…";
-      return `Downloading ${megabytes(state.downloadedBytes)} of ${megabytes(state.totalBytes)} MB`;
-    case "extracting":
-      return "Unpacking…";
+      return "Downloading…";
     case "verifying":
       return "Checking that it runs…";
     case "failed":
@@ -107,6 +102,6 @@ export function programText(account: Account, state: InstallState): string {
   }
 }
 
-export const isInstalling = (state: InstallState) => state.phase === "downloading" || state.phase === "extracting" || state.phase === "verifying";
+export const isInstalling = (state: InstallState) => state.phase === "downloading" || state.phase === "verifying";
 export const isSigningIn = (state: AuthState) => state.phase === "starting" || state.phase === "waiting" || state.phase === "verifying";
 export const isWebAddress = (url: string) => /^https?:\/\/[^\s]+$/.test(url);

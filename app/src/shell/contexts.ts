@@ -14,7 +14,7 @@ interface Base {
 /** A comment on lines of a file or a diff. Without `text` it is a quote. */
 export interface ReviewComment extends Base {
   kind: "review-comment";
-  /** What was on screen: "file", "branch", "unstaged", "commit:<sha>", "turn:<n>". */
+  /** What was on screen, such as "file:<path>", "unstaged" or "commit:<sha>". */
   sectionId: string;
   sectionTitle: string;
   filePath: string;
@@ -30,7 +30,7 @@ export interface ReviewComment extends Base {
   fenceLanguage: string;
 }
 
-export interface TerminalExcerpt extends Base {
+interface TerminalExcerpt extends Base {
   kind: "terminal";
   terminalId: string;
   terminalLabel: string;
@@ -39,13 +39,13 @@ export interface TerminalExcerpt extends Base {
   text: string;
 }
 
-export interface FileMention extends Base {
+interface FileMention extends Base {
   kind: "mention";
   path: string;
 }
 
 /** A note on a page of the chat's browser. */
-export interface PageNote extends Base {
+interface PageNote extends Base {
   kind: "preview-annotation";
   pageUrl: string;
   pageTitle: string | null;
@@ -57,7 +57,7 @@ export interface PageNote extends Base {
 }
 
 /** The answer a message replies to, as Rust made the record. A draft has one at most. */
-export interface ReplyTo extends Base {
+interface ReplyTo extends Base {
   kind: "response";
   itemId: string;
   citation: { text: string };
@@ -150,7 +150,7 @@ export function moveContexts(from: string, to: string) {
 }
 
 /** The window of another program that a picture shows. The agent is told it. */
-export interface CapturedWindow {
+interface CapturedWindow {
   app: string;
   title: string;
   /** ISO time. */
@@ -185,5 +185,4 @@ export function takeOfferedFiles(key: string): Offer | null {
   return offer;
 }
 
-/** After the message was sent. */
 export const clearContexts = (key: string) => change(key, (list) => (list.length > 0 ? NONE : list));

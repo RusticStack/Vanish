@@ -111,7 +111,7 @@ function ServerTools(props: { server: string; label: string }) {
         <Columns />
         <Each of={shown()} key={(entry) => entry.group}>
           {(entry) => (
-            <View class="border-t border-border first:border-t-0">
+            <View class="border-t border-border">
               <If when={titled()}><GroupLine title={entry().title} /></If>
               <Each of={entry().rows} key={(row) => row.name}>
                 {(row) => (

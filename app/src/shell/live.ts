@@ -19,7 +19,6 @@ export interface LiveList<R> {
   find(key: string): R | undefined;
 }
 
-/** A value kept in Rust. */
 export function liveValue<T>(source: { now(): T; onChange: Listen<T> }): Accessor<T> {
   const value = signal(source.now());
   let over = false;
@@ -27,13 +26,6 @@ export function liveValue<T>(source: { now(): T; onChange: Listen<T> }): Accesso
   // its way as the caller ended still arrives, when there may be nothing left to read.
   source.onChange(() => over || value.set(source.now()));
   cleanup(() => (over = true));
-  return value;
-}
-
-/** A text kept in Rust that grows as it streams. */
-export function liveText(source: { now(): string; onChange: Listen<{ at: number; text: string }> }): Accessor<string> {
-  const value = signal(source.now());
-  source.onChange((change) => value.update((text) => text.slice(0, change.at) + change.text));
   return value;
 }
 

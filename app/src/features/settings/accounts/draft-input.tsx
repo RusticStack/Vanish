@@ -7,8 +7,6 @@ export function DraftInput(props: {
   accessibilityLabel: string;
   placeholder?: string;
   masked?: boolean;
-  disabled?: boolean;
-  class?: string;
   check?: (value: string) => string | null;
   onCommit: (value: string) => void;
 }) {
@@ -25,13 +23,12 @@ export function DraftInput(props: {
     if (value !== props.value) props.onCommit(value);
   };
   return (
-    <View class={props.class ?? "w-56 max-w-full gap-1"}>
+    <View class="w-56 max-w-full gap-1">
       <Input
         size="sm"
         accessibilityLabel={props.accessibilityLabel}
         placeholder={props.placeholder}
         masked={props.masked}
-        disabled={props.disabled}
         value={typed() ?? props.value}
         invalid={problem() !== null}
         onChange={(value) => {

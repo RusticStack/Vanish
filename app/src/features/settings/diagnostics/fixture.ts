@@ -6,13 +6,11 @@ const MINUTE = 60_000;
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 export interface DiagnosticsScenario {
-  /** This many more processes below an agent. */
-  processes?: number;
   fails?: string;
 }
 
 const process = (pid: number, depth: number, name: string, kind: string, cpu: number, memory: number, children = false): ProcessRow => ({
-  key: `${pid}@1`, pid, depth, name, kind, command: `C:\\Program Files\\${name} --stdio`, cpu, memory: memory * MB, read: cpu * 9000, write: cpu * 2100, cpuSeconds: cpu * 31, children, canStop: depth > 0,
+  key: `${pid}@1`, pid, depth, name, kind, command: `C:\\Program Files\\${name} --stdio`, cpu, memory: memory * MB, read: cpu * 9000, write: cpu * 2100, children, canStop: depth > 0,
 });
 
 const base = (): ProcessRow[] => [
@@ -24,14 +22,13 @@ const base = (): ProcessRow[] => [
   process(7760, 2, "cargo.exe", "Below a terminal", 188.2, 812),
 ];
 
-const sum = (rows: ProcessRow[], error: string | null = null): ProcessView => ({
+const sum = (rows: ProcessRow[]): ProcessView => ({
   cpu: rows.reduce((all, row) => all + row.cpu, 0), memory: rows.reduce((all, row) => all + row.memory, 0), read: rows.reduce((all, row) => all + row.read, 0), write: rows.reduce((all, row) => all + row.write, 0),
-  serverPid: 4120, at: Date.now(), error, rows,
+  serverPid: 4120, error: null, rows,
 });
 
 export function fixtureDiagnostics(scenario: DiagnosticsScenario = {}): ServerDiagnosticsModule {
   let rows = base();
-  for (let index = 0; index < (scenario.processes ?? 0); index += 1) rows.splice(3, 0, process(20_000 + index, 2, `worker-${index}.exe`, "Below an agent", index % 7, 20 + (index % 90)));
   const listeners = new Set<(view: ProcessView | null) => void>();
   const work = async () => {
     await wait(20);
@@ -61,7 +58,7 @@ export function fixtureDiagnostics(scenario: DiagnosticsScenario = {}): ServerDi
           const cpu = 18 + 14 * Math.sin(index / 3) + (index === 21 ? 70 : 0);
           return { at: now - (30 - index) * (minutes / 30) * MINUTE, cpu, peak: cpu * 1.6, memory: 900 * MB, read: (index % 5) * 2 * MB, write: (index % 4) * MB };
         }),
-        rows: rows.slice(0, 6).map((row) => ({ key: row.key, pid: row.pid, name: row.name, command: row.command, kind: row.kind, cpuSeconds: row.cpuSeconds, peakCpu: row.cpu * 1.4, peakMemory: row.memory * 1.1, read: row.read * 300, write: row.write * 300 })),
+        rows: rows.slice(0, 6).map((row) => ({ key: row.key, pid: row.pid, name: row.name, command: row.command, kind: row.kind, cpuSeconds: row.cpu * 31, peakCpu: row.cpu * 1.4, peakMemory: row.memory * 1.1, read: row.read * 300, write: row.write * 300 })),
       };
     },
     openLogs: work,

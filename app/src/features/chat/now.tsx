@@ -50,10 +50,10 @@ function Stopping(props: { view: ChatView; stop: ChatStop }) {
       icon={props.stop.unresponsive ? "triangle-alert" : "circle-stop"}
       tint={props.stop.unresponsive ? "tint-warning" : undefined}
       title={props.stop.unresponsive ? "Agent not responding to Stop" : "Stopping"}
-      detail={props.stop.unresponsive && props.stop.canForce ? "It may be short on memory. Force stop kills its processes." : null}
+      detail={props.stop.unresponsive ? "It may be short on memory. Force stop kills its processes." : null}
     >
       <Counting view={props.view} since={props.stop.since} />
-      <If when={props.stop.unresponsive && props.stop.canForce}>
+      <If when={props.stop.unresponsive}>
         <Action label="Force stop" busy="Force stopping..." run={force} />
       </If>
     </Line>
@@ -367,7 +367,7 @@ const PATIENCE = 400;
 function Syncing(props: { view: ChatView }) {
   const behind = computed(() => {
     const state = props.view.state();
-    const connection = client().connections().find((one) => one.server === props.view.chat?.server);
+    const connection = client().connections().find((one) => one.server === props.view.chat.server);
     // Without a connection the message field says so.
     return state.loaded && !state.live && !state.deleted && connection?.connected === true;
   });

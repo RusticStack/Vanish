@@ -10,5 +10,5 @@ mount(Shell);
 
 UrlScheme.on("open", ({ url }) => {
   const kind = /^vanish:\/\/raise\/(\w+)$/.exec(url)?.[1];
-  if (kind) raiseAlert({ server: "local", thread: "flaky", title: "Fix the flaky upload test", kind: kind as Alert["kind"], text: "" });
+  if (kind) raiseAlert({ server: "local", thread: "flaky", title: "Fix the flaky upload test", kind: kind as Alert["kind"], });
 });

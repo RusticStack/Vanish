@@ -21,7 +21,7 @@ const cols: readonly Col[] = [
 ];
 
 /** The rows without the ones below a folded one. */
-export function openRows(rows: readonly ProcessRow[], folded: ReadonlySet<string>) {
+function openRows(rows: readonly ProcessRow[], folded: ReadonlySet<string>) {
   let below: number | null = null;
   return rows.filter((row) => {
     if (below !== null && row.depth > below) return false;

@@ -1,14 +1,14 @@
 // The row above a comparison: what is compared, its totals and how it is shown.
 import { computed, signal, Text, View } from "nsh";
 import { Diffs, type ChatFolderState, type ChatRepository, type CommitList, type ComparisonState } from "vanish-native";
-import { Button, Icon, Menu, onePage, onPhone, Tabs, tooltip, type MenuEntry } from "../../ui";
+import { Button, Icon, Menu, onePage, onPhone, tooltip, type MenuEntry } from "../../ui";
 import { clockTime, DiffStat, setSetting, setting, timeAgo, type ChatRef } from "../../shell/api";
 import { BasePicker } from "./base-picker";
 import { choice, choose, hideTests, setHideTests, setTreeOpen, treeOpen, type DiffScope } from "./state";
 
 const sha7 = (sha: string) => sha.slice(0, 7);
 
-export interface ToolbarProps {
+interface ToolbarProps {
   chat: ChatRef;
   folder: ChatFolderState;
   /** The folder Git is asked about. Null: there is none, or it is not known yet. */

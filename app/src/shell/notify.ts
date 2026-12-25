@@ -12,8 +12,7 @@ import { parseLink } from "./links";
 import { currentChat, navigate, openFresh } from "./navigation";
 import { setting } from "./settings";
 
-/** Threads that wait for the user or have something unread. */
-export const attentionCount = () => client().waiting();
+const attentionCount = () => client().waiting();
 
 /** The id of the window a chat is popped out to. */
 export const chatWindowId = (chat: ChatRef) => `chat-${chatKey(chat)}`;

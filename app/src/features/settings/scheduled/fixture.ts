@@ -1,4 +1,3 @@
-// Invented scheduled tasks.
 import type { TaskDraft, TaskList, TaskRow, TasksModule } from "vanish-native";
 
 const HOUR = 3_600_000;
@@ -7,7 +6,6 @@ const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 export interface TasksScenario {
   /** Tasks to show; without it, three. */
   tasks?: TaskRow[];
-  error?: string;
   fails?: string;
 }
 
@@ -35,7 +33,7 @@ export function fixtureTasks(scenario: TasksScenario = {}): TasksModule {
   const lists = new Map<string, TaskList>();
   const listeners = new Set<{ server: string; listener: (list: TaskList | null) => void }>();
   const now = (server: string) => {
-    if (!lists.has(server)) lists.set(server, { tasks: scenario.tasks ?? three(), zone: null, error: scenario.error ?? null });
+    if (!lists.has(server)) lists.set(server, { tasks: scenario.tasks ?? three(), zone: null, error: null });
     return lists.get(server)!;
   };
   const put = (server: string, tasks: TaskRow[]) => {

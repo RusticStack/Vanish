@@ -113,7 +113,7 @@ function entries(items: readonly MenuEntry[]): JSX.Element {
   });
 }
 
-export interface MenuProps {
+interface MenuProps {
   /** What opens it: usually a `Button`. */
   trigger: JSX.Element;
   items: readonly MenuEntry[];
@@ -125,7 +125,6 @@ export interface MenuProps {
   onOpenChange?: (open: boolean) => void;
 }
 
-/** A list of actions under its trigger. */
 export function Menu(props: MenuProps) {
   return (
     <Base

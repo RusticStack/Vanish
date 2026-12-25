@@ -1,4 +1,4 @@
-import { computed, effect, cleanup, Text, untracked, View } from "nsh";
+import { computed, cleanup, Text, untracked, View } from "nsh";
 import { Button as Press, TextView } from "nsh/base";
 import { Button, cx, focusRing, Icon, Kbd, phone, ScrollArea, toast } from "../../ui";
 import { draft, setDraft } from "../../shell/api";

@@ -9,7 +9,7 @@ export type Scope = "needsYou" | "all";
 export const scope = signal<Scope>("all");
 
 /** The runs, the files that define them, or one of the files. */
-export type Place = { name: "runs" } | { name: "files"; everywhere: boolean } | { name: "file"; file: string; everywhere: boolean };
+type Place = { name: "runs" } | { name: "files"; everywhere: boolean } | { name: "file"; file: string; everywhere: boolean };
 export const place = signal<Place>({ name: "runs" });
 
 const picked = signal<string | null>(null);
@@ -23,7 +23,7 @@ export const server = computed(() => {
 export const serverLabel = (key: string) => client().connections().find((connection) => connection.server === key)?.label ?? key;
 
 /** What the detail beside the list shows. */
-export interface Shown {
+interface Shown {
   /** Its row, when the list has one. */
   key: string | null;
   run: string;
@@ -33,7 +33,7 @@ export const shown = signal<Shown | null>(null);
 /** The run of the shown question lies over it. */
 export const runOpen = signal(false);
 
-/** The list of the page while it is mounted, for the bar above it. */
+/** The list of the page while it is mounted: it is told what was answered. */
 export const list = signal<RunList | null>(null);
 
 export function pickServer(key: string) {

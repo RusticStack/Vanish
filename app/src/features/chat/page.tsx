@@ -15,12 +15,12 @@ export function Page(props: { view: ChatView; page: ChatPage }) {
   const { view } = props;
   const page = (): Asset => ({ kind: "attachment", at: props.page.attachment, name: props.page.title });
   const outside = () => void attempt("Unable to open the page", openOutside(view, once(page)));
-  const open = () => void attempt("Unable to open the page", addressOf(view, once(page)).then((address) => (openServerFile(address, view.chat?.server) ? undefined : openOutside(view, once(page)))));
+  const open = () => void attempt("Unable to open the page", addressOf(view, once(page)).then((address) => (openServerFile(address, view.chat.server) ? undefined : openOutside(view, once(page)))));
   const items: MenuEntry[] = [
     { label: "Open in Vanish", icon: "globe", onSelect: open },
     { label: "Open in your browser", icon: "external-link", onSelect: outside },
   ];
-  const line = () => <Leftover icon="globe" label={props.page.title} action="Open" onPress={open} />;
+  const line = () => <Leftover label={props.page.title} onPress={open} />;
   return (
     <If when={props.page.pictures.length > 0} else={line()}>
       <Shown view={view} page={props.page} items={items} else={line()} onPress={open} />

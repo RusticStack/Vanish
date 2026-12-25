@@ -3,7 +3,7 @@ import { signal, type Accessor } from "nsh";
 
 const REST = 120;
 
-export interface TypedSearch {
+interface TypedSearch {
   /** The rows on screen answer an older text than the one that is typed. */
   searching: Accessor<boolean>;
   /** Searches once typing rests. */

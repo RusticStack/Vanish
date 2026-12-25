@@ -1,8 +1,7 @@
-// One row of a chat, by its kind.
 import { computed, View, type JSX } from "nsh";
 import type { ChatRow, ChatRowBody } from "vanish-native";
 import { Answer, Meta, Sent } from "./answer";
-import { Images, Leftover } from "./media";
+import { Images } from "./media";
 import { Opening } from "./opening";
 import { Page } from "./page";
 import { Plan } from "./plan";
@@ -93,10 +92,6 @@ export function Row(props: { view: ChatView; row: ChatRow }) {
       case "page": {
         const page = data(now);
         return <Page view={props.view} page={page()} />;
-      }
-      case "app": {
-        const app = data(now);
-        return <Leftover icon="app-window" label={`${app().tool} · ${app().server}`} />;
       }
       case "setup": {
         const setup = data(now);

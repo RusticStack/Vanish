@@ -19,15 +19,11 @@ export function ProgramRow(props: { server: string; account: Account }) {
   };
   const installing = computed(() => isInstalling(state()));
   const installable = computed(() => !props.account.installed && props.account.canInstall && props.account.status !== "checking");
-  const share = () => {
-    const { downloadedBytes, totalBytes, phase } = state();
-    return phase === "downloading" && totalBytes ? (downloadedBytes / totalBytes) * 100 : undefined;
-  };
   return (
     <SettingsRow
       title={name()}
       description={programText(props.account, state())}
-      below={installing() ? <Progress accessibilityLabel={`Installing ${name()}`} value={share()} /> : undefined}
+      below={installing() ? <Progress accessibilityLabel={`Installing ${name()}`} /> : undefined}
     >
       <View class="max-w-full flex-row flex-wrap items-center gap-2">
         {installing() ? (

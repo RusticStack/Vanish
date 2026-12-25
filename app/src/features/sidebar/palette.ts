@@ -1,6 +1,6 @@
 // What the command palette shows of threads and projects, and how it finds its other lines.
 import { effect, untracked, type Accessor } from "nsh";
-import { chatKey, navigate } from "../../shell/api";
+import { chatKey } from "../../shell/api";
 import type { PaletteItem } from "../../ui";
 import { openHit, openThread } from "./actions";
 import { ago } from "./clock";

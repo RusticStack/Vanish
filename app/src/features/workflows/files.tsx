@@ -9,7 +9,7 @@ import { folder, type Folder } from "./folder";
 import { openFile, place, serverLabel } from "./state";
 
 /** Problems with their lines, in the server's words. */
-export function Problems(props: { title: string; problems: readonly WorkflowProblem[]; onLine?: (line: number) => void }) {
+function Problems(props: { title: string; problems: readonly WorkflowProblem[]; onLine?: (line: number) => void }) {
   return (
     <View class="shrink-0 gap-1 border-b border-border bg-destructive/4 px-4 py-2" role="alert" accessibilityLabel={props.title}>
       <Text class="text-xs font-medium text-destructive-foreground">{props.title}</Text>
@@ -101,7 +101,6 @@ function NewFile(props: { onCreate: (name: string) => void }) {
   );
 }
 
-/** The files of one server. */
 export function Files(props: { server: string; list: RunList; grouped?: boolean }) {
   const server = untracked(() => props.server);
   const here = folder(server, untracked(() => props.list));
@@ -335,7 +334,6 @@ function Editing(props: { folder: Folder; list: RunList; name: string }) {
   );
 }
 
-/** One file, once the folder was read. */
 export function File(props: { server: string; list: RunList; name: string }) {
   const here = folder(untracked(() => props.server), untracked(() => props.list));
   return (

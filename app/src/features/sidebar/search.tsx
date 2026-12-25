@@ -63,7 +63,7 @@ export const searchFocus = {
   },
 };
 
-export const recentSearches = {
+const recentSearches = {
   list: () => recent(),
   add: (words: string) => {
     const kept = words.trim();

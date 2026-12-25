@@ -9,10 +9,10 @@ interface WatchfulLive extends LiveModule {
   woke(): void;
 }
 
-export type LocalServerState = "starting" | "running" | "failed";
+type LocalServerState = "starting" | "running" | "failed";
 export interface LocalServerStatus { state: LocalServerState; error?: string | null }
 export interface QuitEffects { server: string; distribution?: string | null; unknown: boolean; service: boolean; agents: number; schedules: number; workflows: number; watches: number; devices: number }
-export interface LocalServerModule {
+interface LocalServerModule {
   now(): LocalServerStatus;
   onChange(listener: (status: LocalServerStatus) => void): () => void;
   keep(): Promise<void>;
@@ -21,9 +21,9 @@ export interface LocalServerModule {
   stop(): Promise<boolean>;
   quitEffects(): Promise<QuitEffects[]>;
 }
-export type AlertKind = "finished" | "failed" | "limited" | "approval" | "question" | "cleared";
-export interface Alert { server: string; thread: string; title: string; kind: AlertKind; text: string; origin?: string | null }
-export interface AlertsModule { listen(listener: (alerts: Alert[]) => void): () => void }
+type AlertKind = "finished" | "failed" | "limited" | "approval" | "question" | "cleared";
+export interface Alert { server: string; thread: string; title: string; kind: AlertKind; origin?: string | null }
+interface AlertsModule { listen(listener: (alerts: Alert[]) => void): () => void }
 export const Alerts: AlertsModule = { listen: () => () => {} };
 export const Updates = { prepare: (_id: string, _version: string) => false };
 interface AllThreads extends ThreadsModule {
@@ -39,12 +39,12 @@ export const Projects: ProjectsModule = { now: () => [], onChange: none };
 export const LocalServer: LocalServerModule = { now: () => ({ state: "running" }), onChange: none, keep: nothing, retry() {}, makeWay: async () => true, stop: async () => true, quitEffects: async () => [] };
 export const Threads: AllThreads = {
   keys: () => [], row: () => null, onChange: none, waiting: () => 0, onWaiting: none, working: () => 0, onWorking: none,
-  rename: nothing, setPinned: nothing, setSettled: nothing, markRead() {}, send: nothing, delete: nothing,
+  rename: nothing, markRead() {}, delete: nothing,
 };
 
-export interface LinkPlace { server: string; id: string }
+interface LinkPlace { server: string; id: string }
 export interface LinkText { text: string; hidden: number }
-export interface LinkModel { instance: string; model: string; exact: boolean }
+interface LinkModel { instance: string; model: string; exact: boolean }
 export interface OpenedLink {
   prompt?: string | null;
   hidden: number;
@@ -56,7 +56,7 @@ export interface OpenedLink {
   provider?: string | null;
   model?: string | null;
 }
-export interface PromptLinksModule {
+interface PromptLinksModule {
   read(query: string): OpenedLink;
   readPrompt(query: string): LinkText | null;
   model(server: string, provider: string, model: string | null): LinkModel | null;

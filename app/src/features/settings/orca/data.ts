@@ -1,5 +1,5 @@
 // Moving over from Orca, and without it from Claude Code and Codex themselves. Shapes follow
-// vanish-orca (`wire.rs`, `apply.rs`): what a scan found, what the owner chose, and what became of
+// vanish-contracts (`orca.rs`): what a scan found, what the owner chose, and what became of
 // each item. No path of a login file and no secret is in here.
 import type { Provider } from "../../../shell/api";
 
@@ -13,7 +13,6 @@ export interface OrcaAccount {
   needsSignIn: boolean;
   /** Its folder is in Orca's data: with that folder the account is gone too. */
   inOrcaFolder: boolean;
-  selected: boolean;
 }
 
 export interface OrcaServer {
@@ -29,7 +28,6 @@ export interface OrcaProject {
   key: string;
   name: string;
   path: string;
-  git: boolean;
   hidden: boolean;
   /** Not a project in Orca: a folder chats were held in. */
   fromChats: boolean;
@@ -67,9 +65,6 @@ export interface OrcaScan {
 
 export interface OrcaChoices {
   items: Readonly<Record<string, "take" | "copy" | "skip">>;
-  hiddenProjects: boolean;
-  historyOnly: boolean;
-  copyOpenChats: boolean;
 }
 
 export type OrcaOutcome = { type: "added" | "refreshed" | "alreadyThere" } | { type: "skipped" | "failed"; detail: string };

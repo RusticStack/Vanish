@@ -15,7 +15,6 @@ function open(server: string, id: string | null) {
   navigate({ name: "settings", page: "scheduled" });
 }
 
-/** Opens the page of the scheduled tasks. */
 export const openSchedules = (server: string) => open(server, null);
 
 /** Opens the page with the form of a task. */

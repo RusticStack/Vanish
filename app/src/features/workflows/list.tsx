@@ -28,7 +28,6 @@ const dots: Record<WorkflowTone, string> = {
   done: "border-success bg-success",
 };
 
-/** What the list is narrowed to. */
 export interface Narrowed {
   text: string;
   kind: string | null;
@@ -38,7 +37,7 @@ export interface Narrowed {
 }
 export const everything: Narrowed = { text: "", kind: null, newestFirst: false, workflow: null, skipped: false };
 
-/** The steps of a run as a track of one length: those done are filled, the one it is at is ringed. */
+/** The steps of a run as a track of one length: those done are filled, the one it is at is larger. */
 function Track(props: { row: WorkflowRow }) {
   const filled = () => Math.min(props.row.done, props.row.ended ? SLOTS : SLOTS - 1);
   const dot = (at: number) => {

@@ -58,8 +58,8 @@ export function PullCard(props: { pull: About }) {
 
 /** Asks GitHub about a pull request the chat does not have. */
 async function find(view: ChatView, address: string): Promise<FoundPullRequest> {
-  const project = view.chat ? findProject(view.chat.server, findThread(view.chat)?.projectId) : undefined;
-  if (!view.chat || !project) throw new Error("This thread has no project to look it up with.");
+  const project = findProject(view.chat.server, findThread(view.chat)?.projectId);
+  if (!project) throw new Error("This thread has no project to look it up with.");
   return PullRequestChats.find(view.chat.server, project.id, address);
 }
 
@@ -74,12 +74,11 @@ function Fetched(props: { view: ChatView; address: string }) {
   );
 }
 
-/** What can be done with the pull request at an address. */
 export function pullMenu(view: ChatView, address: string): MenuEntry[] {
   const chat = view.chat;
   const name = ChatPulls.name(address);
   const items: MenuEntry[] = [...webMenu(view, address), { label: "Copy link", icon: "copy", onSelect: () => void copyReference(address, "Link") }];
-  if (!chat || !name) return items;
+  if (!name) return items;
   const linked = linkedPullRequest(chat, address);
   if (!linked) return [...items, "separator", { label: "Link to this thread", icon: "link", onSelect: () => void linkPullRequest(chat, address) }];
   return [
@@ -92,9 +91,8 @@ export function pullMenu(view: ChatView, address: string): MenuEntry[] {
   ];
 }
 
-/** A link of a message to a pull request. */
 export function PullLink(props: { view: ChatView; label: string; address: string }) {
-  const known = () => (props.view.chat ? linkedPullRequest(props.view.chat, props.address)?.now : null);
+  const known = () => linkedPullRequest(props.view.chat, props.address)?.now;
   const look = () => (known() ? pulls[known()!.state] : null);
   return (
     <ContextMenu
@@ -127,7 +125,7 @@ const REST = 450;
 
 /** Links a pull request to the chat by its address or its number. */
 export function LinkPullRequest(props: { view: ChatView; onClose: () => void }) {
-  const chat = props.view.chat!;
+  const chat = props.view.chat;
   const typed = signal("");
   const address = signal<string | null>(null);
   const problem = signal<string | null>(null);

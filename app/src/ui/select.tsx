@@ -24,10 +24,10 @@ const item = cx(
 const heading = cx("text-xs font-medium text-muted-foreground", onPhone() ? "px-3 pb-1 pt-3" : "px-2 py-1");
 
 const sizes = onPhone()
-  ? { xs: "min-h-9 px-2.5 text-sm", compact: "min-h-10 px-3 text-sm", default: "min-h-12 px-3.5 text-base", lg: "min-h-12 px-3.5 text-base" }
-  : { xs: "min-h-6 px-1.5 text-xs", compact: "min-h-7 px-2 text-xs", default: "min-h-8 px-2.5 text-sm", lg: "min-h-9 px-3 text-sm" };
+  ? { xs: "min-h-9 px-2.5 text-sm", compact: "min-h-10 px-3 text-sm", default: "min-h-12 px-3.5 text-base" }
+  : { xs: "min-h-6 px-1.5 text-xs", compact: "min-h-7 px-2 text-xs", default: "min-h-8 px-2.5 text-sm" };
 
-export interface SelectProps {
+interface SelectProps {
   options: readonly Option[];
   value: string | null;
   placeholder?: string;
@@ -35,7 +35,6 @@ export interface SelectProps {
   size?: keyof typeof sizes;
   variant?: "default" | "ghost";
   disabled?: boolean;
-  testID?: string;
   class?: string;
   onChange: (value: string) => void;
 }
@@ -78,7 +77,6 @@ export function Select(props: SelectProps) {
       placeholder={props.placeholder}
       disabled={props.disabled}
       accessibilityLabel={props.accessibilityLabel}
-      testID={props.testID}
       offset={4}
       margin={popupMargin}
       align="start"
@@ -111,7 +109,7 @@ export function Select(props: SelectProps) {
   );
 }
 
-export interface ComboboxProps {
+interface ComboboxProps {
   options: readonly Option[];
   value: string | null;
   placeholder?: string;
@@ -119,10 +117,8 @@ export interface ComboboxProps {
   disabled?: boolean;
   loading?: boolean;
   empty?: string;
-  testID?: string;
   class?: string;
   onChange: (value: string | null) => void;
-  onQueryChange?: (query: string) => void;
 }
 
 /** One value of a long list, filtered by typing. */
@@ -136,7 +132,6 @@ export function Combobox(props: ComboboxProps) {
       disabled={props.disabled}
       loading={props.loading}
       accessibilityLabel={props.accessibilityLabel}
-      testID={props.testID}
       offset={4}
       margin={popupMargin}
       align="start"
@@ -157,7 +152,6 @@ export function Combobox(props: ComboboxProps) {
       )}
       empty={<Text class="px-2 py-1.5 text-sm text-muted-foreground">{props.empty ?? "No matches"}</Text>}
       onChange={(event) => props.onChange(event.value[0] ?? null)}
-      onQueryChange={(event) => props.onQueryChange?.(event.query)}
     />
   );
 }

@@ -15,7 +15,7 @@ export const parts = [
   { id: "context", label: "Context window", off: true },
   { id: "machineLoad", label: "Machine load", off: true },
 ] as const;
-export type Part = (typeof parts)[number]["id"];
+type Part = (typeof parts)[number]["id"];
 
 /** What can be moved in the card. Neighbors of one `group` have no line between them. */
 export const blocks = [

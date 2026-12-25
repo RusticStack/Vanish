@@ -1,5 +1,5 @@
 // What can be done with text selected in an answer: a bar beside the selection.
-import { cleanup, Clipboard, effect, keymap, signal, Text, View, type ViewRef } from "nsh";
+import { cleanup, Clipboard, effect, keymap, signal, View, type ViewRef } from "nsh";
 import { attempt, runCommand, setting, type Command } from "../../shell/api";
 import { Button, toast } from "../../ui";
 import { append, ready } from "./answer";
@@ -65,7 +65,7 @@ export function selection(view: ChatView, area: () => ViewRef | null, focused: (
     return made && `${made} `;
   };
   const cite = () => {
-    if (once(text) === null || !ready(view, "citing the selection") || !view.chat) return;
+    if (once(text) === null || !ready(view, "citing the selection")) return;
     const quoted = link();
     if (!quoted) return;
     append(view.chat, quoted);
@@ -74,7 +74,7 @@ export function selection(view: ChatView, area: () => ViewRef | null, focused: (
   };
   /** A chat of its own beside this one that knows it and starts with the quote. */
   const aside = async () => {
-    if (once(text) === null || !view.chat) return;
+    if (once(text) === null) return;
     const quoted = link();
     if (!quoted) return;
     area()?.clearSelection();
@@ -84,7 +84,7 @@ export function selection(view: ChatView, area: () => ViewRef | null, focused: (
     openChat(view, { thread, title: "Side chat" }, true);
   };
   const command: Command = { id: "chat.citeSelection", title: "Cite selection in composer", icon: "quote", enabled: () => text() !== null, run: cite };
-  return { selected, text, copy, cite, aside, command };
+  return { selected, text, cite, aside, command };
 }
 
 export function SelectionBar(props: { of: ReturnType<typeof selection>; width: number; height: number }) {

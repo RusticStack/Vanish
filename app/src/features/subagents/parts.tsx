@@ -2,7 +2,7 @@
 // card beside a row, and where a press leads.
 import { Text, View, type JSX } from "nsh";
 import { attempt, type ChatRef } from "../../shell/api";
-import { openSideThread, sideThreadPlace, type Place } from "../../shell/side-threads";
+import { openSideThread, type Place } from "../../shell/side-threads";
 import { useClock } from "../../shell/time";
 import { ContextMenu, cx, HoverCard, Icon, ProviderIcon, type IconName, type MenuEntry } from "../../ui";
 import type { FamilyKind, FamilyRow, FamilyTone } from "./data";
@@ -124,10 +124,10 @@ const hints: Partial<Record<FamilyKind, string>> = {
   sideChat: "Opens the side chat",
 };
 
-export function openRow(server: string, row: FamilyRow, place?: Place) {
+export function openRow(server: string, row: FamilyRow, place: Place) {
   if (row.thread == null) return;
   const chat: ChatRef = { server: row.server ?? server, thread: row.thread };
-  openSideThread(chat, row.title, opensHere(row) ? "main" : (place ?? sideThreadPlace()));
+  openSideThread(chat, row.title, opensHere(row) ? "main" : place);
 }
 
 export const stopLabel = (row: FamilyRow) => (row.stops === "workflow" ? "Stop entire workflow" : "Stop subagent");

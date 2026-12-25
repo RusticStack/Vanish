@@ -1,6 +1,6 @@
 // The terminals of one place, the drawer or a panel: the one tab on screen, its splits, and
 // what opening, closing and the server's own list do to them.
-import { cleanup, effect, signal, Text, untracked, View } from "nsh";
+import { cleanup, effect, signal, untracked, View } from "nsh";
 import { Terminals, type TerminalListing } from "vanish-native";
 import { attempt, client, confirm, focusRegion, focusWithin, isOpening, liveValue, provideKeyContext, providePageActions, registerCommands, registerRegion, setting } from "../../shell/api";
 import { Button, EmptyState, Menu, onePage, onPhone, Split, SplitPanel, trackEditable, type MenuEntry } from "../../ui";

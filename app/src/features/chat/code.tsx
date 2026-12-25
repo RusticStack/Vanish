@@ -11,7 +11,7 @@ import { show } from "./images";
 import { CopyButton, Quiet } from "./parts";
 import { once, type ChatView } from "./view";
 
-export interface CodeProps {
+interface CodeProps {
   view: ChatView;
   block: TextViewCodeBlock;
   /** The message it is part of. */
@@ -46,7 +46,6 @@ interface Choice {
 
 const frontmatter = /^---\n[\s\S]*?\n---\n/;
 
-/** The language of a block: its mark, or its name where it has none. */
 function Language(props: { name: string }) {
   return (
     <View class="min-w-0 flex-1 flex-row items-center">
@@ -74,7 +73,7 @@ export function Code(props: CodeProps) {
   const command = () => {
     const chat = props.view.chat;
     const one = props.block.code.trim() !== "" && !/[\p{Cc}]|\\$/u.test(props.block.code);
-    if (!chat || !props.answer || !one || !closed() || !shell.test(props.block.language ?? "")) return false;
+    if (!props.answer || !one || !closed() || !shell.test(props.block.language ?? "")) return false;
     return findProject(chat.server, findThread(chat)?.projectId) !== undefined;
   };
   const size = () => codeFont().fontSize;

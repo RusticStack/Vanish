@@ -24,7 +24,6 @@ export function LoadingFile() {
   );
 }
 
-/** A file that could not be read. */
 export function ReadFailure(props: { message: string; path: string; hint?: string; onRetry: () => void }) {
   return (
     <View class="flex-1 items-center justify-center gap-3 px-6 py-6" role="alert">
@@ -51,7 +50,6 @@ export function Failed(props: { message: string; onRetry?: () => void }) {
   );
 }
 
-/** A file this app has no view for. */
 export function NoPreview(props: { title: string; text: string; children?: JSX.Element }) {
   return (
     <View class="flex-1 items-center justify-center gap-3 px-6">

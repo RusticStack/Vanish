@@ -1,5 +1,5 @@
 // An image file, fitted to the panel or zoomed.
-import { computed, Image, Scroll, signal, Text, untracked, View, type ScrollRef } from "nsh";
+import { computed, Image, Scroll, signal, Text, untracked, View } from "nsh";
 import { Button, ContextMenu, type MenuEntry } from "../../ui";
 import { NoPreview } from "./notices";
 
@@ -21,7 +21,6 @@ export function ImageView(props: {
   const failure = signal<string | null>(null);
   /** Null: as large as fits, never larger than it is. */
   const zoom = signal<number | null>(null);
-  let view: ScrollRef | undefined;
   const fitted = computed(() => {
     const now = size();
     if (!now || box().width === 0) return 1;
@@ -51,7 +50,7 @@ export function ImageView(props: {
             if (event.modifiers.control && event.delta.y !== 0) step(event.delta.y < 0);
           }}
         >
-          <Scroll ref={(ref: ScrollRef) => (view = ref)} class="min-h-0 flex-1" contentClass="min-h-full" contentStyle={{ minHeight: box().height }}>
+          <Scroll class="min-h-0 flex-1" contentClass="min-h-full" contentStyle={{ minHeight: box().height }}>
             <Scroll horizontal class="w-full flex-1" contentStyle={{ minWidth: box().width, alignItems: "center", justifyContent: "center" }}>
               <ContextMenu
                 disabled={!props.menu}

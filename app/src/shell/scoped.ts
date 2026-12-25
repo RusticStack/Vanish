@@ -15,7 +15,7 @@ export function scopedRegistry<T>() {
   const changed = () => version.set(untracked(version) + 1);
   const newest = (name: string, window: string | undefined) => stacks.get(name)?.findLast((entry) => entry.window === window && (entry.live?.() ?? true));
   return {
-    /** Adds until the returned function runs or the adding component goes away. While `live`
+    /** Adds until the adding component goes away. While `live`
      *  says no, an older entry of the window stands in. */
     add(items: readonly (readonly [string, T])[], live?: () => boolean) {
       const window = currentWindow().id;
@@ -26,19 +26,14 @@ export function scopedRegistry<T>() {
         else stacks.set(name, [entry]);
       }
       changed();
-      let present = true;
-      const remove = () => {
-        if (!present) return;
-        present = false;
+      cleanup(() => {
         for (const [name, entry] of added) {
           const stack = stacks.get(name)!;
           stack.splice(stack.indexOf(entry), 1);
           if (stack.length === 0) stacks.delete(name);
         }
         changed();
-      };
-      cleanup(remove);
-      return remove;
+      });
     },
     /** The newest of a name from the focused window, else from the main one. Reactive. */
     pick(name: string): T | undefined {

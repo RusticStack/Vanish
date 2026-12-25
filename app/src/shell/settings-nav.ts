@@ -3,7 +3,7 @@ import type { IconName } from "../ui";
 import { onPhone } from "../ui/form";
 import { hasSettingsPage, type SettingsPage } from "./navigation";
 
-export interface SettingsNavItem {
+interface SettingsNavItem {
   page: SettingsPage;
   label: string;
   icon: IconName;

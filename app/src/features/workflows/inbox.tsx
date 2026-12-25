@@ -66,7 +66,6 @@ export function Inbox(props: { server: string; list: RunList }) {
     rows.keys();
     return list.question(key);
   };
-  /** What the detail shows, or nothing. */
   const detail = computed<Detail | null>((before) => {
     const at = shown();
     const row = listed();

@@ -1,4 +1,4 @@
-import { Text, View, type JSX, type ViewRef } from "nsh";
+import { Text, View, type JSX } from "nsh";
 import { Button as Base } from "nsh/base";
 import { cx, focusRing } from "./cx";
 import { onPhone } from "./form";
@@ -26,13 +26,11 @@ export function PanelRow(props: {
   muted?: boolean;
   testID?: string;
   class?: string;
-  ref?: (view: ViewRef) => void;
   onPress?: () => void;
 }): JSX.Element {
   const hint = () => (props.disabled && props.reason) || props.hint;
   return (
     <Base
-      ref={(view: ViewRef) => props.ref?.(view)}
       class={cx(cell, "min-w-0 px-2", focusRing, props.class)}
       disabled={props.disabled}
       expanded={props.expanded ?? null}
@@ -60,9 +58,9 @@ export function PanelChevron(props: { label: string; disabled?: boolean; testID?
 }
 
 /** What cannot be pressed in that card: the same line without a hover. */
-export function PanelText(props: { icon: IconName; label: string; hint?: string; accessibilityLabel?: string }): JSX.Element {
+export function PanelText(props: { icon: IconName; label: string; hint?: string }): JSX.Element {
   return (
-    <View class={cx("flex-row items-center px-2", onPhone() ? "min-h-12 gap-3" : "min-h-8 gap-2")} accessible accessibilityLabel={props.accessibilityLabel ?? props.label} tooltip={props.hint ? tooltip(props.hint, undefined, "left") : undefined}>
+    <View class={cx("flex-row items-center px-2", onPhone() ? "min-h-12 gap-3" : "min-h-8 gap-2")} accessible accessibilityLabel={props.label} tooltip={props.hint ? tooltip(props.hint, undefined, "left") : undefined}>
       <Icon name={props.icon} size="sm" />
       <Text class="min-w-0 flex-1 truncate text-sm text-muted-foreground">{props.label}</Text>
     </View>

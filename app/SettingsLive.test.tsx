@@ -145,7 +145,7 @@ live("an MCP server is added, changed and removed", async () => {
 live("diagnostics measure the server and know its version and its log", async () => {
   const app = await page("diagnostics");
   await app.waitFor("Server PID", LONG);
-  await app.waitFor("text:/^Runs on (Windows|Linux|macOS)/", LONG);
+  await app.waitFor("text:/^Runs on (Windows|Linux)/", LONG);
   await app.waitFor("text:/^What the server did and what failed, in .+logs\\.$/", LONG);
 });
 

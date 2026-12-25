@@ -3,34 +3,26 @@ import { Radio as Base, RadioGroup as Group } from "nsh/base";
 import { cx, focusRing } from "./cx";
 import { onPhone } from "./form";
 
-export interface RadioOption {
+interface RadioOption {
   value: string;
   label: string;
   description?: string;
   disabled?: boolean;
 }
 
-/** One choice of a few, all in view. */
 export function RadioGroup(props: {
   options: readonly RadioOption[];
   value: string;
   accessibilityLabel: string;
-  axis?: "vertical" | "horizontal";
-  disabled?: boolean;
-  class?: string;
   onChange?: (value: string) => void;
 }) {
   return (
-    <Group
-      axis={props.axis ?? "vertical"}
-      accessibilityLabel={props.accessibilityLabel}
-      class={cx(props.axis === "horizontal" ? "flex-row gap-4" : "gap-2", props.class)}
-    >
+    <Group axis="vertical" accessibilityLabel={props.accessibilityLabel} class="gap-2">
       <Each of={props.options} key={(option) => option.value}>
         {(option) => (
           <Base
             checked={props.value === option().value}
-            disabled={props.disabled || option().disabled}
+            disabled={option().disabled}
             accessibilityLabel={option().label}
             class={cx("flex-row items-center rounded disabled:opacity-64", onPhone() ? "min-h-12 gap-3" : "gap-2", focusRing)}
             onChange={(event) => {

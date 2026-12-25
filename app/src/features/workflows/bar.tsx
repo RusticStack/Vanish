@@ -99,7 +99,6 @@ export function WorkflowsBar() {
       <Servers />
       <If when={runs()}>
         <Tabs
-          variant="segmented"
           accessibilityLabel="How to show workflows"
           tabs={[{ value: "needsYou", label: "Needs you" }, { value: "all", label: "All runs" }]}
           value={scope()}

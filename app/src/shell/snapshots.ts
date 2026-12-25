@@ -49,7 +49,7 @@ export async function askSnapShotWay() {
   way.set(await source.way().catch(() => "none" as const));
 }
 
-export type ShortcutState = "checking" | "ready" | "taken";
+type ShortcutState = "checking" | "ready" | "taken";
 const state = signal<ShortcutState>("checking");
 export const snapShotShortcut = () => state();
 /** While a new shortcut is pressed for the setting, the old one must not capture. */

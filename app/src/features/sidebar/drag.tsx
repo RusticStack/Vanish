@@ -2,12 +2,11 @@
 // project to another place. Rust says what a drop there means; a row draws the line where it
 // would land.
 import { computed, signal, Text, untracked, View } from "nsh";
-import { attempt, findThread, setting, type ChatRef } from "../../shell/api";
+import { findThread, setting, type ChatRef } from "../../shell/api";
 import { provideDraggedChats } from "../../shell/composer";
 import { cx } from "../../ui";
 import { act, carryOut } from "./actions";
 import { rowKey, sidebarData, type DropTarget } from "./data";
-import { rowsWillMove } from "./motion";
 import { askMove } from "./move-dialog";
 import { isSelected, selectedChats, setView } from "./state";
 

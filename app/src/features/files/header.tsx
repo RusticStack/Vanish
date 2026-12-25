@@ -168,8 +168,8 @@ function Breadcrumbs(props: { at: Workspace; place: ChatFolderState; project: st
     const parts = props.path.split(/[\\/]/).filter(Boolean);
     return parts.map((name, index) => ({ name, path: parts.slice(0, index + 1).join("/"), parent: parts.slice(0, index).join("/"), last: index === parts.length - 1 }));
   });
-  const Part = (part: { name: string; hint: string; current?: boolean; onPress?: () => void }) => (
-    <Button variant={part.current ? "ghost" : "ghost-muted"} size="micro" class="max-w-40 shrink-0 px-0.5" label={part.name} hint={part.hint} disabled={!part.onPress} onPress={() => part.onPress?.()} />
+  const Part = (part: { name: string; hint: string; onPress?: () => void }) => (
+    <Button variant="ghost-muted" size="micro" class="max-w-40 shrink-0 px-0.5" label={part.name} hint={part.hint} disabled={!part.onPress} onPress={() => part.onPress?.()} />
   );
   return (
     <Scroll horizontal scrollbar={false} class="min-w-0 flex-1" contentClass="flex-row items-center">

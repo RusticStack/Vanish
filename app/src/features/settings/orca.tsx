@@ -197,7 +197,6 @@ function Items(props: { scan: OrcaScan }) {
         <SearchInput class="min-w-48 flex-1" accessibilityLabel="Search projects and chats" placeholder="Search projects and chats" value={query()} onChange={search} onKeyDown={(key) => key === "escape" && search("")} />
         {stage() === "finished" ? (
           <Tabs
-            variant="segmented"
             accessibilityLabel="Which items"
             value={filter()}
             onChange={(value) => narrow(() => filter.set(value as Filter))}

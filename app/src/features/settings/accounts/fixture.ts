@@ -1,12 +1,12 @@
-// Invented accounts, for tests and pictures and until the server's answers are wired in. Nothing
-// here reads the computer. Sign-ins and downloads run on short timers.
+// Invented accounts, for tests and pictures. Nothing here reads the computer. Sign-ins and
+// downloads run on short timers.
 import { signal, untracked, type Signal } from "nsh";
 import type { Provider } from "../../../shell/api";
 import type {
   Account, AccountModel, AccountsData, AccountsState, AuthInteraction, AuthMethod, AuthState, InstallState, UsageLimits, UsageWindow,
 } from "./data";
 
-export type AccountsScenario = "content" | "loading" | "failed" | "fresh" | "installed";
+export type AccountsScenario = "content" | "failed" | "fresh";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -33,10 +33,9 @@ const antigravityModels = Array.from({ length: 11 }, (_, index) =>
   model(`gemini-3.${index}-pro`, `Gemini 3.${index} Pro`, { hidden: index < 6 }));
 
 const windows = (now: number, session: number, weekly: number, extra: UsageWindow[] = []): UsageLimits => ({
-  checkedAt: now - 2 * MINUTE,
   windows: [
-    { id: "session", kind: "session", label: "Session", usedPercent: session, resetsAt: now + 2 * HOUR + 14.5 * MINUTE },
-    { id: "weekly", kind: "weekly", label: "Weekly", usedPercent: weekly, resetsAt: now + 3 * 24 * HOUR + 5.5 * HOUR },
+    { id: "session", label: "Session", usedPercent: session, resetsAt: now + 2 * HOUR + 14.5 * MINUTE },
+    { id: "weekly", label: "Weekly", usedPercent: weekly, resetsAt: now + 3 * 24 * HOUR + 5.5 * HOUR },
     ...extra,
   ],
   needsUsageAccess: false,
@@ -79,7 +78,7 @@ function invented(now: number): Account[] {
     account("claudeAgent", "claude", "Claude", {
       builtIn: true, defaultModel: "Claude Opus 5.5",
       auth: { status: "authenticated", email: "ada@harbor.example", label: "Claude Max" },
-      limits: windows(now, 63, 34, [{ id: "weekly-opus", kind: "weekly", label: "Opus", usedPercent: 92, resetsAt: now + 26 * HOUR + 0.5 * MINUTE }]),
+      limits: windows(now, 63, 34, [{ id: "weekly-opus", label: "Opus", usedPercent: 92, resetsAt: now + 26 * HOUR + 0.5 * MINUTE }]),
       environment: [
         { name: "HTTPS_PROXY", value: "http://proxy.harbor.example:3128", sensitive: false },
         { name: "ANTHROPIC_AUTH_TOKEN", value: "", sensitive: true },
@@ -99,17 +98,17 @@ function invented(now: number): Account[] {
     account("antigravity", "antigravity", "Antigravity", {
       builtIn: true, enabled: false,
       auth: { status: "authenticated", email: "ada@harbor.example", label: "Google AI Pro" },
-      limits: { checkedAt: now, windows: [], needsUsageAccess: false, unavailable: { reason: "unsupported", message: null } },
+      limits: { windows: [], needsUsageAccess: false, unavailable: { reason: "unsupported", message: null } },
     }),
   ];
 }
 
-const bare = (installed: boolean) => (item: Account): Account => ({
-  ...item, installed, version: installed ? item.version : null, enabled: item.provider !== "antigravity", status: installed ? "error" : "warning", auth: installed ? signedOut : { status: "unknown", email: null, label: null },
+const bare = (item: Account): Account => ({
+  ...item, installed: false, version: null, enabled: item.provider !== "antigravity", status: "warning", auth: { status: "unknown", email: null, label: null },
   models: [], environment: [], limits: null, update: null, message: null, defaultModel: null,
 });
 
-const quiet: InstallState = { phase: "idle", operation: null, downloadedBytes: 0, totalBytes: null, message: null };
+const quiet: InstallState = { phase: "idle", operation: null, message: null };
 
 const authMethods: Record<Provider, readonly AuthMethod[]> = {
   claude: [
@@ -132,7 +131,6 @@ function interaction(provider: Provider, method: string | null): AuthInteraction
   return { type: "browser", id: "link", url: "https://accounts.google.com/o/oauth2/v2/auth?state=example", accepts: null };
 }
 
-/** Some commands refuse, as a server would. */
 const refuse = (message: string) => Promise.reject(new Error(message));
 
 export function fixtureAccounts(scenario: AccountsScenario = "content"): AccountsData {
@@ -140,12 +138,12 @@ export function fixtureAccounts(scenario: AccountsScenario = "content"): Account
   const all = invented(now);
   const first = all.filter((item) => item.builtIn);
   const list = signal<readonly Account[]>(
-    scenario === "loading" || scenario === "failed" ? [] : scenario === "fresh" ? first.map(bare(false)) : scenario === "installed" ? first.map(bare(true)) : all,
+    scenario === "failed" ? [] : scenario === "fresh" ? first.map(bare) : all,
   );
   const state = signal<AccountsState>({
-    phase: scenario === "loading" ? "loading" : scenario === "failed" ? "failed" : "ready",
+    phase: scenario === "failed" ? "failed" : "ready",
     message: scenario === "failed" ? "The server did not answer." : null,
-    checkedAt: scenario === "loading" || scenario === "failed" ? null : now - MINUTE,
+    checkedAt: scenario === "failed" ? null : now - MINUTE,
     checking: false,
   });
   const auth = new Map<string, Signal<AuthState>>();
@@ -285,10 +283,9 @@ export function fixtureAccounts(scenario: AccountsScenario = "content"): Account
     startInstall: async (_server, id) => {
       const state = program(id);
       const { provider } = find(id);
-      const total = { claude: 212_000_000, codex: 96_000_000, antigravity: 340_000_000 }[provider];
       for (let part = 0; part <= 4; part++) {
         if (part > 0 && untracked(state).phase === "idle") return;
-        state.set({ ...quiet, phase: "downloading", operation: "install", downloadedBytes: (total * part) / 4, totalBytes: total });
+        state.set({ ...quiet, phase: "downloading", operation: "install" });
         await wait(2 * STEP);
       }
       if (untracked(state).phase === "idle") return;
@@ -300,8 +297,7 @@ export function fixtureAccounts(scenario: AccountsScenario = "content"): Account
     cancelInstall: async (_server, id) => program(id).set(quiet),
     updateProgram: async (_server, id) => {
       const { provider } = find(id);
-      const progress = (phase: "running" | "failed", message: string | null) => patchProvider(provider, (item) => ({ update: item.update && { ...item.update, phase, message } }));
-      progress("running", null);
+      patchProvider(provider, (item) => ({ update: item.update && { ...item.update, phase: "running", message: null } }));
       await wait(4 * STEP);
       patchProvider(provider, (item) => ({ version: item.update?.latestVersion ?? item.version, update: null }));
     },

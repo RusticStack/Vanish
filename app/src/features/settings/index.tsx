@@ -1,5 +1,4 @@
-// The settings pages, one file each, so that several can be built at once. The list of
-// pages is the shell's (`settingsPages`); this map has one line per page.
+// The settings pages, one file each. The list of pages is the shell's (`settingsPages`).
 import type { JSX } from "nsh";
 import type { SettingsPage } from "../../shell/api";
 import { GeneralPage } from "./general";

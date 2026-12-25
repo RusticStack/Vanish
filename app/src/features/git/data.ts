@@ -15,7 +15,7 @@ export function begin() {
   if (Live.fixtures()) startGitFixture();
 }
 
-export const placeOf = (chat: ChatRef, folder: string | null = null): GitPlace => ({ server: chat.server, thread: chat.thread, folder });
+export const placeOf = (chat: ChatRef): GitPlace => ({ server: chat.server, thread: chat.thread, folder: null });
 
 /** Where a chat works, or where a new chat of the project would. Reactive. */
 export function placeFor(props: { chat: ChatRef | null; server: string; projectId: string | null }): GitPlace {

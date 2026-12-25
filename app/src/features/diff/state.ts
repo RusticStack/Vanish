@@ -12,7 +12,7 @@ export type DiffScope =
   | { kind: "commit"; sha: string }
   | { kind: "tool-call"; item: string };
 
-export interface Choice {
+interface Choice {
   scope: DiffScope;
   /** The branch to compare with. Null: the server finds it. */
   base: string | null;
@@ -52,7 +52,6 @@ const keyOf = (chat: ChatRef | null) => (chat ? chatKey(chat) : "");
 
 export const choice = (chat: ChatRef | null): Choice => stored().chats[keyOf(chat)] ?? { scope: { kind: stored().scope }, base: null, repository: null };
 
-/** What this device shows first in a chat. */
 export const defaultScope = (): DiffScope => ({ kind: untracked(stored).scope });
 
 export function choose(chat: ChatRef | null, change: Partial<Choice>) {
@@ -70,7 +69,7 @@ export function choose(chat: ChatRef | null, change: Partial<Choice>) {
 export const whitespaceHidden = signal<boolean | null>(null);
 
 /** A file that something outside the panel asked to see. */
-export const wanted = signal<{ chat: string; path: string } | null>(null);
+const wanted = signal<{ chat: string; path: string } | null>(null);
 export const wantFile = (chat: ChatRef | null, path: string) => wanted.set({ chat: keyOf(chat), path });
 export function takeWanted(chat: ChatRef | null): string | null {
   const now = wanted();

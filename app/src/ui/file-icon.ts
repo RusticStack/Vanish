@@ -14,7 +14,6 @@ const kinds: [IconName, string][] = [
 ];
 const byEnding = new Map(kinds.flatMap(([icon, endings]) => endings.split(" ").map((ending) => [ending, icon] as const)));
 
-/** The icon of a file, by its name. */
 export function fileIcon(path: string): IconName {
   const name = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1).toLowerCase();
   return byEnding.get(name.slice(name.lastIndexOf(".") + 1)) ?? "file";

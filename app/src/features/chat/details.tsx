@@ -115,7 +115,7 @@ const powershell = /(^|[|;(]\s*)([A-Z][a-z]+-[A-Z]\w+|\$\w+\s*=)/m;
 
 export function Command(props: { view: ChatView; line: string; command: ChatCommand }) {
   const full = () => props.view.kept(`command:${props.line}`, false);
-  const follows = () => props.command.running && props.command.item !== "" && props.view.chat !== null;
+  const follows = () => props.command.running && props.command.item !== "";
   const long = () => props.command.command.split("\n").length > LINES || props.command.command.length > 400;
   return (
     <View class="mt-1 overflow-hidden rounded-lg border border-border bg-code">
@@ -142,7 +142,7 @@ export function Command(props: { view: ChatView; line: string; command: ChatComm
         </View>
       </View>
       <Each of={follows() ? [props.command.item] : []} key={(item) => item}>
-        {(item) => <Running view={props.view} line={props.line} server={props.view.chat!.server} thread={props.command.thread ?? props.view.chat!.thread} item={once(item)} before={props.command.output} />}
+        {(item) => <Running view={props.view} line={props.line} server={props.view.chat.server} thread={props.command.thread ?? props.view.chat.thread} item={once(item)} before={props.command.output} />}
       </Each>
       <If when={!follows()}><Absent view={props.view} line={props.line} detail={props.command} class="border-t border-border px-3 py-1.5" /></If>
       <If when={!follows() && !props.command.loading && !props.command.missing}><Output view={props.view} line={props.line} output={props.command.output} running={props.command.running} /></If>
@@ -163,7 +163,7 @@ function Running(props: { view: ChatView; line: string; server: string; thread: 
 }
 
 /** A file's name: opens the file, and has its menu. */
-export function Path(props: { view: ChatView; path: string; line?: number | null; class?: string }) {
+function Path(props: { view: ChatView; path: string; line?: number | null }) {
   const cut = () => Math.max(props.path.lastIndexOf("/"), props.path.lastIndexOf("\\")) + 1;
   const place = () => (props.line ? { line: props.line } : {});
   return (
@@ -172,7 +172,7 @@ export function Path(props: { view: ChatView; path: string; line?: number | null
       trigger={
         <View
           role="link"
-          class={cx("group min-w-0 shrink flex-row rounded-sm focus-visible:ring-2 focus-visible:ring-ring", props.class)}
+          class="group min-w-0 shrink flex-row rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
           accessibilityLabel={`Open ${props.path}`}
           onPress={() => openFile(props.view.chat, props.path, place())}
         >

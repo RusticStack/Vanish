@@ -10,7 +10,6 @@ export const settingsPages = [
   "projects", "source-control", "worktrees",
   "connections", "orca",
   "maintenance", "labs", "about", "archive",
-  // Reached from Maintenance and About, not from the list.
   "diagnostics", "licenses",
 ] as const;
 export type SettingsPage = (typeof settingsPages)[number];
@@ -27,8 +26,7 @@ export type Route =
   | { name: "draft"; server: string; projectId: string | null }
   | { name: "workflows" }
   | { name: "usage" }
-  | { name: "settings"; page: SettingsPage }
-  | { name: "gallery" };
+  | { name: "settings"; page: SettingsPage };
 
 const LIMIT = 100;
 const state = signal<{ entries: readonly Route[]; index: number }>({ entries: [{ name: "home" }], index: 0 });
@@ -37,7 +35,7 @@ export const route = computed(() => state().entries[state().index]!);
 export const canGoBack = computed(() => state().index > 0);
 export const canGoForward = computed(() => state().index < state().entries.length - 1);
 
-export function sameRoute(a: Route, b: Route) {
+function sameRoute(a: Route, b: Route) {
   if (a.name !== b.name) return false;
   if (a.name === "chat") return sameChat(a.chat, (b as typeof a).chat);
   if (a.name === "draft") return a.server === (b as typeof a).server && a.projectId === (b as typeof a).projectId;

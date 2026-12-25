@@ -1,4 +1,4 @@
-import { Text, untracked, View, windowSize } from "nsh";
+import { untracked, View, windowSize } from "nsh";
 import { TextView, type TextViewClasses } from "nsh/base";
 import { Button, ScrollArea } from "../../ui";
 import { KeyButton, RequestFrame, useNumberKeys, type RequestCardProps } from "./request-frame";

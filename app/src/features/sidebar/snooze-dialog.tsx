@@ -14,7 +14,7 @@ const units = { minutes: 60_000, hours: 3_600_000, days: 86_400_000 };
 type Unit = keyof typeof units;
 
 /** "14:30", "2:30 pm" or "9am" as minutes of the day. */
-export function parseTime(text: string): number | null {
+function parseTime(text: string): number | null {
   const found = /^\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*$/i.exec(text);
   if (!found || (!found[2] && !found[3])) return null;
   const half = found[3]?.toLowerCase();
@@ -25,7 +25,7 @@ export function parseTime(text: string): number | null {
 }
 
 /** The moment a day and a time name on this computer's clock, if both are right and it is still to come. */
-export function momentOf(day: string, time: string, now: number): number | null {
+function momentOf(day: string, time: string, now: number): number | null {
   const [year, month, date] = day.split("-").map(Number);
   const minutes = parseTime(time);
   if (!year || !month || !date || minutes === null) return null;
@@ -74,7 +74,6 @@ function Form(props: { chats: ChatRef[] }) {
       }
     >
       <Tabs
-        variant="segmented"
         accessibilityLabel="Schedule type"
         value={mode()}
         tabs={[{ value: "date", label: "Date and time" }, { value: "duration", label: "Duration" }]}

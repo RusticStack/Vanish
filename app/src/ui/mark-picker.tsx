@@ -130,7 +130,7 @@ export function MarkPicker(props: {
     <View class="gap-4">
       <View class="flex-row items-center gap-3">
         <ProjectIcon name={props.name} mark={props.value} size="lg" />
-        <Tabs variant="segmented" accessibilityLabel="Kind of icon" tabs={props.more ? [...kinds, { value: MORE, label: props.more.label }] : kinds} value={kind() ?? MORE} onChange={open} />
+        <Tabs accessibilityLabel="Kind of icon" tabs={props.more ? [...kinds, { value: MORE, label: props.more.label }] : kinds} value={kind() ?? MORE} onChange={open} />
       </View>
       <If when={kind() === "lucide"}><Symbols value={value()} onChange={put} /></If>
       <If when={kind() === "emoji"}><Emojis value={value()} problem={props.problem} onChange={put} /></If>
