@@ -31,8 +31,9 @@ pub use server::{ListenError, OnTailnet, Server, ServerOptions};
 pub use socket::websocket;
 pub use tailscale::{Cli, Run, Tailscale};
 
-/// The header every request must carry, with any value, except reads below [`ASSETS`]. A web page cannot add it to a request
-/// to another origin without asking first, and no such asking is ever answered.
+/// The header every request must carry, with any value, except reads below [`ASSETS`] and calls
+/// below [`HOOKS`]. A web page cannot add it to a request to another origin without asking first,
+/// and no such asking is ever answered.
 pub const APP_HEADER: &str = "x-vanish-app";
 
 /// Files read by a signed, expiring address. Whoever answers these paths must check the
