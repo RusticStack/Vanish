@@ -160,6 +160,13 @@ fn canonical(name: &str, item: &Value) -> Result<Value, String> {
     // Accepted: the recording has `repositoryIdentity: null` for a folder without a repository, the
     // core leaves the key out, and clients read both as none.
     without_null_identity(&mut item);
+    // Accepted: no agent here asks for a link to another machine, so no such card waits.
+    if let Some(asked) = item.pointer_mut("/thread/pendingRuntimeRequest")
+        && let Some(id) = asked["id"].as_str()
+        && id.starts_with("turn-item:link-request:")
+    {
+        *asked = Value::Null;
+    }
     let item = &item;
     let value = if name.starts_with("shell") {
         decode::<OrchestrationV2ShellStreamItem>(item, "item")

@@ -6,16 +6,12 @@ use vanish_contracts::{
     OrchestrationV2CommandMessageDispatchDispatchMode as DispatchMode,
     OrchestrationV2CommandMessageDispatchDispatchModeDeferStart as DeferStart,
     OrchestrationV2CommandMessageDispatchDispatchModeStartImmediately as StartImmediately,
-    OrchestrationV2CommandThreadCreate, OrchestrationV2CommandThreadCreateImportedNativeThread,
-    OrchestrationV2NativeRefStrength, OrchestrationV2ProviderRef, OrchestrationV2ProviderThread,
-    OrchestrationV2ProviderThreadStatus, ThreadPullRequestLink, ThreadPullRequestLinkSource, lit,
+    OrchestrationV2CommandThreadCreate, ThreadPullRequestLink, ThreadPullRequestLinkSource, lit,
 };
 
 use crate::decide::thread_change::queued_message;
 use crate::decide::{PlanBuilder, messages};
-use crate::ids;
 use crate::model::{Error, EventBody};
-use crate::store::reads;
 
 pub(super) fn create(
     plan: &mut PlanBuilder<'_>,
@@ -39,9 +35,6 @@ pub(super) fn create(
         .meta(thread_id)?
         .instance(&command.model_selection.instance_id);
     plan.push(meta, EventBody::ThreadCreated(Box::new(thread)));
-    if let Some(imported) = &command.imported_native_thread {
-        attach_native_thread(plan, command, imported)?;
-    }
     // A later command for the first message would leave a thread without a run, which every
     // client shows as idle until that command lands.
     match first_message(command) {
@@ -138,58 +131,6 @@ pub(crate) fn new_thread(
         rollback_unrestored: None,
         deleted_at: None,
     }
-}
-
-/// The record of a chat the provider already has.
-fn attach_native_thread(
-    plan: &mut PlanBuilder<'_>,
-    command: &OrchestrationV2CommandThreadCreate,
-    imported: &OrchestrationV2CommandThreadCreateImportedNativeThread,
-) -> Result<(), Error> {
-    let now = plan.decision().now;
-    let thread_id = &command.thread_id;
-    let instance = &command.model_selection.instance_id;
-    let native = &imported.r#ref;
-    let mut id = ids::provider_thread(&native.driver, Some(instance), &native.native_id);
-    // A deleted thread keeps the provider record its runs name.
-    if reads::provider_thread(plan.decision().view.conn(), &id)?.is_some() {
-        id = ids::reimported_provider_thread(&id, thread_id);
-    }
-    let meta = plan
-        .meta(thread_id)?
-        .driver(&native.driver)
-        .instance(instance);
-    plan.push(
-        meta,
-        EventBody::ProviderThreadUpdated(Box::new(OrchestrationV2ProviderThread {
-            id,
-            driver: native.driver.clone(),
-            provider_instance_id: instance.clone(),
-            provider_session_id: None,
-            app_thread_id: Some(thread_id.clone()),
-            owner_node_id: None,
-            native_thread_ref: Some(OrchestrationV2ProviderRef {
-                driver: native.driver.clone(),
-                native_id: Some(native.native_id.clone()),
-                strength: OrchestrationV2NativeRefStrength::Strong,
-                fingerprint: None,
-                ordinal: None,
-            }),
-            native_conversation_head_ref: None,
-            status: OrchestrationV2ProviderThreadStatus::NotLoaded,
-            first_run_ordinal: None,
-            last_run_ordinal: None,
-            handoff_ids: Vec::new(),
-            forked_from: None,
-            pending_background_tasks: Vec::new(),
-            context_usage: None,
-            native_metadata: imported.metadata.clone(),
-            goal: None,
-            created_at: now,
-            updated_at: now,
-        })),
-    );
-    Ok(())
 }
 
 fn first_message(command: &OrchestrationV2CommandThreadCreate) -> Option<MessageDispatch> {

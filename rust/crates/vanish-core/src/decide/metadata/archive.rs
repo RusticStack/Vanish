@@ -235,7 +235,6 @@ fn archive_one(plan: &mut PlanBuilder<'_>, change: &Change) -> Result<(), Error>
     cancel_attempts_and_nodes(plan, thread_id, &runs)?;
     close_requests(plan, change, &runs, open_items)?;
     delegation::dispose_all(plan, thread_id)?;
-    requests::close_pending_link_requests(plan, thread_id)?;
     change.detach(plan, &sessions, "Thread archived.", true)?;
     change.effect(plan, "terminal.cleanup", EffectRequest::TerminalCleanup);
     Ok(())

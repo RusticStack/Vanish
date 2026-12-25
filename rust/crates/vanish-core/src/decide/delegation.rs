@@ -22,14 +22,14 @@ use vanish_contracts::{
     OrchestrationV2DelegatedCompletionCohortDisposition as Disposition,
     OrchestrationV2DelegatedCompletionDelivery, OrchestrationV2DelegatedCompletionTaskDelivery,
     OrchestrationV2DelegatedCompletionTaskDeliveryState as DeliveryState,
-    OrchestrationV2DomainEventThreadArchivedType as ThreadEvent, OrchestrationV2ExecutionNode,
-    OrchestrationV2ExecutionNodeKind, OrchestrationV2ExecutionNodeStatus as NodeStatus,
-    OrchestrationV2NotificationSource, OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn,
-    OrchestrationV2RemoteTaskChild, OrchestrationV2Run, OrchestrationV2RunAttempt,
-    OrchestrationV2RunStatus as RunStatus, OrchestrationV2Subagent, OrchestrationV2SubagentOrigin,
-    OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus as ItemStatus,
-    OrchestrationV2TurnItemSubagent, OrchestrationV2TurnItemThreadCreated, ProviderDriverKind,
-    ProviderInstanceId, RunId, ThreadId, TurnItemId,
+    OrchestrationV2ExecutionNode, OrchestrationV2ExecutionNodeKind,
+    OrchestrationV2ExecutionNodeStatus as NodeStatus, OrchestrationV2NotificationSource,
+    OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn, OrchestrationV2RemoteTaskChild,
+    OrchestrationV2Run, OrchestrationV2RunAttempt, OrchestrationV2RunStatus as RunStatus,
+    OrchestrationV2Subagent, OrchestrationV2SubagentOrigin, OrchestrationV2TurnItem,
+    OrchestrationV2TurnItemStatus as ItemStatus, OrchestrationV2TurnItemSubagent,
+    OrchestrationV2TurnItemThreadCreated, ProviderDriverKind, ProviderInstanceId, RunId, ThreadId,
+    TurnItemId,
 };
 
 use super::background::{BACKGROUND_ITEM_TYPES, Background, task_holds_completion};
@@ -1260,9 +1260,6 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
             _ => Err(refused(command, "Not a delegated task command.")),
         },
         Command::Server(server) => match server.as_ref() {
-            ServerCommand::ThreadLinkOriginAdopt { thread_id, .. } => {
-                adopt_link_origin(plan, command, thread_id)
-            }
             ServerCommand::DelegatedTaskRemoteRequest { .. } => {
                 request_remote_task(plan, command, server)
             }
@@ -1872,39 +1869,6 @@ fn record_created_thread(
         .node(&record.parent_node_id)
         .instance(&parent_run.provider_instance_id);
     plan.push(meta, EventBody::TurnItemUpdated(Box::new(item)));
-    Ok(())
-}
-
-/// Lifts the fence from a thread that was moved here.
-fn adopt_link_origin(
-    plan: &mut PlanBuilder<'_>,
-    command: &Command,
-    thread_id: &ThreadId,
-) -> Result<(), Error> {
-    let thread = thread(plan, thread_id)?;
-    if thread.deleted_at.is_some() {
-        return Err(refused(
-            command,
-            format!("Thread {} is deleted.", thread_id.as_str()),
-        ));
-    }
-    let Some(mut origin) = thread
-        .link_origin
-        .clone()
-        .filter(|origin| origin.adopted.is_none())
-    else {
-        return Ok(());
-    };
-    origin.adopted = Some(Default::default());
-    let mut updated = (*thread).clone();
-    updated.link_origin = Some(origin);
-    updated.updated_at = plan.decision().now;
-    let instance = updated.provider_instance_id.clone();
-    let meta = plan.meta(thread_id)?.instance(&instance);
-    plan.push(
-        meta,
-        EventBody::Thread(ThreadEvent::ThreadMetadataUpdated, Box::new(updated)),
-    );
     Ok(())
 }
 

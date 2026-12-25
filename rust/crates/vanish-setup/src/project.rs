@@ -2,9 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use vanish_contracts::{
-    AuthMcpClientAccess, OrchestrationV2LinkOrigin, ProjectId, ProjectScript, ServerSettings,
-};
+use vanish_contracts::{ProjectId, ProjectScript, ServerSettings};
 
 /// The scripts of a project: its own settings, else those of the project, else the defaults.
 #[must_use]
@@ -58,13 +56,6 @@ pub fn terminal_input(command: &str) -> String {
 /// Line ends as CR; a lone CR stays.
 pub(crate) fn with_returns(command: &str) -> String {
     command.replace("\r\n", "\n").replace('\n', "\r")
-}
-
-/// Whether a thread was started from outside with less than full access. Such a thread does not
-/// run the project's scripts: they are the user's own code.
-#[must_use]
-pub fn is_fenced(origin: &OrchestrationV2LinkOrigin) -> bool {
-    origin.access != Some(AuthMcpClientAccess::FullAccess) && origin.adopted.is_none()
 }
 
 #[cfg(test)]

@@ -88,10 +88,13 @@ impl Fixture {
                 }
                 Some("schema") => {}
                 // The recordings hold thread issue links, which were dropped: their commands
-                // are skipped and the links are taken out of everything else.
+                // are skipped and the links are taken out of everything else. No agent here asks
+                // for a link to another machine, and no chat is fenced off from the project's code.
                 _ => {
                     let kind = value["command"]["type"].as_str().unwrap_or_default();
-                    if !kind.starts_with("thread.issue.") {
+                    if !kind.starts_with("thread.issue.")
+                        && !matches!(kind, "link_request.record" | "thread.link-origin.adopt")
+                    {
                         drop_issue_links(&mut value);
                         fixture.cases.push(value);
                     }

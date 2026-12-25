@@ -261,7 +261,6 @@ fn settle(
         ThreadEvent::ThreadSettled,
         settled(&change.thread, settled_at, now),
     )?;
-    requests::close_pending_link_requests(plan, thread_id)?;
     change.detach(plan, &sessions, "Thread settled.", false)
 }
 

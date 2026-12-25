@@ -6,14 +6,14 @@ use serde::ser::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 use vanish_contracts::{
-    AuthMcpClientAccess, CommandId, EnvironmentId, MessageId, ModelSelection,
+    CommandId, EnvironmentId, MessageId, ModelSelection,
     MonitorNotificationSourcePullRequestSection, NodeId, OrchestrationV2Command,
     OrchestrationV2CommandRunInterrupt, OrchestrationV2HandoffRequestStatus,
-    OrchestrationV2LinkRequestStatus, OrchestrationV2Notification, OrchestrationV2RemoteTaskChild,
-    OrchestrationV2SecretRequestField, OrchestrationV2SecretRequestStatus,
-    OrchestrationV2ThreadHandoff, ProjectIconOverride, ProjectId, ProjectScript,
-    ProjectTrackedFolder, ProviderDriverKind, ProviderThreadId, ProviderTurnId, RunId,
-    RuntimeRequestId, ThreadEnvMode, ThreadId, ThreadPullRequestWatch, TurnItemId, lit,
+    OrchestrationV2Notification, OrchestrationV2RemoteTaskChild, OrchestrationV2SecretRequestField,
+    OrchestrationV2SecretRequestStatus, OrchestrationV2ThreadHandoff, ProjectIconOverride,
+    ProjectId, ProjectScript, ProjectTrackedFolder, ProviderDriverKind, ProviderThreadId,
+    ProviderTurnId, RunId, RuntimeRequestId, ThreadEnvMode, ThreadId, ThreadPullRequestWatch,
+    TurnItemId, lit,
 };
 
 /// One command. Its JSON is an object tagged with `type`.
@@ -115,9 +115,6 @@ server_commands! {
         others: Option<Vec<PullRequestWatchRead>>,
         #[serde(skip_serializing_if = "Option::is_none")]
         wake: Option<Box<PullRequestWake>>,
-    }
-    ThreadLinkOriginAdopt("thread.link-origin.adopt", thread_id) {
-        thread_id: ThreadId,
     }
     ThreadHandoffUpdate("thread.handoff.update", thread_id) {
         thread_id: ThreadId,
@@ -262,36 +259,6 @@ server_commands! {
         #[serde(skip_serializing_if = "Option::is_none")]
         accepted_label: Option<String>,
     }
-    LinkRequestRecord("link_request.record", thread_id) {
-        thread_id: ThreadId,
-        run_id: RunId,
-        node_id: NodeId,
-        turn_item_id: TurnItemId,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        url: Option<String>,
-        reason: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        environment_id: Option<EnvironmentId>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        label: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        hint: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        requested_access: Option<AuthMcpClientAccess>,
-        link_status: OrchestrationV2LinkRequestStatus,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        linked_environment_id: Option<EnvironmentId>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        linked_label: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        linked_access: Option<AuthMcpClientAccess>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        failure: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        answering_turn_item_ids: Option<Vec<TurnItemId>>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        wake: Option<Box<LinkWake>>,
-    }
 }
 
 /// One watch as a read of the pull request left it.
@@ -324,14 +291,6 @@ pub struct PullRequestWake {
     pub includes_remarks: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sections: Option<Vec<MonitorNotificationSourcePullRequestSection>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LinkWake {
-    pub message_id: MessageId,
-    pub text: String,
-    pub notification: OrchestrationV2Notification,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

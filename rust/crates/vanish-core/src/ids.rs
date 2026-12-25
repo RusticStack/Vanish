@@ -455,20 +455,6 @@ pub fn provider_thread(
 }
 
 #[must_use]
-pub fn reimported_provider_thread(
-    provider_thread_id: &ProviderThreadId,
-    thread_id: &ThreadId,
-) -> ProviderThreadId {
-    id!(
-        ProviderThreadId,
-        join(
-            "provider-thread",
-            &["reimport", thread_id.as_str(), provider_thread_id.as_str()]
-        )
-    )
-}
-
-#[must_use]
 pub fn provider_turn(driver: &ProviderDriverKind, native_turn_id: &str) -> ProviderTurnId {
     id!(
         ProviderTurnId,

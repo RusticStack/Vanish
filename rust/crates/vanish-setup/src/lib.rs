@@ -9,7 +9,7 @@ mod text;
 mod tracker;
 
 pub use output::{Finished, LineSink};
-pub use project::{is_fenced, resolve_scripts};
+pub use project::resolve_scripts;
 pub use run::{
     CommandWritten, Completion, MayWrite, Observe, Outcome, Run, SetupError, SetupScripts, Started,
     Trigger,

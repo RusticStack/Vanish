@@ -460,10 +460,8 @@ impl World {
                     })
                 })
                 .transpose()?,
-            imported_native_thread: None,
             created_by: serde_json::from_value(json!("user"))?,
             creation_source: serde_json::from_value(json!("web"))?,
-            link_origin: None,
             delegated_from: None,
             launched_from: None,
             workflow_run: None,

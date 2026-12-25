@@ -57,8 +57,6 @@ struct State {
     threads: KeyedLocks,
     /// Messages to one thread keep their order while the first reads its lineage.
     intake: KeyedLocks,
-    /// Threads that share one native provider thread are imported one at a time.
-    imports: KeyedLocks,
     /// Held around anything that decides which threads' files are still needed.
     deletion: Arc<tokio::sync::Mutex<()>>,
     /// Project commands read every project.

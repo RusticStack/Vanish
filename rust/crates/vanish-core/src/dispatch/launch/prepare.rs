@@ -12,9 +12,8 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use vanish_contracts::{
-    BranchNamingMode, ChatAttachment, CommandId, ModelSelection, OrchestrationMessageContext,
-    OrchestrationV2LinkOrigin, OrchestrationV2ProviderFailureClass as FailureClass,
-    OrchestrationV2RunStatus as RunStatus,
+    BranchNamingMode, ChatAttachment, CommandId, ModelSelection,
+    OrchestrationV2ProviderFailureClass as FailureClass, OrchestrationV2RunStatus as RunStatus,
     OrchestrationV2ThreadLaunchWorkspaceStrategyWorktree as Worktree, OrchestrationV2TurnItem,
     OrchestrationV2TurnItemStatus as ItemStatus, OrchestrationV2TurnItemSystemNotice, ProjectId,
     ProviderInteractionMode, RunId, RuntimeMode, ThreadId, WorktreeSetupSnapshotSetupScript,
@@ -50,7 +49,6 @@ const LONGEST_RETRY: Duration = Duration::from_secs(30);
 pub(super) struct PreparedMessage {
     pub(super) text: String,
     pub(super) attachments: Vec<ChatAttachment>,
-    pub(super) context: Option<OrchestrationMessageContext>,
     /// Sent by a schedule: nobody is there to choose repositories.
     pub(super) scheduled: bool,
 }
@@ -64,7 +62,6 @@ pub(super) struct Preparation {
     /// The new thread's own model.
     pub(super) model_selection: ModelSelection,
     pub(super) message: Option<PreparedMessage>,
-    pub(super) link_origin: Option<OrchestrationV2LinkOrigin>,
     pub(super) project_check_started_at: Option<String>,
     /// Set when a retry runs in the worktree an earlier attempt made from this base.
     pub(super) reused_base_ref: Option<String>,
@@ -434,7 +431,6 @@ impl Launches {
                     .unwrap_or_else(|| project.workspace_root.clone()),
                 message: message.text.clone(),
                 attachments: message.attachments.clone(),
-                context: message.context.clone(),
                 model_selection: preparation.model_selection.clone(),
             };
             let thread_id = thread_id.clone();
@@ -1475,8 +1471,6 @@ impl Launches {
 /// Who asked for a preparation, as far as running the project's code goes.
 #[derive(Clone)]
 struct Asker {
-    /// A link from outside that may not run the project's code.
-    fenced: bool,
     /// The thread an agent asked from.
     agent: Option<ThreadId>,
 }
@@ -1484,10 +1478,6 @@ struct Asker {
 impl Asker {
     fn of(preparation: &Preparation, thread_id: &ThreadId) -> Self {
         Self {
-            fenced: preparation
-                .link_origin
-                .as_ref()
-                .is_some_and(vanish_setup::is_fenced),
             agent: preparation
                 .asked_by_agent
                 .as_ref()
@@ -1496,9 +1486,6 @@ impl Asker {
     }
 
     async fn permission(&self, launches: &Launches) -> ProjectCommands {
-        if self.fenced {
-            return ProjectCommands::RequestNotPermitted;
-        }
         let Some(agent) = &self.agent else {
             return ProjectCommands::Permitted;
         };

@@ -201,22 +201,12 @@ impl Dispatcher {
         Ok(())
     }
 
-    /// Takes the locks in one order everywhere: imports, deletion, message intake, a parent,
+    /// Takes the locks in one order everywhere: deletion, message intake, a parent,
     /// then the command's thread and what it cascades to, parents before children.
     async fn lock(&self, command: &Command) -> Result<Locked, Error> {
         let thread_id = command.thread_id().clone();
         let mut locked = Locked::default();
         match client(command) {
-            // Separate thread locks cannot serialize the check and write of a provider's id.
-            Some(Client::ThreadCreate(create)) => {
-                if let Some(imported) = &create.imported_native_thread {
-                    let key = format!(
-                        "{}/{}",
-                        create.model_selection.instance_id, imported.r#ref.native_id
-                    );
-                    locked.keys.push(self.state.imports.lock(&key).await);
-                }
-            }
             // A fork holds its source's lock, so that deleting the source cannot interleave.
             Some(Client::ThreadFork(fork)) if fork.source_thread_id != thread_id => {
                 let (source_id, target_id) = (fork.source_thread_id.clone(), thread_id.clone());

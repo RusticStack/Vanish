@@ -70,12 +70,10 @@ async fn start(
                 context: message.context,
                 output_schema: None,
             }),
-            imported_native_thread: None,
             created_by: OrchestrationV2Actor::User,
             creation_source: input
                 .creation_source
                 .unwrap_or(OrchestrationV2CreationSource::Web),
-            link_origin: None,
             delegated_from: None,
             launched_from: None,
             workflow_run: None,
