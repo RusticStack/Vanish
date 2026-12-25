@@ -89,12 +89,6 @@ impl<S> WebSocket<S> {
         self
     }
 
-    /// Whether `permessage-deflate` was agreed.
-    #[must_use]
-    pub fn is_compressed(&self) -> bool {
-        self.deflate.is_some()
-    }
-
     /// Both ends, for a protocol other than the RPC of this crate.
     pub fn split(self) -> (Reader<ReadHalf<S>>, Writer<WriteHalf<S>>)
     where

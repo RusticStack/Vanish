@@ -24,12 +24,6 @@ impl RequestId {
         self.0.parse().ok()
     }
 
-    /// The id as JSON text.
-    #[must_use]
-    pub fn as_json(&self) -> &str {
-        &self.0
-    }
-
     /// `None` unless `raw` is a JSON string or number.
     fn from_raw(raw: &RawValue) -> Option<Self> {
         let text = raw.get();
@@ -164,8 +158,6 @@ pub struct Request {
     pub tag: String,
     /// The encoded arguments.
     pub payload: Json,
-    /// Headers the client attached to this request.
-    pub headers: Vec<(String, String)>,
 }
 
 #[derive(Debug)]
@@ -263,19 +255,16 @@ fn client_message(raw: &RawValue) -> ClientMessage {
             let Some(id) = incoming.id.and_then(RequestId::from_raw) else {
                 return bad_id(incoming.id);
             };
-            let headers = match incoming.headers {
-                Some(headers) => serde_json::from_str(headers.get()),
-                None => Ok(Vec::new()),
-            };
-            match headers {
-                Ok(headers) => ClientMessage::Request(Request {
-                    id,
-                    tag: incoming.tag.unwrap_or_default(),
-                    payload: incoming.payload.unwrap_or_else(null),
-                    headers,
-                }),
-                Err(_) => ClientMessage::Invalid("Invalid request headers".to_owned()),
+            // Read only to refuse what is no list of headers.
+            let headers = incoming.headers.map_or("[]", RawValue::get);
+            if serde_json::from_str::<Vec<(String, String)>>(headers).is_err() {
+                return ClientMessage::Invalid("Invalid request headers".to_owned());
             }
+            ClientMessage::Request(Request {
+                id,
+                tag: incoming.tag.unwrap_or_default(),
+                payload: incoming.payload.unwrap_or_else(null),
+            })
         }
         "Ack" => request_id().map_or_else(|| bad_id(incoming.request_id), ClientMessage::Ack),
         "Interrupt" => {

@@ -125,7 +125,7 @@ pub enum Disconnect {
 /// Why a connection could not be opened.
 #[derive(Debug, thiserror::Error)]
 pub enum ConnectError {
-    /// The address is not a usable `ws://` or `wss://` URL.
+    /// The address is not a usable `ws://` URL.
     #[error("invalid websocket url: {0}")]
     Url(&'static str),
     /// TCP or the upgrade failed.
@@ -255,11 +255,9 @@ fn parse_url(url: &str) -> Result<Target<'_>, ConnectError> {
     let (scheme, rest) = url
         .split_once("://")
         .ok_or(ConnectError::Url("no scheme"))?;
-    let port = match scheme {
-        "ws" => 80,
-        "wss" => 443,
-        _ => return Err(ConnectError::Url("scheme must be ws or wss")),
-    };
+    if scheme != "ws" {
+        return Err(ConnectError::Url("scheme must be ws"));
+    }
     let rest = rest.split('#').next().unwrap_or(rest);
     let end = rest.find(['/', '?']).unwrap_or(rest.len());
     let (authority, path) = rest.split_at(end);
@@ -275,7 +273,7 @@ fn parse_url(url: &str) -> Result<Target<'_>, ConnectError> {
     let address = if has_port {
         authority.to_owned()
     } else {
-        format!("{authority}:{port}")
+        format!("{authority}:80")
     };
 
     let (path, query) = path.split_once('?').unwrap_or((path, ""));
@@ -297,16 +295,12 @@ fn parse_url(url: &str) -> Result<Target<'_>, ConnectError> {
 }
 
 impl Client {
-    /// Connects to a `ws://` URL. For `wss://`, open the TLS stream and use
-    /// [`Client::connect_over`].
+    /// Connects to a `ws://` URL.
     ///
     /// # Errors
     ///
     /// When the URL is unusable, or connecting or upgrading fails or times out.
     pub async fn connect(url: &str, options: ClientOptions) -> Result<Self, ConnectError> {
-        if !url.starts_with("ws://") {
-            return Err(ConnectError::Url("connect takes ws:// only"));
-        }
         let parsed = parse_url(url)?;
         let open = async {
             let stream = TcpStream::connect(&parsed.address).await?;
@@ -319,7 +313,7 @@ impl Client {
         Ok(Self::start(socket, options))
     }
 
-    /// Upgrades a stream that is already connected to the host of `url`, such as a TLS stream.
+    /// Upgrades a stream that is already connected to the host of `url`.
     ///
     /// # Errors
     ///
@@ -897,7 +891,7 @@ mod tests {
                 "127.0.0.1:3773",
                 "/ws?wsTicket=a&frameParts=1&ackWindow=4",
             ),
-            ("wss://[::1]", "[::1]:443", "/?frameParts=1&ackWindow=4"),
+            ("ws://[::1]", "[::1]:80", "/?frameParts=1&ackWindow=4"),
             (
                 "ws://[::1]:9/ws#x",
                 "[::1]:9",
@@ -911,7 +905,14 @@ mod tests {
                 (address, target)
             );
         }
-        for bad in ["http://host", "host", "ws://", "ws://a@b", "ws://h /x"] {
+        for bad in [
+            "http://host",
+            "wss://host",
+            "host",
+            "ws://",
+            "ws://a@b",
+            "ws://h /x",
+        ] {
             assert!(parse_url(bad).is_err(), "{bad}");
         }
     }
