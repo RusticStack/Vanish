@@ -19,8 +19,9 @@ use vanish_contracts::{
 use vanish_core::Env;
 use vanish_core::ids::RandomIds;
 use vanish_core::model::{
-    BoxFuture, ProviderAdapter, ProviderError, ProviderErrorKind, ProviderResult, ProviderSession,
-    RequestAnswer, RollbackTarget, SteerInput, TerminalStatus, TurnInput, TurnMessage, Update,
+    BoxFuture, ForkInput, ProviderAdapter, ProviderError, ProviderErrorKind, ProviderResult,
+    ProviderSession, RequestAnswer, RollbackTarget, SteerInput, TerminalStatus, TurnInput,
+    TurnMessage, Update,
 };
 use vanish_core::sessions::claude::{ClaudeAdapter, ClaudeApp, ClaudeConfig, Skill};
 use vanish_core::sessions::mcp::{McpSession, McpSessions, McpStartupFailure};
@@ -1012,7 +1013,7 @@ impl Scripted {
 
 /// Only what is left of a conversation takes room from new attachments.
 #[tokio::test]
-async fn a_rewind_counts_the_room_for_attachments_anew() {
+async fn a_rewind_and_a_fork_count_the_room_for_attachments_anew() {
     let (mut chat, policy) = Scripted::open().await;
     let stored = |role: &str, uuid: &str, content: Value| json!({ "type": role, "uuid": uuid, "message": { "content": content } });
     let picture = json!([{ "type": "image", "source": { "data": "x".repeat(1000) } }]);
@@ -1039,13 +1040,26 @@ async fn a_rewind_counts_the_room_for_attachments_anew() {
         (before, 0)
     );
 
-    let mut turn = serde_json::to_value(&chat.seen.turns[0]).unwrap();
-    let mut back_to = |uuid: &str| {
+    let turn = serde_json::to_value(&chat.seen.turns[0]).unwrap();
+    let ended_on = |uuid: &str| -> OrchestrationV2ProviderTurn {
+        let mut turn = turn.clone();
         turn["nativeTurnRef"]["nativeId"] = json!(uuid);
-        RollbackTarget::ProviderTurn {
-            app_run_ordinal: 1,
-            provider_turn: serde_json::from_value(turn.clone()).unwrap(),
-        }
+        serde_json::from_value(turn).unwrap()
+    };
+    let fork = ForkInput {
+        source_provider_thread: chat.seen.provider_thread.clone().unwrap().into(),
+        target_thread_id: serde_json::from_value(json!("thread-fork")).unwrap(),
+        source_turns: vec![ended_on("a1"), chat.seen.turns[1].clone()],
+        provider_turn_id: Some(chat.seen.turns[0].id.clone()),
+        model_selection: None,
+        runtime_policy: Some(serde_json::from_value(policy.clone()).unwrap()),
+    };
+    let forked = chat.run.session.fork(fork).await.unwrap();
+    assert_eq!(used(&forked), (length("echo first"), 0));
+
+    let back_to = |uuid: &str| RollbackTarget::ProviderTurn {
+        app_run_ordinal: 1,
+        provider_turn: ended_on(uuid).into(),
     };
     let turns = chat.seen.turns.clone();
     let rewound = chat

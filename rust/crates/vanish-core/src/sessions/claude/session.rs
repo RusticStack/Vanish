@@ -2270,7 +2270,10 @@ impl Actor {
                         "Claude has no place to rewind to for this turn.",
                     )
                 })?;
-                self.count_attachments(&cursor).await;
+                if let Some(budget) = self.budget_until(&cursor).await {
+                    self.budget = budget;
+                    self.store_budget();
+                }
                 self.record.native_conversation_head_ref = Some(weak_ref(&self.driver, &cursor));
                 self.record.status = OrchestrationV2ProviderThreadStatus::Idle;
                 self.record.last_run_ordinal = Some(app_run_ordinal);
@@ -2280,28 +2283,23 @@ impl Actor {
         Ok(self.record.clone())
     }
 
-    /// The attachments of a conversation that goes on after `cursor`.
-    async fn count_attachments(&mut self, cursor: &str) {
+    /// The attachments of a conversation that goes on after `cursor`. Without an answer the old
+    /// count stays: counting too much only leaves files to their paths.
+    async fn budget_until(&self, cursor: &str) -> Option<AttachmentBudget> {
         let config = &self.shared.config;
         let read = config
             .claude
             .session_messages(&config.account, &self.native_id, None);
-        match read.await {
-            Ok(messages) => {
-                let messages = messages.as_array().map_or(&[][..], Vec::as_slice);
-                self.budget = AttachmentBudget::rewound(messages, cursor);
-                self.store_budget();
-            }
-            // Counting too much only leaves files to their paths.
-            Err(cause) => tracing::warn!("reading the session's history: {cause}"),
-        }
+        let messages = read
+            .await
+            .map_err(|cause| tracing::warn!("reading the session's history: {cause}"))
+            .ok()?;
+        let messages = messages.as_array().map_or(&[][..], Vec::as_slice);
+        Some(AttachmentBudget::rewound(messages, cursor))
     }
 
     fn store_budget(&mut self) {
-        let budget = OrchestrationV2ProviderThreadNativeMetadataClaudeAttachmentBudget {
-            bytes_used: self.budget.bytes_used,
-            pages_used: u64::from(self.budget.pages_used),
-        };
+        let budget = stored(self.budget);
         self.metadata().claude_attachment_budget = Some(budget);
     }
 
@@ -2353,14 +2351,26 @@ impl Actor {
             provider_turn_id: Some(turn.id.clone()),
             checkpoint_id: None,
         });
+        let counted = match &up_to {
+            Some(cursor) => self.budget_until(cursor).await,
+            None => None,
+        };
         if let Some(metadata) = &mut record.native_metadata {
-            metadata.claude_attachment_budget = self
-                .record
-                .native_metadata
-                .as_ref()
-                .and_then(|m| m.claude_attachment_budget.clone());
+            let old = self.record.native_metadata.as_ref();
+            metadata.claude_attachment_budget = counted
+                .map(stored)
+                .or_else(|| old.and_then(|m| m.claude_attachment_budget.clone()));
         }
         Ok(record)
+    }
+}
+
+fn stored(
+    budget: AttachmentBudget,
+) -> OrchestrationV2ProviderThreadNativeMetadataClaudeAttachmentBudget {
+    OrchestrationV2ProviderThreadNativeMetadataClaudeAttachmentBudget {
+        bytes_used: budget.bytes_used,
+        pages_used: u64::from(budget.pages_used),
     }
 }
 
