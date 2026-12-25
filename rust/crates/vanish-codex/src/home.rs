@@ -49,7 +49,6 @@ pub struct HomeLayout {
     direct_home: Option<PathBuf>,
 }
 
-/// Why a shadow home could not be set up.
 #[derive(Debug, thiserror::Error)]
 pub enum HomeError {
     #[error("Codex shadow home filesystem operation '{operation}' failed for '{}'.", path.display())]

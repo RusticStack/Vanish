@@ -2,7 +2,6 @@
 
 use serde::{Deserialize, Serialize};
 
-/// One event of a connection.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Event {
     /// Native conversation the event belongs to; subagents have their own. Absent for
@@ -10,11 +9,9 @@ pub struct Event {
     pub thread_id: Option<String>,
     /// Native turn, when the provider names one.
     pub turn_id: Option<String>,
-    /// What happened.
     pub kind: EventKind,
 }
 
-/// What happened on a connection.
 #[derive(Debug, Clone, PartialEq)]
 pub enum EventKind {
     /// The provider waits for a yes or no. Answer it with its `request_id`.
@@ -31,7 +28,6 @@ pub enum EventKind {
     },
 }
 
-/// The kind of a failure Codex reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FailureClass {
     UsageLimit,
@@ -39,7 +35,6 @@ pub enum FailureClass {
     ProviderError,
 }
 
-/// One usage allowance window.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageWindow {
@@ -53,7 +48,6 @@ pub struct UsageWindow {
     pub resets_at: Option<String>,
 }
 
-/// Length class of a [`UsageWindow`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum UsageWindowKind {
@@ -62,7 +56,6 @@ pub enum UsageWindowKind {
     Monthly,
 }
 
-/// What an approval is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ApprovalKind {
@@ -73,7 +66,6 @@ pub enum ApprovalKind {
     McpElicitation,
 }
 
-/// The user's answer to an approval.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Decision {
@@ -84,14 +76,12 @@ pub enum Decision {
     Cancel,
 }
 
-/// One button the user can press.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ApprovalOption {
     pub decision: Decision,
     pub label: String,
 }
 
-/// A pending approval.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApprovalRequest {
     pub request_id: String,
@@ -107,14 +97,12 @@ pub struct ApprovalRequest {
     pub options: Vec<ApprovalOption>,
 }
 
-/// A tool of an MCP server.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct McpTool {
     pub server: String,
     pub tool: String,
 }
 
-/// A pending set of questions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuestionRequest {
     pub request_id: String,
@@ -122,7 +110,6 @@ pub struct QuestionRequest {
     pub questions: Vec<Question>,
 }
 
-/// One question.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Question {
     pub id: String,
@@ -131,7 +118,6 @@ pub struct Question {
     pub options: Vec<QuestionOption>,
 }
 
-/// One choice of a [`Question`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct QuestionOption {
     pub label: String,

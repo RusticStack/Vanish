@@ -84,8 +84,8 @@ impl Session {
         }
     }
 
-    /// Whether the turn was interrupted or failed. Its items were settled when it ended, so a
-    /// late report about one changes nothing.
+    /// Whether the turn was interrupted or failed: a late report about one of its items changes
+    /// nothing.
     fn stopped(&self, turn_id: &str) -> bool {
         self.ended.iter().any(|(ended, status)| {
             ended == turn_id && matches!(status.as_str(), "interrupted" | "failed")
