@@ -24,6 +24,8 @@ Agents can open pages, click, type and look at the result. You see their page ov
 
 **Show device toolbar** gives the page the size of a phone, a tablet or any other width and height. The menu also has zoom, light or dark appearance, and **Hard reload**.
 
+**Show console** in the menu lists below the page what it logged: messages, warnings and errors, each with the place it comes from. **Clear** empties the list for you, not for the agent.
+
 `Ctrl+F` finds text on the page. A right click offers what fits the place: open or copy a link, copy the address of a picture, go back, reload.
 
 **Float preview over chat** keeps the page in sight while the panel is closed or shows something else. From there, **Open in its own window** gives it a window you can put on another screen.
