@@ -13,7 +13,6 @@ or holds a guard.
 | Processors, memory, volumes and how short they are | `HostResources` | Snapshot cached for five seconds. Pressure is graded only while watched. |
 | Local web servers of agents and terminals | `LocalServers` | One scan every three seconds while watched. Listeners are never requested, only configured addresses are. |
 | Keep the computer awake | `KeepAwake` | Hold an `Awake` guard while a chat works. Ends a minute after the last one. |
-| Free space, reclaimable size, copy-on-write | `disk_space`, `reclaimable_bytes`, `disable_copy_on_write` | For the storage screen and the database folder. |
 
 `src/sys.rs` is the only module with `unsafe` code. It holds the Windows calls.
 

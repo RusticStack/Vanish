@@ -13,13 +13,9 @@ use vanish_contracts::{
     HostPowerThermalState, ResourceAttributionSnapshot, ResourceTelemetryAggregate,
     ResourceTelemetryGroups, ResourceTelemetryHealth, ResourceTelemetryHistory,
     ResourceTelemetryHistoryInput, ResourceTelemetryIoSemantics, ResourceTelemetryProcess,
-    ResourceTelemetryProcessCategory, ResourceTelemetryProcessIdentity,
-    ResourceTelemetryRetryResult, ResourceTelemetrySnapshot, ResourceTelemetrySourceHealth,
-    ResourceTelemetrySourceStatus, ServerProcessResourceHistoryBucket,
-    ServerProcessResourceHistoryFailureTag, ServerProcessResourceHistoryInput,
-    ServerProcessResourceHistoryResult, ServerProcessResourceHistoryResultError,
-    ServerProcessResourceHistorySummary, ServerProcessSignal, ServerSignalProcessInput,
-    ServerSignalProcessResult,
+    ResourceTelemetryProcessCategory, ResourceTelemetryProcessIdentity, ResourceTelemetrySnapshot,
+    ResourceTelemetrySourceHealth, ResourceTelemetrySourceStatus, ServerProcessSignal,
+    ServerSignalProcessInput, ServerSignalProcessResult,
 };
 
 use crate::live::{Live, Watch};
@@ -192,87 +188,6 @@ impl Processes {
             health: state.health(),
         };
         state.history.read(input, context)
-    }
-
-    /// The same history in the older form (`server.getProcessResourceHistory`).
-    #[must_use]
-    pub fn process_history(
-        &self,
-        input: &ServerProcessResourceHistoryInput,
-    ) -> ServerProcessResourceHistoryResult {
-        let history = self.history(&ResourceTelemetryHistoryInput {
-            window_ms: input.window_ms,
-            bucket_ms: input.bucket_ms,
-            since_timestamp: input.since_timestamp,
-        });
-        let top_processes: Vec<ServerProcessResourceHistorySummary> = history
-            .top_processes
-            .into_iter()
-            .map(|process| ServerProcessResourceHistorySummary {
-                process_key: format!(
-                    "{}:{}",
-                    process.identity.pid, process.identity.start_time_ms
-                ),
-                pid: process.identity.pid,
-                ppid: process.ppid,
-                command: display_name(&process.command),
-                name: Some(display_name(&process.command)),
-                depth: process.depth,
-                is_server_root: process.category == ResourceTelemetryProcessCategory::Server,
-                first_seen_at: process.first_seen_at,
-                last_seen_at: process.last_seen_at,
-                current_cpu_percent: process.current_cpu_percent,
-                avg_cpu_percent: process.avg_cpu_percent,
-                max_cpu_percent: process.max_cpu_percent,
-                cpu_seconds_approx: process.cpu_time_ms as f64 / 1_000.0,
-                current_rss_bytes: process.current_rss_bytes,
-                max_rss_bytes: process.peak_rss_bytes,
-                sample_count: process.sample_count,
-            })
-            .collect();
-        ServerProcessResourceHistoryResult {
-            read_at: history.read_at,
-            window_ms: history.window_ms,
-            bucket_ms: history.bucket_ms,
-            sample_interval_ms: history.sample_interval_ms,
-            retained_sample_count: history.retained_sample_count,
-            total_cpu_seconds_approx: top_processes.iter().map(|p| p.cpu_seconds_approx).sum(),
-            buckets: history
-                .buckets
-                .into_iter()
-                .map(|bucket| ServerProcessResourceHistoryBucket {
-                    started_at: bucket.started_at,
-                    ended_at: bucket.ended_at,
-                    avg_cpu_percent: bucket.avg_cpu_percent,
-                    max_cpu_percent: bucket.max_cpu_percent,
-                    max_rss_bytes: bucket.max_rss_bytes,
-                    max_process_count: bucket.max_process_count,
-                })
-                .collect(),
-            top_processes,
-            error: EffectOption(self.error().map(|message| {
-                ServerProcessResourceHistoryResultError {
-                    failure_tag:
-                        ServerProcessResourceHistoryFailureTag::ProcessDiagnosticsQueryFailedError,
-                    message,
-                }
-            })),
-            incremental: history.incremental,
-        }
-    }
-
-    /// Reads again after a failure (`server.retryResourceTelemetry`). There is no monitor process to
-    /// restart, so `accepted` says whether the reading worked.
-    pub async fn retry(&self) -> ResourceTelemetryRetryResult {
-        let (snapshot, accepted) = self.refresh().await;
-        ResourceTelemetryRetryResult {
-            accepted,
-            snapshot: ResourceTelemetrySnapshot::clone(&snapshot),
-        }
-    }
-
-    fn error(&self) -> Option<String> {
-        lock(&self.shared.state).error.clone()
     }
 
     fn interval_ms(&self) -> u64 {
@@ -598,10 +513,6 @@ fn health(
         retained_process_count: counts.retained as u64,
         inaccessible_process_count: counts.inaccessible as u64,
     }
-}
-
-fn display_name(name: &str) -> String {
-    if name.is_empty() { "unknown" } else { name }.to_owned()
 }
 
 #[cfg(test)]

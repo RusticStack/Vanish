@@ -43,9 +43,3 @@ pub fn power_state() -> PowerState {
         on_battery: any("status", "Discharging") && !any("online", "1"),
     }
 }
-
-#[cfg(not(any(windows, target_os = "linux")))]
-#[must_use]
-pub fn power_state() -> PowerState {
-    PowerState::default()
-}
