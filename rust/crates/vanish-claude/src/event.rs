@@ -44,8 +44,6 @@ pub enum Event {
     },
     /// The CLI withdrew a request; it needs no answer.
     Withdrawn { id: u64 },
-    /// A message of an in-process MCP server; reply with `Session::reply_mcp`.
-    Mcp { server: String, message: Value },
     /// A subagent or workflow and its current state.
     Subagent(Subagent),
     /// The `usage` object of the main agent's request that streams now; `start` marks a new
@@ -90,8 +88,6 @@ pub enum Event {
     Todos(Vec<Todo>),
     /// A plan proposed in plan mode (markdown).
     Plan { id: String, markdown: String },
-    /// Tokens currently in the context window.
-    Context { used_tokens: u64 },
     /// What the CLI reports about a subscription limit.
     RateLimit(RateLimit),
     Compaction {

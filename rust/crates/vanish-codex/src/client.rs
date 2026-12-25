@@ -1184,11 +1184,6 @@ pub enum Received {
         method: String,
         params: Value,
     },
-    /// A request from the server as it was sent, ahead of the events made from it.
-    Request {
-        method: String,
-        params: Value,
-    },
     /// The connection ended.
     Closed(Error),
 }
@@ -1257,16 +1252,13 @@ impl Events {
 
     fn receive(&mut self, incoming: Incoming) {
         if self.tap {
-            self.queue.push_back(match &incoming {
-                Incoming::Notification { method, params } => Received::Notification {
+            self.queue.extend(match &incoming {
+                Incoming::Notification { method, params } => Some(Received::Notification {
                     method: method.clone(),
                     params: params.clone(),
-                },
-                Incoming::Request { method, params, .. } => Received::Request {
-                    method: method.clone(),
-                    params: params.clone(),
-                },
-                Incoming::Closed(error) => Received::Closed(error.clone()),
+                }),
+                Incoming::Request { .. } => None,
+                Incoming::Closed(error) => Some(Received::Closed(error.clone())),
             });
         }
         let closes_thread = matches!(

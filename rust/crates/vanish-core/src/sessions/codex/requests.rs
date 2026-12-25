@@ -59,7 +59,6 @@ fn request_kind(kind: ApprovalKind) -> &'static str {
         ApprovalKind::Command => "command",
         ApprovalKind::FileRead => "file-read",
         ApprovalKind::FileChange => "file-change",
-        ApprovalKind::Permissions => "permission",
         ApprovalKind::McpElicitation => "mcp-elicitation",
     }
 }
@@ -313,9 +312,6 @@ impl State {
                         "decision": option.decision,
                         "label": option.label,
                     });
-                    if let Some(warning) = &option.warning {
-                        value["warning"] = json!(warning);
-                    }
                     if option.decision == Decision::AcceptAlways && own_server {
                         if !has_project {
                             return None;

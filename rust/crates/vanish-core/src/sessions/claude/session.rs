@@ -1308,9 +1308,6 @@ impl Actor {
                 }
             }
             Event::Withdrawn { id } => self.requests.cancel(Some(id), now, &mut out),
-            Event::Mcp { server, .. } => {
-                tracing::debug!("no in-process MCP server {server}");
-            }
             Event::Subagent(subagent) => self.subagent(&subagent, &mut out),
             Event::Usage { usage, start } => {
                 if let Some(turn) = &mut self.turn {
@@ -1377,7 +1374,6 @@ impl Actor {
             Event::Plan { id, markdown } => {
                 self.plan(Some(id), PlanBody::Markdown(markdown), &mut out);
             }
-            Event::Context { .. } => {}
             Event::RateLimit(limit) => self.limits.observe(&limit),
             Event::Compaction {
                 id,

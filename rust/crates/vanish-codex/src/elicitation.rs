@@ -189,7 +189,6 @@ pub(crate) fn describe(params: &Value) -> (String, Vec<ApprovalOption>) {
     let option = |decision, label: &str| ApprovalOption {
         decision,
         label: label.to_owned(),
-        warning: None,
     };
     let mut options = vec![
         option(Decision::Cancel, "Cancel"),

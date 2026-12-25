@@ -69,7 +69,6 @@ pub enum ApprovalKind {
     Command,
     FileRead,
     FileChange,
-    Permissions,
     /// An MCP server asks the user to confirm something.
     McpElicitation,
 }
@@ -90,8 +89,6 @@ pub enum Decision {
 pub struct ApprovalOption {
     pub decision: Decision,
     pub label: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub warning: Option<String>,
 }
 
 /// A pending approval.
