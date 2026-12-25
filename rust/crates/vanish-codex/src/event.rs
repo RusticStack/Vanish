@@ -361,9 +361,6 @@ pub struct QuestionRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub item_id: Option<String>,
     pub questions: Vec<Question>,
-    /// Answers go to the provider as the next message, not through the request.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub reply_by_message: bool,
 }
 
 /// One question.

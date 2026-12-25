@@ -12,8 +12,8 @@ use serde_json::{Value, json};
 use crate::approval::{Allowances, Pending};
 use crate::error::Error;
 use crate::event::{
-    Event, EventKind, Failure, FailureClass, NoticeLevel, Question, QuestionOption,
-    QuestionRequest, StepStatus, TodoStep, TokenUsage, Tool, ToolCall, ToolStatus, TurnStatus,
+    Event, EventKind, Failure, FailureClass, NoticeLevel, StepStatus, TodoStep, TokenUsage, Tool,
+    ToolCall, ToolStatus, TurnStatus,
 };
 use crate::items;
 use crate::permissions::Permissions;
@@ -658,13 +658,9 @@ impl Session {
                     }
                 }
                 let is_async = delivery.is_some_and(|delivery| delivery.as_str() == "async");
-                if is_async && let Some(questions) = questions.filter(|q| !q.is_empty()) {
-                    out.emit(
-                        thread_id,
-                        Some(turn_id),
-                        EventKind::QuestionsAsked(message_questions(&id, questions)),
-                    );
-                } else if !text.is_empty() {
+                // Codex waits for no answer to these: the user answers with a message.
+                let asks = is_async && questions.is_some_and(|q| !q.is_empty());
+                if !asks && !text.is_empty() {
                     out.emit(
                         thread_id,
                         Some(turn_id),
@@ -1060,34 +1056,6 @@ impl Session {
 
     pub(crate) fn decline(out: &mut Output, id: Value) {
         out.replies.push((id, Ok(json!({ "action": "cancel" }))));
-    }
-}
-
-fn message_questions(item_id: &str, questions: Vec<p::AsyncUserInputQuestion>) -> QuestionRequest {
-    QuestionRequest {
-        request_id: format!("async:{item_id}"),
-        item_id: Some(item_id.to_owned()),
-        reply_by_message: true,
-        questions: questions
-            .into_iter()
-            .enumerate()
-            .map(|(index, question)| Question {
-                id: index.to_string(),
-                header: "Question".to_owned(),
-                question: items::or_else(&question.title, || "Choose an answer.".to_owned()),
-                options: question
-                    .options
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|label| QuestionOption {
-                        label,
-                        description: String::new(),
-                        value: None,
-                    })
-                    .collect(),
-                multi_select: false,
-            })
-            .collect(),
     }
 }
 

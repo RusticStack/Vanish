@@ -345,7 +345,6 @@ impl Session {
                 request_id: ask.item_id.clone(),
                 item_id: Some(ask.item_id.clone()),
                 questions,
-                reply_by_message: false,
             }),
         );
         self.pending.push(Pending {
