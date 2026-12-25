@@ -224,7 +224,7 @@ fn thread_input(thread: &str) -> Value {
 async fn open_times() {
     let templates = Templates::load();
     let t = &templates;
-    let (_dir, store) = empty_store().await;
+    let store = empty_store().await;
     let streams = Arc::new(CoreStreams::new(
         env(store.clone()),
         Arc::new(Live::default()),

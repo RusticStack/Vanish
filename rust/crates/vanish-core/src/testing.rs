@@ -1,6 +1,7 @@
 //! Test support (feature `testing`): reads the recordings of `tests/fixtures` (see the README there)
 //! into the crate's types, and shows where a result differs from its recording.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -669,6 +670,23 @@ fn short(value: &Value) -> String {
         Some((end, _)) => format!("{}…", &text[..end]),
         None => text,
     }
+}
+
+thread_local! {
+    static FOLDERS: RefCell<Vec<tempfile::TempDir>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A new empty folder, deleted when the thread of the test ends. By then the test's runtime is
+/// gone with every task that still held a store: Windows deletes no folder with an open database
+/// in it, so a `TempDir` of the test itself stays behind.
+///
+/// # Errors
+/// When it cannot be made.
+pub fn folder() -> std::io::Result<PathBuf> {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().to_path_buf();
+    FOLDERS.with_borrow_mut(|folders| folders.push(folder));
+    Ok(path)
 }
 
 /// An empty store in a database file of its own under `dir`.

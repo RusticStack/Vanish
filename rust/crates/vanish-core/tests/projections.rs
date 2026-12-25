@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use vanish_contracts::{ApplicationProjectEvent, DateTimeUtc, ProjectId, ThreadId};
 use vanish_core::model::{DomainEvent, Error, ProjectCommit, Write};
 use vanish_core::store::{STEPS_AT_ONCE, Store, reads, threads_with_old_steps};
-use vanish_core::testing::{Fixture, decode, diff};
+use vanish_core::testing::{Fixture, decode, diff, folder};
 use vanish_db::Database;
 use vanish_db::rusqlite::Connection;
 
@@ -186,12 +186,12 @@ fn normalize(key: &str, value: &Value) -> Value {
 #[tokio::test]
 async fn recorded_batches_give_the_recorded_threads() {
     let fixture = Fixture::load("projections").unwrap();
-    let dir = tempfile::tempdir().unwrap();
+    let dir = folder().unwrap();
     // By key, so that one kind of difference is shown once.
     let mut failures: BTreeMap<String, (usize, String)> = BTreeMap::new();
     let mut threads = 0;
     for (index, case) in fixture.cases.iter().enumerate() {
-        let db = Database::open(dir.path().join(format!("{index}.sqlite"))).unwrap();
+        let db = Database::open(dir.join(format!("{index}.sqlite"))).unwrap();
         let store = Store::open(db).await.unwrap();
         let mut sequences = BTreeMap::new();
         for batch in case["batches"].as_array().unwrap() {
@@ -282,14 +282,14 @@ fn kept_and_foldable(conn: &Connection, id: &ThreadId) -> Result<(i64, i64, i64)
 #[tokio::test]
 async fn the_steps_of_idle_threads_go_and_what_was_said_stays() {
     let fixture = Fixture::load("projections").unwrap();
-    let dir = tempfile::tempdir().unwrap();
+    let dir = folder().unwrap();
     let (long_ago, later) = (
         DateTimeUtc::parse("1970-01-01T00:00:00.000Z").unwrap(),
         DateTimeUtc::parse("2100-01-01T00:00:00.000Z").unwrap(),
     );
     let mut gone = 0;
     for (index, case) in fixture.cases.iter().enumerate() {
-        let db = Database::open(dir.path().join(format!("{index}.sqlite"))).unwrap();
+        let db = Database::open(dir.join(format!("{index}.sqlite"))).unwrap();
         let store = Store::open(db).await.unwrap();
         for batch in case["batches"].as_array().unwrap() {
             apply(&store, batch).await;

@@ -74,7 +74,7 @@ struct Received {
 
 /// What each subscription of one case received, beside what was recorded.
 async fn replay(scenario: Value, recorded: Value) -> Vec<Received> {
-    let (_dir, store) = empty_store().await;
+    let store = empty_store().await;
     let env = env(store.clone());
     // The recording ran in milliseconds. Waiting for quiet here passes the time after which an
     // unchanged shell row is told again.

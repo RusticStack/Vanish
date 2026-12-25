@@ -32,7 +32,7 @@ use vanish_core::sessions::acp::{AcpAdapter, AcpConfig, AcpHost};
 use vanish_core::sessions::mcp::{McpSession, McpSessions};
 use vanish_core::sessions::replay;
 use vanish_core::store::Store;
-use vanish_core::testing::FixedSettings;
+use vanish_core::testing::{FixedSettings, folder};
 use vanish_db::Database;
 
 /// Virtual time a step may take; the clock is paused, so this costs nothing.
@@ -626,7 +626,7 @@ type Updates = mpsc::UnboundedReceiver<Option<ProviderResult<Update>>>;
 struct Recorded {
     adapter: Arc<AcpAdapter>,
     /// Where the agents get the folders that have them ask first.
-    gates: tempfile::TempDir,
+    gates: PathBuf,
     started: mpsc::UnboundedReceiver<Double>,
     /// Processes by their recorded number, in the order they started.
     doubles: Vec<(u64, Double)>,
@@ -734,11 +734,11 @@ impl Replay<'_> {
                 states: Mutex::new(states),
                 started: tx,
             });
-            let gates = tempfile::tempdir().expect("a folder");
+            let gates = folder().expect("a folder");
             let config = AcpConfig {
                 instance_id: read(instance, "instance").expect("an instance"),
                 launch: vanish_acp::Launch {
-                    gates: Some(gates.path().to_owned()),
+                    gates: Some(gates.clone()),
                     ..vanish_acp::Launch::default()
                 },
                 default_model: None,
@@ -1047,7 +1047,7 @@ impl Replay<'_> {
             .iter()
             .find(|row| row["k"] == "call" && row["id"] == id);
         let mode = &call.ok_or("no such call")?["args"][0]["runtimePolicy"]["runtimeMode"];
-        let folders = std::fs::read_dir(self.recorded(s, &Value::Null).gates.path());
+        let folders = std::fs::read_dir(&self.recorded(s, &Value::Null).gates);
         let decides = folders
             .map_err(|error| error.to_string())?
             .flatten()
@@ -1403,9 +1403,9 @@ fn method_of(rows: &[Value], id: u64) -> &str {
 }
 
 /// The core's surroundings with a clock that starts at `epoch`.
-async fn env(epoch: i64) -> Result<(tempfile::TempDir, Env, Instant), String> {
-    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
-    let database = Database::open(dir.path().join("store.sqlite")).map_err(|e| e.to_string())?;
+async fn env(epoch: i64) -> Result<(PathBuf, Env, Instant), String> {
+    let dir = folder().map_err(|e| e.to_string())?;
+    let database = Database::open(dir.join("store.sqlite")).map_err(|e| e.to_string())?;
     let store = Store::open(database).await.map_err(|e| e.to_string())?;
     let began = Instant::now();
     let clock = Arc::new(VirtualClock(epoch, began));
@@ -1443,7 +1443,7 @@ fn is_over(rows: &[Value], at: usize) -> bool {
 
 async fn repeat(name: &str, rows: &[Value]) -> Result<(), String> {
     let epoch = rows[0]["at"].as_i64().unwrap_or_default();
-    let (_dir, env, began) = env(epoch).await?;
+    let (_, env, began) = env(epoch).await?;
     let until = UNTIL.iter().find(|(part, ..)| name.contains(part));
     let until = until.map_or(rows.len(), |(_, line, _)| *line);
     let mut played = Replay {
@@ -1490,7 +1490,7 @@ async fn play(rows: &[Value], scene: &str) -> Result<Vec<Value>, String> {
     let (dir, env, _) = env(0).await?;
     let config = replay::ReplayConfig {
         instance_id: read(&json!(replay::DRIVER), "instance")?,
-        attachments_dir: dir.path().to_owned(),
+        attachments_dir: dir.clone(),
         longest_pause: Some(Duration::ZERO),
     };
     let adapter = replay::adapter(env, config);
@@ -1670,8 +1670,8 @@ fn replays_the_antigravity_adapter_tests() {
             skipped += 1;
             continue;
         }
-        let dir = tempfile::tempdir().expect("a folder");
-        let rows = with_files(rows, dir.path());
+        let dir = folder().expect("a folder");
+        let rows = with_files(rows, &dir);
         match runtime().block_on(repeat(&name, &rows)) {
             Ok(()) => passed += 1,
             Err(error) => failures.push(format!("## {name}\n{error}")),

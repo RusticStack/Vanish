@@ -21,7 +21,7 @@ use vanish_core::sessions::Sessions;
 use vanish_core::sessions::replay::{self, ReplayConfig};
 use vanish_core::store::{Store, reads};
 use vanish_core::streams::Live;
-use vanish_core::testing::{StepClock, decode};
+use vanish_core::testing::{StepClock, decode, folder};
 use vanish_db::Database;
 use vanish_git::{DriverPaths, Git, GitDriver, GitOptions};
 use vanish_github::source::SourceControl;
@@ -117,7 +117,7 @@ pub async fn start(store: Store, clock: Arc<StepClock>, fake: Fake) -> Server {
 /// what `gh` answers comes before that.
 pub async fn server(threads: Vec<Value>) -> Server {
     let fake = Fake::new().unwrap();
-    let store = Store::open(Database::open(fake.dir.path().join("store.sqlite")).unwrap())
+    let store = Store::open(Database::open(folder().unwrap().join("store.sqlite")).unwrap())
         .await
         .unwrap();
     let clock = Arc::new(StepClock::new(decode(&json!(START), "time").unwrap()));

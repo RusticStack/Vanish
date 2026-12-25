@@ -1,6 +1,7 @@
 //! The whole core over one database, as the server puts it together: commands, effects, sessions
 //! and reactions. The test plays the agent: it gets each turn and says how it goes on.
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
@@ -30,7 +31,7 @@ use vanish_core::react::Reactors;
 use vanish_core::sessions::Sessions;
 use vanish_core::store::Store;
 use vanish_core::streams::Live;
-use vanish_core::testing::{Fixture, decode};
+use vanish_core::testing::{Fixture, decode, folder};
 use vanish_core::{Env, ids, recovery};
 use vanish_db::Database;
 use vanish_git::checkpoint::Checkpoints;
@@ -665,7 +666,7 @@ pub struct Disk {
     store: Store,
     clock: Arc<Time>,
     settings: Arc<Settings>,
-    dir: tempfile::TempDir,
+    dir: PathBuf,
     calls: Arc<Mutex<Vec<Call>>>,
     process: Arc<Mutex<Process>>,
 }
@@ -705,8 +706,8 @@ pub fn thread_id(name: &str) -> ThreadId {
 impl Disk {
     /// An empty database with one project.
     pub async fn new(settings: Value) -> Failed<Self> {
-        let dir = tempfile::tempdir()?;
-        let store = Store::open(Database::open(dir.path().join("core.sqlite"))?).await?;
+        let dir = folder()?;
+        let store = Store::open(Database::open(dir.join("core.sqlite"))?).await?;
         Ok(Self {
             store,
             clock: Arc::new(Time(AtomicI64::new(0))),
@@ -760,7 +761,7 @@ impl Disk {
             Arc::clone(&dispatcher),
         ));
         let git = Git::new(GitOptions {
-            ceiling_directory: Some(self.dir.path().to_path_buf()),
+            ceiling_directory: Some(self.dir.clone()),
             env: Vec::new(),
         });
         let known = Arc::new(Known(tokio::sync::watch::Sender::new(())));
@@ -804,7 +805,7 @@ impl Server {
         let command: ProjectCommand = decode(
             &json!({
                 "type": "project.create", "commandId": "create-project", "projectId": PROJECT,
-                "title": "Project", "workspaceRoot": server.disk.dir.path().to_string_lossy(),
+                "title": "Project", "workspaceRoot": server.disk.dir.to_string_lossy(),
             }),
             "project command",
         )?;

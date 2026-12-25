@@ -33,7 +33,7 @@ use vanish_core::model::{
 use vanish_core::sessions::codex::{CodexAdapter, CodexConfig, CodexHost};
 use vanish_core::sessions::mcp::{McpServer, McpSession, McpSessions, Reach};
 use vanish_core::store::Store;
-use vanish_core::testing::{FixedClock, FixedSettings};
+use vanish_core::testing::{FixedClock, FixedSettings, folder};
 use vanish_db::Database;
 
 /// Virtual time a step may take; the clock is paused, so this costs nothing.
@@ -1688,11 +1688,11 @@ async fn replay(test: &str, rows: &[Value]) -> Result<(), String> {
     if let Some(reason) = left_out(test) {
         return Err(format!("skip: {reason}"));
     }
-    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
-    let attachments = dir.path().join("attachments");
+    let dir = folder().map_err(|e| e.to_string())?;
+    let attachments = dir.join("attachments");
     std::fs::create_dir(&attachments).map_err(|e| e.to_string())?;
     write_attachments(test, rows, &attachments)?;
-    let database = Database::open(dir.path().join("store.sqlite")).map_err(|e| e.to_string())?;
+    let database = Database::open(dir.join("store.sqlite")).map_err(|e| e.to_string())?;
     let clock = Arc::new(FixedClock(
         DateTimeUtc::from_epoch_millis(0).map_err(|e| e.to_string())?,
     ));
@@ -1823,8 +1823,8 @@ async fn import(fork: bool) -> Result<(), String> {
     let mut request = open_request(&open["input"], &thread)?;
     request.fork_native_session = fork;
 
-    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
-    let database = Database::open(dir.path().join("store.sqlite")).map_err(|e| e.to_string())?;
+    let dir = folder().map_err(|e| e.to_string())?;
+    let database = Database::open(dir.join("store.sqlite")).map_err(|e| e.to_string())?;
     let clock = Arc::new(FixedClock(
         DateTimeUtc::from_epoch_millis(0).map_err(|e| e.to_string())?,
     ));
@@ -1838,7 +1838,7 @@ async fn import(fork: bool) -> Result<(), String> {
         test: String::new(),
         env,
         host_models: Vec::new(),
-        attachments: dir.path().to_owned(),
+        attachments: dir.clone(),
         matcher: Matcher::default(),
         compaction: HashSet::new(),
         settings: Arc::new(ReplaySettings(Mutex::new(Arc::new(read(

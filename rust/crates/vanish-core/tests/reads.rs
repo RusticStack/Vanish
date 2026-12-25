@@ -41,7 +41,7 @@ async fn recorded_reads() {
         if only.is_some_and(|only| only != index) {
             continue;
         }
-        let (_dir, store) = match apply(case).await {
+        let store = match apply(case).await {
             Ok(applied) => applied,
             Err(error) => {
                 failures.add(index, "apply", &error);

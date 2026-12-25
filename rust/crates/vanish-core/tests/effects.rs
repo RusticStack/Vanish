@@ -34,7 +34,7 @@ use vanish_core::model::{
 use vanish_core::sessions::Sessions;
 use vanish_core::store::{Store, reads};
 use vanish_core::streams::Live;
-use vanish_core::testing::{FixedSettings, Fixture, decode};
+use vanish_core::testing::{FixedSettings, Fixture, decode, folder};
 use vanish_db::Database;
 use vanish_git::checkpoint::Checkpoints;
 use vanish_git::{Git, GitOptions};
@@ -768,9 +768,9 @@ impl Server {
 
 #[tokio::test]
 async fn a_first_message_runs_to_a_checkpoint_and_then_nothing_wakes() -> Outcome {
-    let dir = tempfile::tempdir()?;
-    prepare(dir.path()).await?;
-    let server = serve(dir.path(), None).await?;
+    let dir = folder()?;
+    prepare(&dir).await?;
+    let server = serve(&dir, None).await?;
     let effects = server.effects.clone();
     let workers = tokio::spawn(async move { effects.run().await });
     server
@@ -820,9 +820,9 @@ async fn a_first_message_runs_to_a_checkpoint_and_then_nothing_wakes() -> Outcom
 /// The thread and its deletion are stored, its content was not cleared, and its row cannot be read.
 #[tokio::test]
 async fn a_deleted_chat_that_cannot_be_cleared_holds_up_no_message() -> Outcome {
-    let dir = tempfile::tempdir()?;
-    prepare(dir.path()).await?;
-    let server = serve(dir.path(), None).await?;
+    let dir = folder()?;
+    prepare(&dir).await?;
+    let server = serve(&dir, None).await?;
     server
         .store
         .transact(|tx| {
@@ -897,9 +897,9 @@ impl Execute for Slow {
 
 #[tokio::test]
 async fn a_lane_that_panics_goes_on_with_what_it_ran_and_what_waits() -> Outcome {
-    let dir = tempfile::tempdir()?;
-    prepare(dir.path()).await?;
-    let server = serve(dir.path(), None).await?;
+    let dir = folder()?;
+    prepare(&dir).await?;
+    let server = serve(&dir, None).await?;
     server.skip().await?;
     let slow = Arc::new(Slow {
         started: Mutex::default(),
@@ -978,9 +978,9 @@ async fn a_title_is_asked_once_and_reported() -> Outcome {
         (Ok("New thread".to_owned()), "unchanged", 1),
         (Err("HTTP 429: quota".to_owned()), "failed", 1),
     ] {
-        let dir = tempfile::tempdir()?;
-        prepare(dir.path()).await?;
-        let server = serve(dir.path(), None).await?;
+        let dir = folder()?;
+        prepare(&dir).await?;
+        let server = serve(&dir, None).await?;
         // Only the title is to run.
         server.skip().await?;
         if let Ok(mut title) = server.double.title.lock() {
@@ -1054,10 +1054,10 @@ async fn a_turn_start_cut_at_any_point_is_never_sent_twice() -> Outcome {
         "start_turn:after",
         "executed",
     ] {
-        let dir = tempfile::tempdir()?;
-        prepare(dir.path()).await?;
-        crash(dir.path(), point)?;
-        let server = restart(dir.path()).await?;
+        let dir = folder()?;
+        prepare(&dir).await?;
+        crash(&dir, point)?;
+        let server = restart(&dir).await?;
         assert!(
             server.trace.count("start_turn:before") <= 1,
             "{point}: {:?}",
@@ -1098,13 +1098,13 @@ async fn a_cleanup_cut_at_any_point_is_done_after_the_restart() -> Outcome {
         let before = format!("{call}:before");
         let after = format!("{call}:after");
         for point in ["claimed", before.as_str(), after.as_str(), "executed"] {
-            let dir = tempfile::tempdir()?;
-            prepare(dir.path()).await?;
-            let server = serve(dir.path(), None).await?;
+            let dir = folder()?;
+            prepare(&dir).await?;
+            let server = serve(&dir, None).await?;
             server.skip().await?;
             server.enqueue("cleanup", request.clone()).await?;
-            crash(dir.path(), point)?;
-            let server = restart(dir.path()).await?;
+            crash(&dir, point)?;
+            let server = restart(&dir).await?;
             assert!(server.trace.count(&after) >= 1, "{call} {point}");
             let outbox = server.outbox().await?;
             assert!(
@@ -1119,9 +1119,9 @@ async fn a_cleanup_cut_at_any_point_is_done_after_the_restart() -> Outcome {
 #[tokio::test]
 async fn a_purge_cut_short_is_finished_after_the_restart() -> Outcome {
     for point in ["claimed", "executed"] {
-        let dir = tempfile::tempdir()?;
-        prepare(dir.path()).await?;
-        let server = serve(dir.path(), None).await?;
+        let dir = folder()?;
+        prepare(&dir).await?;
+        let server = serve(&dir, None).await?;
         server.skip().await?;
         let id = server.thread_id.clone();
         let deleted_at = Now.now();
@@ -1141,8 +1141,8 @@ async fn a_purge_cut_short_is_finished_after_the_restart() -> Outcome {
         server
             .enqueue("purge", EffectRequest::ThreadContentPurge {})
             .await?;
-        crash(dir.path(), point)?;
-        let server = restart(dir.path()).await?;
+        crash(&dir, point)?;
+        let server = restart(&dir).await?;
         let id = server.thread_id.clone();
         let left = server
             .store
@@ -1163,13 +1163,13 @@ async fn a_title_cut_at_any_point_is_reported_once() -> Outcome {
         ("title:after", 2),
         ("executed", 1),
     ] {
-        let dir = tempfile::tempdir()?;
-        prepare(dir.path()).await?;
-        let server = serve(dir.path(), None).await?;
+        let dir = folder()?;
+        prepare(&dir).await?;
+        let server = serve(&dir, None).await?;
         server.skip().await?;
         ask_for_title(&server).await?;
-        crash(dir.path(), point)?;
-        let server = restart(dir.path()).await?;
+        crash(&dir, point)?;
+        let server = restart(&dir).await?;
         assert_eq!(server.trace.count("title:before"), calls, "{point}");
         assert_eq!(server.trace.count("title-result:renamed"), 1, "{point}");
     }
@@ -1206,10 +1206,10 @@ fn ready(checkpoints: &[Value]) -> usize {
 #[tokio::test]
 async fn a_capture_cut_at_any_point_leaves_one_checkpoint() -> Outcome {
     for point in ["claimed", "executed"] {
-        let dir = tempfile::tempdir()?;
-        after_the_turn(dir.path()).await?;
-        crash(dir.path(), point)?;
-        let server = restart(dir.path()).await?;
+        let dir = folder()?;
+        after_the_turn(&dir).await?;
+        crash(&dir, point)?;
+        let server = restart(&dir).await?;
         let checkpoints = server.checkpoints().await?;
         // The one from before the turn and the one after it.
         assert_eq!(ready(&checkpoints), 2, "{point}: {checkpoints:?}");
@@ -1220,8 +1220,8 @@ async fn a_capture_cut_at_any_point_leaves_one_checkpoint() -> Outcome {
 #[tokio::test]
 async fn a_rewind_cut_at_any_point_is_finished_after_the_restart() -> Outcome {
     for point in ["claimed", "rollback:before", "rollback:after", "executed"] {
-        let dir = tempfile::tempdir()?;
-        let server = after_the_turn(dir.path()).await?;
+        let dir = folder()?;
+        let server = after_the_turn(&dir).await?;
         server.step().await?;
         let before = server
             .checkpoints()
@@ -1246,10 +1246,10 @@ async fn a_rewind_cut_at_any_point_is_finished_after_the_restart() -> Outcome {
                 },
             )
             .await?;
-        let made = dir.path().join("repository/made-by-the-turn.txt");
+        let made = dir.join("repository/made-by-the-turn.txt");
         assert!(made.exists());
-        crash(dir.path(), point)?;
-        let server = restart(dir.path()).await?;
+        crash(&dir, point)?;
+        let server = restart(&dir).await?;
         let mut trace = server.trace.lines();
         trace.extend(
             server
@@ -1263,7 +1263,7 @@ async fn a_rewind_cut_at_any_point_is_finished_after_the_restart() -> Outcome {
                 .await?,
         );
         assert!(!made.exists(), "{point}: {trace:?}");
-        assert!(dir.path().join("repository/kept.txt").exists(), "{point}");
+        assert!(dir.join("repository/kept.txt").exists(), "{point}");
         assert_eq!(
             server.run_status().await?,
             "rolled_back",
@@ -1285,9 +1285,9 @@ async fn a_rewind_cut_at_any_point_is_finished_after_the_restart() -> Outcome {
 
 #[tokio::test]
 async fn an_interrupt_does_not_outlive_its_process() -> Outcome {
-    let dir = tempfile::tempdir()?;
-    prepare(dir.path()).await?;
-    let server = serve(dir.path(), None).await?;
+    let dir = folder()?;
+    prepare(&dir).await?;
+    let server = serve(&dir, None).await?;
     server.skip().await?;
     server
         .enqueue(
@@ -1303,8 +1303,8 @@ async fn an_interrupt_does_not_outlive_its_process() -> Outcome {
             )?,
         )
         .await?;
-    crash(dir.path(), "claimed")?;
-    let server = restart(dir.path()).await?;
+    crash(&dir, "claimed")?;
+    let server = restart(&dir).await?;
     assert_eq!(
         server.outbox().await?.last().map(String::as_str),
         Some("provider-turn.interrupt cancelled")

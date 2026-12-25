@@ -24,7 +24,7 @@ use vanish_core::model::{
 };
 use vanish_core::sessions::claude::{ClaudeAdapter, ClaudeApp, ClaudeConfig, Skill};
 use vanish_core::sessions::mcp::{McpSession, McpSessions, McpStartupFailure};
-use vanish_core::testing::{FixedClock, FixedSettings, empty_store};
+use vanish_core::testing::{FixedClock, FixedSettings, empty_store, folder};
 
 /// Item types the orchestrator produces, not the provider.
 const ORCHESTRATION: [&str; 5] = [
@@ -733,11 +733,11 @@ fn sorted(value: Value) -> Value {
 async fn a_message_that_calls_a_skill_waits_for_a_turn_of_its_own() {
     const CALLS: &str = "then fix it with $full-send . Ask it";
     let claude = worker();
-    let dir = tempfile::tempdir().unwrap();
-    let env = env(dir.path()).await;
+    let dir = folder().unwrap();
+    let env = env(&dir).await;
     let name = "message_steering";
     let model = "claude-sonnet-4-6";
-    let policy = policy(name, &dir.path().display().to_string());
+    let policy = policy(name, &dir.display().to_string());
     let opened = adapter(&env, &claude, name, 0, VecDeque::new())
         .open(vanish_core::model::OpenSession {
             thread_id: serde_json::from_value(json!(THREAD)).unwrap(),
@@ -803,9 +803,9 @@ async fn an_imported_chat_resumes_the_programs_conversation() {
     const NATIVE: &str = "0b7b1f0e-5d0c-4f57-9a55-2c1d3e4f5a6b";
     const ACCOUNT: &str = "/vanish-test-imported-account";
     let claude = worker();
-    let dir = tempfile::tempdir().unwrap();
-    let env = env(dir.path()).await;
-    let cwd = dir.path().display().to_string();
+    let dir = folder().unwrap();
+    let env = env(&dir).await;
+    let cwd = dir.display().to_string();
     let policy = policy("simple", &cwd);
     for copy in [false, true] {
         let mut config = config(&claude);
@@ -882,7 +882,6 @@ struct Scripted {
     run: Run,
     seen: Seen,
     env: Env,
-    _dir: tempfile::TempDir,
 }
 
 impl Scripted {
@@ -896,23 +895,17 @@ impl Scripted {
         record: Option<OrchestrationV2ProviderThread>,
         settings: Value,
     ) -> (Self, Value) {
-        let dir = tempfile::tempdir().unwrap();
-        let mut env = env(dir.path()).await;
+        let dir = folder().unwrap();
+        let mut env = env(&dir).await;
         let settings = serde_json::from_value::<ServerSettings>(settings).unwrap();
         env.settings = Arc::new(FixedSettings(Arc::new(settings)));
-        let policy = policy("simple", &dir.path().display().to_string());
+        let policy = policy("simple", &dir.display().to_string());
         let (run, record) = Self::session(&env, &policy, record).await;
         let seen = Seen {
             provider_thread: Some(record),
             ..Seen::default()
         };
-        let scripted = Self {
-            run,
-            seen,
-            env,
-            _dir: dir,
-        };
-        (scripted, policy)
+        (Self { run, seen, env }, policy)
     }
 
     async fn session(
@@ -1379,9 +1372,9 @@ fn recorded_transcripts_give_the_adapters_records() {
                     .unwrap();
                 runtime.block_on(async {
                     let claude = worker();
-                    let dir = tempfile::tempdir().unwrap();
-                    let env = env(dir.path()).await;
-                    let cwd = dir.path().display().to_string();
+                    let dir = folder().unwrap();
+                    let env = env(&dir).await;
+                    let cwd = dir.display().to_string();
                     let mismatches = Mismatches::default();
                     let _logs = tracing::subscriber::set_default(mismatches.clone());
                     loop {

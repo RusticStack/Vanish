@@ -9,7 +9,7 @@ use vanish_core::sessions::Sessions;
 use vanish_core::store::Store;
 use vanish_core::streams::Live;
 use vanish_core::testing::{
-    FixedClock, FixedSettings, Fixture, RecordedIds, compare, decode, time,
+    FixedClock, FixedSettings, Fixture, RecordedIds, compare, decode, folder, time,
 };
 use vanish_db::Database;
 
@@ -18,7 +18,7 @@ type Outcome = Result<(), Box<dyn std::error::Error>>;
 #[tokio::test]
 async fn recorded_updates_are_stored_as_today() -> Outcome {
     let fixture = Fixture::load("ingest")?;
-    let dir = tempfile::tempdir()?;
+    let dir = folder()?;
     let only = std::env::var("INGEST").ok();
     let mut checked = 0;
     let mut failures = Vec::new();
@@ -34,7 +34,7 @@ async fn recorded_updates_are_stored_as_today() -> Outcome {
         checked += 1;
         let input: IngestInput = decode(&case["input"], "input")?;
         let records = fixture.state(&case["state"])?;
-        let database = Database::open(dir.path().join(format!("{index}.sqlite")))?;
+        let database = Database::open(dir.join(format!("{index}.sqlite")))?;
         let store = Store::open(database).await?;
         store.transact(move |tx| tx.load(&records)).await?;
         let ids = Arc::new(RecordedIds::new(&case["ids"]));
