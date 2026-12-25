@@ -174,18 +174,17 @@ fn command_approval(id: u32) -> Value {
     }})
 }
 
-async fn start_turn(server: &mut Server, events: &mut Events) {
+async fn start_turn(server: &mut Server) {
     let turn = json!({ "id": "turn", "items": [], "status": "inProgress", "error": null });
     server
         .send(json!({ "method": "turn/started", "params": { "threadId": "thread", "turn": turn } }))
         .await;
-    assert!(matches!(next(events).await.kind, EventKind::TurnStarted));
 }
 
 #[tokio::test]
 async fn an_open_approval_does_not_hold_up_other_calls() {
     let (codex, mut events, mut server) = connect().await;
-    start_turn(&mut server, &mut events).await;
+    start_turn(&mut server).await;
     server.send(command_approval(7)).await;
     let EventKind::ApprovalRequested(request) = next(&mut events).await.kind else {
         panic!("expected an approval");
@@ -198,7 +197,10 @@ async fn an_open_approval_does_not_hold_up_other_calls() {
             .send(json!({ "id": call["id"], "error": error }))
             .await;
     };
-    let (result, ()) = tokio::join!(codex.read_thread("thread"), script);
+    let (result, ()) = tokio::join!(
+        codex.request("thread/read", json!({ "threadId": "thread" })),
+        script
+    );
     assert_eq!(result.unwrap_err().to_string(), "answered");
 
     let (sent, frame) = tokio::join!(
@@ -215,7 +217,7 @@ async fn an_open_approval_does_not_hold_up_other_calls() {
 #[tokio::test]
 async fn requests_codex_resolves_itself_are_released() {
     let (codex, mut events, mut server) = connect().await;
-    start_turn(&mut server, &mut events).await;
+    start_turn(&mut server).await;
     // 32 may wait at once; the next one is refused.
     for id in 1..=33 {
         server.send(command_approval(id)).await;
@@ -257,7 +259,7 @@ async fn requests_codex_resolves_itself_are_released() {
 #[tokio::test]
 async fn every_question_that_is_reported_can_be_answered() {
     let (codex, mut events, mut server) = connect().await;
-    start_turn(&mut server, &mut events).await;
+    start_turn(&mut server).await;
     let message = json!({
         "type": "agentMessage", "id": "message", "text": "", "delivery": "async",
         "questions": [{ "title": "Which one?", "options": ["a", "b"] }],
@@ -290,32 +292,6 @@ async fn every_question_that_is_reported_can_be_answered() {
 }
 
 #[tokio::test]
-async fn a_notification_that_cannot_be_read_warns_once_and_dispatching_goes_on() {
-    let (_codex, mut events, mut server) = connect().await;
-    start_turn(&mut server, &mut events).await;
-    let delta = |params: Value| json!({ "method": "item/agentMessage/delta", "params": params });
-    let malformed = json!({ "itemId": "item-1", "threadId": "thread", "turnId": "secret-value" });
-    server.send(delta(malformed.clone())).await;
-    server.send(delta(malformed)).await;
-    server
-        .send(delta(json!({
-            "delta": "ok", "itemId": "item-1", "threadId": "thread", "turnId": "turn",
-        })))
-        .await;
-    let warning = next(&mut events).await;
-    let EventKind::Notice { message, .. } = &warning.kind else {
-        panic!("expected a warning, got {warning:?}");
-    };
-    assert!(message.contains("item/agentMessage/delta"), "{message}");
-    assert!(!message.contains("secret-value"), "{message}");
-    let text = next(&mut events).await;
-    assert!(
-        matches!(&text.kind, EventKind::TextDelta { delta, .. } if delta == "ok"),
-        "{text:?}"
-    );
-}
-
-#[tokio::test]
 async fn output_that_is_only_stray_lines_fails_the_waiting_call() {
     let (codex, _events, mut server) = connect().await;
     let script = async {
@@ -324,7 +300,10 @@ async fn output_that_is_only_stray_lines_fails_the_waiting_call() {
             server.send_line("not json").await;
         }
     };
-    let (result, ()) = tokio::join!(within(codex.read_thread("thread")), script);
+    let (result, ()) = tokio::join!(
+        within(codex.request("thread/read", json!({ "threadId": "thread" }))),
+        script
+    );
     assert!(matches!(result, Err(Error::Protocol { .. })), "{result:?}");
 }
 
@@ -335,9 +314,12 @@ async fn the_end_of_input_fails_waiting_and_later_calls() {
         server.recv().await;
         drop(server);
     };
-    let (result, ()) = tokio::join!(within(codex.read_thread("thread")), script);
+    let (result, ()) = tokio::join!(
+        within(codex.request("thread/read", json!({ "threadId": "thread" }))),
+        script
+    );
     assert!(matches!(result, Err(Error::InputEnded)), "{result:?}");
-    let later = within(codex.read_thread("thread")).await;
+    let later = within(codex.request("thread/read", json!({ "threadId": "thread" }))).await;
     assert!(matches!(later, Err(Error::InputEnded)), "{later:?}");
 }
 

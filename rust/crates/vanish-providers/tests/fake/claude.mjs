@@ -14,10 +14,6 @@ if (command === "--version") {
   process.stderr.write(stderr);
   if (never) setInterval(() => {}, 1000);
   else process.exitCode = code;
-} else if (command === "update") {
-  const { stdout = "Updated\n", code = 0 } = scenario.update ?? {};
-  process.stdout.write(stdout);
-  process.exitCode = code;
 } else if (command !== "auth") {
   process.exit(2);
 } else if (action === "status") {
@@ -27,10 +23,9 @@ if (command === "--version") {
   rmSync(FAKE_SIGN_IN, { force: true });
 } else if (action === "login") {
   console.log("If the browser didn't open, visit: https://claude.ai/oauth/authorize?code=true");
-  const succeed = () => {
+  createInterface({ input: process.stdin }).once("line", (code) => {
+    if (code !== "the-code") process.exit(1);
     writeFileSync(FAKE_SIGN_IN, rest.join(" "));
     process.exit(0);
-  };
-  createInterface({ input: process.stdin }).once("line", (code) => (code === "the-code" ? succeed() : process.exit(1)));
-  if (process.env.FAKE_BROWSER_SIGNS_IN && process.env.BROWSER !== "true") setTimeout(succeed, 200);
+  });
 }

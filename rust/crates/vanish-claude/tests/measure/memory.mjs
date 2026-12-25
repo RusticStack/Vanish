@@ -1,12 +1,12 @@
 // Memory of the worker process with zero, one and four sessions of the real SDK, each driving
-// the fake claude. Run: node tests/measure/memory.mjs <runtime> [sdk-entry]
+// the fake claude. Run: node tests/measure/memory.mjs <runtime>
 import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const [runtime = "node", entry] = process.argv.slice(2);
+const [runtime = "node"] = process.argv.slice(2);
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 const temp = mkdtempSync(join(tmpdir(), "vanish-claude-memory-"));
 const fixture = here("../fixtures/transcripts/claude_background_subagent_lifecycle/claude_transcript.ndjson");
@@ -25,7 +25,7 @@ function memory(pid) {
 async function measure(sessions) {
   const worker = spawn(runtime, [here("../../worker/worker.mjs")], {
     stdio: ["pipe", "pipe", "inherit"],
-    env: { ...process.env, ...(entry ? { VANISH_SDK_ENTRY: entry } : {}) },
+    env: process.env,
   });
   let lines = 0;
   worker.stdout.on("data", (data) => (lines += data.toString().split("\n").length - 1));
@@ -59,7 +59,7 @@ let args;
 for (const sessions of [0, 1, 4]) {
   const result = await measure(sessions);
   const mib = (bytes) => (bytes / 1024 / 1024).toFixed(1);
-  console.log(`${runtime} ${entry ?? "root"} sessions=${sessions} frames=${result.frames} resident=${mib(result.resident)} private=${mib(result.own)} MiB`);
+  console.log(`${runtime} sessions=${sessions} frames=${result.frames} resident=${mib(result.resident)} private=${mib(result.own)} MiB`);
   if (sessions > 0) args = result.args;
 }
 console.log("claude command line:", args);

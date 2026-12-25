@@ -2,7 +2,6 @@
 //! `CLAUDE_CONFIG_DIR` when the program starts; this crate never reads the login files in it.
 
 use std::collections::BTreeMap;
-use std::fmt;
 use std::path::{Path, PathBuf};
 
 /// How our app names itself in the CLI's user agent; the SDK documents this variable.
@@ -28,30 +27,11 @@ const HOST_SESSION_VARIABLES: &[&str] = &[
     "ELECTRON_RUN_AS_NODE",
 ];
 
-/// An API key the user gave us. Never printed.
-#[derive(Clone, PartialEq, Eq)]
-pub struct ApiKey(String);
-
-impl ApiKey {
-    #[must_use]
-    pub fn new(key: impl Into<String>) -> Self {
-        Self(key.into())
-    }
-}
-
-impl fmt::Debug for ApiKey {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("ApiKey(..)")
-    }
-}
-
 #[derive(Debug, Clone, Default)]
 pub struct Account {
     /// The account's folder. `None` leaves the choice to the environment: `CLAUDE_CONFIG_DIR`
     /// if set, else `~/.claude`.
     pub config_dir: Option<PathBuf>,
-    /// Used instead of the folder's sign-in when set.
-    pub api_key: Option<ApiKey>,
     /// Environment of the `claude` process; `None` inherits this process's.
     pub base_env: Option<BTreeMap<String, String>>,
 }
@@ -61,20 +41,6 @@ fn home_dir() -> Option<PathBuf> {
     std::env::var_os(name)
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-}
-
-/// Expands a leading `~` in a folder the user configured.
-#[must_use]
-pub fn expand_home(path: &str) -> PathBuf {
-    let rest = match path.strip_prefix('~') {
-        Some("") => Some(""),
-        Some(rest) => rest.strip_prefix(['/', '\\']),
-        None => None,
-    };
-    match (rest, home_dir()) {
-        (Some(rest), Some(home)) => home.join(rest),
-        _ => PathBuf::from(path),
-    }
 }
 
 impl Account {
@@ -88,20 +54,6 @@ impl Account {
             .map(PathBuf::from)
             .or_else(home_dir)
             .unwrap_or_default()
-    }
-
-    /// The account kept in the folder the user typed; blank means the default account.
-    #[must_use]
-    pub fn in_folder(folder: &str) -> Self {
-        let folder = folder.trim();
-        let config_dir = (!folder.is_empty()).then(|| {
-            let path = expand_home(folder);
-            std::path::absolute(&path).unwrap_or(path)
-        });
-        Self {
-            config_dir,
-            ..Self::default()
-        }
     }
 
     fn inherited(&self) -> BTreeMap<String, String> {
@@ -131,9 +83,6 @@ impl Account {
                 "CLAUDE_CONFIG_DIR".to_owned(),
                 dir.to_string_lossy().into_owned(),
             );
-        }
-        if let Some(ApiKey(key)) = &self.api_key {
-            env.insert("ANTHROPIC_API_KEY".to_owned(), key.clone());
         }
         env.insert(
             "CLAUDE_AGENT_SDK_CLIENT_APP".to_owned(),

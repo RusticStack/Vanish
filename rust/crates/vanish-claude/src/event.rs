@@ -113,8 +113,6 @@ pub enum Event {
     TurnEnd {
         status: Status,
         failure: Option<Failure>,
-        usage: Option<Value>,
-        total_cost_usd: Option<f64>,
     },
     /// A message type this crate does not know; it was skipped.
     Unknown { kind: String },
@@ -135,19 +133,6 @@ pub enum Status {
     Failed,
     Interrupted,
     Cancelled,
-}
-
-impl Status {
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Running => "running",
-            Self::Completed => "completed",
-            Self::Failed => "failed",
-            Self::Interrupted => "interrupted",
-            Self::Cancelled => "cancelled",
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -179,8 +164,6 @@ pub struct BackgroundTask {
     /// The subagent whose own work this is.
     pub parent_task_id: Option<String>,
     pub status: Status,
-    /// The CLI's words about how it ended.
-    pub summary: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -235,23 +218,11 @@ pub enum RequestKind {
     FileChange,
 }
 
-impl RequestKind {
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Command => "command",
-            Self::FileRead => "file-read",
-            Self::FileChange => "file-change",
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct PermissionRequest {
     pub id: u64,
     pub tool_id: String,
     pub tool: String,
-    pub input: Value,
     pub kind: RequestKind,
     /// What to show the user: the command itself, else the CLI's own description.
     pub prompt: String,
@@ -320,8 +291,6 @@ pub enum TodoStatus {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct RateLimit {
-    /// `allowed`, `allowed_warning` or `rejected`.
-    pub status: String,
     /// The window, such as `five_hour` or `seven_day`.
     pub window: Option<String>,
     /// Seconds since the Unix epoch.

@@ -348,7 +348,6 @@ async fn route<R>(reader: &mut Reader<R>, mut message: Map<String, Value>) -> bo
                 method,
                 code: error["code"].as_i64().unwrap_or(-32603),
                 message: error["message"].as_str().unwrap_or_default().to_owned(),
-                data: error.get("data").cloned().map(Box::new),
             }),
             None => Ok(result.unwrap_or_default()),
         };

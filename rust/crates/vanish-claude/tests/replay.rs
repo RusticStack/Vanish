@@ -13,7 +13,9 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
-use vanish_claude::event::{Channel, Event, FailureClass, FileOperation, Status, ToolDetail};
+use vanish_claude::event::{
+    Channel, Event, FailureClass, FileOperation, RequestKind, Status, ToolDetail,
+};
 use vanish_claude::{Claude, Decision, PermissionMode, SessionOptions, SessionStart};
 
 /// Needs a restart, so it was not recorded; see the test of its own below.
@@ -86,7 +88,7 @@ impl Timeline {
             Event::BackgroundTask(task) => self.background.push(format!(
                 "{} {} {}",
                 task.task_type,
-                task.status.as_str(),
+                name_of(task.status),
                 task.description
             )),
             Event::BackgroundTasks(tasks) => {
@@ -136,7 +138,11 @@ impl Timeline {
             Event::Permission(request) => {
                 let item = json!({
                     "type": "approval_request",
-                    "requestKind": request.kind.as_str(),
+                    "requestKind": match request.kind {
+                        RequestKind::Command => "command",
+                        RequestKind::FileRead => "file-read",
+                        RequestKind::FileChange => "file-change",
+                    },
                     "prompt": request.prompt,
                 });
                 self.thread(None)
@@ -162,7 +168,7 @@ impl Timeline {
                 }
                 let mut item = json!({
                     "type": "subagent",
-                    "status": subagent.status.as_str(),
+                    "status": name_of(subagent.status),
                     "title": subagent.title,
                 });
                 for (key, value) in [
@@ -182,7 +188,7 @@ impl Timeline {
                 before_tokens,
                 after_tokens,
             } => {
-                let mut item = json!({ "type": "compaction", "status": status.as_str() });
+                let mut item = json!({ "type": "compaction", "status": name_of(status) });
                 if let Some(before) = before_tokens {
                     item["beforeTokenCount"] = json!(before);
                 }
@@ -198,7 +204,7 @@ impl Timeline {
             Event::TurnEnd {
                 status, failure, ..
             } => {
-                self.turns.push(status.as_str());
+                self.turns.push(name_of(status));
                 if failure.is_none() {
                     let key = format!("error:{}", self.turns.len());
                     self.thread(None).0.retain(|(k, _)| *k != key);
@@ -219,17 +225,27 @@ impl Timeline {
     }
 }
 
+fn name_of(status: Status) -> &'static str {
+    match status {
+        Status::Running => "running",
+        Status::Completed => "completed",
+        Status::Failed => "failed",
+        Status::Interrupted => "interrupted",
+        Status::Cancelled => "cancelled",
+    }
+}
+
 fn block(channel: Channel, text: &str, status: Status) -> Value {
     let kind = match channel {
         Channel::Text => "assistant_message",
         Channel::Thinking => "reasoning",
     };
-    json!({ "type": kind, "status": status.as_str(), "text": text })
+    json!({ "type": kind, "status": name_of(status), "text": text })
 }
 
 fn tool_item(name: &str, input: &Value, detail: &ToolDetail, status: Status) -> Value {
     let mut item = Map::new();
-    item.insert("status".into(), json!(status.as_str()));
+    item.insert("status".into(), json!(name_of(status)));
     let kind = match detail {
         ToolDetail::Command {
             command,

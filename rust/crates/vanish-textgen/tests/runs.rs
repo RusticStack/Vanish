@@ -324,10 +324,9 @@ async fn asked(
     let made = scene.texts.thread_title(origin, &title("Hello")).await;
     let opened = scene.fakes.opened.lock().unwrap();
     made.map_err(|error| error.detail)?;
-    let [opening] = opened.as_slice() else {
+    let [chosen] = opened.as_slice() else {
         panic!("{opened:?}");
     };
-    let chosen = &opening.selection;
     Ok(format!("{} {}", chosen.instance_id.as_str(), chosen.model))
 }
 

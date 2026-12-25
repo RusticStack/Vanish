@@ -66,26 +66,6 @@ impl Claude {
             .await
     }
 
-    /// A subagent's messages.
-    ///
-    /// # Errors
-    ///
-    /// When the worker or the SDK fails.
-    pub async fn subagent_messages(
-        &self,
-        account: &Account,
-        session_id: &str,
-        agent_id: &str,
-        cwd: &Path,
-    ) -> Result<Value, HostError> {
-        self.history(
-            account,
-            "getSubagentMessages",
-            json!([session_id, agent_id, { "dir": cwd }]),
-        )
-        .await
-    }
-
     /// The call that first launched a subagent, from the first message stored for it.
     pub(crate) async fn subagent_launch(
         &self,
