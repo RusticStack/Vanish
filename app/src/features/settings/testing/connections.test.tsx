@@ -33,6 +33,14 @@ test("the shortcuts of the first nine choose a server while the list is there", 
   await app.waitFor("No server in your ssh config matches “10.9.9.9”. An address still works.");
 });
 
+test("a server where Vanish is installed but stopped says so before it is added", async () => {
+  const app = await page("connections");
+  await app.press("role:button[Add server]");
+  await app.press("role:button[orchard-staging, deploy@10.0.4.18]");
+  await app.press("role:button[Continue]");
+  await app.waitFor("Version 0.0.9 is installed, but not running. Vanish installs version 0.1.0 and starts it.");
+});
+
 test("an unknown host key is never accepted by the app", async () => {
   const app = await page("connections");
   await app.press("role:button[Add server]");

@@ -157,7 +157,7 @@ pub struct SshHost {
 pub struct SshProbe {
     pub address: String,
     pub platform: String,
-    /// The version of the server that runs there.
+    /// The version of the server that lies there, running or not.
     pub installed: Option<String>,
     pub running: bool,
     /// The label of the computer in the list that this one is.
@@ -649,7 +649,7 @@ impl Machines {
         Ok(SshProbe {
             address: found.address,
             platform: found.platform.to_owned(),
-            installed: found.version,
+            installed: found.installed,
             running: found.running,
             same_as: found.same_as,
         })

@@ -128,8 +128,8 @@ pub struct Snapshot {
 pub struct Found {
     pub address: String,
     pub platform: &'static str,
-    /// The version of the server running there.
-    pub version: Option<String>,
+    /// The version of the server that lies there, running or not.
+    pub installed: Option<String>,
     pub running: bool,
     /// The label of the computer in the list that this one is.
     pub same_as: Option<String>,

@@ -431,7 +431,14 @@ async fn updates_only_what_is_older_and_ours() {
         .collect();
     setup.put(
         "probe",
-        &format!("@vanish os=Linux\n@vanish arch=x86_64\n@vanish installed={sha}"),
+        &format!(
+            "@vanish os=Linux\n@vanish arch=x86_64\n@vanish there=1.2.0\n@vanish installed={sha}"
+        ),
+    );
+    let found = setup.servers.test(&setup.target).await.unwrap();
+    assert_eq!(
+        (found.server, found.installed.as_deref()),
+        (None, Some("1.2.0"))
     );
     setup.servers.connect(&setup.target).await.unwrap();
     assert!(setup.lines("uploads").is_empty());

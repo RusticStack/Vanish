@@ -61,7 +61,7 @@ export interface SshTarget {
 export interface Probe {
   address: string;
   platform: string;
-  /** The Vanish version installed there, if any. */
+  /** The Vanish version that lies there, running or not. None for a server somebody else runs there. */
   installed: string | null;
   running: boolean;
   /** The other machine already in the list that this one is. */
