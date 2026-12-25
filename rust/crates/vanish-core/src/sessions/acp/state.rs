@@ -214,6 +214,13 @@ impl State {
         self.agent.is_some()
     }
 
+    pub(super) fn processes(&self) -> Vec<u32> {
+        self.agent
+            .as_ref()
+            .map(Agent::processes)
+            .unwrap_or_default()
+    }
+
     /// Has the agent ask before each change, unless the turn lets it decide.
     pub(super) fn hold_back(&self) -> Result<(), vanish_acp::Error> {
         match &self.agent {

@@ -1,5 +1,7 @@
 // Stands in for the Agent SDK. With VANISH_REPLAY set it plays one query of a recorded
-// transcript; without it, it behaves as VANISH_SCRIPT says. It starts no program.
+// transcript; without it, each prompt is a command.
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
@@ -79,6 +81,11 @@ async function* scripted(input, options) {
       yield result(JSON.stringify([options.settings, readFileSync(options.settings, "utf8")]));
     } else if (command === "pid") {
       yield result(String(process.pid));
+    } else if (command === "program") {
+      // Starts what the real one starts for a session, and tells its id.
+      const program = spawn(process.execPath, ["-e", "setInterval(() => {}, 60_000)"], { stdio: "ignore" });
+      await once(program, "spawn");
+      yield result(String(program.pid));
     } else if (command === "crash") {
       process.exit(3);
     } else if (command === "throw") {

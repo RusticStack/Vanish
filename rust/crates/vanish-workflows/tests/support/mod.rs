@@ -187,7 +187,7 @@ impl Host for StandIn {
         let turn = AgentTurn {
             thread_id: thread.to_string(),
             turn_id: start.key.clone(),
-            environment_id: None,
+            environment_id: start.environment.clone(),
         };
         self.seen.lock().unwrap().agents.push(start);
         ready(Ok(turn))

@@ -96,8 +96,9 @@ struct Computer {
 }
 
 impl Machine for Computer {
-    fn has_agent_server<'a>(&'a self, _: &'a ThreadId) -> BoxFuture<'a, bool> {
-        Box::pin(async { self.serves.load(Ordering::SeqCst) })
+    fn has_agent_server<'a>(&'a self, _: &'a ThreadId, processes: Vec<u32>) -> BoxFuture<'a, bool> {
+        let serves = self.serves.load(Ordering::SeqCst) && processes == PROCESSES;
+        Box::pin(async move { serves })
     }
 
     fn internet_address(&self) -> Option<IpAddr> {
@@ -114,6 +115,8 @@ impl Machine for Computer {
     }
 }
 
+/// Those of every session.
+const PROCESSES: [u32; 2] = [100, 101];
 const HOME: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 168, 0, 7));
 const OFFICE: IpAddr = IpAddr::V4(Ipv4Addr::new(10, 0, 0, 7));
 const TUNNEL: IpAddr = IpAddr::V4(Ipv4Addr::new(100, 64, 0, 7));
@@ -171,6 +174,10 @@ fn unsupported<'a, T: Send + 'a>() -> BoxFuture<'a, ProviderResult<T>> {
 }
 
 impl ProviderSession for FakeSession {
+    fn processes(&self) -> BoxFuture<'_, Vec<u32>> {
+        Box::pin(async { PROCESSES.to_vec() })
+    }
+
     fn start_turn(&self, turn: TurnInput) -> BoxFuture<'_, ProviderResult<()>> {
         let updates = self.updates.lock().ok().and_then(|held| held.clone());
         Box::pin(async move {

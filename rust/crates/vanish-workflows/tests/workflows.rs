@@ -403,6 +403,32 @@ result: ${{ steps.review.output.ok }}
     assert_eq!(home.host.seen.lock().unwrap().agents.len(), 5);
 }
 
+/// Its chat is there: without the computer the correction would look for it here.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_on_another_computer_is_asked_again_there() {
+    let yaml = "steps:
+  - { id: far, agent: Look., project: app, environment: laptop, returns: { type: object } }
+";
+    let home = Home::new(&[("far.yaml", yaml)]);
+    let completed = |output: Option<Value>| AgentEnd::Completed {
+        output,
+        reply: String::new(),
+    };
+    let ends = [completed(None), completed(Some(json!({})))];
+    home.host.seen.lock().unwrap().ends.extend(ends);
+    let (_db, workflows) = home.open().await;
+    let run = start(&workflows, "far", json!({})).await;
+    let done = ended(&workflows, &run, Status::Completed).await;
+    assert_eq!(done.steps[0].environment_id.as_deref(), Some("laptop"));
+    let seen = home.host.seen.lock().unwrap();
+    let places: Vec<_> = seen
+        .agents
+        .iter()
+        .map(|a| a.environment.as_deref())
+        .collect();
+    assert_eq!(places, [Some("laptop"), Some("laptop")]);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn places_in_a_pool_and_concurrency_are_kept_and_cancelling_gives_them_back() {
     let yaml = "concurrency: 2

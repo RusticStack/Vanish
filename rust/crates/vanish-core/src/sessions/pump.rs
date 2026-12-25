@@ -325,7 +325,11 @@ impl Pump {
         let Some(machine) = self.shared.machine.get() else {
             return false;
         };
-        tokio::time::timeout(PROBE_TIMEOUT, machine.has_agent_server(&self.key.1))
+        let asked = async {
+            let processes = self.session.processes().await;
+            machine.has_agent_server(&self.key.1, processes).await
+        };
+        tokio::time::timeout(PROBE_TIMEOUT, asked)
             .await
             .unwrap_or(false)
     }
