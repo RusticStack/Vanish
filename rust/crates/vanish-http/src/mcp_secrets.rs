@@ -249,10 +249,33 @@ pub(crate) fn materialize(settings: &mut Value, secrets: &HashMap<String, String
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings_secrets::{Kind, map_secrets, redact as redact_all, without_redirected};
+    use crate::settings_secrets::{Kind, map_secrets, redact as redact_all};
+
+    /// The recorded server also kept secrets of source control hosts and text generators, which
+    /// Vanish has not.
+    fn without_what_went(value: &mut Value) {
+        match value {
+            Value::Object(members) => {
+                members.shift_remove("sourceControlHosts");
+                members.shift_remove("textGenerators");
+                members.values_mut().for_each(without_what_went);
+            }
+            Value::Array(members) => {
+                members.retain(|member| {
+                    let name = member["secretName"].as_str().unwrap_or_default();
+                    !name.starts_with("source-control-") && !name.starts_with("text-generator-")
+                });
+                members.iter_mut().for_each(without_what_went);
+            }
+            _ => {}
+        }
+    }
 
     fn fixture() -> Value {
-        serde_json::from_str(include_str!("../tests/fixtures/settings-secrets.json")).unwrap()
+        let mut fixture =
+            serde_json::from_str(include_str!("../tests/fixtures/settings-secrets.json")).unwrap();
+        without_what_went(&mut fixture);
+        fixture
     }
 
     #[test]
@@ -293,10 +316,6 @@ mod tests {
         assert_eq!(slots, expected);
 
         assert_eq!(redact_all(current), fixture["redacted"]);
-        assert_eq!(
-            without_redirected(current, next),
-            fixture["withoutRedirected"]
-        );
 
         let mut wanted = names(current);
         let mut expected: Vec<String> =

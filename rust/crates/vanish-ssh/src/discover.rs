@@ -19,15 +19,6 @@ pub struct DiscoveryError {
     pub source: io::Error,
 }
 
-/// The folder whose `.ssh` holds the user's config.
-#[must_use]
-pub fn default_home() -> Option<PathBuf> {
-    ["HOME", "USERPROFILE"]
-        .into_iter()
-        .find_map(|name| std::env::var_os(name).filter(|value| !value.is_empty()))
-        .map(PathBuf::from)
-}
-
 /// The hosts named in `<home>/.ssh/config`, with its includes, and those only `known_hosts` has.
 ///
 /// # Errors

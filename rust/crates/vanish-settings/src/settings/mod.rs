@@ -318,24 +318,15 @@ impl Settings {
     }
 
     /// The one write path: reads the file, lets `change` rewrite it, moves secrets out, writes
-    /// and publishes. `Ok(None)` from `change` leaves everything as it is.
-    fn write(
-        &self,
-        change: impl FnOnce(&Value) -> Result<Option<Value>>,
-    ) -> Result<Arc<ServerSettings>> {
+    /// and publishes.
+    fn write(&self, change: impl FnOnce(&Value) -> Result<Value>) -> Result<Arc<ServerSettings>> {
         let mut cache = self.lock();
         let stored = self.load()?;
         if let Some(failure) = stored.failure {
             return Err(self.error(ServerSettingsOperation::ReadFile, failure));
         }
         let current = stored.value;
-        let Some(updated) = change(&current)? else {
-            let settings = Arc::new(self.effective(&current)?);
-            *cache = Some(Arc::clone(&settings));
-            return Ok(settings);
-        };
-        let updated = secrets::without_redirected(&current, &updated);
-        let updated = self.check(&updated)?;
+        let updated = self.check(&change(&current)?)?;
         let (next, changes) = secrets::plan(&current, &updated);
         let next = self.check(&next)?;
         let undo = self.apply_secrets(&changes)?;
@@ -367,23 +358,7 @@ impl Settings {
     /// If the file is unreadable, the result is invalid, or a write fails; nothing changes then.
     pub fn update(&self, patch: &ServerSettingsPatch) -> Result<Arc<ServerSettings>> {
         let patch = self.patch_value(patch)?;
-        self.write(|current| Ok(Some(patch::apply(current, &patch))))
-    }
-
-    /// As [`update`](Self::update), unless `guard` refuses the settings as they are now.
-    ///
-    /// # Errors
-    /// As [`update`](Self::update).
-    pub fn update_if(
-        &self,
-        patch: &ServerSettingsPatch,
-        guard: impl FnOnce(&ServerSettings) -> bool,
-    ) -> Result<Arc<ServerSettings>> {
-        let patch = self.patch_value(patch)?;
-        self.write(|current| {
-            let allowed = guard(&self.effective(current)?);
-            Ok(allowed.then(|| patch::apply(current, &patch)))
-        })
+        self.write(|current| Ok(patch::apply(current, &patch)))
     }
 
     /// Creates, replaces or removes one provider instance. Its account folder is the vendor's
@@ -413,7 +388,7 @@ impl Settings {
             }
             let mut next = patch::apply(current, &patch);
             mutate_instance(&mut next, &mutation, &id);
-            Ok(Some(next))
+            Ok(next)
         })
     }
 
@@ -430,7 +405,7 @@ impl Settings {
         self.write(|current| {
             let mut next = current.clone();
             patch::set_project_mcp_server(&mut next, project, name, server);
-            Ok(Some(next))
+            Ok(next)
         })
     }
 
@@ -447,7 +422,7 @@ impl Settings {
             let mut next = current.clone();
             let entry = change(current["projectSettingsOverrides"].get(project));
             next["projectSettingsOverrides"][project] = entry;
-            Ok(Some(next))
+            Ok(next)
         })
     }
 

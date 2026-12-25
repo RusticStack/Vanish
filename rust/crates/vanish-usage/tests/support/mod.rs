@@ -2,7 +2,7 @@
 
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
@@ -101,13 +101,6 @@ impl Home {
 
 pub fn input(value: &Value) -> UsageSummaryInput {
     serde_json::from_value(value.clone()).unwrap()
-}
-
-/// Lets tests take a path below the home folder.
-pub fn below(home: &Path, relative: &str) -> PathBuf {
-    relative
-        .split('/')
-        .fold(home.to_path_buf(), |path, part| path.join(part))
 }
 
 pub fn fixture(name: &str) -> Value {

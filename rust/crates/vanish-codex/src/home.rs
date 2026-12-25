@@ -27,7 +27,7 @@ const SHARED_DIRECTORIES: [&str; 11] = [
     "thread-writer-locks",
 ];
 /// Entries each shadow home keeps for itself.
-const LOCAL_ENTRIES: [&str; 4] = ["log", "memories", "tmp", ".DS_Store"];
+const LOCAL_ENTRIES: [&str; 3] = ["log", "memories", "tmp"];
 /// Locks a shadow home may have created first; they guard shared state, so become links.
 const REPLACEABLE: [&str; 3] = [
     "mcp-oauth-locks",

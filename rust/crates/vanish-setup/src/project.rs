@@ -18,17 +18,11 @@ pub fn resolve_scripts<'a>(
         .project_settings_overrides
         .get(project)
         .and_then(|overrides| overrides.default_project_scripts.as_deref());
-    if let Some(overridden) = overridden {
-        return overridden;
-    }
-    if settings.project_settings_folded {
-        return defaults;
-    }
-    match settings.project_script_overrides.get(project) {
-        Some(Some(own)) => own,
-        None if !scripts.is_empty() => scripts,
-        _ => defaults,
-    }
+    overridden.unwrap_or(if scripts.is_empty() {
+        defaults
+    } else {
+        scripts
+    })
 }
 
 #[must_use]
@@ -93,7 +87,7 @@ mod tests {
     }
 
     #[test]
-    fn the_projects_own_scripts_win_until_settings_are_folded() {
+    fn the_settings_of_a_project_win_over_its_own_scripts_and_those_over_the_defaults() {
         let project = ProjectId::new("project-1".to_owned()).unwrap();
         let own = [script("own")];
         let mut settings = ServerSettings {
@@ -109,14 +103,10 @@ mod tests {
         assert_eq!(resolved(&settings, &own), "own");
         assert_eq!(resolved(&settings, &[]), "default");
         settings
-            .project_script_overrides
-            .insert(project.clone(), None);
-        assert_eq!(resolved(&settings, &own), "default");
-        settings
-            .project_script_overrides
-            .insert(project.clone(), Some(vec![script("override")]));
+            .project_settings_overrides
+            .entry(project.clone())
+            .or_default()
+            .default_project_scripts = Some(vec![script("override")]);
         assert_eq!(resolved(&settings, &own), "override");
-        settings.project_settings_folded = true;
-        assert_eq!(resolved(&settings, &own), "default");
     }
 }

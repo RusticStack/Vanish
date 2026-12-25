@@ -298,12 +298,6 @@ pub struct ThreadToolOverrides {
     pub skills: Option<IndexMap<String, bool>>,
 }
 
-pub type DisabledSkills = Vec<String>;
-
-pub type DisabledSkillsProjectOverride = IndexMap<String, bool>;
-
-pub type McpServerProjectOverrides = IndexMap<String, McpServerProjectOverride>;
-
 pub type McpServers = IndexMap<String, McpServerConfig>;
 
 fn default_mcp_server_project_override_enabled() -> bool {

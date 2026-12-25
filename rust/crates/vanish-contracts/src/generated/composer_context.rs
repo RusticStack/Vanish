@@ -378,32 +378,6 @@ pub struct UnknownContextRecord {
     pub payload: Value,
 }
 
-text_newtype!(
-    ComposerContextReferenceId,
-    &[
-        Rule::Trim,
-        Rule::NonBlank,
-        Rule::Max(128),
-        Rule::Pattern("(?i)^[a-z0-9_-]+$")
-    ]
-);
-
-tagged_union! {
-pub enum KnownComposerContextRecord: "kind" {
-Image(Box<ImageContextRecord>) = Some("image"),
-File(FileContextRecord) = Some("file"),
-Terminal(TerminalContextRecord) = Some("terminal"),
-Element(Box<ElementContextRecord>) = Some("element"),
-PreviewAnnotation(Box<PreviewAnnotationContextRecord>) = Some("preview-annotation"),
-ReviewComment(Box<ReviewCommentContextRecord>) = Some("review-comment"),
-Mention(MentionContextRecord) = Some("mention"),
-Skill(SkillContextRecord) = Some("skill"),
-Thread(ThreadContextRecord) = Some("thread"),
-Environment(EnvironmentContextRecord) = Some("environment"),
-Response(Box<ResponseContextRecord>) = Some("response"),
-}
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationMessageContext {
@@ -411,8 +385,6 @@ pub struct OrchestrationMessageContext {
     #[serde(deserialize_with = "de_vec_composer_context_record")]
     pub records: Vec<ComposerContextRecord>,
 }
-
-pub type ComposerContextKind = String;
 
 fn check_string(v: &mut String) -> check::Checked {
     check::text(v, &[Rule::Max(200)])?;

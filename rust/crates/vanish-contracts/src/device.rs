@@ -1,5 +1,4 @@
 //! Android devices beside the chat: emulators and phones of the computer the server runs on.
-//! Written by hand; the original describes hosts, iOS and helper programs that Vanish does not have.
 
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};

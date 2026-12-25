@@ -10,12 +10,12 @@ use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio::task::AbortHandle;
 use tokio_util::sync::CancellationToken;
-use vanish_contracts::{OrchestrationV2LinkOrigin, ProjectScript};
+use vanish_contracts::ProjectScript;
 use vanish_terminal::types::{CloseInput, OpenInput, SessionInput, WriteInput};
 use vanish_terminal::{HostFuture, Subscription, TerminalError, TerminalManager};
 
 use crate::output::{Finished, LineSink, Readiness, Watch};
-use crate::project::{is_fenced, runtime_env, settle_script, setup_script, terminal_input};
+use crate::project::{runtime_env, settle_script, setup_script, terminal_input};
 use crate::random_hex;
 use crate::shell::{CompletionShell, script_env, sentinel, wrap};
 
@@ -40,8 +40,6 @@ pub struct Observe {
 
 pub struct Run<'a> {
     pub thread_id: &'a str,
-    /// Of the thread. A thread whose origin cannot be read must not run anything.
-    pub link_origin: Option<&'a OrchestrationV2LinkOrigin>,
     pub project_root: &'a str,
     /// Of the project, from [`resolve_scripts`](crate::resolve_scripts).
     pub scripts: &'a [ProjectScript],
@@ -70,13 +68,10 @@ pub enum SetupError {
 
 pub enum Outcome {
     NoScript,
-    /// The thread was started from outside with less than full access.
-    SkippedForLink,
     Started(Box<Started>),
 }
 
 pub struct Started {
-    pub script_id: String,
     pub script_name: String,
     pub script_command: String,
     pub terminal_id: String,
@@ -281,9 +276,6 @@ impl SetupScripts {
     /// If the terminal cannot be opened, or its shell cannot report the end of a script that is
     /// observed.
     pub async fn run_for_thread(&self, run: Run<'_>) -> Result<Outcome, SetupError> {
-        if run.link_origin.is_some_and(is_fenced) {
-            return Ok(Outcome::SkippedForLink);
-        }
         let script = match run.trigger {
             Trigger::Setup => setup_script(run.scripts),
             Trigger::Settle => settle_script(run.scripts),
@@ -397,7 +389,6 @@ impl SetupScripts {
             trigger: run.trigger,
         });
         Ok(Outcome::Started(Box::new(Started {
-            script_id: script.id.clone(),
             script_name: script.name.clone(),
             script_command: script.command.clone(),
             terminal_id,

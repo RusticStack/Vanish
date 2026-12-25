@@ -12,7 +12,7 @@ use crate::pricing::{self, RateTable};
 use crate::{http, time};
 
 /// Where the price table comes from, with the header each address needs.
-pub const RATE_SOURCES: [(&str, &str); 2] = [
+pub(crate) const RATE_SOURCES: [(&str, &str); 2] = [
     (
         "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json",
         "application/json",

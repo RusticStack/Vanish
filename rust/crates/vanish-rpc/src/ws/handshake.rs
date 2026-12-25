@@ -12,19 +12,12 @@ use super::{Compression, Role, WebSocket};
 /// Longest request or response head accepted.
 const MAX_HEAD: usize = 16 * 1024;
 
-/// Why a connection could not be upgraded.
 #[derive(Debug, thiserror::Error)]
 pub enum HandshakeError {
-    /// The connection failed.
     #[error("websocket upgrade failed: {0}")]
     Io(#[from] std::io::Error),
-    /// The server answered with something other than `101`.
     #[error("server refused the websocket upgrade with status {status}")]
-    Refused {
-        /// The HTTP status, such as 401 or 426.
-        status: u16,
-    },
-    /// The request or response is not a WebSocket upgrade.
+    Refused { status: u16 },
     #[error("invalid websocket upgrade: {0}")]
     Invalid(&'static str),
 }
@@ -87,7 +80,6 @@ impl Upgrade {
     }
 }
 
-/// The request that asked for the upgrade.
 #[derive(Debug)]
 pub struct UpgradeRequest {
     /// The request target, such as `/ws?frameParts=1`.

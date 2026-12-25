@@ -11,7 +11,7 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use vanish_claude::account::Account;
-use vanish_claude::auth::{AuthError, Browser, SignInMethod, is_signed_in, sign_in, sign_out};
+use vanish_claude::auth::{AuthError, SignInMethod, is_signed_in, sign_in, sign_out};
 
 /// A launcher for the fake program; Windows runs no scripts by their first line.
 fn launcher(dir: &Path) -> PathBuf {
@@ -53,7 +53,7 @@ async fn each_account_signs_in_and_out_in_its_own_folder() {
     let home = account(temp.path(), &folders[1]);
     assert!(!is_signed_in(&claude, &work).await);
 
-    let mut flow = sign_in(&claude, &work, SignInMethod::ClaudeAi, Browser::Elsewhere)
+    let mut flow = sign_in(&claude, &work, SignInMethod::ClaudeAi)
         .await
         .expect("a link");
     assert_eq!(flow.url(), "https://claude.ai/oauth/authorize?code=true");
@@ -74,7 +74,7 @@ async fn each_account_signs_in_and_out_in_its_own_folder() {
         "the other account is untouched"
     );
 
-    let mut wrong = sign_in(&claude, &home, SignInMethod::Console, Browser::Elsewhere)
+    let mut wrong = sign_in(&claude, &home, SignInMethod::Console)
         .await
         .expect("a link");
     wrong.submit("nope").await.expect("sent");
@@ -83,20 +83,19 @@ async fn each_account_signs_in_and_out_in_its_own_folder() {
         Err(AuthError::Failed)
     ));
 
-    // On this machine the browser can finish alone, while the code field is still open.
-    let mut here = account(temp.path(), &folders[1]);
-    if let Some(env) = &mut here.base_env {
-        env.insert("FAKE_BROWSER_SIGNS_IN".to_owned(), "1".to_owned());
-        env.remove("BROWSER");
+    // The program can finish alone, while the code field is still open.
+    let mut alone = account(temp.path(), &folders[1]);
+    if let Some(env) = &mut alone.base_env {
+        env.insert("FAKE_SIGNS_IN_ALONE".to_owned(), "1".to_owned());
     }
-    let mut flow = sign_in(&claude, &here, SignInMethod::ClaudeAi, Browser::Here)
+    let mut flow = sign_in(&claude, &alone, SignInMethod::ClaudeAi)
         .await
         .expect("a link");
     tokio::time::timeout(std::time::Duration::from_secs(30), flow.exited())
         .await
         .expect("the program exits by itself");
     flow.submit("the-code").await.expect("too late to matter");
-    flow.finish(&claude, &here).await.expect("signed in");
+    flow.finish(&claude, &alone).await.expect("signed in");
     assert!(is_signed_in(&claude, &home).await);
 
     sign_out(&claude, &work).await.expect("signed out");

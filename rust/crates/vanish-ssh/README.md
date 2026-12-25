@@ -1,25 +1,16 @@
 # vanish-ssh
 
 SSH servers as machines where projects and agents run, over the system's own `ssh`. No key file is
-read and nothing is stored. How to use it: [API.md](API.md).
+read and nothing is stored.
 
 Hosts are often shared, and there is no sign-in: the server started here therefore listens on no
 port, only on the Unix socket `~/.vanish/ssh/server.sock` (`0600`, folder `0700`), and the tunnel
 ends there. It never falls back to a port.
 
-## What it covers
+## On the host
 
-| Module | Contents |
-| --- | --- |
-| `discover` | Hosts of `~/.ssh/config` (with `Include`) and `known_hosts` |
-| `target` | A host as typed, saved and shown |
-| `ssh`, `process` | Running `ssh`: options, deadlines, output caps, no process left behind |
-| `error` | Why it failed, in words for the person |
-| `askpass` | Passing ssh's questions to the person; only passwords and passphrases are remembered |
-| `remote` | Platform, install and update (Linux x64 and arm64, one file, checked by hash; once a new version runs, the old ones go; an older server ends first, as soon as no agent works), what Claude needs, start, stop, remove |
-| `tunnel` | Local `127.0.0.1` port to the server's socket, reconnect with backoff (1 s doubling to 60 s), one `ssh` per server |
-| `wsl`, `relay` | WSL distributions of this computer: `wsl.exe` in the place of `ssh`, one process that carries the connections to the socket |
-| `servers` | What the app calls |
+Linux, x64 and arm64: one file, checked by hash. Once a new version runs, the old ones go; an older
+server ends first, as soon as no agent works.
 
 The server is installed in `~/.vanish/server/versions/<version>/`; socket, pid, lock and log are in
 `~/.vanish/ssh/`; its data is `~/.vanish`. The host needs `sh awk cat flock grep head id nohup sed
@@ -28,6 +19,34 @@ sha256sum sleep tr`. Its SSH server must allow forwarding to Unix sockets
 
 A server somebody started there by hand is used on its `127.0.0.1` port: other accounts of that
 host can reach it.
+
+## WSL distributions
+
+A distribution is reached through `wsl.exe -d <name> --exec` as its default user, without ssh,
+password or host key. The same scripts install and start the server there. Instead of `ssh -L`, one
+`wsl.exe` runs `vanish relay` and carries all connections over its two pipes, so no port is open in
+the network that all distributions share. WSL keeps a distribution, and its memory, for as long as
+the server in it runs, also without a connection.
+
+## What the caller does
+
+- An `SshTarget` holds no key file and no password: ssh takes them from the user's config and agent.
+- The local port stays the same across reconnects. Save it and give it back with
+  `SshServers::prefer_port`, so that saved addresses stay valid.
+- `claude.tar.zst` beside a server program (made by `vanish-claude/worker/ship.mjs`) is what Claude
+  needs there. `connect` never sends it: call `ensure_claude` when the connected server has a Claude
+  account whose program is installed, and have the server look at its accounts again afterwards.
+- `Askpass::program` is any executable that calls `askpass::run_if_requested` first in `main`: the
+  app's own, or `vanish-ssh-askpass` of this crate. Questions about host keys are never answered.
+
+## What the server binary must accept
+
+`--version` (exit 0), `install-claude <sha256>` (unpacks the archive on standard input to `claude/` beside
+the program), `relay <socket or port>` (only used in WSL: prints `@vanish-tunnel`, then the frames of
+`src/relay.rs` on standard input and output), and `serve --socket <path> --base-dir <dir>`: listen on that Unix socket only
+(`vanish_http::Server::bind_socket`), and on `SIGTERM` shut the server down, which removes the file.
+A server started by hand on a port is found through `<dir>/userdata/server-runtime.json` (`pid`,
+`port`, `serverVersion`), as vanish-settings writes it.
 
 ## Not here
 

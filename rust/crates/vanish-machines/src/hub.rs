@@ -224,7 +224,6 @@ impl Hub {
             id: saved.id.clone(),
             kind: MachineKind::Local,
             label: named("This computer"),
-            os: std::env::consts::OS.to_owned(),
             address: String::new(),
             enabled: saved.enabled,
             pinned: saved.pinned,
@@ -238,7 +237,7 @@ impl Hub {
         };
         match &saved.kind {
             Kind::Local => row,
-            Kind::Tailscale { name, address, os } => {
+            Kind::Tailscale { name, address, .. } => {
                 let seen = state.seen.iter().find(|seen| seen.peer.name == *name);
                 let address = seen.map_or(address, |seen| &seen.peer.address);
                 let environment = seen.and_then(|seen| seen.environment.as_ref());
@@ -247,7 +246,6 @@ impl Hub {
                 Machine {
                     kind: MachineKind::Tailscale,
                     label: named(environment.map_or(short, |environment| &environment.label)),
-                    os: os.clone(),
                     address: short.to_owned(),
                     way: match (away, saved.enabled) {
                         (true, _) => Way::Offline,
@@ -275,7 +273,6 @@ impl Hub {
                 Machine {
                     kind,
                     label: named(name),
-                    os: "linux".to_owned(),
                     address,
                     way: link.map_or(Way::Off, |link| link.way.clone()),
                     url: link

@@ -8,16 +8,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::process::{Child, Command};
+use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
+use vanish_terminal::process::{ProcessTree, TreeChild};
 
 use crate::error::OutputStream;
-
-/// SIGTERM to SIGKILL, so git can remove its lock files (Unix).
-#[cfg(unix)]
-const FORCE_KILL_AFTER: Duration = Duration::from_secs(1);
-/// A child in uninterruptible sleep survives SIGKILL; stop waiting for it.
-const RELEASE_AFTER: Duration = Duration::from_secs(3);
 
 /// What happens when a stream passes its byte limit.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -73,72 +68,25 @@ pub enum Failure {
 }
 
 /// A running child that is killed, with its descendants, if its owner goes away first.
-struct Guard(Option<Child>);
+struct Guard(Option<TreeChild>);
 
 impl Drop for Guard {
     fn drop(&mut self) {
-        let Some(mut child) = self.0.take() else {
+        let Some(running) = self.0.take() else {
             return;
         };
         match tokio::runtime::Handle::try_current() {
             Ok(runtime) => {
-                runtime.spawn(terminate(child));
+                runtime.spawn(terminate(running));
             }
-            Err(_) => {
-                let _ = child.start_kill();
-            }
+            Err(_) => running.tree.kill(),
         }
     }
 }
 
-#[cfg(windows)]
-async fn terminate(mut child: Child) {
-    if let Some(pid) = child.id() {
-        // /T takes the helpers git started (hooks, filters, ssh) with it.
-        let mut kill = Command::new("taskkill");
-        kill.args(["/pid", &pid.to_string(), "/T", "/F"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        hide_console(&mut kill);
-        let killed = tokio::time::timeout(RELEASE_AFTER, kill.status()).await;
-        if !matches!(killed, Ok(Ok(status)) if status.success()) {
-            let _ = child.start_kill();
-        }
-    }
-    let _ = tokio::time::timeout(RELEASE_AFTER, child.wait()).await;
-}
-
-#[cfg(unix)]
-async fn terminate(mut child: Child) {
-    use rustix::process::{Pid, Signal, kill_process_group};
-
-    let group = child
-        .id()
-        .and_then(|pid| i32::try_from(pid).ok())
-        .and_then(Pid::from_raw);
-    let Some(group) = group else {
-        return;
-    };
-    let _ = kill_process_group(group, Signal::TERM);
-    if tokio::time::timeout(FORCE_KILL_AFTER, child.wait())
-        .await
-        .is_err()
-    {
-        let _ = kill_process_group(group, Signal::KILL);
-        let _ = tokio::time::timeout(RELEASE_AFTER, child.wait()).await;
-    }
-}
-
-#[cfg(windows)]
-fn hide_console(command: &mut Command) {
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    command.creation_flags(CREATE_NO_WINDOW);
-}
-
-#[cfg(unix)]
-fn hide_console(command: &mut Command) {
-    command.process_group(0);
+/// Takes the helpers git started (hooks, filters, ssh) with it.
+async fn terminate(mut running: TreeChild) {
+    running.tree.end(&mut running.child).await;
 }
 
 struct Collector {
@@ -233,8 +181,8 @@ pub async fn run(
             None => command.env_remove(name),
         };
     }
-    hide_console(&mut command);
-    let mut child = Guard(Some(command.spawn().map_err(Failure::Spawn)?));
+    let running = ProcessTree::spawn_apart(&mut command).map_err(Failure::Spawn)?;
+    let mut child = Guard(Some(running));
     if let Some(spawned) = &spec.spawned {
         spawned.store(true, Ordering::Release);
     }
@@ -273,7 +221,7 @@ async fn communicate(
     spec: &Spec,
     mut sink: Option<&mut ChunkSink<'_>>,
 ) -> Result<Output, Failure> {
-    let Some(child) = guard.0.as_mut() else {
+    let Some(TreeChild { child, .. }) = guard.0.as_mut() else {
         return Err(Failure::Cancelled);
     };
     let stdin = child.stdin.take();

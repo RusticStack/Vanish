@@ -14,9 +14,7 @@ use vanish_contracts::{
     ServerProviderModel, ServerProviderUpdateRequiredModel, ServerProviderVersionAdvisory, lit,
 };
 
-use super::options::{
-    self, choice, descriptors, flag, select, selected_flag, selected_text, toggle,
-};
+use super::options::{choice, descriptors, flag, selected_flag, selected_text, toggle};
 use super::{Versions, custom_models, plain_model};
 use crate::{regex, version};
 
@@ -272,11 +270,6 @@ impl ClaudeCatalog {
             })
     }
 
-    /// The slugs of all models.
-    pub fn slugs(&self) -> impl Iterator<Item = &str> {
-        self.models.iter().map(|entry| entry.model.slug.as_str())
-    }
-
     /// The slug of the model Claude Code says it used. It reports dated ids the list may not have.
     #[must_use]
     pub fn reported_slug(&self, reported: &str) -> String {
@@ -299,22 +292,9 @@ impl ClaudeCatalog {
         self.models
             .iter()
             .filter(|entry| {
-                let versions = &entry.versions;
-                match (
-                    installed,
-                    &versions.min_version,
-                    &versions.max_version_exclusive,
-                ) {
-                    (_, None, None) => true,
-                    (None, _, _) => false,
-                    (Some(installed), min, max) => {
-                        min.as_ref()
-                            .is_none_or(|min| version::compare(installed, min).is_ge())
-                            && max
-                                .as_ref()
-                                .is_none_or(|max| version::compare(installed, max).is_lt())
-                    }
-                }
+                entry.versions.min_version.as_ref().is_none_or(|min| {
+                    installed.is_some_and(|installed| version::compare(installed, min).is_ge())
+                })
             })
             .map(|entry| entry.model.clone())
             .collect()
@@ -570,16 +550,6 @@ impl ClaudeCatalog {
             .iter()
             .find_map(|(option, suffixes)| suffixes.get(&choice(list, selections, option)?));
         format!("{slug}{}", suffix.map_or("", String::as_str))
-    }
-
-    /// Whether the model lets the user choose an effort.
-    #[must_use]
-    pub fn has_effort(&self, model: &str) -> bool {
-        self.find(model)
-            .and_then(|entry| entry.model.capabilities.as_ref())
-            .is_some_and(|capabilities| {
-                select(options::descriptors(Some(capabilities)), "effort").is_some()
-            })
     }
 }
 

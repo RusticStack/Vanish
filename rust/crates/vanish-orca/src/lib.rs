@@ -23,7 +23,7 @@ pub use apply::{
     Existing, Host, HostError, Known, KnownChat, Lookup, NewChat, apply, known, total,
 };
 pub use models::Models;
-pub use orca::{TESTED_ORCA_VERSION, clean_environment};
+pub use orca::clean_environment;
 pub use scan::{ScanOptions, scan, scan_programs};
 pub use transcript::{History, Message, Role, read_history};
 pub use types::*;

@@ -113,8 +113,6 @@ pub struct WorktreeSetupSubscribeInput {
     pub include_project_check: Option<bool>,
 }
 
-pub type WorktreeSetupStreamEvent = Option<WorktreeSetupSnapshot>;
-
 fn check_option_string(v: &mut Option<String>) -> check::Checked {
     if let Some(x0) = v.as_mut() {
         check::text(x0, &[Rule::TrimAscii, Rule::NonBlank])?;

@@ -410,8 +410,6 @@ pub struct ScheduledTaskWebhookDelivery {
     pub rendered_prompt: Option<String>,
 }
 
-pub type ScheduledTaskListInput = AgentSessionScanInput;
-
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskListResult {

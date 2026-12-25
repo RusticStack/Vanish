@@ -5,7 +5,6 @@ use crate::json;
 use crate::lit;
 #[allow(unused_imports)]
 use crate::*;
-use indexmap::IndexMap;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -165,14 +164,6 @@ pub struct DiscoveredLocalServerList {
     pub scanned_at: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub configured_url_probing: Option<lit::True>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct HtmlPreviewTheme {
-    pub appearance: OrchestrationV2SearchThreadInputTheme,
-    #[serde(deserialize_with = "de_index_map_string_string")]
-    pub colors: IndexMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -642,27 +633,6 @@ Libraries = "libraries",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(remote = "Self")]
-#[serde(rename_all = "camelCase")]
-pub struct PreviewViewportSize {
-    #[serde(deserialize_with = "de_u64")]
-    pub width: u64,
-    #[serde(deserialize_with = "de_u64")]
-    pub height: u64,
-}
-checked!(PreviewViewportSize, check_preview_viewport_size);
-
-pub type BrowserRecordingFrameRate = u64;
-
-pub type ConfiguredLocalServerUrls = Vec<String>;
-
-pub type HtmlPreviewColor = String;
-
-pub type PreviewTabId = String;
-
-pub type PreviewZoomFactor = f64;
-
 fn check_u64(v: &mut u64) -> check::Checked {
     check::int(*v, &[Rule::SafeInt, Rule::Ge(240.0), Rule::Le(3840.0)])?;
     Ok(())
@@ -740,31 +710,6 @@ fn check_option_u64(v: &mut Option<u64>) -> check::Checked {
 fn de_option_u64<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> {
     let mut value = de::required(d)?;
     check_option_u64(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_index_map_string_string(v: &mut IndexMap<String, String>) -> check::Checked {
-    check::retain_keys(v, &[Rule::Pattern("^--[a-z0-9-]{1,40}$")]);
-    for x0 in v.values_mut() {
-        check::text(
-            x0,
-            &[
-                Rule::Max(96),
-                Rule::Pattern(
-                    "(?i)^(?:#[0-9a-f]{3,8}|[a-z]+|(?:rgba?|hsla?|oklch|oklab|lch|lab|hwb|color)\\([a-z0-9.,%+ /-]+\\))$",
-                ),
-            ],
-        )?;
-    }
-    custom::max_theme_colors(v.len())?;
-    Ok(())
-}
-
-fn de_index_map_string_string<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<IndexMap<String, String>, D::Error> {
-    let mut value = <IndexMap<String, String>>::deserialize(d)?;
-    check_index_map_string_string(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }
 
@@ -943,9 +888,4 @@ fn de_option_u64_2<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Er
     let mut value = <Option<u64>>::deserialize(d)?;
     check_option_u64_2(&mut value).map_err(D::Error::custom)?;
     Ok(value)
-}
-
-fn check_preview_viewport_size(v: &PreviewViewportSize) -> check::Checked {
-    custom::viewport_area(v.width, v.height)?;
-    Ok(())
 }

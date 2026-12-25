@@ -9,7 +9,7 @@ use crate::elicitation;
 use crate::error::Error;
 use crate::event::{
     ApprovalKind, ApprovalRequest, Decision, EventKind, McpTool, Question, QuestionOption,
-    QuestionRequest, Tool,
+    QuestionRequest,
 };
 use crate::items;
 use crate::permissions::Access;
@@ -177,7 +177,7 @@ impl Session {
         }
         let network = ask
             .network_approval_context
-            .map(|network| (network.protocol.as_str().to_owned(), network.host));
+            .map(|network| (network.protocol, network.host));
         let request = approval(
             ask.approval_id.unwrap_or_else(|| ask.item_id.clone()),
             ask.item_id,
@@ -331,10 +331,8 @@ impl Session {
                             description: items::or_else(&option.description, || {
                                 option.label.clone()
                             }),
-                            value: None,
                         })
                         .collect(),
-                    multi_select: false,
                 }
             })
             .collect();
@@ -345,7 +343,6 @@ impl Session {
                 request_id: ask.item_id.clone(),
                 item_id: Some(ask.item_id.clone()),
                 questions,
-                reply_by_message: false,
             }),
         );
         self.pending.push(Pending {
@@ -392,10 +389,10 @@ impl Session {
             .into_iter()
             .map(|(path, change)| {
                 let kind = match change {
-                    p::FileChange::Add { .. } => ("add", None),
-                    p::FileChange::Delete { .. } => ("delete", None),
-                    p::FileChange::Update { move_path, .. } => ("update", move_path),
-                    _ => ("update", None),
+                    p::FileChange::Add => ("add", None),
+                    p::FileChange::Delete => ("delete", None),
+                    p::FileChange::Update { move_path } => ("update", move_path),
+                    p::FileChange::Unknown => ("update", None),
                 };
                 (path, kind)
             })
@@ -416,22 +413,26 @@ impl Session {
     }
 
     /// Remembers what a `fileChange` item touches, for the approval that may follow it.
-    pub(crate) fn note_file_change(&mut self, turn_id: &str, item_id: &str, tool: &Tool) {
-        if let Tool::FileChange { changes, .. } = tool
-            && let Some(turn) = self.turns.get_mut(turn_id)
-        {
+    pub(crate) fn note_file_change(
+        &mut self,
+        turn_id: &str,
+        item_id: String,
+        changes: Vec<p::FileUpdateChange>,
+    ) {
+        if let Some(turn) = self.turns.get_mut(turn_id) {
             let kinds = changes
-                .iter()
+                .into_iter()
                 .map(|change| {
-                    let kind = match change.operation {
-                        crate::event::FileOperation::Add => "add",
-                        crate::event::FileOperation::Delete => "delete",
-                        crate::event::FileOperation::Update => "update",
+                    let kind = match change.kind {
+                        p::PatchChangeKind::Add => ("add", None),
+                        p::PatchChangeKind::Delete => ("delete", None),
+                        p::PatchChangeKind::Update { move_path } => ("update", move_path),
+                        p::PatchChangeKind::Unknown => ("update", None),
                     };
-                    (change.path.clone(), (kind, change.move_path.clone()))
+                    (change.path, kind)
                 })
                 .collect();
-            turn.file_changes.insert(item_id.to_owned(), kinds);
+            turn.file_changes.insert(item_id, kinds);
         }
     }
 

@@ -35,14 +35,6 @@ Devin = "devin",
 }
 
 string_enum! {
-pub enum EditorLaunchStyle {
-DirectPath = "direct-path",
-Goto = "goto",
-LineColumn = "line-column",
-}
-}
-
-string_enum! {
 pub enum FileManagerRevealKind {
 Finder = "finder",
 FileExplorer = "file-explorer",
@@ -101,19 +93,6 @@ pub struct ExternalLauncherEditorSpawnError {
     pub cause: Value,
     pub editor: EditorId,
     pub target: String,
-}
-
-tagged_union! {
-pub enum ExternalLauncherError: "_tag" {
-ExternalLauncherUnknownEditorError(ExternalLauncherUnknownEditorError) = Some("ExternalLauncherUnknownEditorError"),
-ExternalLauncherUnsupportedEditorError(ExternalLauncherUnsupportedEditorError) = Some("ExternalLauncherUnsupportedEditorError"),
-ExternalLauncherCommandNotFoundError(ExternalLauncherCommandNotFoundError) = Some("ExternalLauncherCommandNotFoundError"),
-ExternalLauncherUnsupportedTargetError(ExternalLauncherUnsupportedTargetError) = Some("ExternalLauncherUnsupportedTargetError"),
-ExternalLauncherRevealTargetMissingError(ExternalLauncherRevealTargetMissingError) = Some("ExternalLauncherRevealTargetMissingError"),
-ExternalLauncherNoDesktopSessionError(ExternalLauncherNoDesktopSessionError) = Some("ExternalLauncherNoDesktopSessionError"),
-ExternalLauncherBrowserSpawnError(ExternalLauncherBrowserSpawnError) = Some("ExternalLauncherBrowserSpawnError"),
-ExternalLauncherEditorSpawnError(ExternalLauncherEditorSpawnError) = Some("ExternalLauncherEditorSpawnError"),
-}
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]

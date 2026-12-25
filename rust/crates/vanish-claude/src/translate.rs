@@ -116,10 +116,6 @@ pub(crate) struct Translator {
     wants_auto: bool,
     /// The session's model, which a subagent may inherit.
     model: String,
-    /// The app's own MCP servers.
-    own_servers: Vec<String>,
-    /// The model of the plan's scoped weekly limit.
-    overage_model: Option<String>,
     launches: VecDeque<Launch>,
     session_id: Option<String>,
     /// The program is in plan mode, as it last said or was told.
@@ -219,20 +215,7 @@ fn background_task(task: &Value, status: Status) -> BackgroundTask {
         description: str_of(task, "description").to_owned(),
         parent_task_id: owned(task, "parent_task_id"),
         status,
-        summary: owned(task, "summary"),
     }
-}
-
-fn context_tokens(usage: &Value) -> u64 {
-    [
-        "input_tokens",
-        "cache_creation_input_tokens",
-        "cache_read_input_tokens",
-        "output_tokens",
-    ]
-    .iter()
-    .filter_map(|key| usage[*key].as_u64())
-    .sum()
 }
 
 /// Models that write their progress updates as thinking (Claude 5.1 and later).
@@ -258,8 +241,6 @@ impl Translator {
             signed_out_message: options.account.signed_out_message(cwd),
             wants_auto: options.permission_mode == PermissionMode::Auto,
             model: options.model.clone(),
-            own_servers: options.sdk_mcp_servers.clone(),
-            overage_model: options.overage_model.clone(),
             launches: VecDeque::new(),
             session_id: None,
             planning: options.permission_mode == PermissionMode::Plan,
@@ -367,16 +348,6 @@ impl Translator {
         self.waiting
     }
 
-    /// Takes the model names a `usage` report carries.
-    pub(crate) fn learn_usage(&mut self, usage: &Value) {
-        self.overage_model = usage["rate_limits"]["model_scoped"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|window| window["utilization"].is_number())
-            .find_map(|window| owned(window, "display_name"));
-    }
-
     pub(crate) fn set_effort(&mut self, task_id: &str, effort: String, out: &mut Out) {
         if let Some(at) = self.task_named(task_id)
             && self.subagents[at].info.effort.is_none()
@@ -470,13 +441,12 @@ impl Translator {
             "system" => self.system(&message, out),
             "result" => self.result(&message, out),
             "rate_limit_event" => self.rate_limit(&message, out),
-            "conversation_reset" => out.events.push_back(Event::Context { used_tokens: 0 }),
             "prompt_suggestion" => {
                 if let Some(text) = owned(&message, "suggestion") {
                     out.events.push_back(Event::PromptSuggestion { text });
                 }
             }
-            "command_lifecycle" => {}
+            "command_lifecycle" | "conversation_reset" => {}
             kind if IGNORED_TYPES.contains(&kind) => {}
             kind => out.events.push_back(Event::Unknown {
                 kind: kind.to_owned(),
@@ -558,9 +528,6 @@ impl Translator {
                         usage: event["message"]["usage"].clone(),
                         start: true,
                     });
-                    out.events.push_back(Event::Context {
-                        used_tokens: context_tokens(&event["message"]["usage"]),
-                    });
                 }
             }
             "message_delta" => {
@@ -569,10 +536,6 @@ impl Translator {
                         usage: event["usage"].clone(),
                         start: false,
                     });
-                }
-                let used = context_tokens(&event["usage"]);
-                if used > 0 {
-                    out.events.push_back(Event::Context { used_tokens: used });
                 }
             }
             "message_stop" => self.message_id = None,
@@ -690,7 +653,7 @@ impl Translator {
             return self.update_input(id, input, out);
         }
         let detail = tools::detail(name, &input, &Output::None, Status::Running);
-        let (title, source) = tools::presentation(name, None, &self.own_servers);
+        let (title, source) = tools::presentation(name, None);
         let tool = ToolCall {
             title,
             source,
@@ -728,7 +691,7 @@ impl Translator {
         let Some(tool) = self.tools.iter_mut().find(|t| t.id == id) else {
             return;
         };
-        let (title, source) = tools::presentation(&tool.name, Some(meta), &self.own_servers);
+        let (title, source) = tools::presentation(&tool.name, Some(meta));
         if (&title, &source) != (&tool.title, &tool.source) {
             tool.title = title;
             tool.source = source;
@@ -1160,9 +1123,6 @@ impl Translator {
                     .unwrap_or_else(|| str_of(message, "uuid").to_owned());
                 let metadata = &message["compact_metadata"];
                 let after = metadata["post_tokens"].as_u64().filter(|t| *t > 0);
-                if let Some(used_tokens) = after {
-                    out.events.push_back(Event::Context { used_tokens });
-                }
                 out.events.push_back(Event::Compaction {
                     id,
                     status: Status::Completed,
@@ -1438,8 +1398,7 @@ impl Translator {
         let overage = allowed(&info["overageStatus"])
             || info["isUsingOverage"] == true
             || info["overageInUse"] == true;
-        let status = str_of(info, "status").to_owned();
-        let blocked = status == "rejected" && !overage;
+        let blocked = info["status"] == "rejected" && !overage;
         let window = owned(info, "rateLimitType");
         let resets_at = info["resetsAt"].as_i64().filter(|t| *t > 0);
         let key = window.clone().unwrap_or_else(|| "unknown".to_owned());
@@ -1455,10 +1414,8 @@ impl Translator {
             resets_at.unwrap_or_default()
         );
         let announce = blocked && self.turn.announced_limits.insert(notice.clone());
-        let model = self.overage_model.as_deref();
-        let message = announce.then(|| paused_message(window.as_deref(), resets_at, model));
+        let message = announce.then(|| paused_message(window.as_deref(), resets_at));
         out.events.push_back(Event::RateLimit(RateLimit {
-            status,
             window,
             resets_at,
             utilization: info["utilization"].as_f64(),
@@ -1511,12 +1468,7 @@ impl Translator {
             task.info.status = ending;
             out.events.push_back(Event::Subagent(task.info.clone()));
         }
-        out.events.push_back(Event::TurnEnd {
-            status,
-            failure,
-            usage: None,
-            total_cost_usd: None,
-        });
+        out.events.push_back(Event::TurnEnd { status, failure });
         self.turn = Turn::default();
         self.awaiting.clear();
         self.unread.clear();
@@ -1598,7 +1550,6 @@ impl Translator {
                     id,
                     tool_id: tool_id.clone(),
                     tool: tool.clone(),
-                    input: input.clone(),
                     kind: tools::request_kind(&tool),
                     reason: (!reason.is_empty() && reason != prompt).then_some(reason),
                     prompt,
@@ -1830,10 +1781,7 @@ pub(crate) fn strip_ansi(text: &str) -> String {
     out
 }
 
-fn paused_message(window: Option<&str>, resets_at: Option<i64>, model: Option<&str>) -> String {
-    let scoped = model
-        .filter(|_| window == Some("seven_day_overage_included"))
-        .map(|model| format!("7-day {model} "));
+fn paused_message(window: Option<&str>, resets_at: Option<i64>) -> String {
     let label = match window {
         Some("five_hour") => "5-hour ",
         Some("seven_day") => "7-day ",
@@ -1843,7 +1791,6 @@ fn paused_message(window: Option<&str>, resets_at: Option<i64>, model: Option<&s
         Some("overage") => "overage ",
         _ => "",
     };
-    let label = scoped.as_deref().unwrap_or(label);
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .ok()

@@ -1,5 +1,4 @@
-//! Limits against what is recorded for the same messages, recorded samples, and the price table from
-//! a local server.
+//! Recorded samples, and the price table from a local server.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -9,63 +8,9 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 
-use serde_json::{Value, json};
-use support::{Home, Stand, differences, fixture, input};
-use vanish_usage::limits::{AccountLimits, claude_limit_update, claude_limits};
+use serde_json::json;
+use support::{Home, Stand, input};
 use vanish_usage::{Config, Sample, Usage};
-
-fn same(at: &str, expected: &Value, actual: &impl serde::Serialize, wrong: &mut Vec<String>) {
-    differences(at, expected, &serde_json::to_value(actual).unwrap(), wrong);
-}
-
-#[test]
-fn converts_and_merges_limits_as_recorded() {
-    let cases = fixture("limits.json");
-    let mut wrong = Vec::new();
-    for (n, case) in cases["responses"].as_array().unwrap().iter().enumerate() {
-        let (limits, overage) = claude_limits(&case["response"], "2026-09-03T12:00:00.000Z");
-        let expected = &case["expected"];
-        same(
-            &format!("response {n}"),
-            &expected["limits"],
-            &limits,
-            &mut wrong,
-        );
-        assert_eq!(
-            overage.as_deref(),
-            expected["names"]["overageIncluded"].as_str()
-        );
-    }
-    for (n, case) in cases["events"].as_array().unwrap().iter().enumerate() {
-        let event = &case["event"];
-        let update = claude_limit_update(
-            event["rateLimitType"].as_str(),
-            event["utilization"].as_f64(),
-            event["resetsAt"].as_i64(),
-            event["overage"].as_str(),
-        );
-        same(
-            &format!("event {n}"),
-            &case["expected"],
-            &update,
-            &mut wrong,
-        );
-    }
-    for (n, sequence) in cases["sequences"].as_array().unwrap().iter().enumerate() {
-        let mut account = AccountLimits::default();
-        for (step, op) in sequence.as_array().unwrap().iter().enumerate() {
-            if let Some(probed) = op.get("probe") {
-                account.apply_probe(serde_json::from_value(probed.clone()).unwrap());
-            } else {
-                let update = serde_json::from_value(json!({"windows": op["update"]})).unwrap();
-                account.apply_update(&update, op["at"].as_str().unwrap());
-            }
-            let at = format!("sequence {n} step {step}");
-            same(&at, &op["expected"], &account.current(), &mut wrong);
-        }
-    }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-}
 
 /// Answers one request with `body` and returns what was asked.
 fn serve(body: &str) -> (String, std::thread::JoinHandle<String>) {

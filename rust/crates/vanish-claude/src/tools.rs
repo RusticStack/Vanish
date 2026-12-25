@@ -45,11 +45,10 @@ fn words(name: &str) -> String {
 }
 
 /// The title and integration of a tool call. `meta` is its entry in a message's
-/// `tool_use_meta`; servers in `own` are the app's and no integration.
+/// `tool_use_meta`.
 pub(crate) fn presentation(
     tool: &str,
     meta: Option<&Value>,
-    own: &[String],
 ) -> (Option<String>, Option<ToolSource>) {
     // claude.ai's connectors are named for where they came from.
     let tool = tool
@@ -68,7 +67,7 @@ pub(crate) fn presentation(
         server.as_ref()?;
         label(Some(&words(name.as_deref()?)), 160)
     });
-    let Some(server) = server.filter(|s| !own.iter().any(|o| o.eq_ignore_ascii_case(s))) else {
+    let Some(server) = server else {
         return (title, None);
     };
     let source = ToolSource {

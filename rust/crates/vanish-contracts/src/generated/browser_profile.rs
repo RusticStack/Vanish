@@ -21,10 +21,6 @@ pub struct BrowserProfile {
     pub kind: BrowserProfileKind,
 }
 
-pub type BrowserProfileId = String;
-
-pub type BrowserProfileName = String;
-
 fn check_string(v: &mut String) -> check::Checked {
     check::text(
         v,

@@ -1,4 +1,4 @@
-//! Where the data lives, who owns it, and noticing changes to files.
+//! Where the data lives, what the server says about itself, and noticing changes to files.
 
 #![allow(
     clippy::unwrap_used,
@@ -11,7 +11,7 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::time::Duration;
 
-use vanish_settings::ownership::{self, OwnerLock, RuntimeState};
+use vanish_settings::ownership::{self, RuntimeState};
 use vanish_settings::paths::{self, DataFolderError, DataPaths};
 use vanish_settings::watch;
 
@@ -55,16 +55,10 @@ fn the_data_folder_is_never_another_programs() {
 }
 
 #[test]
-fn one_server_owns_a_data_folder() {
+fn where_a_server_listens_is_told_until_it_ends() {
     let folder = tempfile::tempdir().unwrap();
-    let state_dir = folder.path().join("userdata");
-    let lock = OwnerLock::claim(&state_dir).unwrap();
-    assert!(OwnerLock::claim(&state_dir).is_err());
-    drop(lock);
-    OwnerLock::claim(&state_dir).unwrap();
-
     let path = folder.path().join("server-runtime.json");
-    let state = RuntimeState::current(Some("0.0.0.0"), 4100, None);
+    let state = RuntimeState::current(4100, None);
     assert_eq!(state.origin, "http://127.0.0.1:4100");
     let published = ownership::publish(&path, &state).unwrap();
     assert_eq!(ownership::read(&path).unwrap().port, 4100);

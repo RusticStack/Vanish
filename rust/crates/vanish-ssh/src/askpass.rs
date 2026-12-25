@@ -36,7 +36,6 @@ pub struct Askpass {
 #[derive(Debug)]
 pub struct PasswordPrompt {
     pub destination: String,
-    pub username: Option<String>,
     /// The question as `ssh` words it, such as `Enter passphrase for key '...':`.
     pub prompt: String,
     /// 2 or more: the last answer to this question was wrong.
@@ -158,7 +157,6 @@ pub(crate) struct Broker {
     prompts: mpsc::Sender<PasswordPrompt>,
     secrets: Secrets,
     destination: String,
-    username: Option<String>,
     asked: HashMap<String, u32>,
     timeout: Duration,
     pub(crate) waited: Waited,
@@ -180,7 +178,6 @@ impl Broker {
             prompts,
             secrets,
             destination: target.host().to_owned(),
-            username: target.username.clone(),
             asked: HashMap::new(),
             timeout,
             waited: Waited::default(),
@@ -249,7 +246,6 @@ impl Broker {
         let (reply, answer) = oneshot::channel();
         let prompt = PasswordPrompt {
             destination: self.destination.clone(),
-            username: self.username.clone(),
             prompt: question.to_owned(),
             attempt,
             reply,
