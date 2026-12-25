@@ -58,6 +58,16 @@ pub enum Checks {
     Pending,
 }
 
+impl From<sidebar::PullRequestChecks> for Checks {
+    fn from(checks: sidebar::PullRequestChecks) -> Self {
+        match checks {
+            sidebar::PullRequestChecks::Passing => Self::Passing,
+            sidebar::PullRequestChecks::Failing => Self::Failing,
+            sidebar::PullRequestChecks::Pending => Self::Pending,
+        }
+    }
+}
+
 /// A pull request linked to a thread.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct PullRequestState {
@@ -81,11 +91,7 @@ impl From<sidebar::ThreadPullRequest> for PullRequestState {
                 sidebar::PullRequestState::Merged => PullRequestStatus::Merged,
                 sidebar::PullRequestState::Closed => PullRequestStatus::Closed,
             },
-            checks: linked.checks.map(|checks| match checks {
-                sidebar::PullRequestChecks::Passing => Checks::Passing,
-                sidebar::PullRequestChecks::Failing => Checks::Failing,
-                sidebar::PullRequestChecks::Pending => Checks::Pending,
-            }),
+            checks: linked.checks.map(Into::into),
             url: linked.shown.url,
         }
     }

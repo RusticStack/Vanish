@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
+use super::pull_requests::Checks;
 use crate::{ChatKey, Id, ServerKey};
 
 /// Epoch milliseconds.
@@ -222,6 +223,8 @@ pub struct PullRequests {
     pub count: u32,
     /// Of all of them: open while one is, a draft when all are.
     pub state: PullRequestState,
+    /// Of the one that shows. None while nobody read them, or when the repository has none.
+    pub checks: Option<Checks>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
