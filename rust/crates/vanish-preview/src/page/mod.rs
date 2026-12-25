@@ -78,7 +78,7 @@ pub struct PageOptions {
     pub scripts: Vec<(&'static str, &'static str)>,
 }
 
-/// Why a navigation did not end at the page it was for.
+/// How far a navigation is waited for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WaitUntil {
     Commit,
@@ -686,7 +686,6 @@ impl Page {
         world.call(SETTLE, vec![frames.into()]).await
     }
 
-    /// The frame around a frame.
     pub(crate) fn parent_frame(&self, frame: FrameKey) -> Option<FrameKey> {
         self.model()
             .frames
