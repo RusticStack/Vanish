@@ -84,3 +84,33 @@ fn a_chat_settled_while_away_is_settled_later_unless_it_went_on() {
     assert_eq!(sent[0]["threadId"], "thread-1");
     assert!(is_settled(&client, "thread-1") && !is_settled(&client, "thread-2"));
 }
+
+/// Its config still names the folder of the server and settings that went since.
+#[test]
+fn a_wish_in_the_files_of_version_0_1_0_is_not_lost() {
+    let cache = tempfile::tempdir().unwrap();
+    let folder = cache.path().join("s-fake");
+    std::fs::create_dir_all(&folder).unwrap();
+    let fake = Fake::small();
+    assert!(fake.config["cwd"].is_string());
+    let list = json!({
+        "savedAt": 0, "serverVersion": "0.1.0", "sequence": 100,
+        "threads": fake.rows, "projects": fake.projects,
+        "later": [{
+            "command": "command:settle", "thread": "thread-1", "wish": "settle",
+            "at": "2026-12-20T10:00:00.000Z", "seen": "", "tried": false,
+        }],
+    });
+    std::fs::write(folder.join("config.json"), fake.config.to_string()).unwrap();
+    std::fs::write(folder.join("shell.json"), list.to_string()).unwrap();
+    let client = Client::start(Options {
+        cache_dir: Some(cache.path().to_path_buf()),
+        ..Options::default()
+    })
+    .unwrap();
+    client.add_server(ServerTarget::new(server_key(), "Fake PC", ""));
+    until("the list of the last run", || {
+        is_settled(&client, "thread-1")
+    });
+    assert!(client.server(&server_key()).unwrap().config.is_some());
+}

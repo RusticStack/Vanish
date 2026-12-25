@@ -7,13 +7,13 @@ use std::collections::{BTreeMap, HashSet};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{Value, json};
 use vanish_contracts::{
     ApplicationProjectEvent, OrchestrationV2ShellStreamItem, OrchestrationV2ThreadStreamItem,
 };
 use vanish_core::model::{
     AttentionItem, AttentionKind, Command, DomainEvent, Effect, EffectCancellation, EffectRequest,
-    EffectStatus, IngestInput, PendingEffect, Records, StoredEvent,
+    EffectStatus, EventExt as _, IngestInput, PendingEffect, Records, StoredEvent,
 };
 use vanish_core::testing::{Fixture, compare, diff, differences, is_placeholder, outbox_snapshot};
 
@@ -308,6 +308,34 @@ fn streams_load() {
         }
     }
     failures.assert_none();
+}
+
+/// A database keeps what a version wrote: an event with members that went since reads without them,
+/// and the two kinds of a chat's change that nothing writes any more are still known.
+#[test]
+fn a_stored_event_reads_without_what_went_and_keeps_its_kind() {
+    let fixture = Fixture::load("decisions").unwrap();
+    let read = |event: &Value| serde_json::from_value::<DomainEvent>(event.clone()).unwrap();
+    let mut kinds = HashSet::new();
+    for case in &fixture.cases {
+        for event in each(&case["out"]["events"]) {
+            let mut older = event.clone();
+            older["rawEventId"] = "raw:1".into();
+            for name in ["deferredWork", "linkOrigin", "tags", "toolOverrides"] {
+                older["payload"][name] = json!({ "kept": true });
+            }
+            assert_eq!(read(&older), read(event));
+            assert_eq!(read(&older).event_type(), event["type"]);
+            if event["type"] == "thread.archived" {
+                for kind in ["thread.issue-synced", "thread.tool-overrides-updated"] {
+                    older["type"] = kind.into();
+                    assert_eq!(read(&older).event_type(), kind);
+                    kinds.insert(kind);
+                }
+            }
+        }
+    }
+    assert_eq!(kinds.len(), 2);
 }
 
 #[test]
