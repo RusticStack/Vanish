@@ -86,8 +86,6 @@ pub enum Head {
     /// On the expected branch with no operation in progress.
     Unchanged,
     Changed,
-    /// Detached on a commit no branch or remote holds.
-    Detached,
     /// The branch's ref is gone.
     Unborn,
 }
@@ -176,12 +174,7 @@ impl Checks<'_> {
 
     /// What `cwd` has checked out, compared with `branch` when given. A missing folder and a
     /// folder outside any repository count as changed.
-    pub async fn head(
-        &self,
-        cwd: &Path,
-        branch: Option<&str>,
-        merged_head: Option<&str>,
-    ) -> Result<Head> {
+    pub async fn head(&self, cwd: &Path, branch: Option<&str>) -> Result<Head> {
         const OPERATIONS: [&str; 5] = [
             "rebase-merge",
             "rebase-apply",
@@ -257,14 +250,11 @@ impl Checks<'_> {
             let Some(unreachable) = read(args, 0).await? else {
                 return Ok(Head::Changed);
             };
-            let unreachable = unreachable.stdout.trim();
-            return Ok(
-                if unreachable.is_empty() || Some(unreachable) == merged_head {
-                    Head::Unchanged
-                } else {
-                    Head::Detached
-                },
-            );
+            return Ok(if unreachable.stdout.trim().is_empty() {
+                Head::Unchanged
+            } else {
+                Head::Changed
+            });
         }
         let reference = head.stdout.trim();
         let Some(born) = read(vec!["rev-parse", "--verify", "--quiet", reference], 1).await? else {

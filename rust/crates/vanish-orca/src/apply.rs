@@ -145,13 +145,13 @@ fn decide(chat: &Chat, choices: &Choices) -> Result<bool, String> {
         return Err(NOT_CHOSEN.to_owned());
     }
     if let Continuation::HistoryOnly { reason } = &chat.continuation {
-        return if choice.is_some() || choices.history_only {
+        return if choice.is_some() {
             Ok(false)
         } else {
             Err(reason.clone())
         };
     }
-    let copy = choice == Some(Choice::Copy) || (chat.open && choices.copy_open_chats);
+    let copy = choice == Some(Choice::Copy);
     if chat.open && !copy {
         return Err(
             "Another program has it open. Close it there and import again, or take a copy."
@@ -233,10 +233,7 @@ pub async fn apply<H: Host>(
         let chosen = choices.items.get(key).copied();
         let wanted = match chosen {
             Some(choice) => choice != Choice::Skip,
-            None => {
-                needed.contains(key)
-                    || !project.from_chats && (!project.hidden || choices.hidden_projects)
-            }
+            None => needed.contains(key) || !project.from_chats && !project.hidden,
         };
         let outcome = if !wanted {
             Outcome::Skipped(match (chosen, project.hidden) {

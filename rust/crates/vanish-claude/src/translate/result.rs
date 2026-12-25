@@ -167,15 +167,6 @@ static WRAPPED: LazyLock<Regex> = after!(
     r#"^API Error: 503 \[[^\]\r\n]+\] \[429\]: \{"type":"error","error":\{"type":"rate_limit_error",[^\r\n]*\} \(reset after "#,
     ""
 );
-/// CLIProxyAPI nests upstream errors in its message; only its own cooldown counts.
-static OWN_COOLDOWN: LazyLock<Regex> = after!(
-    r"^API Error: Request rejected \(429\) · All credentials for model [^\s()]+ are cooling down(?: via provider [^\s()]+)? \((?:reset|retry) after ",
-    ""
-);
-static OWN_COOLDOWN_AFTER_ERROR: LazyLock<Regex> = after!(
-    r"^API Error: Request rejected \(429\) · All credentials for model [^\s()]+ are cooling down(?: via provider [^\s()]+)? \(last error: [\s\S]*\) \((?:reset|retry) after ",
-    "$"
-);
 static NAMED_COOLDOWN: LazyLock<Regex> = after!(r"\((?:reset|retry) after ", "");
 
 fn cooldown(result: &Value) -> Option<Cooldown> {
@@ -190,10 +181,6 @@ fn cooldown(result: &Value) -> Option<Cooldown> {
         WRAPPED.captures(text)
     } else if api != Some(429) || !text.starts_with("API Error:") {
         None
-    } else if text.starts_with("API Error: Request rejected (429) · All credentials for model ") {
-        OWN_COOLDOWN
-            .captures(text)
-            .or_else(|| OWN_COOLDOWN_AFTER_ERROR.captures(text))
     } else {
         NAMED_COOLDOWN.captures(text)
     }?;
@@ -328,12 +315,7 @@ impl Translator {
         }
 
         self.end_open(status, out);
-        out.events.push_back(Event::TurnEnd {
-            status,
-            failure,
-            usage: result.get("usage").cloned(),
-            total_cost_usd: result["total_cost_usd"].as_f64(),
-        });
+        out.events.push_back(Event::TurnEnd { status, failure });
         self.turn = Turn::default();
         // A prompt still unanswered keeps its turn open.
         self.turn.active = !self.awaiting.is_empty();
@@ -408,14 +390,6 @@ mod tests {
         });
         let found = cooldown(&wrapped).map(|c| (c.wrapped, c.seconds));
         assert_eq!(found, Some((true, 3723)));
-        let own = json!({
-            "subtype": "success", "is_error": true, "api_error_status": 429,
-            "result": "API Error: Request rejected (429) · All credentials for model m are cooling down (last error: busy (retry after 9s)) (reset after 5m)",
-        });
-        assert_eq!(
-            cooldown(&own).map(|c| (c.wrapped, c.seconds)),
-            Some((false, 300))
-        );
         let plain = json!({
             "subtype": "success", "is_error": true, "api_error_status": 429,
             "result": "API Error: 429 Too many requests",

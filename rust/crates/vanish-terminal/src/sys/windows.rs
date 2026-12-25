@@ -188,8 +188,23 @@ pub(crate) fn process_table() -> io::Result<Vec<(u32, u32, String)>> {
     Ok(processes)
 }
 
-/// Resumes a process created with `CREATE_SUSPENDED`, which has only its first thread.
-pub(crate) fn resume(pid: u32) -> io::Result<()> {
+#[link(name = "ntdll", kind = "raw-dylib")]
+unsafe extern "system" {
+    /// Not in Microsoft's documentation, but in every Windows since XP.
+    fn NtResumeProcess(process: HANDLE) -> i32;
+}
+
+/// Resumes a process created with `CREATE_SUSPENDED`.
+pub(crate) fn resume(process: RawHandle, pid: u32) -> io::Result<()> {
+    // SAFETY: the handle is the caller's and has every right, as the creator's has.
+    if unsafe { NtResumeProcess(process as HANDLE) } >= 0 {
+        return Ok(());
+    }
+    // Reads every thread of the computer, which takes longer than the start itself.
+    resume_first_thread(pid)
+}
+
+fn resume_first_thread(pid: u32) -> io::Result<()> {
     let snapshot = snapshot(TH32CS_SNAPTHREAD)?;
     // SAFETY: an all-zero THREADENTRY32 is valid; dwSize is set before use.
     let mut entry: THREADENTRY32 = unsafe { std::mem::zeroed() };

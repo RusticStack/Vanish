@@ -87,17 +87,6 @@ async function* scripted(input, options) {
       // Messages nobody asked for, as fast as they can be made: `flood <count> <bytes each>`.
       const [count, bytes] = rest.map(Number);
       for (let i = 0; i < count; i += 1) yield { type: "brand_new_message", text: "x".repeat(bytes) };
-    } else if (command === "mcp-closed") {
-      // The server is closed by the time our reply arrives.
-      const server = options.mcpServers[argument].instance;
-      const transport = {
-        send: async () => {
-          throw new Error("Transport is closed");
-        },
-      };
-      await server.connect(transport);
-      transport.onmessage({ jsonrpc: "2.0", id: 1, method: "tools/list" });
-      yield result("asked");
     } else if (command === "silent") {
       // A program that never says anything.
       await new Promise(() => {});
@@ -169,9 +158,6 @@ async function* scripted(input, options) {
       yield { type: "assistant", uuid: "a2", parent_tool_use_id: "toolu_a", message: { id: "m2", model: "c-model", content: [{ type: "text", text: "seen" }] } };
       yield { type: "system", subtype: "task_notification", task_id: "t1", status: "completed", summary: "seen" };
       yield result("done");
-    } else if (command === "limit") {
-      yield { type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "seven_day_overage_included" } };
-      yield result("limited");
     } else if (command === "odd") {
       yield { type: "brand_new_message" };
       yield { type: "system", subtype: "brand_new_subtype" };
@@ -180,16 +166,6 @@ async function* scripted(input, options) {
       const signal = new AbortController().signal;
       const reply = await options.canUseTool(argument, { questions: [{ question: "Which?", options: [{ label: "A" }] }], plan: "1. do it" }, { toolUseID: "toolu_1", signal });
       yield result(JSON.stringify(reply));
-    } else if (command === "mcp") {
-      const server = options.mcpServers[argument].instance;
-      const transport = {
-        send: async (message) => (transport.answer = message),
-        answered: () => transport.answer,
-      };
-      await server.connect(transport);
-      transport.onmessage({ jsonrpc: "2.0", id: 1, method: "tools/list" });
-      while (!transport.answer) await new Promise((resolve) => setTimeout(resolve, 5));
-      yield result(JSON.stringify(transport.answer));
     } else {
       yield result(argument);
     }
@@ -220,16 +196,6 @@ export function query({ prompt, options }) {
   };
   run.setModel = async (model) => ({ model });
   run.setPermissionMode = async (mode) => (input.mode = mode);
-  run.initializationResult = async () => ({
-    commands: [{ name: "init", description: "Set up", argumentHint: "" }],
-    models: [],
-    agents: [],
-  });
-  run.reloadSkills = async () => ({ skills: [{ name: "tidy", description: "Tidies", argumentHint: "<path>" }] });
-  run.reloadPlugins = async () => ({ plugins: [{ name: "p", path: "/plugins/p", version: "1.0.0" }] });
-  run.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET = async () => ({
-    rate_limits: { model_scoped: [{ display_name: "Fable", utilization: 40 }] },
-  });
   run.close = () => void run.return();
   return run;
 }

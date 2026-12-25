@@ -75,8 +75,6 @@ pub struct Thread {
     pub settle_script_queued: bool,
     /// An enabled scheduled task runs in this thread.
     pub scheduled_task: bool,
-    /// File name of the thread's provider log, in the provider logs folder.
-    pub provider_log: Option<String>,
     pub checkpoint_scopes: Vec<CheckpointScope>,
 }
 
@@ -96,21 +94,10 @@ pub struct Terminal {
     pub worktree_path: Option<PathBuf>,
 }
 
-/// What a removal must keep others out of while it runs.
-#[derive(Debug, Clone, Copy)]
-pub enum Hold<'a> {
-    /// No provider session or terminal starts in this folder.
-    Workspace(&'a std::path::Path),
-    /// No command changes these threads. Given parents before children.
-    Threads(&'a [String]),
-}
-
 #[derive(Debug, Clone)]
 pub struct PullRequestQuery {
     pub cwd: PathBuf,
-    /// The pull request of a branch, or else of a commit.
-    pub branch: Option<String>,
-    pub commit: Option<String>,
+    pub branch: String,
     /// A person asked, so a failed lookup is retried.
     pub manual: bool,
 }
@@ -121,8 +108,6 @@ pub struct PullRequest {
     pub head_ref: String,
     pub base_ref: String,
     pub head_sha: Option<String>,
-    /// The server checked this pull request out onto the branch asked about, under another name.
-    pub checked_out: bool,
 }
 
 pub trait Host: Send + Sync + 'static {
@@ -131,7 +116,11 @@ pub trait Host: Send + Sync + 'static {
 
     fn snapshot(&self) -> impl Future<Output = HostResult<Snapshot>> + Send;
 
-    fn hold(&self, hold: Hold<'_>) -> impl Future<Output = HostResult<Self::Guard>> + Send;
+    /// Keeps provider sessions and terminals from starting in this folder.
+    fn hold(
+        &self,
+        folder: &std::path::Path,
+    ) -> impl Future<Output = HostResult<Self::Guard>> + Send;
 
     fn pull_request(
         &self,

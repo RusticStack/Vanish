@@ -100,13 +100,6 @@ pub struct ReviewDiffFileStat {
     pub fingerprint: Option<String>,
 }
 
-tagged_union! {
-pub enum ReviewDiffPreviewError: "_tag" {
-VcsError(VcsError) = Some("VcsCheckpointStorageError") | Some("VcsProcessSpawnError") | Some("VcsProcessExitError") | Some("VcsProcessTimeoutError") | Some("VcsProcessStdinWriteError") | Some("VcsProcessOutputReadError") | Some("VcsProcessOutputLimitError") | Some("VcsProcessMissingExitCodeError") | Some("VcsRepositoryDetectionError") | Some("VcsUnsupportedOperationError"),
-GitCommandError(GitCommandError) = Some("GitCommandError"),
-}
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewDiffPreviewInput {

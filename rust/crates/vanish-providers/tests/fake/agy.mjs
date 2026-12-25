@@ -19,7 +19,7 @@ if (words.includes("--version")) {
     writeFileSync(process.env.FAKE_COLD, "");
     process.exit(1);
   }
-  console.log(process.env.FAKE_VERSION ?? "1.5.30");
+  console.log("1.5.30");
   process.exit(0);
 }
 if (words.includes("--login")) {

@@ -428,10 +428,6 @@ impl de::Row for OrchestrationV2ProjectedTurnItem {
     type Item = OrchestrationV2TurnItem;
 }
 
-impl de::Row for OrchestrationV2ProjectedTurnItemJson {
-    type Item = OrchestrationV2TurnItem;
-}
-
 impl ComposerContextRecord {
     /// The id the message text refers to.
     #[must_use]

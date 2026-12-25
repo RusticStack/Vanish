@@ -67,9 +67,6 @@ fn replace_lone_surrogates(text: &str) -> Cow<'_, str> {
 
 /// Writes a number as JavaScript does: whole numbers without a fraction, and the
 /// values JSON lacks as strings.
-///
-/// # Errors
-/// Returns the serializer's error.
 pub(crate) fn serialize_number<S: Serializer>(
     value: f64,
     serializer: S,

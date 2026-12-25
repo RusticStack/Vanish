@@ -44,14 +44,6 @@ DesktopManaged = "desktop-managed",
 }
 
 string_enum! {
-pub enum ServerSelfUpdateMethod {
-BootService = "boot-service",
-Respawn = "respawn",
-DesktopApp = "desktop-app",
-}
-}
-
-string_enum! {
 pub enum ThreadEnvMode {
 Local = "local",
 Worktree = "worktree",
@@ -835,22 +827,6 @@ pub struct RepositoryOrigin {
     )]
     pub display_name: Option<String>,
 }
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ScopedProjectRef {
-    pub environment_id: EnvironmentId,
-    pub project_id: ProjectId,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ScopedThreadRef {
-    pub environment_id: EnvironmentId,
-    pub thread_id: ThreadId,
-}
-
-pub type EnvironmentName = String;
 
 fn de_null_default_bool<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     Ok(Option::deserialize(d)?.unwrap_or_default())

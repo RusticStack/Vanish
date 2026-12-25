@@ -51,10 +51,6 @@ function answer(method, params) {
         return { type: "apiKey" };
       }
       setTimeout(() => {
-        if (scenario.signInFails) {
-          send({ method: "account/login/completed", params: { loginId: "login-1", success: false, error: "denied" } });
-          return;
-        }
         const account = { type: "chatgpt", email: "someone@example.invalid", planType: "plus" };
         writeFileSync(signIn, JSON.stringify(account));
         send({ method: "account/login/completed", params: { loginId: "login-1", success: true, error: null } });

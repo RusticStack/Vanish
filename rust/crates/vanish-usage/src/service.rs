@@ -25,7 +25,7 @@ use crate::sources::{self, ANTIGRAVITY, CLAUDE, CODEX, Places};
 use crate::{antigravity, pricing, sample, time};
 
 /// Version of the summary's shape, `USAGE_CONTRACT_VERSION` of the contracts.
-pub const CONTRACT_VERSION: u32 = 6;
+const CONTRACT_VERSION: u32 = 6;
 
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 const MTIME_SLACK_MS: i64 = 36 * 60 * 60 * 1000;
@@ -601,15 +601,7 @@ impl Inner {
             overrides: &overrides,
             aliases: &aliases,
         };
-        let (buckets, sources) = add_up(
-            &cache,
-            &scanned,
-            &window,
-            &prices,
-            input,
-            &host_id,
-            self.config.env.get("VANISH_DESKTOP_HOST_SCOPE"),
-        );
+        let (buckets, sources) = add_up(&cache, &scanned, &window, &prices, input, &host_id);
 
         // Do not prune with a retention period the user has just changed.
         let unchanged = self.host.settings().is_ok_and(|now| {
@@ -689,9 +681,6 @@ impl Inner {
     /// A stable name for this computer, so clients can tell two servers on it apart from two
     /// computers.
     fn host_id(&self) -> String {
-        if let Some(id) = sources::variable(&self.config.env, "VANISH_HOST_ID") {
-            return id.to_owned();
-        }
         let path = self.config.base_dir.join("usage-host-id");
         if !path.exists() {
             let temporary = self
@@ -1211,7 +1200,6 @@ fn add_up(
     prices: &Prices<'_>,
     input: &UsageSummaryInput,
     host_id: &str,
-    host_scope: Option<&String>,
 ) -> (Vec<vanish_contracts::UsageBucket>, Vec<UsageSource>) {
     let paths: Vec<String> = scanned
         .iter()
@@ -1332,10 +1320,7 @@ fn add_up(
                 provider: source.provider,
                 resolved_home_path: paths[index].clone(),
                 volume_id: source.volume_id.clone(),
-                physical_source_id: host_scope
-                    .map(|scope| scope.trim())
-                    .filter(|scope| !scope.is_empty())
-                    .and_then(|scope| sources::physical_source_id(&source.dir, scope)),
+                physical_source_id: None,
             },
             status,
             scanned_files,

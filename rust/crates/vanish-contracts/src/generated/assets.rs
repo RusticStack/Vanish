@@ -18,13 +18,6 @@ pub struct AssetImageDimensions {
     pub height: u64,
 }
 
-tagged_union! {
-pub enum AgentAttachmentCreateUploadUrlInput: "type" {
-Image(AgentAttachmentCreateUploadUrlInputImage) = Some("image") | None,
-File(AgentAttachmentCreateUploadUrlInputFile) = Some("file"),
-}
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentAttachmentCreateUploadUrlInputImage {
@@ -47,37 +40,6 @@ ImageGif = "image/gif",
 ImageJpeg = "image/jpeg",
 ImagePng = "image/png",
 ImageWebp = "image/webp",
-}
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentAttachmentCreateUploadUrlInputFile {
-    pub r#type: lit::File,
-    #[serde(deserialize_with = "de_string")]
-    pub name: String,
-    #[serde(deserialize_with = "de_string_2")]
-    pub mime_type: String,
-    #[serde(deserialize_with = "de_u64_3")]
-    pub size_bytes: u64,
-}
-
-tagged_union! {
-pub enum AssetAccessError: "_tag" {
-AssetWorkspaceContextNotFoundError(AssetWorkspaceContextNotFoundError) = Some("AssetWorkspaceContextNotFoundError"),
-AssetWorkspaceContextResolutionError(AssetWorkspaceContextResolutionError) = Some("AssetWorkspaceContextResolutionError"),
-AssetWorkspaceRootNormalizationError(AssetWorkspaceRootNormalizationError) = Some("AssetWorkspaceRootNormalizationError"),
-AssetWorkspacePathValidationError(AssetWorkspacePathValidationError) = Some("AssetWorkspacePathValidationError"),
-AssetPreviewTypeValidationError(AssetPreviewTypeValidationError) = Some("AssetPreviewTypeValidationError"),
-AssetWorkspaceAssetInspectionError(AssetWorkspaceAssetInspectionError) = Some("AssetWorkspaceAssetInspectionError"),
-AssetWorkspaceAssetNotFoundError(AssetWorkspaceAssetNotFoundError) = Some("AssetWorkspaceAssetNotFoundError"),
-AssetWorkspaceResolutionError(AssetWorkspaceResolutionError) = Some("AssetWorkspaceResolutionError"),
-AssetAttachmentNotFoundError(AssetAttachmentNotFoundError) = Some("AssetAttachmentNotFoundError"),
-AssetProjectFaviconResolutionError(AssetProjectFaviconResolutionError) = Some("AssetProjectFaviconResolutionError"),
-AssetProjectFaviconInspectionError(AssetProjectFaviconInspectionError) = Some("AssetProjectFaviconInspectionError"),
-AssetProjectFaviconNotFoundError(AssetProjectFaviconNotFoundError) = Some("AssetProjectFaviconNotFoundError"),
-AssetGitHubMediaUrlValidationError(AssetSourceControlMediaUrlValidationError) = Some("AssetGitHubMediaUrlValidationError"),
-AssetSigningKeyLoadError(AssetSigningKeyLoadError) = Some("AssetSigningKeyLoadError"),
 }
 }
 
@@ -520,25 +482,6 @@ fn check_string_2(v: &mut String) -> check::Checked {
 fn de_string_2<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     let mut value = <String>::deserialize(d)?;
     check_string_2(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_u64_3(v: &mut u64) -> check::Checked {
-    check::int(
-        *v,
-        &[
-            Rule::SafeInt,
-            Rule::Ge(0.0),
-            Rule::Ge(1.0),
-            Rule::Le(52428800.0),
-        ],
-    )?;
-    Ok(())
-}
-
-fn de_u64_3<'de, D: Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
-    let mut value = <u64>::deserialize(d)?;
-    check_u64_3(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }
 

@@ -11,7 +11,7 @@ mod common;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use vanish_claude::account::{Account, ApiKey};
+use vanish_claude::account::Account;
 use vanish_claude::event::{Event, Status};
 use vanish_claude::message::UserMessage;
 use vanish_claude::{
@@ -33,7 +33,11 @@ async fn open(
 }
 
 async fn send(session: &mut Session, text: &str) {
-    let message = UserMessage::text(text)
+    let message = UserMessage {
+        text: text.to_owned(),
+        ..UserMessage::default()
+    };
+    let message = message
         .build(&mut Default::default())
         .await
         .expect("message");
@@ -69,13 +73,12 @@ async fn one_worker_serves_accounts_side_by_side() {
         ("CLAUDE_CODE_ENTRYPOINT", "someone-else"),
     ]);
     work.config_dir = Some("/accounts/work".into());
-    let mut keyed = common::account(&[]);
-    keyed.api_key = Some(ApiKey::new("test-key"));
+    let other = common::account(&[]);
     let mut first = open(&claude, work, |o| {
         o.env = vec![("ENABLE_TOOL_SEARCH".to_owned(), "false".to_owned())]
     })
     .await;
-    let mut second = open(&claude, keyed, |_| {}).await;
+    let mut second = open(&claude, other, |_| {}).await;
 
     assert_eq!(
         run(&mut first, "env CLAUDE_CONFIG_DIR").await,
@@ -85,7 +88,6 @@ async fn one_worker_serves_accounts_side_by_side() {
         run(&mut second, "env CLAUDE_CONFIG_DIR").await,
         common::NO_ACCOUNT
     );
-    assert_eq!(run(&mut second, "env ANTHROPIC_API_KEY").await, "test-key");
     assert_eq!(run(&mut first, "env ENABLE_TOOL_SEARCH").await, "false");
     assert_eq!(run(&mut first, "env CLAUDECODE").await, "<unset>");
     assert_eq!(
@@ -253,30 +255,6 @@ async fn output_far_past_the_limit_ends_only_that_session() {
 }
 
 #[tokio::test]
-async fn a_reply_the_cli_no_longer_takes_leaves_the_worker_running() {
-    let claude = common::fake_worker(Duration::from_secs(60));
-    let mut session = open(&claude, common::account(&[]), |o| {
-        o.sdk_mcp_servers = vec!["ours".to_owned()]
-    })
-    .await;
-    let before = run(&mut session, "pid").await;
-    send(&mut session, "mcp-closed ours").await;
-    loop {
-        if let Some(Event::Mcp { .. }) = common::next(&mut session).await {
-            break;
-        }
-    }
-    session
-        .reply_mcp("ours", json!({ "jsonrpc": "2.0", "id": 1, "result": {} }))
-        .await
-        .expect("sent");
-    assert_eq!(reply(&mut session).await, "asked");
-    // A second round trip: the first can be answered before an unhandled rejection is raised.
-    run(&mut session, "say on").await;
-    assert_eq!(run(&mut session, "pid").await, before, "the same worker");
-}
-
-#[tokio::test]
 async fn a_request_that_gets_no_answer_fails_the_turn_and_ends_the_session() {
     let claude = common::fake_worker(Duration::from_secs(60));
     let mut session = open(&claude, common::account(&[]), |o| {
@@ -349,33 +327,6 @@ async fn a_subagent_shows_its_model_and_the_effort_its_transcript_records() {
         (subagent.model.as_deref(), subagent.effort.as_deref()),
         (Some("c-model"), Some("high"))
     );
-}
-
-#[tokio::test]
-async fn limit_notices_name_the_model_once_usage_has() {
-    let claude = common::fake_worker(Duration::from_secs(60));
-    let mut session = open(&claude, common::account(&[]), |_| {}).await;
-    session.control(Control::Usage).await.expect("usage");
-    send(&mut session, "limit").await;
-    loop {
-        if let Some(Event::Notice { message, .. }) = common::next(&mut session).await {
-            assert!(message.contains("the 7-day Fable limit"), "{message}");
-            break;
-        }
-    }
-}
-
-#[tokio::test]
-async fn the_catalog_lists_what_a_session_offers() {
-    let claude = common::fake_worker(Duration::from_secs(60));
-    let start = SessionStart::New {
-        id: "00000000-0000-4000-8000-000000000002".to_owned(),
-    };
-    let options = SessionOptions::new(common::account(&[]), "claude".into(), "a-model", start);
-    let catalog = claude.catalog(options).await.expect("catalog");
-    assert_eq!(catalog.commands[0].name, "init");
-    assert_eq!(catalog.skills[0].argument_hint, "<path>");
-    assert_eq!(catalog.plugins[0].version.as_deref(), Some("1.0.0"));
 }
 
 #[tokio::test]
@@ -456,12 +407,9 @@ async fn a_refusal_to_run_as_root_says_why() {
 }
 
 #[tokio::test]
-async fn questions_plans_controls_and_mcp_pass_through() {
+async fn questions_plans_and_controls_pass_through() {
     let claude = common::fake_worker(Duration::from_secs(60));
-    let mut session = open(&claude, common::account(&[]), |o| {
-        o.sdk_mcp_servers = vec!["ours".to_owned()]
-    })
-    .await;
+    let mut session = open(&claude, common::account(&[]), |_| {}).await;
 
     send(&mut session, "ask AskUserQuestion").await;
     let id = loop {
@@ -499,28 +447,6 @@ async fn questions_plans_controls_and_mcp_pass_through() {
         .await
         .expect("control");
     assert_eq!(model, json!({ "model": "b-model" }));
-    let refused = session
-        .control(Control::ContextUsage)
-        .await
-        .expect_err("the fake has none");
-    assert_eq!(refused.to_string(), "no such method: getContextUsage");
-
-    send(&mut session, "mcp ours").await;
-    loop {
-        if let Some(Event::Mcp { server, message }) = common::next(&mut session).await {
-            assert_eq!(
-                (server.as_str(), message["method"].as_str()),
-                ("ours", Some("tools/list"))
-            );
-            session
-                .reply_mcp("ours", json!({ "jsonrpc": "2.0", "id": 1, "result": {} }))
-                .await
-                .expect("reply");
-            break;
-        }
-    }
-    let echoed: Value = serde_json::from_str(&reply(&mut session).await).expect("json");
-    assert_eq!(echoed["result"], json!({}));
 }
 
 #[tokio::test]

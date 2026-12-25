@@ -30,7 +30,6 @@ const MAX_PING_REPLY_GRACE: Duration = Duration::from_secs(5);
 /// A connection that heard from the server this recently does not join another's ping.
 const MIN_COALESCED_PING_IDLE: Duration = Duration::from_secs(1);
 
-/// How to connect.
 #[derive(Debug, Clone)]
 pub struct ClientOptions {
     /// Headers of the upgrade request, such as `authorization`.
@@ -44,7 +43,6 @@ pub struct ClientOptions {
     /// The `wsAckWindow` the server advertises in its descriptor, or 1. See
     /// [`Client::set_ack_window`].
     pub ack_window: u32,
-    /// Whether to offer `permessage-deflate`.
     pub compression: Compression,
     /// The longest message, whole or in parts, to accept.
     pub max_message_bytes: usize,
@@ -97,41 +95,26 @@ pub enum Acks {
     Each,
 }
 
-/// Why the connection ended.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Disconnect {
-    /// This side closed it.
     #[error("connection closed by this client")]
     ClosedByClient,
-    /// The server closed it.
     #[error("server closed the connection (code {code:?}) {reason}")]
-    Closed {
-        /// The close code, if the server gave one.
-        code: Option<u16>,
-        /// The close reason, often empty.
-        reason: String,
-    },
-    /// The server stopped answering.
+    Closed { code: Option<u16>, reason: String },
     #[error("server stopped responding")]
     PingTimeout,
-    /// The socket failed.
     #[error("connection lost: {0}")]
     Lost(String),
-    /// The server broke the protocol.
     #[error("protocol error: {0}")]
     Protocol(String),
 }
 
-/// Why a connection could not be opened.
 #[derive(Debug, thiserror::Error)]
 pub enum ConnectError {
-    /// The address is not a usable `ws://` or `wss://` URL.
     #[error("invalid websocket url: {0}")]
     Url(&'static str),
-    /// TCP or the upgrade failed.
     #[error(transparent)]
     Handshake(#[from] HandshakeError),
-    /// Opening took longer than `open_timeout`.
     #[error("timed out opening the connection")]
     Timeout,
 }
@@ -145,7 +128,6 @@ impl From<std::io::Error> for ConnectError {
 /// Why a request produced no result.
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum CallError {
-    /// The server ended it with these causes.
     #[error("request failed: {}", describe(.0))]
     Failed(Vec<Cause>),
     /// The server reported a failure of the whole connection, which ends every request.
@@ -154,10 +136,8 @@ pub enum CallError {
     /// The connection ended. The request may or may not have run.
     #[error(transparent)]
     Disconnected(#[from] Disconnect),
-    /// A response could not be read.
     #[error("invalid response: {0}")]
     Protocol(String),
-    /// The arguments cannot be written as JSON.
     #[error("failed to encode request: {0}")]
     Encode(Arc<serde_json::Error>),
 }
@@ -255,11 +235,9 @@ fn parse_url(url: &str) -> Result<Target<'_>, ConnectError> {
     let (scheme, rest) = url
         .split_once("://")
         .ok_or(ConnectError::Url("no scheme"))?;
-    let port = match scheme {
-        "ws" => 80,
-        "wss" => 443,
-        _ => return Err(ConnectError::Url("scheme must be ws or wss")),
-    };
+    if scheme != "ws" {
+        return Err(ConnectError::Url("scheme must be ws"));
+    }
     let rest = rest.split('#').next().unwrap_or(rest);
     let end = rest.find(['/', '?']).unwrap_or(rest.len());
     let (authority, path) = rest.split_at(end);
@@ -275,7 +253,7 @@ fn parse_url(url: &str) -> Result<Target<'_>, ConnectError> {
     let address = if has_port {
         authority.to_owned()
     } else {
-        format!("{authority}:{port}")
+        format!("{authority}:80")
     };
 
     let (path, query) = path.split_once('?').unwrap_or((path, ""));
@@ -297,16 +275,12 @@ fn parse_url(url: &str) -> Result<Target<'_>, ConnectError> {
 }
 
 impl Client {
-    /// Connects to a `ws://` URL. For `wss://`, open the TLS stream and use
-    /// [`Client::connect_over`].
+    /// Connects to a `ws://` URL.
     ///
     /// # Errors
     ///
     /// When the URL is unusable, or connecting or upgrading fails or times out.
     pub async fn connect(url: &str, options: ClientOptions) -> Result<Self, ConnectError> {
-        if !url.starts_with("ws://") {
-            return Err(ConnectError::Url("connect takes ws:// only"));
-        }
         let parsed = parse_url(url)?;
         let open = async {
             let stream = TcpStream::connect(&parsed.address).await?;
@@ -319,7 +293,7 @@ impl Client {
         Ok(Self::start(socket, options))
     }
 
-    /// Upgrades a stream that is already connected to the host of `url`, such as a TLS stream.
+    /// Upgrades a stream that is already connected to the host of `url`.
     ///
     /// # Errors
     ///
@@ -897,7 +871,7 @@ mod tests {
                 "127.0.0.1:3773",
                 "/ws?wsTicket=a&frameParts=1&ackWindow=4",
             ),
-            ("wss://[::1]", "[::1]:443", "/?frameParts=1&ackWindow=4"),
+            ("ws://[::1]", "[::1]:80", "/?frameParts=1&ackWindow=4"),
             (
                 "ws://[::1]:9/ws#x",
                 "[::1]:9",
@@ -911,7 +885,14 @@ mod tests {
                 (address, target)
             );
         }
-        for bad in ["http://host", "host", "ws://", "ws://a@b", "ws://h /x"] {
+        for bad in [
+            "http://host",
+            "wss://host",
+            "host",
+            "ws://",
+            "ws://a@b",
+            "ws://h /x",
+        ] {
             assert!(parse_url(bad).is_err(), "{bad}");
         }
     }

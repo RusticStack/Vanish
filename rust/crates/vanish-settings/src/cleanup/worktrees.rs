@@ -10,7 +10,7 @@ use vanish_contracts::{
 };
 use vanish_git::worktree::RemoveWorktreeInput;
 
-use super::host::{Hold, Host, PendingDeletion, Project, PullRequestQuery, Snapshot, Thread};
+use super::host::{Host, PendingDeletion, Project, PullRequestQuery, Snapshot, Thread};
 use super::inspect::{self, Head, exists, is_linked_worktree, real_path};
 use super::measure::{INCOMPLETE, Walk, measure};
 use super::policy::{
@@ -481,13 +481,11 @@ impl<H: Host> Sweep<'_, H> {
         }
         let checks = self.checks();
         let branch = thread.branch.as_deref();
-        let head = checks.head(path, branch, None).await?;
+        let head = checks.head(path, branch).await?;
         if head == Head::Unborn {
             return keep("branch ref is missing");
         }
-        // Only the merge rule can show that a detached commit on no branch survives removal.
-        let detached = head == Head::Detached && !eligible && rules.on_merge;
-        if head != Head::Unchanged && !detached {
+        if head != Head::Unchanged {
             // A deleted owner cannot follow, so its subagents stay on its branch.
             if !deleted {
                 self.host.worktree_changed(path).await;
@@ -504,7 +502,6 @@ impl<H: Host> Sweep<'_, H> {
                     rules,
                     &repository,
                     &commit,
-                    detached,
                     unchanged_applies,
                     settled_thread.is_some(),
                     &world.by_id,
@@ -515,20 +512,13 @@ impl<H: Host> Sweep<'_, H> {
                     removal = reason;
                     eligible = true;
                 }
-                Err(Some(reason)) if !detached => return keep(reason),
-                Err(_) => {}
+                Err(Some(reason)) => return keep(reason),
+                Err(None) => {}
             }
         }
         if !eligible {
-            if detached {
-                if !deleted {
-                    self.host.worktree_changed(path).await;
-                }
-                return keep("repository or branch changed");
-            }
             return keep(not_due);
         }
-        let merged_head = detached.then_some(commit.as_str());
 
         // A full status walks the whole checkout, so only a removable worktree pays for it.
         if let Some(changes) = checks.local_changes(path, &rules.keep_when, None).await? {
@@ -547,11 +537,7 @@ impl<H: Host> Sweep<'_, H> {
             return keep(reason);
         }
 
-        let _hold = self
-            .host
-            .hold(Hold::Workspace(path))
-            .await
-            .map_err(|e| e.to_string())?;
+        let _hold = self.host.hold(path).await.map_err(|e| e.to_string())?;
         if let Some(reason) = self.path_reason(&world.roots, path)? {
             return keep(reason);
         }
@@ -562,7 +548,7 @@ impl<H: Host> Sweep<'_, H> {
         {
             return Ok(blocked);
         }
-        if checks.head(path, branch, merged_head).await? != Head::Unchanged {
+        if checks.head(path, branch).await? != Head::Unchanged {
             return keep("repository or branch changed since check");
         }
         if self.head_commit(path).await? != commit {
@@ -679,7 +665,6 @@ impl<H: Host> Sweep<'_, H> {
         rules: &Rules,
         repository: &Path,
         commit: &str,
-        detached: bool,
         unchanged_applies: bool,
         settled: bool,
         by_id: &HashMap<&str, &Thread>,
@@ -768,7 +753,7 @@ impl<H: Host> Sweep<'_, H> {
             output.exit_code == 0 && !output.stdout_truncated && output.stdout.trim().is_empty()
         };
         let mut reason = None;
-        if !detached && integrated && unchanged_applies {
+        if integrated && unchanged_applies {
             reason = Some(if remote.is_none() {
                 "no commits beyond the project branch"
             } else {
@@ -784,38 +769,31 @@ impl<H: Host> Sweep<'_, H> {
         // A finished subagent's branch ships through its parent or a direct merge, never a pull
         // request of its own.
         let subagent_finished = rules.on_merge && thread.subagent && settled;
-        if reason.is_none() && !detached && integrated && subagent_finished {
+        if reason.is_none() && integrated && subagent_finished {
             reason = Some("work is on the default branch");
         }
         let manual = self.manual;
-        let query = |branch: Option<&str>, commit: Option<&str>| PullRequestQuery {
-            cwd: path.to_path_buf(),
-            branch: branch.map(str::to_owned),
-            commit: commit.map(str::to_owned),
-            manual,
-        };
         let host = self.host;
-        let ask = async |query: PullRequestQuery| {
+        let ask = async |branch: &str| {
+            let query = PullRequestQuery {
+                cwd: path.to_path_buf(),
+                branch: branch.to_owned(),
+                manual,
+            };
             host.pull_request(&query).await.map_err(|e| e.to_string())
         };
-        if detached {
-            // A review checkout sits on the pull request's head under a branch name of its own.
-            let pr = ask(query(None, Some(commit))).await?;
-            let head_ref = pr.as_ref().map_or("", |pr| pr.head_ref.as_str());
-            reason = pull_request_merged(pr.as_ref(), head_ref, &branch, commit, false)
-                .then_some("pull request was merged");
-        } else if reason.is_none()
+        if reason.is_none()
             && rules.on_merge
             && let Some(own) = thread.branch.as_deref()
         {
-            let pr = ask(query(Some(own), None)).await?;
+            let pr = ask(own).await?;
             if pull_request_merged(pr.as_ref(), own, &branch, commit, integrated) {
                 reason = Some("pull request was merged");
             }
         }
         // Squash and rebase merges leave a subagent's commits off the default branch, so they
         // count as shipped when a parent's merged pull request head holds them.
-        if reason.is_none() && !detached && subagent_finished {
+        if reason.is_none() && subagent_finished {
             let mut child = thread;
             let mut seen = vec![thread.id.as_str()];
             while reason.is_none() && child.subagent {
@@ -837,7 +815,7 @@ impl<H: Host> Sweep<'_, H> {
                 if Some(theirs) == thread.branch.as_deref() {
                     continue;
                 }
-                let Some(pr) = ask(query(Some(theirs), None)).await? else {
+                let Some(pr) = ask(theirs).await? else {
                     continue;
                 };
                 let Some(head) = pr.head_sha.as_deref().filter(|head| {
@@ -1035,11 +1013,7 @@ impl<H: Host> Sweep<'_, H> {
         if let Some(reason) = inspected.keep {
             return keep(reason);
         }
-        let _hold = self
-            .host
-            .hold(Hold::Workspace(path))
-            .await
-            .map_err(|e| e.to_string())?;
+        let _hold = self.host.hold(path).await.map_err(|e| e.to_string())?;
         // Walked again under the hold: a repository deleted with the folder is gone for good.
         if let Some(reason) = walk().await.keep {
             return keep(reason);

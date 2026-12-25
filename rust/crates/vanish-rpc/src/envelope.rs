@@ -24,12 +24,6 @@ impl RequestId {
         self.0.parse().ok()
     }
 
-    /// The id as JSON text.
-    #[must_use]
-    pub fn as_json(&self) -> &str {
-        &self.0
-    }
-
     /// `None` unless `raw` is a JSON string or number.
     fn from_raw(raw: &RawValue) -> Option<Self> {
         let text = raw.get();
@@ -59,16 +53,12 @@ impl Serialize for RequestId {
 #[serde(tag = "_tag")]
 pub enum Cause {
     /// A failure the method declares.
-    Fail {
-        /// The encoded error.
-        error: Json,
-    },
+    Fail { error: Json },
     /// A bug or an unexpected error.
     Die {
         /// The encoded defect: a string, or `{"name", "message"}` for an error.
         defect: Json,
     },
-    /// The request was cancelled.
     Interrupt {
         /// The fiber that cancelled it. Only Effect peers set a meaningful value.
         #[serde(rename = "fiberId")]
@@ -76,16 +66,11 @@ pub enum Cause {
     },
 }
 
-/// How a request ended.
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "_tag")]
 pub enum Exit {
     /// The result of a call. Streams end with `null`.
-    Success {
-        /// The encoded result.
-        value: Json,
-    },
-    /// The request failed.
+    Success { value: Json },
     Failure {
         /// Why. Effect may report several reasons at once.
         cause: Vec<Cause>,
@@ -158,14 +143,11 @@ pub(crate) fn string(text: &str) -> Json {
 /// A request as the server's handlers receive it.
 #[derive(Debug)]
 pub struct Request {
-    /// The id the client chose.
     pub id: RequestId,
     /// The method.
     pub tag: String,
     /// The encoded arguments.
     pub payload: Json,
-    /// Headers the client attached to this request.
-    pub headers: Vec<(String, String)>,
 }
 
 #[derive(Debug)]
@@ -263,19 +245,16 @@ fn client_message(raw: &RawValue) -> ClientMessage {
             let Some(id) = incoming.id.and_then(RequestId::from_raw) else {
                 return bad_id(incoming.id);
             };
-            let headers = match incoming.headers {
-                Some(headers) => serde_json::from_str(headers.get()),
-                None => Ok(Vec::new()),
-            };
-            match headers {
-                Ok(headers) => ClientMessage::Request(Request {
-                    id,
-                    tag: incoming.tag.unwrap_or_default(),
-                    payload: incoming.payload.unwrap_or_else(null),
-                    headers,
-                }),
-                Err(_) => ClientMessage::Invalid("Invalid request headers".to_owned()),
+            // Read only to refuse what is no list of headers.
+            let headers = incoming.headers.map_or("[]", RawValue::get);
+            if serde_json::from_str::<Vec<(String, String)>>(headers).is_err() {
+                return ClientMessage::Invalid("Invalid request headers".to_owned());
             }
+            ClientMessage::Request(Request {
+                id,
+                tag: incoming.tag.unwrap_or_default(),
+                payload: incoming.payload.unwrap_or_else(null),
+            })
         }
         "Ack" => request_id().map_or_else(|| bad_id(incoming.request_id), ClientMessage::Ack),
         "Interrupt" => {

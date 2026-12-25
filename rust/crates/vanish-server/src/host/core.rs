@@ -217,7 +217,6 @@ impl CoreHost {
             .setup_scripts
             .run_for_thread(vanish_setup::Run {
                 thread_id: thread.id.as_str(),
-                link_origin: thread.link_origin.as_ref(),
                 project_root: &project.workspace_root,
                 scripts: resolve_scripts(&settings, &project.project_id, &project.scripts),
                 worktree,

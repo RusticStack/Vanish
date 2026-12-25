@@ -54,8 +54,12 @@ fn answer(name: &str, input: &Value) -> Value {
             let catalog = claude(input);
             let routed = catalog.with_routes(&reported_models(&input["reported"]));
             catalog
-                .slugs()
-                .map(|slug| (slug.to_owned(), json!(routed.compile(slug, &[]).api_model)))
+                .all()
+                .into_iter()
+                .map(|model| {
+                    let compiled = routed.compile(&model.slug, &[]);
+                    (model.slug, json!(compiled.api_model))
+                })
                 .collect()
         }
         "claude.updateRequired" => json!(claude(input).update_required(text("version"))),

@@ -1,4 +1,4 @@
-//! The vendor's model names as the ids Vanish offers, from `model-manifest.json`.
+//! The vendor's model names as the ids Vanish offers.
 
 use std::collections::HashMap;
 

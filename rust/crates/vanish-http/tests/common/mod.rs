@@ -56,9 +56,8 @@ impl App for TestApp {
         if request.uri().path() != "/echo" {
             return vanish_http::empty(http::StatusCode::NOT_FOUND);
         }
-        let limits = Limits::default();
         let timeout = Duration::from_millis(400);
-        match vanish_http::read_body(request.into_body(), limits.max_body_bytes, timeout).await {
+        match vanish_http::read_body(request.into_body(), 1024 * 1024, timeout).await {
             Ok(body) => http::Response::new(vanish_http::full(body)),
             Err(error) => error.response(),
         }
