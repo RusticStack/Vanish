@@ -33,7 +33,7 @@ pub use elicitation::{Answers, Form};
 pub use error::Error;
 pub use files::read_text_file;
 pub use login::{Login, logout};
-pub use policy::{ApprovalPolicy, ChangedPaths, Disposition, RuntimeMode, RuntimePolicy, Sandbox};
+pub use policy::{ChangedPaths, Disposition, RuntimeMode, RuntimePolicy};
 pub use process::Launch;
 pub use rpc::{Incoming, RpcError};
 pub use session::{ClientInfo, Model, SessionInfo, SessionOptions, select_values};

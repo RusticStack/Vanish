@@ -43,6 +43,7 @@ pub fn driver() -> CommitDriver {
 pub async fn push_state(status: &Status, cwd: &Path) -> Result<PushState, GitCommandError> {
     let options = RemoteOptions {
         await_fetch: true,
+        require_divergence: true,
         ..RemoteOptions::default()
     };
     let cancel = CancellationToken::new();

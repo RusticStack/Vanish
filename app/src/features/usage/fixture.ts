@@ -68,7 +68,7 @@ function servers(filter: UsageFilter, status: string): UsageServer[] {
   const partial = sample().partial === true;
   return client().connections().map((connection, index) => {
     const reads = partial && index === 0 && !filter.limits;
-    return { key: connection.server, name: connection.label, status: reads ? "Updating Codex…" : status, tone: reads ? "busy" : status === "Ready" ? "ready" : status.endsWith("…") ? "busy" : "trouble" };
+    return { key: connection.server, name: connection.label, status: reads ? "Refreshing…" : status, tone: reads ? "busy" : status === "Ready" ? "ready" : status.endsWith("…") ? "busy" : "trouble" };
   });
 }
 

@@ -136,14 +136,7 @@ fn listed<'p>(
         .split_whitespace()
         .chain(name.split(|c: char| !c.is_alphanumeric()))
         .collect();
-    let text = |model: &ServerProviderModel| {
-        fold(&format!(
-            "{} {} {}",
-            model.slug,
-            model.name,
-            model.sub_provider.as_deref().unwrap_or_default()
-        ))
-    };
+    let text = |model: &ServerProviderModel| fold(&format!("{} {}", model.slug, model.name));
     let terms: Vec<&str> = terms
         .iter()
         .copied()

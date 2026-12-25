@@ -7,8 +7,6 @@ use std::process::Stdio;
 
 use tokio::process::Command;
 
-/// Overrides the configured launch arguments when set.
-const LAUNCH_ARGS_ENV: &str = "VANISH_CODEX_LAUNCH_ARGS";
 /// Codex sends this as its originator; we are identified by `clientInfo` only.
 const ORIGINATOR_ENV: &str = "CODEX_INTERNAL_ORIGINATOR_OVERRIDE";
 /// Strict config rejects `thread_unload_delay_secs` before this version.
@@ -85,11 +83,7 @@ impl Launch {
     /// The user's extra arguments, split.
     #[must_use]
     pub fn user_arguments(&self) -> Vec<String> {
-        let override_args = self
-            .variable(LAUNCH_ARGS_ENV)
-            .and_then(|value| value.into_string().ok())
-            .filter(|value| !value.trim().is_empty());
-        tokenize(override_args.as_deref().unwrap_or(&self.launch_args))
+        tokenize(&self.launch_args)
     }
 
     /// Changes to the inherited environment, in order; `None` removes the variable.
@@ -309,7 +303,7 @@ mod tests {
     #[test]
     fn strict_config_drops_the_unload_delay_on_old_or_unknown_versions() {
         let mut launch = Launch::new(".");
-        launch.env = vec![(LAUNCH_ARGS_ENV.to_owned(), "--strict-config".to_owned())];
+        launch.launch_args = "--strict-config".to_owned();
         for (version, kept) in [
             (None, false),
             (Some("0.153.9"), false),

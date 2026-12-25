@@ -19,7 +19,6 @@ tokio-util = "0.7.20"
 tracing = "0.1.45"
 uuid = { version = "1.30.0", features = ["v4"] }
 vanish-contracts = { path = "../vanish-contracts" }
-vanish-db = { path = "../vanish-db" }
 vanish-git = { path = "../vanish-git" }
 vanish-http = { path = "../vanish-http" }
 vanish-workspace = { path = "../vanish-workspace" }

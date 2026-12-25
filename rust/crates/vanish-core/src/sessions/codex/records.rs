@@ -116,12 +116,6 @@ pub(super) fn permissions(policy: &RuntimePolicy) -> Permissions {
         RuntimeMode::Auto => Access::Auto,
         RuntimeMode::FullAccess => Access::FullAccess,
     });
-    permissions
-        .approval_policy
-        .clone_from(&policy.approval_policy);
-    permissions
-        .sandbox_policy
-        .clone_from(&policy.sandbox_policy);
     permissions.extra_roots = policy
         .workspace
         .as_ref()

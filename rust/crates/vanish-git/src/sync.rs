@@ -107,7 +107,7 @@ fn any_line(stderr: &str, pattern: &crate::driver::Pattern) -> bool {
 }
 
 /// The sentence for a fetch or pull failure whose cause is recognized.
-fn fetch_failure_detail(stderr: &str) -> Option<&'static str> {
+pub(crate) fn fetch_failure_detail(stderr: &str) -> Option<&'static str> {
     Some(if any_line(stderr, &AUTHENTICATION_LINE) {
         "Git could not authenticate with the remote. Check Git credentials or SSH access on the server, then retry."
     } else if any_line(stderr, &UNREACHABLE_LINE) {

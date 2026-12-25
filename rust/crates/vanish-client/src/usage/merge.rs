@@ -152,15 +152,7 @@ pub(crate) fn place(provider: UsageProviderKind) -> usize {
         .unwrap_or(0)
 }
 
-/// Tells which fingerprints name one folder.
-///
-/// Either the host, path and volume are the same, or the physical id is: a folder that Windows
-/// reads itself and WSL reads through a mount has another path and volume there.
-#[derive(Default)]
-struct Identity {
-    parents: HashMap<String, String>,
-}
-
+/// The same for one folder that several servers read.
 fn name_of(print: &UsageSourceFingerprint) -> String {
     let provider = print.provider.as_str();
     [
@@ -170,30 +162,6 @@ fn name_of(print: &UsageSourceFingerprint) -> String {
         &print.volume_id,
     ]
     .join("\0")
-}
-
-impl Identity {
-    fn learn(&mut self, print: &UsageSourceFingerprint) {
-        let Some(id) = &print.physical_source_id else {
-            return;
-        };
-        let named = self.root(name_of(print));
-        let physical = self.root(format!("\0{}\0{id}", print.provider));
-        if named != physical {
-            self.parents.insert(named, physical);
-        }
-    }
-
-    fn root(&self, mut name: String) -> String {
-        while let Some(parent) = self.parents.get(&name) {
-            name.clone_from(parent);
-        }
-        name
-    }
-
-    fn of(&self, print: &UsageSourceFingerprint) -> String {
-        self.root(name_of(print))
-    }
 }
 
 /// The reading of a folder that counts.
@@ -244,7 +212,7 @@ fn read_at(answer: &Answer<'_>) -> i64 {
 }
 
 impl Claims {
-    fn new(answers: &[Answer<'_>], wanted: &Wanted<'_>, identity: &Identity) -> Self {
+    fn new(answers: &[Answer<'_>], wanted: &Wanted<'_>) -> Self {
         let mut claims = Self::default();
         let mut order: Vec<usize> = (0..answers.len()).collect();
         order.sort_by(|a, b| {
@@ -268,7 +236,7 @@ impl Claims {
             UsageSourceStatus::Failed,
         ] {
             for (answer, index, source) in sources(status) {
-                let folder = identity.of(&source.fingerprint);
+                let folder = name_of(&source.fingerprint);
                 if claims.owners.contains_key(&folder) {
                     let path = &source.fingerprint.resolved_home_path;
                     claims
@@ -289,13 +257,7 @@ impl Claims {
         }
         let mut seen: HashMap<String, HashSet<Cell<'_>>> = HashMap::new();
         for (at, _, source) in sources(UsageSourceStatus::Partial) {
-            claims.supplement(
-                answers,
-                at,
-                source,
-                identity.of(&source.fingerprint),
-                &mut seen,
-            );
+            claims.supplement(answers, at, source, name_of(&source.fingerprint), &mut seen);
         }
         claims
     }
@@ -344,11 +306,7 @@ pub(crate) fn merge(
     period_of: impl Fn(&UsageBucket) -> Option<usize>,
 ) -> Merged {
     let shown = |provider| !wanted.hidden.contains(&provider);
-    let mut identity = Identity::default();
-    for source in answers.iter().flat_map(|answer| &answer.summary.sources) {
-        identity.learn(&source.fingerprint);
-    }
-    let claims = Claims::new(answers, wanted, &identity);
+    let claims = Claims::new(answers, wanted);
     let mut merged = Merged {
         periods: vec![PeriodSum::default(); wanted.periods],
         ..Merged::default()
@@ -362,7 +320,7 @@ pub(crate) fn merge(
             if source.status == UsageSourceStatus::Missing || !shown(print.provider) {
                 continue;
             }
-            let folder = identity.of(print);
+            let folder = name_of(print);
             let owner = claims.owners.get(&folder);
             let owner = owner.filter(|owner| (owner.answer, owner.source) == (at, index));
             if let Some(owner) = owner {
@@ -404,7 +362,7 @@ pub(crate) fn merge(
             merged.add(bucket, period_of(bucket));
             let print = || {
                 let mut sources = answer.summary.sources.iter();
-                sources.find(|source| identity.of(&source.fingerprint) == *folder)
+                sources.find(|source| name_of(&source.fingerprint) == *folder)
             };
             if !merged.folders.contains_key(folder)
                 && let Some(source) = print()

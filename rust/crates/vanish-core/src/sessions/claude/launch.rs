@@ -20,27 +20,8 @@ use crate::sessions::instructions::{
 };
 use crate::sessions::mcp::{BRIDGE_ARGUMENTS, McpSession, Reach};
 
-const READ_ONLY_TOOLS: [&str; 3] = ["Read", "Glob", "Grep"];
 const MCP_SERVER: &str = "vanish";
 const MCP_TOOL_TIMEOUT_MS: u64 = 65 * 60 * 1_000;
-/// The app's tools a read-only sandbox may use.
-const READ_ONLY_MCP_TOOLS: [&str; 15] = [
-    "orchestrator_capabilities",
-    "list_scheduled_tasks",
-    "vanish_background_wait",
-    "vanish_thread_list",
-    "vanish_thread_wait",
-    "vanish_worktree_status",
-    "vanish_worktree_list",
-    "vanish_project_list",
-    "vanish_project_read",
-    "vanish_thread_search",
-    "vanish_preview_list",
-    "vanish_environment_read",
-    "vanish_mcp_servers_read",
-    "send_to_user",
-    "vanish_submit_output",
-];
 
 const BACKGROUND_MOVE_INSTRUCTIONS: &str = "\n\n\"Manually backgrounded by user\" means Vanish moved it to deliver a message, not the user.";
 const BACKGROUND_WAIT_INSTRUCTIONS: &str = "
@@ -57,53 +38,13 @@ Text you write before a tool call may reach the user only as a one-line summary.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct QueryPolicy {
     pub mode: PermissionMode,
-    /// The tools a read-only sandbox leaves.
-    pub tools: Option<Vec<String>>,
-    /// Those of them that run without a question.
-    pub allowed_tools: Vec<String>,
-    /// Whether a permission request is put to the user; else it is allowed.
-    pub asks: bool,
     /// Bypass was asked for and Claude Code does not allow it.
     pub downgraded: bool,
-    /// Plan mode on a thread that never asks: a tool that needs approval is refused.
-    pub refuses: bool,
-}
-
-fn sandbox_kind(policy: &RuntimePolicy) -> Option<&str> {
-    policy.sandbox_policy.as_ref()?["type"].as_str()
-}
-
-fn never_approves(policy: &RuntimePolicy) -> bool {
-    policy.approval_policy.as_ref().and_then(Value::as_str) == Some("never")
 }
 
 pub(super) fn requested_mode(policy: &RuntimePolicy) -> PermissionMode {
     if policy.interaction_mode == ProviderInteractionMode::Plan {
         return PermissionMode::Plan;
-    }
-    let sandbox = sandbox_kind(policy);
-    if never_approves(policy) {
-        return match (sandbox, policy.runtime_mode) {
-            (Some("readOnly"), _) => PermissionMode::DontAsk,
-            (Some("dangerFullAccess" | "externalSandbox"), _) => PermissionMode::BypassPermissions,
-            (_, RuntimeMode::ApprovalRequired) => PermissionMode::DontAsk,
-            (_, RuntimeMode::AutoAcceptEdits) => PermissionMode::AcceptEdits,
-            _ => PermissionMode::BypassPermissions,
-        };
-    }
-    if policy.approval_policy.is_some() {
-        return PermissionMode::Default;
-    }
-    match sandbox {
-        Some("readOnly") => return PermissionMode::DontAsk,
-        Some("dangerFullAccess") => {
-            return if policy.runtime_mode == RuntimeMode::ApprovalRequired {
-                PermissionMode::Default
-            } else {
-                PermissionMode::BypassPermissions
-            };
-        }
-        _ => {}
     }
     match policy.runtime_mode {
         RuntimeMode::ApprovalRequired => PermissionMode::Default,
@@ -128,34 +69,7 @@ pub(super) fn query_policy(
     } else {
         PermissionMode::Auto
     };
-    let read_only = sandbox_kind(policy) == Some("readOnly");
-    let tools = read_only.then(|| READ_ONLY_TOOLS.map(str::to_owned).to_vec());
-    let reads_anywhere = policy
-        .sandbox_policy
-        .as_ref()
-        .is_some_and(|sandbox| sandbox["access"]["type"] == "fullAccess");
-    let allowed_tools = tools.clone().filter(|_| reads_anywhere).unwrap_or_default();
-    let installed = downgraded
-        || matches!(mode, PermissionMode::Auto | PermissionMode::Plan)
-        || match &policy.approval_policy {
-            None => matches!(
-                policy.runtime_mode,
-                RuntimeMode::ApprovalRequired | RuntimeMode::AutoAcceptEdits
-            ),
-            Some(_) => !never_approves(policy),
-        };
-    QueryPolicy {
-        mode,
-        tools,
-        allowed_tools,
-        asks: installed || mode == PermissionMode::BypassPermissions,
-        downgraded,
-        refuses: refuses_approvals(policy),
-    }
-}
-
-fn refuses_approvals(policy: &RuntimePolicy) -> bool {
-    policy.interaction_mode == ProviderInteractionMode::Plan && never_approves(policy)
+    QueryPolicy { mode, downgraded }
 }
 
 fn variables(list: &[McpServerVariable]) -> Value {
@@ -246,20 +160,11 @@ pub(super) fn launch(
     mcp: Option<&McpSession>,
     policy: QueryPolicy,
 ) -> Launch {
-    let read_only = sandbox_kind(runtime) == Some("readOnly");
-    let mut allowed_tools = policy.allowed_tools.clone();
+    let mut allowed_tools = Vec::new();
     let mut mcp_servers = Map::new();
     let mut settings = config.settings.clone();
     if let Some(mcp) = mcp {
-        if read_only {
-            allowed_tools.extend(
-                READ_ONLY_MCP_TOOLS
-                    .iter()
-                    .map(|tool| format!("mcp__{MCP_SERVER}__{tool}")),
-            );
-        } else {
-            allowed_tools.push(format!("mcp__{MCP_SERVER}__*"));
-        }
+        allowed_tools.push(format!("mcp__{MCP_SERVER}__*"));
         for server in &mcp.servers {
             mcp_servers.insert(server.name.clone(), mcp_server(&server.transport));
         }
@@ -388,7 +293,6 @@ pub(super) fn session_options(
     options.title = title.map(str::to_owned);
     options.append_system_prompt = Some(launch.append_system_prompt.clone());
     options.additional_directories = launch.additional_directories.clone();
-    options.tools = launch.policy.tools.clone();
     options.allowed_tools = launch.allowed_tools.clone();
     options.mcp_servers = launch.mcp_servers.clone();
     options.settings = launch.settings.clone();
@@ -418,17 +322,11 @@ pub(super) fn session_options(
 mod tests {
     use super::*;
 
-    fn policy(
-        runtime_mode: RuntimeMode,
-        approval: Option<&str>,
-        sandbox: Option<&str>,
-    ) -> RuntimePolicy {
+    fn policy(runtime_mode: RuntimeMode) -> RuntimePolicy {
         RuntimePolicy {
             runtime_mode,
             interaction_mode: ProviderInteractionMode::Default,
             cwd: None,
-            approval_policy: approval.map(|a| json!(a)),
-            sandbox_policy: sandbox.map(|s| json!({ "type": s })),
             workspace: None,
             environment: Default::default(),
         }
@@ -439,69 +337,30 @@ mod tests {
         use PermissionMode as Mode;
         use RuntimeMode as Run;
         let cases = [
-            (Run::FullAccess, None, None, Mode::BypassPermissions, true),
-            (Run::ApprovalRequired, None, None, Mode::Default, true),
-            (Run::AutoAcceptEdits, None, None, Mode::AcceptEdits, true),
-            (Run::Auto, None, None, Mode::Auto, true),
-            (
-                Run::FullAccess,
-                Some("never"),
-                Some("readOnly"),
-                Mode::DontAsk,
-                false,
-            ),
-            (
-                Run::AutoAcceptEdits,
-                Some("never"),
-                None,
-                Mode::AcceptEdits,
-                false,
-            ),
-            (
-                Run::ApprovalRequired,
-                Some("never"),
-                Some("workspaceWrite"),
-                Mode::DontAsk,
-                false,
-            ),
-            (
-                Run::FullAccess,
-                Some("on-request"),
-                Some("dangerFullAccess"),
-                Mode::Default,
-                true,
-            ),
-            (
-                Run::ApprovalRequired,
-                None,
-                Some("dangerFullAccess"),
-                Mode::Default,
-                true,
-            ),
+            (Run::FullAccess, Mode::BypassPermissions),
+            (Run::ApprovalRequired, Mode::Default),
+            (Run::AutoAcceptEdits, Mode::AcceptEdits),
+            (Run::Auto, Mode::Auto),
         ];
-        for (runtime, approval, sandbox, mode, asks) in cases {
-            let chosen = query_policy(&policy(runtime, approval, sandbox), None);
+        for (runtime, mode) in cases {
             assert_eq!(
-                (chosen.mode, chosen.asks),
-                (mode, asks),
-                "{runtime:?} {approval:?} {sandbox:?}"
+                query_policy(&policy(runtime), None).mode,
+                mode,
+                "{runtime:?}"
             );
         }
     }
 
     #[test]
-    fn a_disabled_bypass_is_auto_with_questions() {
+    fn a_disabled_bypass_is_auto() {
         let availability = ModeAvailability {
             bypass_disabled: true,
             auto_disabled_by: None,
         };
-        let chosen = query_policy(
-            &policy(RuntimeMode::FullAccess, None, None),
-            Some(&availability),
-        );
+        let chosen = query_policy(&policy(RuntimeMode::FullAccess), Some(&availability));
         assert_eq!(
-            (chosen.mode, chosen.asks, chosen.downgraded),
-            (PermissionMode::Auto, true, true)
+            (chosen.mode, chosen.downgraded),
+            (PermissionMode::Auto, true)
         );
     }
 }

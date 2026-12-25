@@ -128,7 +128,7 @@ async fn verify_clean(
     // Only a remote-tracking branch proves that a remote has the commit, in a shallow clone too;
     // a local tag does not.
     let unpushed = ["rev-list", "-n", "1", "HEAD", "--not", "--remotes"];
-    if run.answer(dir, unpushed).await?.as_deref() == Some("") {
+    if run.text(dir, unpushed).await?.is_empty() {
         return Ok(());
     }
     let commit = match expected {

@@ -40,10 +40,7 @@ const VARIANTS: [&str; 29] = [
 
 /// The name beside the icon of the agent `driver`.
 pub(crate) fn model_name(model: &ServerProviderModel, driver: &str) -> String {
-    match model.short_name.as_deref().filter(|name| !name.is_empty()) {
-        Some(name) => name.to_owned(),
-        None => short_name(&model.name, driver).unwrap_or_else(|| model.name.clone()),
-    }
+    short_name(&model.name, driver).unwrap_or_else(|| model.name.clone())
 }
 
 fn short_name(name: &str, driver: &str) -> Option<String> {
