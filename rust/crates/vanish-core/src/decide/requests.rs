@@ -1,5 +1,5 @@
-//! Approvals and questions a run waits on, and the cards an agent asks the user with: a secret, a
-//! link to another machine, a move of the thread.
+//! Approvals and questions a run waits on, and the cards an agent asks the user with: for a secret
+//! and for a move of the thread.
 
 use std::fmt::Write as _;
 
@@ -43,7 +43,6 @@ use crate::store::reads;
 const DELIVERY_FAILED: &str = "Vanish could not confirm that your answer reached the agent. If the run stays stuck, stop it and try again.";
 const UNANSWERED: &str = "Answer each question before sending.";
 
-/// Plans the commands [`super::decide`] sends here.
 pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<(), Error> {
     match command {
         Command::Client(command) => match command.as_ref() {
@@ -154,8 +153,7 @@ fn stored_request(
     reads::runtime_request(conn, request_id)
 }
 
-// ---------------------------------------------------------------------------------------------
-// Answers
+// Answers.
 
 /// What the answer to a request needs of the state.
 struct Asked {
@@ -881,8 +879,7 @@ fn record_delivery_failure(
     Ok(())
 }
 
-// ---------------------------------------------------------------------------------------------
-// Cards an agent asks the user with
+// Cards an agent asks the user with.
 
 /// Where a card sits. An update keeps where it was asked, also after the run restarted.
 struct Place {

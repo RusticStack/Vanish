@@ -121,7 +121,6 @@ pub enum Error {
         workspace_root: String,
         project_id: ProjectId,
     },
-    /// `ProjectionStoreThreadNotFoundError`.
     #[error("No orchestration projection exists for thread {thread_id}.")]
     ThreadNotFound { thread_id: ThreadId },
     #[error("Failed to write {event_count} orchestration V2 event(s).")]
@@ -152,7 +151,7 @@ impl From<vanish_db::rusqlite::Error> for Error {
 }
 
 impl Error {
-    /// Today's `_tag`.
+    /// The error's name for clients and logs.
     #[must_use]
     pub fn tag(&self) -> &'static str {
         match self {
@@ -182,8 +181,8 @@ impl Error {
         }
     }
 
-    /// What a rejected receipt stores and the user reads (`userFacingDispatchErrorMessage`): the
-    /// cause where there is one, else the message.
+    /// What a rejected receipt stores and the user reads: the cause where there is one, else the
+    /// message.
     #[must_use]
     pub fn receipt_message(&self) -> String {
         match self {

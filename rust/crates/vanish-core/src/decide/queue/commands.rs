@@ -29,7 +29,6 @@ use crate::model::{Command, EffectRequest, Error, EventBody};
 
 const PROMOTE: &str = "queued-message.promote-to-steer";
 
-/// Plans the queue commands.
 pub(in crate::decide) fn decide(
     plan: &mut PlanBuilder<'_>,
     command: &Command,
@@ -104,7 +103,7 @@ pub(super) fn model_selection(
     }
 }
 
-/// The provider instance is turned off for the project (`instanceDisabledForProject`).
+/// The provider instance is turned off for the project.
 pub(crate) fn disabled_for_project(
     settings: &ServerSettings,
     project_id: &ProjectId,

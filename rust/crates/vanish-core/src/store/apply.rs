@@ -19,7 +19,7 @@ use super::{reads, rows};
 use crate::model::{DomainEvent, Error, EventExt as _, StoredEvent};
 use crate::read::ItemCounts;
 
-// --- Before an event is stored ---
+// Before an event is stored.
 
 /// Leaves out the cancellation of a request that was answered after the writer read it.
 pub(super) fn guard_request_cancellations(
@@ -221,7 +221,7 @@ fn keep_newer_context_usage(
     Ok(())
 }
 
-// --- The rows ---
+// The rows.
 
 /// The threads this transaction changes, read once and written once.
 #[derive(Default)]

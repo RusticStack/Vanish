@@ -68,8 +68,7 @@ pub fn expand_for_provider(prompt: &str) -> Cow<'_, str> {
     ))
 }
 
-/// Each quote link as its quoted text, with the comment under it
-/// (`assistantCitationsToPlainText`).
+/// Each quote link as its quoted text, with the comment under it.
 pub(crate) fn to_plain_text(prompt: &str) -> Cow<'_, str> {
     let mut text = String::new();
     let mut copied = 0;

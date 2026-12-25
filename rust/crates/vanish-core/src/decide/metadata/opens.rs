@@ -1,5 +1,4 @@
-//! What thread search remembers of the opens of a thread (`recordThreadOpen`): how often it was
-//! opened, weighted by age.
+//! What thread search remembers of the opens of a thread: how often it was opened, weighted by age.
 
 use vanish_contracts::{DateTimeUtc, OrchestrationV2ThreadOpens};
 

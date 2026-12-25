@@ -131,7 +131,7 @@ pub struct SessionFacts {
     pub reports_steer_acceptance: bool,
 }
 
-/// The policy a turn runs under (`ProviderAdapterRuntimePolicy`).
+/// The policy a turn runs under.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimePolicy {
@@ -142,7 +142,7 @@ pub struct RuntimePolicy {
     pub approval_policy: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox_policy: Option<Value>,
-    /// The thread's tracked folders (`ProviderAdapterRuntimeWorkspace`).
+    /// The thread's tracked folders.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<Value>,
     /// Variables for the agent's processes. Secrets: never log or store them.

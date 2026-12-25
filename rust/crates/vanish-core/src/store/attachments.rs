@@ -1,4 +1,4 @@
-//! Which stored files a thread's history still names (`ProjectionStore.getThreadAttachmentIds`).
+//! Which stored files a thread's history still names.
 
 use std::collections::HashSet;
 

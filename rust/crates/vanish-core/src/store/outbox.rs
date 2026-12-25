@@ -424,7 +424,8 @@ impl Tx<'_> {
         Ok(cancelled)
     }
 
-    /// `setResendWaiting`.
+    /// Marks a running effect that waits to send again, so that a restart does not count its
+    /// attempt.
     pub fn set_resend_waiting(
         &mut self,
         effect_id: &str,

@@ -81,7 +81,7 @@ pub struct ProjectCommit {
 /// A condition checked inside the transaction of a [`Write`]. All must hold.
 #[derive(Debug)]
 pub enum Guard {
-    /// The run still has this attempt and status (`writeIfRunCurrent`).
+    /// The run still has this attempt and status.
     RunCurrent {
         thread_id: ThreadId,
         run_id: RunId,
@@ -169,7 +169,7 @@ pub struct DispatchResult {
 /// What differs from one caller of a command to another.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DispatchOptions {
-    /// The modes an agent caller may not go above (`DispatchModeLimit`).
+    /// The modes an agent caller may not go above.
     pub mode_limit: Option<(RuntimeMode, ProviderInteractionMode)>,
     /// For the Stop of a `cancel_task`: the task record carrying `cancelledRunId`, written in the
     /// same commit.

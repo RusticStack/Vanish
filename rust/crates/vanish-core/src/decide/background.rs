@@ -52,7 +52,7 @@ impl<'a> Background<'a> {
         })
     }
 
-    /// `backgroundWorkHoldsCompletion(derivePendingBackgroundWork(..))`.
+    /// Whether what still waits keeps the ended turn from being complete.
     #[must_use]
     pub fn holds_completion(&self) -> bool {
         if self.has_active_run {
@@ -112,13 +112,13 @@ impl<'a> Background<'a> {
     }
 }
 
-/// Whether any task of a provider thread's list holds its turn (`backgroundWorkHoldsCompletion`).
+/// Whether any task of a provider thread's list holds its turn.
 pub(crate) fn holds_completion_tasks<'t>(tasks: impl IntoIterator<Item = &'t Task>) -> bool {
     tasks.into_iter().any(task_holds_completion)
 }
 
-/// Whether a delegated task still owes its parent (`subagentHoldsCompletion`). Publishing a
-/// child's result precedes scheduling the parent's wake.
+/// Whether a delegated task still owes its parent. Publishing a child's result precedes scheduling
+/// the parent's wake.
 pub(crate) fn subagent_holds_completion(task: &OrchestrationV2Subagent) -> bool {
     use ItemStatus as S;
     matches!(task.status, S::Pending | S::Running | S::Waiting)

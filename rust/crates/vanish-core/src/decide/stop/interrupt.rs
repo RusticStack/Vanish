@@ -1,4 +1,4 @@
-//! `run.interrupt` (`dispatchRunInterrupt`) and the run it settles itself.
+//! `run.interrupt` and the run it settles itself.
 
 use std::collections::HashMap;
 

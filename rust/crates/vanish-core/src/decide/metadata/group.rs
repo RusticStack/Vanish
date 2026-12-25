@@ -129,8 +129,8 @@ fn joined_sleep(
     Ok(latest)
 }
 
-/// Whether the clients show the thread asleep (`isSnoozed`): a new approval or question, a
-/// failure or a wait for the user after the snooze wakes it.
+/// Whether the clients show the thread asleep: a new approval or question, a failure or a wait for
+/// the user after the snooze wakes it.
 fn sleeps(thread: &OrchestrationV2ThreadShell, now: DateTimeUtc) -> bool {
     if thread
         .snoozed_until

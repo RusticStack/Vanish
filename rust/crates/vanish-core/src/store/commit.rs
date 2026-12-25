@@ -168,7 +168,7 @@ impl Tx<'_> {
         Ok(())
     }
 
-    /// `commitCommand`: receipt, events with their positions, rows, cancellations and outbox.
+    /// Receipt, events with their positions, rows, cancellations and outbox.
     /// Calls [`crate::read::apply_derived`] and [`crate::streams::attention::record`].
     pub fn commit(&mut self, commit: Commit) -> Result<Committed, Error> {
         let Commit {
@@ -247,7 +247,7 @@ impl Tx<'_> {
         })
     }
 
-    /// `commitRejectedCommand`. Returns the stored receipt when the command id is taken.
+    /// Returns the stored receipt when the command id is taken.
     pub fn reject(&mut self, rejection: Rejection) -> Result<CommandReceipt, Error> {
         let receipt = CommandReceipt {
             result_sequence: reads::latest_sequence(self.conn, Some(&rejection.thread_id))?,
@@ -303,7 +303,7 @@ impl Tx<'_> {
         }
     }
 
-    /// `commitProjectCommand`. False with the stored receipt when the command id is taken.
+    /// False with the stored receipt when the command id is taken.
     pub fn commit_project(
         &mut self,
         commit: ProjectCommit,
@@ -336,7 +336,7 @@ impl Tx<'_> {
         Ok((receipt, true))
     }
 
-    /// `commitRejectedProjectCommand`; the rejection's `thread_id` is the project's id.
+    /// The rejection's `thread_id` is the project's id.
     pub fn reject_project(&mut self, rejection: Rejection) -> Result<CommandReceipt, Error> {
         let project_id = vanish_contracts::ProjectId::new(rejection.thread_id.as_str().to_owned())
             .map_err(|error| Error::StoredRecord {
@@ -359,8 +359,7 @@ impl Tx<'_> {
         self.existing_project_receipt(&receipt.command_id)
     }
 
-    /// `write`, `writeWithEffects` and the `writeIf*` family. `None` when a guard does not
-    /// hold, and then nothing is written.
+    /// `None` when a guard does not hold, and then nothing is written.
     pub fn write(&mut self, write: Write) -> Result<Option<Vec<StoredEvent>>, Error> {
         for guard in write.guards {
             if !holds(self.conn, guard)? {

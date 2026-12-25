@@ -28,7 +28,6 @@ use super::thread_change::Change;
 use crate::model::{Command, EffectRequest, Error, EventBody, ServerCommand};
 use crate::read;
 
-/// Plans the commands [`super::decide`] sends here.
 pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<(), Error> {
     match command {
         Command::Client(client) => match client.as_ref() {
@@ -105,7 +104,6 @@ fn decide_client(
         }
         Client::ThreadPullRequestWatch(command) => pull_requests::watch(plan, change, command),
         Client::ThreadPullRequestSync(command) => pull_requests::sync_thread(plan, change, command),
-        // Issues are not part of this server. Old clients can still ask.
         command => {
             let now = plan.decision().now;
             match place(change, command, now)? {

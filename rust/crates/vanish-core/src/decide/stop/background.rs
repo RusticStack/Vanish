@@ -1,6 +1,5 @@
 //! Work a stopped turn leaves behind: background commands, native subagents and the provider
-//! threads that still report tasks (`settleBackgroundWork`, `endNativeSubagentTrees`,
-//! `thread.background-work.settle`).
+//! threads that still report tasks (`thread.background-work.settle`).
 
 use std::collections::{HashSet, VecDeque};
 
@@ -33,7 +32,7 @@ fn is_persistent_tool(item: &OrchestrationV2TurnItem) -> bool {
         if tool.input.get("persistent") == Some(&serde_json::Value::Bool(true)))
 }
 
-/// The items Stop ends (`pendingBackgroundTurnItems`).
+/// The items Stop ends.
 pub(super) fn pending_items<'a>(
     items: &'a [OrchestrationV2TurnItem],
     runs: &'a [OrchestrationV2Run],
@@ -49,7 +48,7 @@ pub(super) fn pending_items<'a>(
     })
 }
 
-/// Whether `latest` left background work waiting (`derivePendingBackgroundWork`).
+/// Whether `latest` left background work waiting.
 pub(super) fn has_pending(
     latest: &OrchestrationV2Run,
     runs: &[OrchestrationV2Run],
@@ -163,7 +162,7 @@ pub(super) fn end_native_trees(plan: &mut PlanBuilder<'_>, dying: Vec<Dying>) ->
     Ok(())
 }
 
-/// `endOrphanedNativeSubagent`: the task, its node and its row end as `outcome` says.
+/// The task, its node and its row end as `outcome` says.
 fn end_orphaned(
     plan: &mut PlanBuilder<'_>,
     thread_id: &ThreadId,
@@ -251,7 +250,7 @@ fn is_open_node(status: vanish_contracts::OrchestrationV2ExecutionNodeStatus) ->
     matches!(status, Status::Pending | Status::Running | Status::Waiting)
 }
 
-/// `endRunlessRootTurns`: the turns a subagent's own thread ran without a run.
+/// Ends the turns a subagent's own thread ran without a run.
 fn end_runless_turns(
     plan: &mut PlanBuilder<'_>,
     thread_id: &ThreadId,

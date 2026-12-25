@@ -21,7 +21,8 @@ pub enum StopWorkflowProblem {
     Failed,
 }
 
-/// Today's errors of `ThreadManagementService`, and a refused command as it is.
+/// Why a chat did not do what an agent's tool, a workflow or the server asked. A refused command is
+/// passed on as it is.
 #[derive(Debug, thiserror::Error)]
 pub enum ThreadError {
     #[error("{}", not_found(thread_id, project_id.as_ref()))]

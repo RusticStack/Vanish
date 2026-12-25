@@ -1,5 +1,4 @@
-//! The queue of a thread: starting its next run, and queueing again the steers no provider read
-//! (`startNextQueuedRun`, `requeueUnreadSteers`).
+//! The queue of a thread: starting its next run, and queueing again the steers no provider read.
 
 use std::sync::atomic::Ordering;
 

@@ -161,7 +161,7 @@ pub fn search_thread(
 
 pub use lists::{active_threads, list_threads};
 
-/// The best message of each chat that matches, best chats first (`ThreadSearch.search`).
+/// The best message of each chat that matches, best chats first.
 ///
 /// # Errors
 ///

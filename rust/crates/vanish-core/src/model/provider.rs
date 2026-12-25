@@ -56,7 +56,7 @@ pub enum ProviderErrorKind {
 }
 
 impl ProviderErrorKind {
-    /// Today's `_tag`.
+    /// The error's name for clients and logs.
     #[must_use]
     pub const fn tag(self) -> &'static str {
         match self {
@@ -524,7 +524,7 @@ pub struct ContinuationRequest {
     pub notification: Option<OrchestrationV2Notification>,
 }
 
-/// `ProviderAdapterV2Event`. Its JSON is what the `ingest` recordings feed in.
+/// Its JSON is what the `ingest` recordings feed in.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum Update {
@@ -664,7 +664,7 @@ pub enum Update {
     TurnTerminal(Box<TurnTerminal>),
 }
 
-/// An update on its way into the store (`ingestNormalized`).
+/// An update on its way into the store.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IngestInput {

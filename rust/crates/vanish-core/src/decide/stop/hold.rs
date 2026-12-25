@@ -1,5 +1,5 @@
-//! Stop leaves the thread held: its queue, its delegated work, its watches and its pending link
-//! cards (`holdStoppedThread`), and `thread.stop`.
+//! `thread.stop`, and how a stop leaves the thread held: its queue, its delegated work and its
+//! watches.
 
 use std::collections::{HashMap, HashSet};
 
@@ -212,8 +212,8 @@ pub(super) fn thread_stop(
     Ok(())
 }
 
-/// `holdStoppedThread`. `runs` are the runs of [`interrupt::stop_runs`]; `interrupted` is the run
-/// a `run.interrupt` stops.
+/// `runs` are the runs of [`interrupt::stop_runs`]; `interrupted` is the run a `run.interrupt`
+/// stops.
 pub(super) fn hold_thread(
     plan: &mut PlanBuilder<'_>,
     stop: &Stop<'_>,

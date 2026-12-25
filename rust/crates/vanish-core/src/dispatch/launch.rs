@@ -89,8 +89,8 @@ pub struct Launched {
     pub sequence: Option<u64>,
 }
 
-/// Why a launch failed. `operation` is one of `ThreadLaunchError`'s operations, or the tag
-/// of the two base errors a client shows on their own.
+/// Why a launch failed. `operation` is the step that failed, or the tag of the two base errors a
+/// client shows on their own.
 #[derive(Debug, Clone, thiserror::Error)]
 #[error("Thread launch failed during {operation}: {detail}")]
 pub struct LaunchError {

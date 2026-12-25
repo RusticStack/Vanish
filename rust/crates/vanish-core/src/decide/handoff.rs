@@ -220,7 +220,7 @@ fn fork_history(
     Ok(items)
 }
 
-/// The rows of the runs another provider has not seen (`readProviderSwitchItems`).
+/// The rows of the runs another provider has not seen.
 pub(super) fn switch_history(
     view: &View<'_>,
     thread_id: &ThreadId,
@@ -230,8 +230,8 @@ pub(super) fn switch_history(
     reads::history_items(view.conn(), thread_id, Some(&ids), ReadMode::Switch)
 }
 
-/// The history a portable fork from `source_run` carries (`readForkHistoryItems`), for the turn
-/// start that hands it over. Empty when the source thread is gone.
+/// The history a portable fork from `source_run` carries, for the turn start that hands it over.
+/// Empty when the source thread is gone.
 pub(crate) fn fork_history_items(
     view: &View<'_>,
     source_thread_id: &ThreadId,
@@ -244,7 +244,7 @@ pub(crate) fn fork_history_items(
     }
 }
 
-/// The history a thread got from the threads it was forked from (`readInheritedHandoffItems`).
+/// The history a thread got from the threads it was forked from.
 pub(crate) fn inherited_history_items(
     view: &View<'_>,
     thread: &OrchestrationV2AppThread,

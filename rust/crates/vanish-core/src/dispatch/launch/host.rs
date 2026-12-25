@@ -31,7 +31,7 @@ pub type MayRun = Arc<dyn Fn() -> BoxFuture<'static, bool> + Send + Sync>;
 /// Every line the script prints, for the setup's progress card.
 pub type OutputLine = Arc<dyn Fn(&str) + Send + Sync>;
 
-/// The setup script of a new worktree (`ProjectSetupScriptRunner.runForThread`).
+/// The setup script of a new worktree.
 #[derive(Clone)]
 pub struct SetupScriptRequest {
     pub thread_id: ThreadId,

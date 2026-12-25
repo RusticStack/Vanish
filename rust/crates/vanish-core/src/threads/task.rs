@@ -241,7 +241,7 @@ impl ChildRecords {
         Ok(false)
     }
 
-    /// `delegatedTaskResultPending`.
+    /// Whether the task, a follow-up when `follow_up` names one, has no result to hand over yet.
     fn result_pending(&self, view: &View<'_>, follow_up: Option<&NodeId>) -> Result<bool, Error> {
         if let Some(task_id) = follow_up {
             let runs = delegated_task_runs(&self.runs, &self.messages, task_id);
@@ -399,7 +399,8 @@ fn pending_approval(
                 && !is_terminal_run(run.status)
                 && match &run.delegated_task_id {
                     Some(id) => id == task,
-                    // Older tasks own only their first run, not later turns of the child.
+                    // The task the chat was made for names no run: it owns only the first one, not
+                    // later turns of the child.
                     None => own_run.is_some_and(|own| own.id == run.id),
                 }
         });

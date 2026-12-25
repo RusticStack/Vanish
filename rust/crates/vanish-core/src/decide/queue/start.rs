@@ -1,6 +1,6 @@
-//! Starting the next queued run, and failing one that cannot start (`startNextQueuedRun`,
-//! `failQueuedRunStart`). These are the server's own writes: no command and no receipt. The
-//! dispatcher writes each step's plan and asks again, inside one transaction.
+//! Starting the next queued run, and failing one that cannot start. These are the server's own
+//! writes: no command and no receipt. The dispatcher writes each step's plan and asks again, inside
+//! one transaction.
 
 use std::collections::HashSet;
 
@@ -117,7 +117,7 @@ impl Queue {
     }
 }
 
-/// One step of starting the thread's queue (`startNextQueuedRunOnce`).
+/// One step of starting the thread's queue.
 pub(crate) fn step(
     decision: &Decision<'_>,
     thread_id: &ThreadId,
@@ -1255,8 +1255,7 @@ fn hold_after_failure(
     }))
 }
 
-/// Ends the queued run that could not start, with the reason in the transcript
-/// (`failQueuedRunStart`).
+/// Ends the queued run that could not start, with the reason in the transcript.
 pub(crate) fn fail(
     decision: &Decision<'_>,
     thread_id: &ThreadId,

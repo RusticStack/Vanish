@@ -137,8 +137,8 @@ fn taken(conn: &Connection, thread_id: &str, ordinal: u64) -> Result<bool, Error
 }
 
 impl super::Tx<'_> {
-    /// Takes the position of an item that will be written later, such as a held streaming
-    /// message. The same item keeps what it got (`TurnItemPositionStore.allocate`).
+    /// Takes the position of an item that will be written later, such as a held streaming message.
+    /// The same item keeps what it got.
     pub fn allocate_turn_item_position(
         &mut self,
         thread_id: &ThreadId,

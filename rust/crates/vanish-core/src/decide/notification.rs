@@ -266,8 +266,8 @@ fn completion_notification(
     }
 }
 
-/// A user message item that a notification sends shows as a notification row
-/// (`notificationTurnItem`). `tasks` are those of the completion's parent run.
+/// A user message item that a notification sends shows as a notification row. `tasks` are those of
+/// the completion's parent run.
 pub(super) fn notification_turn_item(
     item: OrchestrationV2TurnItem,
     message: &OrchestrationV2ConversationMessage,

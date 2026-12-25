@@ -1,5 +1,5 @@
 //! What leaves the database: old events, which only serve resumes, and the content of deleted
-//! threads (`ProjectionMaintenance`).
+//! threads.
 
 use vanish_contracts::{DateTimeUtc, ThreadId};
 use vanish_db::rusqlite::{Connection, params};

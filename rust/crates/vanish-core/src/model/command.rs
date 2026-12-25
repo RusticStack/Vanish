@@ -355,8 +355,8 @@ impl Command {
         }
     }
 
-    /// The thread whose lock and receipt the command belongs to (`commandThreadId`): the parent
-    /// of a delegated task or created-thread record, the target of a fork or merge back.
+    /// The thread whose lock and receipt the command belongs to: the parent of a delegated task or
+    /// created-thread record, the target of a fork or merge back.
     #[must_use]
     pub fn thread_id(&self) -> &ThreadId {
         match self {

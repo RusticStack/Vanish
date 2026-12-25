@@ -24,8 +24,8 @@ pub trait PolicyHost: Send + Sync {
     /// Empty when the instance supports every mode.
     fn supported_runtime_modes(&self, instance: &ProviderInstanceId) -> Vec<RuntimeMode>;
 
-    /// The thread's tracked folders (`ProviderAdapterRuntimeWorkspace`) and the variables of the
-    /// agent's processes (the source control account of the checkout).
+    /// The thread's tracked folders and the variables of the agent's processes (the source control
+    /// account of the checkout).
     fn workspace(
         &self,
         project: Option<&ProjectId>,
@@ -322,7 +322,7 @@ const fn mode_rank(mode: &RuntimeMode) -> u8 {
     }
 }
 
-/// Refuses work in a mode above the caller's limit (`refuseAboveDispatchModeLimit`).
+/// Refuses work in a mode above the caller's limit.
 pub(super) fn ensure_within_mode_limit(
     decision: &Decision<'_>,
     command_id: &CommandId,
@@ -397,7 +397,7 @@ pub(super) fn ensure_provider_can_change(
     Ok(())
 }
 
-/// Detaching a session ends the background work inside its process (`sessionHasBackgroundWork`).
+/// Detaching a session ends the background work inside its process.
 pub(super) fn session_has_background_work(
     decision: &Decision<'_>,
     session_id: &ProviderSessionId,
@@ -409,7 +409,7 @@ pub(super) fn session_has_background_work(
         .is_some_and(|session| session.has_background_work)
 }
 
-/// The directory a turn's checkpoint is rooted in (`resolveCheckpointCwd`).
+/// The directory a turn's checkpoint is rooted in.
 pub(super) fn checkpoint_cwd(
     decision: &Decision<'_>,
     thread: &OrchestrationV2AppThread,
@@ -425,7 +425,6 @@ pub(super) fn checkpoint_cwd(
     Ok(policy.cwd)
 }
 
-/// The thread id a command is about, in errors that name one.
 /// What a `/goal` message asks of the provider's goal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GoalCommand {
@@ -436,7 +435,7 @@ pub enum GoalCommand {
     Set,
 }
 
-/// `None` for a message that is no `/goal` command (`parseGoalCommand`).
+/// `None` for a message that is no `/goal` command.
 #[must_use]
 pub fn parse_goal_command(text: &str, attachments: &[ChatAttachment]) -> Option<GoalCommand> {
     if !attachments.is_empty() {

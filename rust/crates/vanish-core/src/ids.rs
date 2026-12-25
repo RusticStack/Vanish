@@ -104,7 +104,7 @@ pub(crate) fn instance_scoped(instance: &ProviderInstanceId, native_id: &str) ->
     )
 }
 
-/// `joinId`: the prefix and the encoded parts, separated by colons.
+/// The prefix and the encoded parts, separated by colons.
 fn join(prefix: &str, parts: &[&str]) -> String {
     let mut id = prefix.to_owned();
     for part in parts {
@@ -281,7 +281,7 @@ pub fn subagent_thread(
     id!(ThreadId, id)
 }
 
-/// `derive.providerSession`.
+/// The one session that all threads of the instance share.
 #[must_use]
 pub fn shared_provider_session(provider_instance_id: &ProviderInstanceId) -> ProviderSessionId {
     id!(

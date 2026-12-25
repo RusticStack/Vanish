@@ -1,5 +1,5 @@
-//! The parts of usage-limit recovery that need the thread's lock (`autoArmLimitRecovery` and the
-//! end of `replayCommandReceipt`). [`crate::react`] decides when to look.
+//! The parts of usage-limit recovery that need the thread's lock. [`crate::react`] decides when to
+//! look.
 
 use serde_json::json;
 use vanish_contracts::{
