@@ -94,8 +94,6 @@ impl ResolveRuntimePolicy for LiveRuntimePolicy {
             runtime_mode,
             interaction_mode: thread.interaction_mode,
             cwd: Some(cwd),
-            approval_policy: None,
-            sandbox_policy: None,
             workspace,
             environment,
         })

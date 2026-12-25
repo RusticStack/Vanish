@@ -43,7 +43,6 @@ pub(super) fn carries_system_prompt(info: &SessionInfo) -> bool {
 }
 
 pub(super) fn policy(shared: &Shared, policy: &RuntimePolicy) -> vanish_acp::RuntimePolicy {
-    let parsed = |value: &Option<Value>| value.clone();
     vanish_acp::RuntimePolicy {
         runtime_mode: match policy.runtime_mode {
             RuntimeMode::ApprovalRequired => vanish_acp::RuntimeMode::ApprovalRequired,
@@ -51,11 +50,6 @@ pub(super) fn policy(shared: &Shared, policy: &RuntimePolicy) -> vanish_acp::Run
             RuntimeMode::Auto => vanish_acp::RuntimeMode::Auto,
             RuntimeMode::FullAccess => vanish_acp::RuntimeMode::FullAccess,
         },
-        // What cannot be read must not open anything up: then the user is asked.
-        approval_policy: parsed(&policy.approval_policy)
-            .map(|value| serde_json::from_value(value).unwrap_or(vanish_acp::ApprovalPolicy::Ask)),
-        sandbox: parsed(&policy.sandbox_policy)
-            .map(|value| serde_json::from_value(value).unwrap_or(vanish_acp::Sandbox::ReadOnly)),
         cwd: policy.cwd.as_ref().map(PathBuf::from),
         extra_roots: policy
             .workspace
@@ -471,23 +465,17 @@ mod tests {
             assert_eq!(sent.as_deref(), Some(expected), "{runtime_mode:?} {pick}");
         }
 
-        let decides = |info: &SessionInfo, runtime_mode, sandbox| {
+        let decides = |info: &SessionInfo, runtime_mode| {
             let policy = vanish_acp::RuntimePolicy {
                 runtime_mode,
-                sandbox,
                 ..vanish_acp::RuntimePolicy::default()
             };
             decides_itself(info, &policy)
         };
-        assert!(!decides(&agy, ApprovalRequired, None));
-        assert!(!decides(&agy, AutoAcceptEdits, None));
-        assert!(decides(&agy, Auto, None));
-        assert!(!decides(&without_auto, Auto, None));
-        assert!(decides(&without_auto, FullAccess, None));
-        assert!(!decides(
-            &agy,
-            FullAccess,
-            Some(vanish_acp::Sandbox::ReadOnly)
-        ));
+        assert!(!decides(&agy, ApprovalRequired));
+        assert!(!decides(&agy, AutoAcceptEdits));
+        assert!(decides(&agy, Auto));
+        assert!(!decides(&without_auto, Auto));
+        assert!(decides(&without_auto, FullAccess));
     }
 }

@@ -474,7 +474,7 @@ impl Inner {
         cache_version: u64,
     ) -> String {
         let mut input = input.clone();
-        (input.await_refresh, input.provisional, input.max_stale_ms) = (None, None, None);
+        (input.provisional, input.max_stale_ms) = (None, None);
         serde_json::to_string(&(
             input,
             settings,
@@ -491,7 +491,7 @@ impl Inner {
         now: i64,
     ) -> Option<UsageSummary> {
         // A provisional read asks for a new look, however stale it may be.
-        let provisional = input.provisional == Some(true) && input.await_refresh != Some(true);
+        let provisional = input.provisional == Some(true);
         let max_stale = i64::try_from(input.max_stale_ms.filter(|_| !provisional)?).ok()?;
         if max_stale == 0 {
             return None;
@@ -548,7 +548,7 @@ impl Inner {
         let allowed = [CLAUDE, CODEX, ANTIGRAVITY].iter().any(|driver| {
             !sources::instances(settings, driver, Some(ProviderUsageAccess::Allowed)).is_empty()
         });
-        let provisional = input.provisional == Some(true) && input.await_refresh != Some(true);
+        let provisional = input.provisional == Some(true);
 
         let mut scans = lock(&self.scans);
         let cache_path = self.config.state_dir.join(cache::FILE_NAME);

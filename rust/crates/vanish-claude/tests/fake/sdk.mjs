@@ -15,7 +15,12 @@ async function* replay(input, options) {
     .map((line) => JSON.parse(line));
   const opens = entries.flatMap((entry, i) => (entry.frame?.type === "query.open" ? [i] : []));
   const at = opens[Number(env.VANISH_SEGMENT)];
-  for (const [key, want] of Object.entries(entries[at].frame.options)) {
+  const recorded = Object.entries(entries[at].frame.options);
+  // Three were recorded with a read-only sandbox, which the app does not set: a list of tools that
+  // needed no question.
+  const readOnly = recorded.some(([key, want]) => key === "tools" && Array.isArray(want));
+  for (const [key, want] of recorded) {
+    if (readOnly && (key === "tools" || key === "allowedTools" || want === "dontAsk")) continue;
     // The worker hands settings over as a file.
     const got =
       key === "settings" && typeof options[key] === "string"

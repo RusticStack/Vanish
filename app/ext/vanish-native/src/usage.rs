@@ -201,7 +201,7 @@ impl Desk {
         }
     }
 
-    /// First what the server knows already, then what it finds when it looks again.
+    /// Where nothing is known yet, the first question does not wait for prices nobody needs.
     async fn follow(&self, place: &Place, window: &Window, anew: bool) -> Result<(), String> {
         let server = &place.0;
         let mut input = window.input().map_err(|error| error.to_string())?;
@@ -223,38 +223,31 @@ impl Desk {
                 ..input.clone()
             };
             // When it fails, the question below says why.
-            if let Ok(true) = self.ask_once(place, quick).await {
+            if self.ask_once(place, quick).await.is_ok() {
                 return Ok(());
             }
         }
-        if self.ask_once(place, input.clone()).await? {
-            return Ok(());
-        }
-        input.await_refresh = Some(true);
-        // What is there is better than an error about the rest.
-        drop(self.ask_once(place, input).await);
-        Ok(())
+        self.ask_once(place, input).await
     }
 
     fn look<T>(&self, place: &Place, look: impl FnOnce(&Kept) -> T) -> Option<T> {
         self.kept.borrow().get(place).map(look)
     }
 
-    /// Asks and keeps the answer; true when nothing more follows.
-    async fn ask_once(&self, place: &Place, mut input: UsageSummaryInput) -> Result<bool, String> {
+    /// Asks and keeps the answer.
+    async fn ask_once(&self, place: &Place, mut input: UsageSummaryInput) -> Result<(), String> {
         let before = self.look(place, |kept| kept.summary.clone()).flatten();
         input.if_revision = before.as_ref().and_then(|summary| summary.revision.clone());
         let server = place.0.clone();
         let answer =
             live::command(|client| client.call::<methods::ServerGetUsageSummary>(server, &input));
         let answer = told::filled(answer.await?, before.as_deref());
-        let settled = told::is_settled(&answer);
         if let Some(kept) = self.kept.borrow_mut().get_mut(place) {
             kept.summary = Some(Arc::new(answer));
             kept.error = None;
         }
         self.tell();
-        Ok(settled)
+        Ok(())
     }
 
     fn ask_limits(self: &Rc<Self>, server: &ServerKey, anew: bool) {

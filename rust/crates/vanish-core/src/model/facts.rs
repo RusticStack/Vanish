@@ -138,10 +138,6 @@ pub struct RuntimePolicy {
     pub runtime_mode: RuntimeMode,
     pub interaction_mode: ProviderInteractionMode,
     pub cwd: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub approval_policy: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sandbox_policy: Option<Value>,
     /// The thread's tracked folders.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<Value>,

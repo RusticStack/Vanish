@@ -1,13 +1,12 @@
 //! Turns the servers' answers into what the page shows.
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use vanish_contracts::{ServerConfig, UsageProviderKind, UsageSourceStatus, UsageSummary};
 
+use super::PROVIDERS;
 use super::merge::{Answer, FolderSum, Merged, Savings, Tokens, Wanted, merge, place};
 use super::window::{Clock, Window};
-use super::{PROVIDERS, is_settled};
 use crate::{Phase, ServerKey};
 
 /// The version of the summaries this app knows.
@@ -213,24 +212,11 @@ impl Reading {
     }
 
     fn progress(&self) -> String {
-        let Some(summary) = &self.summary else {
-            return "Scanning…".to_owned();
+        let text = match self.summary {
+            Some(_) => "Refreshing…",
+            None => "Scanning…",
         };
-        let waiting = summary
-            .sources
-            .iter()
-            .filter(|source| source.refreshing.is_some());
-        let waiting: BTreeSet<_> = waiting
-            .map(|source| place(source.fingerprint.provider))
-            .collect();
-        let names: Vec<_> = waiting
-            .iter()
-            .map(|at| provider_name(PROVIDERS[*at]))
-            .collect();
-        match names.as_slice() {
-            [] => "Refreshing…".to_owned(),
-            names => format!("Updating {}…", names.join(", ")),
-        }
+        text.to_owned()
     }
 
     /// What the owner should know about this answer.
@@ -357,7 +343,9 @@ pub fn report(readings: &[Reading], window: &Window, shown: &Shown<'_>) -> Repor
         ));
     }
 
-    let growing = |provider| picked.iter().any(|reading| reading.is_reading(provider));
+    let growing = picked
+        .iter()
+        .any(|reading| reading.growing() && reading.summary.is_none());
     let providers: Vec<_> = PROVIDERS
         .into_iter()
         .zip(&merged.providers)
@@ -367,7 +355,7 @@ pub fn report(readings: &[Reading], window: &Window, shown: &Shown<'_>) -> Repor
             cost: sum.cost,
             tokens: sum.tokens,
             sessions: sum.sessions,
-            growing: growing(provider),
+            growing,
         })
         .collect();
     let used: Vec<_> = providers.iter().map(|row| place(row.provider)).collect();
@@ -399,19 +387,6 @@ pub fn report(readings: &[Reading], window: &Window, shown: &Shown<'_>) -> Repor
     }
 }
 
-impl Reading {
-    /// Whether the numbers of a provider may still grow.
-    fn is_reading(&self, provider: UsageProviderKind) -> bool {
-        self.growing()
-            && self.summary.as_ref().is_none_or(|summary| {
-                let mut sources = summary.sources.iter();
-                sources.any(|source| {
-                    source.fingerprint.provider == provider && source.refreshing.is_some()
-                })
-            })
-    }
-}
-
 fn standing(all: &[Reading], picked: &[&Reading], answers: &[Answer<'_>]) -> Standing {
     if all.is_empty() {
         return Standing::None;
@@ -419,20 +394,15 @@ fn standing(all: &[Reading], picked: &[&Reading], answers: &[Answer<'_>]) -> Sta
     if picked.is_empty() {
         return Standing::Unpicked;
     }
-    // An empty answer that is not settled says nothing yet.
-    let says =
-        |answer: &Answer<'_>| !answer.summary.buckets.is_empty() || is_settled(answer.summary);
     let coming = picked.iter().any(|reading| {
         reading.growing() || matches!(reading.phase, Phase::Connecting | Phase::Reconnecting)
     });
-    if answers.iter().any(says) {
+    if !answers.is_empty() {
         Standing::Shown
     } else if coming {
         Standing::Loading
-    } else if answers.is_empty() {
-        Standing::Failed
     } else {
-        Standing::Shown
+        Standing::Failed
     }
 }
 

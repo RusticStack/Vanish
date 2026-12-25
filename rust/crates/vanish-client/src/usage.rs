@@ -31,15 +31,6 @@ pub const PROVIDERS: [UsageProviderKind; 3] = [
     UsageProviderKind::Antigravity,
 ];
 
-/// Whether every source of an answer was read to its end.
-#[must_use]
-pub fn is_settled(summary: &UsageSummary) -> bool {
-    summary
-        .sources
-        .iter()
-        .all(|source| source.refreshing.is_none())
-}
-
 /// An answer without buckets says that those of the answer before still hold.
 #[must_use]
 pub fn filled(mut answer: UsageSummary, before: Option<&UsageSummary>) -> UsageSummary {
