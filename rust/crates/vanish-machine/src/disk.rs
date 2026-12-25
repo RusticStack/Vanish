@@ -1,4 +1,4 @@
-//! What the storage screen and the clean-ups ask the file system.
+//! The space on volumes, some of which may never answer.
 
 use std::collections::HashSet;
 use std::io;

@@ -204,7 +204,7 @@ impl LocalServers {
         }
     }
 
-    /// Scans every three seconds for as long as the watch lives (`subscribeDiscoveredLocalServers`).
+    /// Scans for as long as the watch lives (`subscribeDiscoveredLocalServers`).
     #[must_use]
     pub fn watch(&self, configured_urls: &[String]) -> LocalServersWatch {
         let configured = normalize(configured_urls);

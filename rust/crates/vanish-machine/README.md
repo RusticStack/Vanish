@@ -9,21 +9,18 @@ or holds a guard.
 | Part | Type | Notes |
 | --- | --- | --- |
 | Open in an editor, reveal in the file manager, open a web page | `Editors` | The installed editors are looked up on blocking threads and cached. No shell is used, except PowerShell from WSL. |
-| Processes below the server, their history, ending one | `Processes` | One reading per second while a `Watch` lives. A process is known by id and start time. |
-| Processors, memory, volumes and how short they are | `HostResources` | Snapshot cached for five seconds. Pressure is graded only while watched. |
-| Local web servers of agents and terminals | `LocalServers` | One scan every three seconds while watched. Listeners are never requested, only configured addresses are. |
-| Keep the computer awake | `KeepAwake` | Hold an `Awake` guard while a chat works. Ends a minute after the last one. |
+| Processes below the server, ending one | `Processes` | Read only while a `Watch` lives. A process is known by id and start time. |
+| Processors, memory, volumes and how short they are | `HostResources` | A snapshot is kept for a moment. Pressure is graded only while watched. |
+| Local web servers of agents and terminals | `LocalServers` | Scanned only while watched. Listeners are never requested, only configured addresses are. |
+| Keep the computer awake | `KeepAwake` | Hold an `Awake` guard while a chat works. Ends some time after the last one, to bridge the pause between two runs. |
 
 `src/sys.rs` is the only module with `unsafe` code. It holds the Windows calls.
 
 ## Missing
 
-- `server.getTraceDiagnostics`: it only reads the trace file, which Vanish does not write.
-- The power state (battery, idle, locked) and the memory of the desktop app: only the app knows
-  them.
+- The snapshot of the processes names no power state and no memory of the desktop app.
 - On Windows, the local servers of agents are not listed, and a server cannot be stopped from the
   list.
 - On Windows, only the pressure on disks is known. The system has no counters for stalls.
 - On Linux, listeners come from `/proc` only. There is no fallback to `lsof`.
-- On Linux, a chat is not told that its server was stopped by the user.
 - `HostResources` knows the heaviest agents only when the caller passes their control groups.

@@ -115,7 +115,7 @@ impl Processes {
         }
     }
 
-    /// A reading every second for as long as the watch lives (`subscribeResourceTelemetry`).
+    /// Reads for as long as the watch lives (`subscribeResourceTelemetry`).
     #[must_use]
     pub fn watch(&self) -> Watch<ResourceTelemetrySnapshot> {
         let this = self.clone();

@@ -107,7 +107,7 @@ impl HostResources {
         }
     }
 
-    /// `server.getHostResources`; at most five seconds old.
+    /// `server.getHostResources`; at most `SNAPSHOT_FRESH_FOR` old.
     pub async fn read(&self) -> HostResourcesSnapshot {
         let mut state = self.shared.snapshot.lock().await;
         if let Some((at, snapshot)) = &state.last
@@ -138,8 +138,8 @@ impl HostResources {
         snapshot
     }
 
-    /// Reads every five seconds for as long as the watch lives and returns only changes (the
-    /// `hostPressure` part of the server config).
+    /// Reads for as long as the watch lives and returns only changes (the `hostPressure` part of the
+    /// server config).
     #[must_use]
     pub fn watch_pressure(&self) -> Watch<HostPressure> {
         let this = self.clone();

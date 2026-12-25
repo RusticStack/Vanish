@@ -54,7 +54,7 @@ impl Editors {
         Self { installed }
     }
 
-    /// Answers at once from the last lookup and renews one older than a minute in the background.
+    /// Answers at once from the last lookup and renews an old one in the background.
     /// Only the first call waits.
     pub async fn installed(&self) -> InstalledEditors {
         self.installed.read().await

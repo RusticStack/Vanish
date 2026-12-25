@@ -110,7 +110,7 @@ mod unix {
         signal(group, Signal::TERM)
     }
 
-    /// Kills the group when it does not end within three seconds of being asked to.
+    /// Kills the group when it does not end within `GRACE` of being asked to.
     pub(crate) async fn finish(group: u32, before: &[Member]) -> io::Result<()> {
         // While one of the first members is still in the group, the id was not given away.
         let is_running = || {
