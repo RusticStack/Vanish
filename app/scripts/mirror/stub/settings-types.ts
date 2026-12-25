@@ -201,7 +201,7 @@ export type ActionIcon = "play" | "test" | "lint" | "configure" | "build" | "deb
 export interface ActionDraft { name: string; command: string; icon: ActionIcon; keys: string; onWorktree: boolean; waits: boolean; onSettle: boolean; stopOnSettle: boolean; preview: string; openPreview: boolean }
 export interface ActionRow extends ActionDraft { id: string }
 export interface ActionList { rows: ActionRow[]; own: boolean; declared: ActionRow[]; fileProblem?: string | null }
-export type ActionField = "name" | "command" | "preview" | "keys";
+export type ActionField = "name" | "command" | "preview";
 export interface ProjectActionsModule {
   now(server: string, project: string | null): ActionList | null;
   onChange(server: string, project: string | null, listener: (list: ActionList | null) => void): () => void;
