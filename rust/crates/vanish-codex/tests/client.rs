@@ -6,6 +6,7 @@
     reason = "a failure here is a failed test"
 )]
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -250,6 +251,42 @@ async fn requests_codex_resolves_itself_are_released() {
     within(pump).await.unwrap();
     let error = codex.resolve_approval(&waiting[0], Decision::Accept).await;
     assert!(matches!(error, Err(Error::UnknownRequest { .. })));
+}
+
+/// An asynchronous message carries its questions itself, and the user answers with a message.
+#[tokio::test]
+async fn every_question_that_is_reported_can_be_answered() {
+    let (codex, mut events, mut server) = connect().await;
+    start_turn(&mut server, &mut events).await;
+    let message = json!({
+        "type": "agentMessage", "id": "message", "text": "", "delivery": "async",
+        "questions": [{ "title": "Which one?", "options": ["a", "b"] }],
+    });
+    server
+        .send(json!({ "method": "item/completed", "params": {
+            "threadId": "thread", "turnId": "turn", "completedAtMs": 0, "item": message,
+        }}))
+        .await;
+    let question = json!({ "id": "which", "header": "One", "question": "Which one?" });
+    server
+        .send(
+            json!({ "id": 5, "method": "item/tool/requestUserInput", "params": {
+                "threadId": "thread", "turnId": "turn", "itemId": "tool", "isBlocking": true,
+                "questions": [question],
+            }}),
+        )
+        .await;
+
+    let EventKind::QuestionsAsked(request) = next(&mut events).await.kind else {
+        panic!("expected questions");
+    };
+    let answers = BTreeMap::from([("which".to_owned(), json!(["a"]))]);
+    let sent = codex.answer_questions(&request.request_id, answers).await;
+    assert!(sent.is_ok(), "{sent:?}");
+    assert_eq!(
+        within(server.recv()).await,
+        json!({ "id": 5, "result": { "answers": { "which": { "answers": ["a"] } } } })
+    );
 }
 
 #[tokio::test]
