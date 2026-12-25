@@ -5,9 +5,8 @@ use std::sync::Arc;
 use tokio::sync::broadcast::error::RecvError;
 use vanish_contracts::{
     Empty, Never, PreviewAdjustInput, PreviewClearProfileError, PreviewClearProfileInput,
-    PreviewCloseInput, PreviewControlRequiredError, PreviewError, PreviewListInput,
-    PreviewListResult, PreviewOpenInput, PreviewReportProfilesInput, PreviewReportStatusInput,
-    PreviewResizeInput, PreviewSessionSnapshot, lit, methods as m,
+    PreviewCloseInput, PreviewError, PreviewListInput, PreviewListResult, PreviewOpenInput,
+    PreviewReportProfilesInput, PreviewResizeInput, PreviewSessionSnapshot, methods as m,
 };
 
 use crate::rpc::{Connection, End, Out};
@@ -75,19 +74,6 @@ pub(super) async fn report_profiles(
         .get_or_init(|| connection.server.preview.profiles());
     reporter.report(input).await;
     Ok(())
-}
-
-/// Only a browser inside the client could report about its pages; every page is the server's.
-pub(super) async fn report_status(
-    _: Arc<Server>,
-    input: PreviewReportStatusInput,
-) -> Result<(), PreviewError> {
-    Err(PreviewError::PreviewControlRequiredError(
-        PreviewControlRequiredError {
-            tag: lit::PreviewControlRequiredError,
-            tab_id: input.tab_id,
-        },
-    ))
 }
 
 pub(super) async fn events(
