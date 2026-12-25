@@ -68,39 +68,6 @@ impl AttachmentBudget {
             Status::Failed | Status::Interrupted | Status::Cancelled => self.compacting = None,
         }
     }
-
-    /// The budget of a history cut to `messages`, as [`crate::Claude::session_messages`]
-    /// returns them, for a rewound or forked conversation.
-    #[must_use]
-    pub fn retained(messages: &[Value]) -> Self {
-        let mut budget = Self::default();
-        let users = messages.iter().filter(|m| m["type"] == "user");
-        for content in users.map(|m| &m["message"]["content"]) {
-            if content.is_string() {
-                budget.bytes_used += content.to_string().len() as u64;
-                continue;
-            }
-            let blocks: Vec<&Value> = content
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|block| block["type"] != "tool_result")
-                .collect();
-            if blocks.is_empty() {
-                continue;
-            }
-            budget.bytes_used += json!(blocks).to_string().len() as u64;
-            for block in blocks.iter().filter(|b| b["type"] == "document") {
-                // A document whose pages cannot be counted may use all of them.
-                budget.pages_used += block["source"]["data"]
-                    .as_str()
-                    .and_then(|data| STANDARD.decode(data).ok())
-                    .and_then(|bytes| pdf_pages(&bytes))
-                    .unwrap_or(MAX_PAGES);
-            }
-        }
-        budget
-    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -170,14 +137,6 @@ async fn read_within(path: &PathBuf, limit: u64) -> std::io::Result<Option<Vec<u
 }
 
 impl UserMessage {
-    #[must_use]
-    pub fn text(text: impl Into<String>) -> Self {
-        Self {
-            text: text.into(),
-            ..Self::default()
-        }
-    }
-
     /// The SDK's `SDKUserMessage`, for [`crate::Session::send`].
     ///
     /// # Errors
@@ -438,16 +397,6 @@ mod tests {
         budget.observe(&compaction(Status::Running));
         budget.observe(&compaction(Status::Failed));
         assert_eq!(budget.bytes_used, 7);
-
-        let pdf = STANDARD.encode(ONE_PAGE);
-        let history = [
-            json!({ "type": "assistant", "message": { "content": "not the user's" } }),
-            json!({ "type": "user", "message": { "content": [
-                { "type": "tool_result", "content": "not an attachment" },
-                { "type": "document", "source": { "data": pdf } },
-            ] } }),
-        ];
-        assert_eq!(AttachmentBudget::retained(&history).pages_used, 1);
     }
 
     #[test]

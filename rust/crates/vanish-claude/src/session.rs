@@ -38,7 +38,6 @@ pub enum Control {
     SetModel(String),
     SetPermissionMode(PermissionMode),
     ApplyFlagSettings(Map<String, Value>),
-    SetMcpServers(Map<String, Value>),
     McpServerStatus,
     ReconnectMcpServer(String),
     /// Starts the CLI's own sign-in to a server. Answers `response` with `authUrl` and
@@ -49,25 +48,12 @@ pub enum Control {
         server: String,
         url: String,
     },
-    ReadMcpResource {
-        server: String,
-        uri: String,
-    },
     StopTask(String),
     /// Moves running work to the background; `None` moves all of it.
     BackgroundTasks(Option<String>),
-    ContextUsage,
-    /// Reads the skills from disk again and lists them.
-    ReloadSkills,
-    /// Reads the plugins from disk again and lists them with their commands and agents.
-    ReloadPlugins,
     /// Plan limits and reset times as the CLI reports them. The SDK marks this experimental.
     Usage,
     InitializationResult,
-    RewindFiles {
-        user_message_id: String,
-        dry_run: bool,
-    },
 }
 
 impl Control {
@@ -76,7 +62,6 @@ impl Control {
             Self::SetModel(model) => ("setModel", json!([model])),
             Self::SetPermissionMode(mode) => ("setPermissionMode", json!([mode.as_str()])),
             Self::ApplyFlagSettings(settings) => ("applyFlagSettings", json!([settings])),
-            Self::SetMcpServers(servers) => ("setMcpServers", json!([servers])),
             Self::McpServerStatus => ("mcpServerStatus", json!([])),
             Self::ReconnectMcpServer(name) => ("reconnectMcpServer", json!([name])),
             // The SDK has no method for these two; `request` sends them as they are.
@@ -92,27 +77,16 @@ impl Control {
                     "callbackUrl": url,
                 }]),
             ),
-            Self::ReadMcpResource { server, uri } => ("readMcpResource", json!([server, uri])),
             Self::StopTask(task) => ("stopTask", json!([task])),
             Self::BackgroundTasks(tool) => (
                 "backgroundTasks",
                 tool.map_or_else(|| json!([]), |t| json!([t])),
             ),
-            Self::ContextUsage => ("getContextUsage", json!([{ "detail": "summary" }])),
-            Self::ReloadSkills => ("reloadSkills", json!([])),
-            Self::ReloadPlugins => ("reloadPlugins", json!([])),
             Self::Usage => (
                 "usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET",
                 json!([{ "skipBehaviors": true }]),
             ),
             Self::InitializationResult => ("initializationResult", json!([])),
-            Self::RewindFiles {
-                user_message_id,
-                dry_run,
-            } => (
-                "rewindFiles",
-                json!([user_message_id, { "dryRun": dry_run }]),
-            ),
         }
     }
 }
@@ -181,7 +155,6 @@ impl Claude {
                 "hooks": options.hooks,
                 "elicitation": options.elicitation,
                 "userDialog": !options.dialog_kinds.is_empty(),
-                "sdkMcpServers": options.sdk_mcp_servers,
             }))
             .await?;
         Ok(Session {
@@ -221,10 +194,7 @@ impl Session {
             self.unacked += inbound.cost;
             inbound.frame
         });
-        if matches!(
-            frame,
-            Some(Frame::Message { .. } | Frame::Ask { .. } | Frame::Mcp { .. })
-        ) {
+        if matches!(frame, Some(Frame::Message { .. } | Frame::Ask { .. })) {
             self.heard = true;
             self.start_by = None;
         }
@@ -235,9 +205,6 @@ impl Session {
                 id, kind, payload, ..
             }) => return self.translator.ask(id, &kind, payload, out),
             Some(Frame::Cancel { id, .. }) => return self.translator.cancel(id, out),
-            Some(Frame::Mcp {
-                server, message, ..
-            }) => return out.events.push_back(Event::Mcp { server, message }),
             Some(Frame::Stderr { data, .. }) => {
                 self.refused_root |= !self.heard && data.contains(ROOT_REFUSAL);
                 return tracing::debug!(target: "claude_stderr", "{}", data.trim_end());
@@ -311,7 +278,6 @@ impl Session {
     ///
     /// When the session has ended, the CLI refuses or it does not answer in time.
     pub async fn control(&mut self, control: Control) -> Result<Value, SessionError> {
-        let usage = matches!(control, Control::Usage);
         let mode = match &control {
             Control::SetPermissionMode(mode) => Some(*mode),
             _ => None,
@@ -320,9 +286,6 @@ impl Session {
         let value = self.query(method, args).await?;
         if let Some(mode) = mode {
             self.translator.planning = mode == PermissionMode::Plan;
-        }
-        if usage {
-            self.translator.learn_usage(&value);
         }
         Ok(value)
     }
@@ -404,16 +367,6 @@ impl Session {
             return Err(SessionError::NotPending(id));
         }
         self.reply(id, value).await
-    }
-
-    /// Sends a JSON-RPC message of an in-process MCP server back to the CLI.
-    ///
-    /// # Errors
-    ///
-    /// When the session has ended.
-    pub async fn reply_mcp(&mut self, server: &str, message: Value) -> Result<(), SessionError> {
-        self.write(json!({ "op": "mcp", "server": server, "message": message }))
-            .await
     }
 
     /// Looks up what the last frames left open. Cancel safe: each stays open until found.

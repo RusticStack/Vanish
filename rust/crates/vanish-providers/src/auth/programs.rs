@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use vanish_claude::auth::{self, Browser, SignInMethod};
+use vanish_claude::auth::{self, SignInMethod};
 use vanish_codex::{Codex, Error as CodexError, EventKind, Events, LoginFlow};
 use vanish_contracts::{
     ProviderAuthInteraction as Interaction, ProviderAuthInteractionBrowser,
@@ -143,7 +143,7 @@ async fn sign_in_claude(
         tracing::warn!(%error, "claude sign-in");
         error.to_string()
     };
-    let mut login = auth::sign_in(&program, account, method, Browser::Elsewhere)
+    let mut login = auth::sign_in(&program, account, method)
         .await
         .map_err(text)?;
     context.ask(Interaction::Browser(ProviderAuthInteractionBrowser {

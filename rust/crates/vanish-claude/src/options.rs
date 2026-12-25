@@ -48,8 +48,6 @@ pub enum SessionStart {
         from: String,
         id: String,
     },
-    /// The latest conversation of the working directory.
-    Continue,
 }
 
 #[derive(Debug, Clone)]
@@ -73,11 +71,8 @@ pub struct SessionOptions {
     /// `None` offers Claude Code's full tool set.
     pub tools: Option<Vec<String>>,
     pub allowed_tools: Vec<String>,
-    pub disallowed_tools: Vec<String>,
     /// MCP server configurations by name.
     pub mcp_servers: Map<String, Value>,
-    /// Servers the caller implements itself; their messages arrive as `Event::Mcp`.
-    pub sdk_mcp_servers: Vec<String>,
     /// Flag-level settings.
     pub settings: Map<String, Value>,
     pub plugins: Vec<PathBuf>,
@@ -87,9 +82,6 @@ pub struct SessionOptions {
     pub elicitation: bool,
     /// Dialog kinds the caller can show, such as `resume_return`.
     pub dialog_kinds: Vec<String>,
-    /// The model the plan's scoped weekly limit is for, if a usage report has named it.
-    /// Limit notices use it; `Control::Usage` updates it.
-    pub overage_model: Option<String>,
     /// How long a sent request may stay silent before the turn fails and the session closes.
     pub unanswered_timeout: Duration,
     /// How long a program may say nothing at all after its first prompt before it is given up.
@@ -121,9 +113,7 @@ impl SessionOptions {
             additional_directories: Vec::new(),
             tools: None,
             allowed_tools: Vec::new(),
-            disallowed_tools: Vec::new(),
             mcp_servers: Map::new(),
-            sdk_mcp_servers: Vec::new(),
             settings: Map::new(),
             plugins: Vec::new(),
             extra_args: Vec::new(),
@@ -131,7 +121,6 @@ impl SessionOptions {
             elicitation: false,
             dialog_kinds: Vec::new(),
             env: Vec::new(),
-            overage_model: None,
             unanswered_timeout: Duration::from_secs(10 * 60),
             start_timeout: Duration::from_secs(5 * 60),
         }
@@ -195,7 +184,6 @@ impl SessionOptions {
                 set("forkSession", json!(true));
                 set("sessionId", json!(id));
             }
-            SessionStart::Continue => set("continue", json!(true)),
         }
         if let Some(cwd) = &self.cwd {
             set("cwd", json!(cwd));
@@ -206,13 +194,8 @@ impl SessionOptions {
         if let Some(title) = &self.title {
             set("title", json!(title));
         }
-        for (key, list) in [
-            ("allowedTools", &self.allowed_tools),
-            ("disallowedTools", &self.disallowed_tools),
-        ] {
-            if !list.is_empty() {
-                set(key, json!(list));
-            }
+        if !self.allowed_tools.is_empty() {
+            set("allowedTools", json!(self.allowed_tools));
         }
         if !self.additional_directories.is_empty() {
             set("additionalDirectories", json!(self.additional_directories));

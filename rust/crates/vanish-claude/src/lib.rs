@@ -7,7 +7,6 @@
 
 pub mod account;
 pub mod auth;
-pub mod catalog;
 pub mod event;
 pub mod executable;
 mod history;
@@ -19,11 +18,11 @@ pub mod runtime;
 mod session;
 pub mod status;
 mod tools;
-pub mod transcripts;
+mod transcripts;
 mod translate;
 pub mod workflow;
 
-pub use account::{Account, ApiKey};
+pub use account::Account;
 pub use event::Event;
 pub use history::{RESUME_PROMPT, resume_session_at};
 pub use host::{Claude, HostError, WorkerConfig};
