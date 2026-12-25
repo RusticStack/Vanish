@@ -784,7 +784,6 @@ pub(crate) fn step(
             })
             .collect();
         OrchestrationV2TurnItem::Handoff(Box::new(OrchestrationV2TurnItemHandoff {
-            deferred_work: None,
             tool_non_execution_kind: None,
             tool_surface: None,
             tool_icon: None,
@@ -1355,7 +1354,6 @@ pub(crate) fn fail(
     if let (Some(node), Some(provider_thread)) = (&root_node, &provider_thread) {
         let ordinal = plan.next_turn_item_ordinal(thread_id)?;
         let item = OrchestrationV2TurnItem::Error(Box::new(OrchestrationV2TurnItemError {
-            deferred_work: None,
             tool_non_execution_kind: None,
             tool_surface: None,
             tool_icon: None,

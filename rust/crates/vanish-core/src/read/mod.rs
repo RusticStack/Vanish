@@ -114,9 +114,6 @@ pub fn bounded_snapshot_of(
         history_cursor: Some(bounded.history_cursor),
         has_more_history: Some(bounded.has_more_history),
         latest_local_turn_ordinal: Some(bounded.latest_local_turn_ordinal),
-        history_gap_cursor: None,
-        turn_items_omit_local_visible: None,
-        snapshot_hash: None,
         id_table: None,
     }))
 }
@@ -285,9 +282,6 @@ pub(crate) fn whole_snapshot(
         history_cursor: None,
         has_more_history: None,
         latest_local_turn_ordinal: None,
-        history_gap_cursor: None,
-        turn_items_omit_local_visible: None,
-        snapshot_hash: None,
         id_table: None,
     }
 }

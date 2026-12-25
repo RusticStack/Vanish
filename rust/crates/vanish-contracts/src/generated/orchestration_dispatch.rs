@@ -28,7 +28,6 @@ pub struct OrchestrationDispatchCommandError {
 string_enum! {
 pub enum OrchestrationDispatchCommandErrorBootstrapThreadDisposition {
 Deleted = "deleted",
-NotCreated = "not-created",
 }
 }
 

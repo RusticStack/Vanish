@@ -572,7 +572,6 @@ pub(crate) fn steer_into_run(
                 );
             }
             Some(OrchestrationV2TurnItemHandoff {
-                deferred_work: None,
                 tool_non_execution_kind: None,
                 tool_surface: None,
                 tool_icon: None,

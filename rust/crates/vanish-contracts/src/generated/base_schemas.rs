@@ -37,15 +37,11 @@ text_newtype!(PlanId, &[Rule::Trim, Rule::NonBlank]);
 
 text_newtype!(ProjectId, &[Rule::Trim, Rule::NonBlank]);
 
-text_newtype!(ProviderItemId, &[Rule::Trim, Rule::NonBlank]);
-
 text_newtype!(ProviderSessionId, &[Rule::Trim, Rule::NonBlank]);
 
 text_newtype!(ProviderThreadId, &[Rule::Trim, Rule::NonBlank]);
 
 text_newtype!(ProviderTurnId, &[Rule::Trim, Rule::NonBlank]);
-
-text_newtype!(RawEventId, &[Rule::Trim, Rule::NonBlank]);
 
 text_newtype!(RunAttemptId, &[Rule::Trim, Rule::NonBlank]);
 

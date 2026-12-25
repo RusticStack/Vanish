@@ -663,7 +663,6 @@ impl Sessions {
             thread_id: thread_id.clone(),
             run_id: None,
             node_id: None,
-            raw_event_id: None,
             update: Update::ProviderThreadUpdated {
                 driver,
                 provider_thread: Box::new(provider_thread.clone()),

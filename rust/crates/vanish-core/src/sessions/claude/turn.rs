@@ -186,7 +186,6 @@ impl Turn {
             node_id: start.root_node_id.clone(),
             run_attempt_id: Some(start.attempt_id.clone()),
             native_turn_ref: Some(strong_ref(&driver, &native)),
-            native_thread_ref: None,
             ordinal: start.provider_turn_ordinal,
             status: OrchestrationV2ProviderTurnStatus::Running,
             started_at: Some(now),

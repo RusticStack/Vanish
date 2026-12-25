@@ -1926,9 +1926,7 @@ impl Actor {
                 title: None,
                 updated_at: None,
                 item_identity_version: None,
-                fork_head_message_id: None,
                 claude_attachment_budget: None,
-                claude_delivered_app_context: None,
             }
         })
     }
@@ -2401,9 +2399,7 @@ pub(super) fn new_thread(
             title: None,
             updated_at: None,
             item_identity_version: None,
-            fork_head_message_id: None,
             claude_attachment_budget: None,
-            claude_delivered_app_context: None,
         }),
         goal: None,
         created_at: now,

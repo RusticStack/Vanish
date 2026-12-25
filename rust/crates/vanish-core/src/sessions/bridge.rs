@@ -178,7 +178,6 @@ macro_rules! turn_item {
     ($base:expr, $variant:ident($record:ident) { $($field:ident: $value:expr),* $(,)? }) => {{
         let base: $crate::sessions::bridge::ItemBase = $base;
         vanish_contracts::OrchestrationV2TurnItem::$variant(Box::new(vanish_contracts::$record {
-            deferred_work: None,
             tool_non_execution_kind: base.tool_non_execution_kind,
             tool_surface: base.tool_surface,
             tool_icon: base.tool_icon,
@@ -851,8 +850,6 @@ impl SubagentCard {
                 started_at: Some(now),
                 completed_at: None,
                 updated_at: now,
-                prompt_omitted: None,
-                result_omitted: None,
             },
         }
     }

@@ -49,7 +49,6 @@ impl Mcp {
             meta.node_id = run.root_node_id.clone();
             meta.provider_instance_id = Some(run.provider_instance_id.clone());
             let notice = Item::SystemNotice(Box::new(OrchestrationV2TurnItemSystemNotice {
-                deferred_work: None,
                 tool_non_execution_kind: None,
                 tool_surface: None,
                 tool_icon: None,

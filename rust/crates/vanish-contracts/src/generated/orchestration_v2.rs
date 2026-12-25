@@ -516,18 +516,6 @@ pub struct OrchestrationV2ThreadHandoffDeparting {
         deserialize_with = "de::some"
     )]
     pub confirming_import: Option<lit::True>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub sent_bundle: Option<OrchestrationV2ThreadHandoffDepartingSentBundle>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_4"
-    )]
-    pub sent_scratch: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step: Option<OrchestrationV2ThreadHandoffStep>,
 }
@@ -540,19 +528,6 @@ Arriving = "arriving",
 // The other computer does not answer; it is asked again.
 Waiting = "waiting",
 }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2ThreadHandoffDepartingSentBundle {
-    #[serde(deserialize_with = "de_string_3")]
-    pub attachment_id: String,
-    #[serde(deserialize_with = "de_option_string_2")]
-    pub branch: Option<String>,
-    #[serde(deserialize_with = "de_string_4")]
-    pub tip: String,
-    #[serde(deserialize_with = "de_string_4")]
-    pub snapshot: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -1504,17 +1479,9 @@ pub struct OrchestrationV2ProviderThreadNativeMetadata {
     pub updated_at: Option<Option<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item_identity_version: Option<lit::N2>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_5"
-    )]
-    pub fork_head_message_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claude_attachment_budget:
         Option<OrchestrationV2ProviderThreadNativeMetadataClaudeAttachmentBudget>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub claude_delivered_app_context: Option<IndexMap<String, String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -2678,7 +2645,6 @@ pub enum OrchestrationV2ContextHandoffStrategy {
 DeltaSinceTargetLastSeen = "delta_since_target_last_seen",
 ForkDeltaSummary = "fork_delta_summary",
 FullThreadSummary = "full_thread_summary",
-CheckpointSummary = "checkpoint_summary",
 ManualContext = "manual_context",
 }
 }
@@ -2862,12 +2828,6 @@ pub struct OrchestrationV2ProviderTurnTokenUsage {
         deserialize_with = "de_option_u64"
     )]
     pub prompt_cache_ttl_ms: Option<u64>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_u64"
-    )]
-    pub auto_compact_threshold: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt_cache_expires_at: Option<String>,
     pub updated_at: String,
@@ -3084,8 +3044,6 @@ pub struct OrchestrationV2DomainEventThreadCreated {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_instance_id: Option<ProviderInstanceId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<lit::True>,
     pub occurred_at: DateTimeUtc,
     pub r#type: lit::ThreadCreated,
@@ -3105,8 +3063,6 @@ pub struct OrchestrationV2DomainEventThreadArchived {
     pub driver: Option<ProviderDriverKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<lit::True>,
     pub occurred_at: DateTimeUtc,
@@ -3156,8 +3112,6 @@ pub struct OrchestrationV2DomainEventThreadPullRequestLinkUpdated {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_instance_id: Option<ProviderInstanceId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<lit::True>,
     pub occurred_at: DateTimeUtc,
     pub r#type: lit::ThreadPullRequestLinkUpdated,
@@ -3177,8 +3131,6 @@ pub struct OrchestrationV2DomainEventThreadVisitRecorded {
     pub driver: Option<ProviderDriverKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<lit::True>,
     pub occurred_at: DateTimeUtc,
@@ -3212,8 +3164,6 @@ pub struct OrchestrationV2DomainEventRunCreated {
     pub driver: Option<ProviderDriverKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<lit::True>,
     pub occurred_at: DateTimeUtc,
@@ -3336,8 +3286,6 @@ pub struct OrchestrationV2DomainEventRunUpdated {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_instance_id: Option<ProviderInstanceId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<lit::True>,
     pub occurred_at: DateTimeUtc,
     pub r#type: lit::RunUpdated,
@@ -3357,8 +3305,6 @@ pub struct OrchestrationV2DomainEventRunBackgroundWorkCancelled {
     pub driver: Option<ProviderDriverKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<lit::True>,
     pub occurred_at: DateTimeUtc,
@@ -3387,8 +3333,6 @@ pub struct OrchestrationV2DomainEventRunOutputSubmitted {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_instance_id: Option<ProviderInstanceId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<lit::True>,
     pub occurred_at: DateTimeUtc,
     pub r#type: lit::RunOutputSubmitted,
@@ -3415,8 +3359,6 @@ pub struct OrchestrationV2DomainEventRunAttemptCreated {
     pub driver: Option<ProviderDriverKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<lit::True>,
     pub occurred_at: DateTimeUtc,
@@ -3453,7 +3395,6 @@ pub enum OrchestrationV2RunAttemptReason {
 Initial = "initial",
 SteeringRestart = "steering_restart",
 Retry = "retry",
-ProviderRecovery = "provider_recovery",
 }
 }
 
@@ -3490,8 +3431,6 @@ pub struct OrchestrationV2DomainEventRunAttemptUpdated {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_instance_id: Option<ProviderInstanceId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<lit::True>,
     pub occurred_at: DateTimeUtc,
     pub r#type: lit::RunAttemptUpdated,
@@ -3511,8 +3450,6 @@ pub struct OrchestrationV2DomainEventNodeUpdated {
     pub driver: Option<ProviderDriverKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<lit::True>,
     pub occurred_at: DateTimeUtc,
@@ -3593,8 +3530,6 @@ pub struct OrchestrationV2DomainEventSubagentUpdated {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_instance_id: Option<ProviderInstanceId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<lit::True>,
     pub occurred_at: DateTimeUtc,
     pub r#type: lit::SubagentUpdated,
@@ -3652,18 +3587,6 @@ pub struct OrchestrationV2Subagent {
     #[serde(deserialize_with = "de::required")]
     pub completed_at: Option<DateTimeUtc>,
     pub updated_at: DateTimeUtc,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub prompt_omitted: Option<lit::True>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub result_omitted: Option<lit::True>,
 }
 
 string_enum! {
@@ -3805,12 +3728,6 @@ pub struct OrchestrationV2WorkflowAgent {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_5"
-    )]
-    pub speed: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
         deserialize_with = "de_option_u64_2"
     )]
     pub attempt: Option<u64>,
@@ -3886,8 +3803,6 @@ pub struct OrchestrationV2DomainEventProviderSessionAttached {
     pub driver: Option<ProviderDriverKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<lit::True>,
     pub occurred_at: DateTimeUtc,
@@ -4091,8 +4006,6 @@ pub struct OrchestrationV2DomainEventProviderSessionDetached {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_instance_id: Option<ProviderInstanceId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<lit::True>,
     pub occurred_at: DateTimeUtc,
     pub r#type: lit::ProviderSessionDetached,
@@ -4121,8 +4034,6 @@ pub struct OrchestrationV2DomainEventProviderThreadUpdated {
     pub driver: Option<ProviderDriverKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<lit::True>,
     pub occurred_at: DateTimeUtc,
@@ -4204,8 +4115,6 @@ pub struct OrchestrationV2DomainEventProviderTurnUpdated {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_instance_id: Option<ProviderInstanceId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<lit::True>,
     pub occurred_at: DateTimeUtc,
     pub r#type: lit::ProviderTurnUpdated,
@@ -4222,8 +4131,6 @@ pub struct OrchestrationV2ProviderTurn {
     pub run_attempt_id: Option<RunAttemptId>,
     #[serde(deserialize_with = "de::required")]
     pub native_turn_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub native_thread_ref: Option<OrchestrationV2ProviderRef>,
     #[serde(deserialize_with = "de_u64")]
     pub ordinal: u64,
     pub status: OrchestrationV2ProviderTurnStatus,
@@ -4269,8 +4176,6 @@ pub struct OrchestrationV2DomainEventRuntimeRequestUpdated {
     pub driver: Option<ProviderDriverKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<lit::True>,
     pub occurred_at: DateTimeUtc,
@@ -4354,8 +4259,6 @@ pub struct OrchestrationV2DomainEventMessageUpdated {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_instance_id: Option<ProviderInstanceId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<lit::True>,
     pub occurred_at: DateTimeUtc,
     pub r#type: lit::MessageUpdated,
@@ -4375,8 +4278,6 @@ pub struct OrchestrationV2DomainEventTurnItemUpdated {
     pub driver: Option<ProviderDriverKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<lit::True>,
     pub occurred_at: DateTimeUtc,
@@ -4418,12 +4319,6 @@ DynamicTool(Box<OrchestrationV2TurnItemDynamicTool>) = Some("dynamic_tool"),
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemNotification {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4473,30 +4368,7 @@ pub struct OrchestrationV2TurnItemNotification {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemNotificationDeferredWork {
-    #[serde(deserialize_with = "de_string_2")]
-    pub cursor: String,
-    #[serde(deserialize_with = "de_u64")]
-    pub item_count: u64,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub last_ordinal: u64,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_turn: Option<lit::True>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemUserMessage {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4570,12 +4442,6 @@ pub struct OrchestrationV2ModelSwitch {
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemAssistantMessage {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4639,12 +4505,6 @@ FinalAnswer = "final_answer",
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemReasoning {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4691,12 +4551,6 @@ pub struct OrchestrationV2TurnItemReasoning {
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemProposedPlan {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4738,12 +4592,6 @@ pub struct OrchestrationV2TurnItemProposedPlan {
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemTodoList {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4812,12 +4660,6 @@ Completed = "completed",
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemUserInputRequest {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4882,8 +4724,6 @@ pub struct OrchestrationV2UserInputQuestion {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allow_custom_answer: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub initial_answer: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub required: Option<bool>,
 }
 
@@ -4903,12 +4743,6 @@ pub struct OrchestrationV2UserInputQuestionOptionsItem {
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemFileChange {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4998,12 +4832,6 @@ pub struct OrchestrationV2FileChangeDetail {
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemCommandExecution {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5061,12 +4889,6 @@ pub struct OrchestrationV2TurnItemCommandExecution {
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemFileSearch {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5130,12 +4952,6 @@ pub struct OrchestrationV2FileSearchResult {
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemWebSearch {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5193,12 +5009,6 @@ pub struct OrchestrationV2WebSearchResult {
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemApprovalRequest {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5251,12 +5061,6 @@ pub struct OrchestrationV2TurnItemApprovalRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemCheckpoint {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5310,12 +5114,6 @@ pub struct OrchestrationV2TurnItemCheckpoint {
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemRunInterruptRequest {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5363,12 +5161,6 @@ pub struct OrchestrationV2TurnItemRunInterruptRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemRunInterruptResult {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5408,12 +5200,6 @@ pub struct OrchestrationV2TurnItemRunInterruptResult {
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemSystemNotice {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5477,12 +5263,6 @@ pub struct OrchestrationV2TurnItemSystemNoticeMcpSignIn {
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemError {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5535,12 +5315,6 @@ pub struct OrchestrationV2ProviderRetry {
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemCompaction {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5595,12 +5369,6 @@ pub struct OrchestrationV2TurnItemCompaction {
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemHandoff {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5651,12 +5419,6 @@ pub struct OrchestrationV2TurnItemHandoff {
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemFork {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5699,12 +5461,6 @@ pub type OrchestrationV2TurnItemForkSource = OrchestrationV2AppThreadForkedFrom;
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemThreadCreated {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5749,12 +5505,6 @@ pub struct OrchestrationV2TurnItemThreadCreated {
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemSecretRequest {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5820,12 +5570,6 @@ pub struct OrchestrationV2SecretRequestField {
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemLinkRequest {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5888,12 +5632,6 @@ pub struct OrchestrationV2TurnItemLinkRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemHandoffRequest {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5953,12 +5691,6 @@ pub struct OrchestrationV2TurnItemHandoffRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemSubagent {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -6022,12 +5754,6 @@ pub struct OrchestrationV2TurnItemSubagent {
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemDynamicTool {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -6097,8 +5823,6 @@ pub struct OrchestrationV2DomainEventPlanUpdated {
     pub driver: Option<ProviderDriverKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<lit::True>,
     pub occurred_at: DateTimeUtc,
@@ -6170,8 +5894,6 @@ pub struct OrchestrationV2DomainEventCheckpointScopeCreated {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_instance_id: Option<ProviderInstanceId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<lit::True>,
     pub occurred_at: DateTimeUtc,
     pub r#type: lit::CheckpointScopeCreated,
@@ -6191,8 +5913,6 @@ pub struct OrchestrationV2DomainEventCheckpointCaptured {
     pub driver: Option<ProviderDriverKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<lit::True>,
     pub occurred_at: DateTimeUtc,
@@ -6214,8 +5934,6 @@ pub struct OrchestrationV2DomainEventCheckpointRollbackRequested {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_instance_id: Option<ProviderInstanceId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<lit::True>,
     pub occurred_at: DateTimeUtc,
     pub r#type: lit::CheckpointRollbackRequested,
@@ -6235,8 +5953,6 @@ pub struct OrchestrationV2DomainEventContextHandoffUpdated {
     pub driver: Option<ProviderDriverKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<lit::True>,
     pub occurred_at: DateTimeUtc,
@@ -6258,8 +5974,6 @@ pub struct OrchestrationV2DomainEventContextTransferCreated {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_instance_id: Option<ProviderInstanceId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<lit::True>,
     pub occurred_at: DateTimeUtc,
     pub r#type: lit::ContextTransferCreated,
@@ -6279,8 +5993,6 @@ pub struct OrchestrationV2DomainEventContextTransferUpdated {
     pub driver: Option<ProviderDriverKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<lit::True>,
     pub occurred_at: DateTimeUtc,
@@ -6458,50 +6170,6 @@ pub struct OrchestrationV2GetThreadProjectionError {
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2GetThreadProjectionInput {
     pub thread_id: ThreadId,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub accept_pruned_off_window_messages: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub fields: Option<Vec<OrchestrationV2GetThreadProjectionInputFieldsItem>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub subagent_id: Option<NodeId>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub omit_checkpoint_files: Option<bool>,
-}
-
-string_enum! {
-pub enum OrchestrationV2GetThreadProjectionInputFieldsItem {
-Runs = "runs",
-Attempts = "attempts",
-Nodes = "nodes",
-Subagents = "subagents",
-ProviderSessions = "providerSessions",
-ProviderThreads = "providerThreads",
-ProviderTurns = "providerTurns",
-RuntimeRequests = "runtimeRequests",
-Messages = "messages",
-Plans = "plans",
-TurnItems = "turnItems",
-CheckpointScopes = "checkpointScopes",
-Checkpoints = "checkpoints",
-ContextHandoffs = "contextHandoffs",
-ContextTransfers = "contextTransfers",
-}
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -7277,30 +6945,6 @@ pub struct OrchestrationV2SubscribeThreadInput {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub accept_deferred_work: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub accept_deferred_turns: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub accept_compact_turn_items: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub accept_deduped_bodies: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub accept_compact_ids: Option<bool>,
     #[serde(
         default,
@@ -7313,19 +6957,7 @@ pub struct OrchestrationV2SubscribeThreadInput {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub accept_compact_item_bodies: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub accept_pruned_off_window_messages: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub accept_history_gap: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -7394,24 +7026,6 @@ pub struct OrchestrationV2ThreadHistoryPage {
         deserialize_with = "de::some"
     )]
     pub subagents: Option<Vec<OrchestrationV2Subagent>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub messages: Option<Vec<OrchestrationV2ConversationMessage>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_turn: Option<lit::True>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub detached: Option<lit::True>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -7593,24 +7207,6 @@ pub struct OrchestrationV2ThreadStreamItemSnapshot {
         deserialize_with = "de_option_option_u64"
     )]
     pub latest_local_turn_ordinal: Option<Option<u64>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_6"
-    )]
-    pub history_gap_cursor: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub turn_items_omit_local_visible: Option<lit::True>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub snapshot_hash: Option<String>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -7883,41 +7479,6 @@ fn de_lenient_option_option_orchestration_v2_thread_op<'de, D: Deserializer<'de>
     d: D,
 ) -> Result<Option<Option<OrchestrationV2ThreadOpens>>, D::Error> {
     Ok(Some(de::lenient(d, |_| Ok(()))?))
-}
-
-fn check_option_string_4(v: &mut Option<String>) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        check::text(x0, &[Rule::Trim, Rule::NonBlank, Rule::Max(256)])?;
-    }
-    Ok(())
-}
-
-fn de_option_string_4<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let mut value = de::some(d)?;
-    check_option_string_4(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_string_3(v: &mut String) -> check::Checked {
-    check::text(v, &[Rule::Trim, Rule::NonBlank, Rule::Max(256)])?;
-    Ok(())
-}
-
-fn de_string_3<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let mut value = <String>::deserialize(d)?;
-    check_string_3(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_string_4(v: &mut String) -> check::Checked {
-    check::text(v, &[Rule::Trim, Rule::NonBlank, Rule::Max(64)])?;
-    Ok(())
-}
-
-fn de_string_4<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let mut value = <String>::deserialize(d)?;
-    check_string_4(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
 }
 
 fn check_string_5(v: &mut String) -> check::Checked {

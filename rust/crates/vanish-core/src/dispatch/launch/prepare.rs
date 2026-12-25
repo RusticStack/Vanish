@@ -1269,7 +1269,6 @@ impl Launches {
                 let meta = EventMeta::new(id, thread_id.clone(), now).run(&run_id);
                 let notice = OrchestrationV2TurnItem::SystemNotice(Box::new(
                     OrchestrationV2TurnItemSystemNotice {
-                        deferred_work: None,
                         tool_non_execution_kind: None,
                         tool_surface: None,
                         tool_icon: None,

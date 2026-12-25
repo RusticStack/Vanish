@@ -54,12 +54,7 @@ pub fn handoff_budget(input: &BudgetInput<'_>) -> u64 {
         .model_context_window
         .or(max_tokens)
         .unwrap_or(128_000)
-        .min(max_tokens.unwrap_or(u64::MAX))
-        .min(
-            usage
-                .and_then(|usage| usage.auto_compact_threshold)
-                .unwrap_or(u64::MAX),
-        );
+        .min(max_tokens.unwrap_or(u64::MAX));
     let native = usage.map_or(input.native_context_estimate, |usage| usage.used_tokens);
     let current =
         json_bytes(&Value::from(input.user_text)) + attachment_token_allowance(input.attachments);

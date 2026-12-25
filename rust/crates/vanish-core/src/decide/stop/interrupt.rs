@@ -160,7 +160,6 @@ pub(super) fn run_interrupt(
     let request_ordinal = plan.next_turn_item_ordinal(thread_id)?;
     let request = OrchestrationV2TurnItem::RunInterruptRequest(Box::new(
         OrchestrationV2TurnItemRunInterruptRequest {
-            deferred_work: None,
             tool_non_execution_kind: None,
             tool_surface: None,
             tool_icon: None,
@@ -226,7 +225,6 @@ pub(super) fn run_interrupt(
         };
         let result = OrchestrationV2TurnItem::RunInterruptResult(Box::new(
             OrchestrationV2TurnItemRunInterruptResult {
-                deferred_work: None,
                 tool_non_execution_kind: None,
                 tool_surface: None,
                 tool_icon: None,
@@ -681,7 +679,6 @@ pub(super) fn settle_interrupted(
         };
         let result = OrchestrationV2TurnItem::RunInterruptResult(Box::new(
             OrchestrationV2TurnItemRunInterruptResult {
-                deferred_work: None,
                 tool_non_execution_kind: None,
                 tool_surface: None,
                 tool_icon: None,

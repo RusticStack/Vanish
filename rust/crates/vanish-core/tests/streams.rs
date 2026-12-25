@@ -178,8 +178,9 @@ fn canonical(name: &str, item: &Value) -> Result<Value, String> {
     value.map_err(|error| error.to_string())
 }
 
-/// Three places where the recording shows when the original happened to run, not what it does. Each
-/// is brought to what the replay, which lets every commit arrive before the next, must see.
+/// Three places where the recording shows when the original happened to run, not what it does, and
+/// one where it tells what a thread here does not hold. Each is brought to what the replay, which
+/// lets every commit arrive before the next, must see.
 fn untimed(case: usize, name: &str, expected: &mut Vec<Value>, actual: &mut Vec<Value>) {
     let at = |items: &[Value], sequence: u64| {
         items
@@ -188,6 +189,12 @@ fn untimed(case: usize, name: &str, expected: &mut Vec<Value>, actual: &mut Vec<
             .unwrap_or_else(|| panic!("case {case} {name}: no item {sequence}"))
     };
     match (case, name) {
+        // This commit only says which files a move has sent.
+        (22, "shell") => {
+            let again = expected.remove(at(expected, 9));
+            let before = &expected[at(expected, 8)];
+            assert_eq!(again["thread"]["handoff"], before["thread"]["handoff"]);
+        }
         // The next commit came before the recorded 50 ms window closed, so seq 5 went with seq 8.
         (62, "shell") => {
             actual.remove(at(actual, 5));

@@ -9,8 +9,6 @@ use serde::{Deserialize, Deserializer, Serialize};
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ApplicationEventMetadata {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub deferred_turn: Option<bool>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -18,17 +16,7 @@ pub struct ApplicationEventMetadata {
     )]
     pub provider_turn_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_item_id: Option<ProviderItemId>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub adapter_key: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request_id: Option<ApprovalRequestId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ingested_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<OrchestrationClientOrigin>,
 }

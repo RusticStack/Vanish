@@ -505,7 +505,6 @@ impl Pump {
             thread_id,
             run_id: None,
             node_id: None,
-            raw_event_id: None,
             update,
             write_if_run_current: None,
             write_if_provider_thread_owner: None,

@@ -285,7 +285,6 @@ pub(super) fn notification_turn_item(
     };
     let user = *user;
     OrchestrationV2TurnItem::Notification(Box::new(OrchestrationV2TurnItemNotification {
-        deferred_work: user.deferred_work,
         tool_non_execution_kind: user.tool_non_execution_kind,
         tool_surface: user.tool_surface,
         tool_icon: user.tool_icon,

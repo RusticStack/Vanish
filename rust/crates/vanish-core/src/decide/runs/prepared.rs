@@ -246,7 +246,6 @@ pub(super) fn fail(
     let mut failure = command.failure.clone();
     failure.code = Some(FAILURE_CODE.to_owned());
     let error = OrchestrationV2TurnItem::Error(Box::new(OrchestrationV2TurnItemError {
-        deferred_work: None,
         tool_non_execution_kind: None,
         tool_surface: None,
         tool_icon: None,

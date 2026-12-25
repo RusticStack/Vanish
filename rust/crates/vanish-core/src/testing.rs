@@ -339,10 +339,12 @@ fn cancelled_task(
 }
 
 /// Members of recorded values that Vanish does not have.
-const GONE: [&str; 5] = [
+const GONE: [&str; 7] = [
     "importedNativeThread",
     "issues",
     "linkOrigin",
+    "sentBundle",
+    "sentScratch",
     "tags",
     "toolOverrides",
 ];

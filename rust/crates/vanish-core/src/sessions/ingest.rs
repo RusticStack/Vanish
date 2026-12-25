@@ -189,7 +189,6 @@ impl Events<'_> {
         meta.node_id.clone_from(&self.input.node_id);
         meta.driver = Some(self.driver.clone());
         meta.provider_instance_id = Some(self.input.provider_instance_id.clone());
-        meta.raw_event_id.clone_from(&self.input.raw_event_id);
         Ok(meta)
     }
 
@@ -800,7 +799,6 @@ impl Events<'_> {
             meta.run_id = Some(run_id);
             meta.node_id = Some(checkpoint.node_id.clone());
             meta.driver = None;
-            meta.raw_event_id = None;
             self.events
                 .push(meta.event(EventBody::CheckpointCaptured(Box::new(checkpoint))));
         }
@@ -818,7 +816,6 @@ impl Events<'_> {
             meta.run_id = Some(run_id.clone());
             meta.node_id = root.as_ref().map(|node| node.id.clone());
             meta.driver = None;
-            meta.raw_event_id = None;
             meta.provider_instance_id = Some(instance.clone());
             self.events
                 .push(meta.event(EventBody::RunUpdated(Box::new(run))));
@@ -831,7 +828,6 @@ impl Events<'_> {
             meta.run_id = Some(run_id);
             meta.node_id = Some(root.id.clone());
             meta.driver = None;
-            meta.raw_event_id = None;
             meta.provider_instance_id = Some(instance);
             self.events
                 .push(meta.event(EventBody::NodeUpdated(Box::new(root))));

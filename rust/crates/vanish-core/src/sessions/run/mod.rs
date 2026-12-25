@@ -549,7 +549,6 @@ impl Run {
             thread_id: self.reference.thread_id.clone(),
             run_id: Some(self.reference.run_id.clone()),
             node_id: Some(self.reference.root_node_id.clone()),
-            raw_event_id: None,
             update: update.clone(),
             write_if_run_current: (root_thread && !ended).then(|| RunCurrent {
                 run_id: self.reference.run_id.clone(),

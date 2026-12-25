@@ -317,7 +317,6 @@ impl Turn {
             node_id: self.node_id.clone(),
             run_attempt_id: self.attempt_id.clone(),
             native_turn_ref: Some(strong_ref(&self.scope.driver, &self.native_id)),
-            native_thread_ref: None,
             ordinal: self.ordinal,
             status,
             started_at: Some(self.started_at),

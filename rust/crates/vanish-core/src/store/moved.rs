@@ -256,7 +256,6 @@ fn records(thread_id: &ThreadId, messages: Vec<MovedMessage>) -> Result<Records,
         let ordinal = index as u64 + 1;
         records.turn_items.push(if said.from_user {
             OrchestrationV2TurnItem::UserMessage(Box::new(OrchestrationV2TurnItemUserMessage {
-                deferred_work: None,
                 tool_non_execution_kind: None,
                 tool_surface: None,
                 tool_icon: None,
@@ -295,7 +294,6 @@ fn records(thread_id: &ThreadId, messages: Vec<MovedMessage>) -> Result<Records,
         } else {
             OrchestrationV2TurnItem::AssistantMessage(Box::new(
                 OrchestrationV2TurnItemAssistantMessage {
-                    deferred_work: None,
                     tool_non_execution_kind: None,
                     tool_surface: None,
                     tool_icon: None,

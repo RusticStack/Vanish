@@ -1140,7 +1140,6 @@ pub(super) fn start_run_with_context(
     };
     let turn_item =
         OrchestrationV2TurnItem::UserMessage(Box::new(OrchestrationV2TurnItemUserMessage {
-            deferred_work: None,
             tool_non_execution_kind: None,
             tool_surface: None,
             tool_icon: None,
@@ -1224,7 +1223,6 @@ pub(super) fn start_run_with_context(
             "Imported context"
         };
         OrchestrationV2TurnItem::Handoff(Box::new(OrchestrationV2TurnItemHandoff {
-            deferred_work: None,
             tool_non_execution_kind: None,
             tool_surface: None,
             tool_icon: None,

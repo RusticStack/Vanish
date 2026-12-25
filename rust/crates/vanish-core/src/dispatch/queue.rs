@@ -400,7 +400,6 @@ fn dropped(
     cancelled.settle(ItemStatus::Cancelled, Some(now), now);
     let notice = OrchestrationV2TurnItem::SystemNotice(Box::new(
         OrchestrationV2TurnItemSystemNotice {
-            deferred_work: None,
             tool_non_execution_kind: None,
             tool_surface: None,
             tool_icon: None,

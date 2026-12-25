@@ -179,7 +179,6 @@ fn app_questions(
             multi_select: Some(question.multi_select),
             min_selections: None,
             allow_custom_answer: None,
-            initial_answer: None,
             required: None,
         });
     }
@@ -636,7 +635,6 @@ impl Requests {
             multi_select: Some(false),
             min_selections: None,
             allow_custom_answer: None,
-            initial_answer: None,
             required: None,
         }];
         let native = payload["toolUseID"]

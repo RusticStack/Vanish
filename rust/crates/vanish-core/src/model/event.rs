@@ -28,7 +28,7 @@ use vanish_contracts::{
     OrchestrationV2ProviderTurn, OrchestrationV2Run, OrchestrationV2RunAttempt,
     OrchestrationV2RunBackgroundWorkCancelled, OrchestrationV2RunOutputSubmitted,
     OrchestrationV2RuntimeRequest, OrchestrationV2Subagent, OrchestrationV2ThreadVisit,
-    OrchestrationV2TurnItem, ProviderDriverKind, ProviderInstanceId, RawEventId, RunId, ThreadId,
+    OrchestrationV2TurnItem, ProviderDriverKind, ProviderInstanceId, RunId, ThreadId,
     ThreadPullRequestLink, lit,
 };
 
@@ -45,7 +45,6 @@ pub struct EventMeta {
     pub node_id: Option<NodeId>,
     pub driver: Option<ProviderDriverKind>,
     pub provider_instance_id: Option<ProviderInstanceId>,
-    pub raw_event_id: Option<RawEventId>,
     /// Written as `cleanup: true`; absent otherwise.
     pub cleanup: bool,
     pub occurred_at: DateTimeUtc,
@@ -61,7 +60,6 @@ impl EventMeta {
             node_id: None,
             driver: None,
             provider_instance_id: None,
-            raw_event_id: None,
             cleanup: false,
             occurred_at,
         }
@@ -116,7 +114,6 @@ macro_rules! build {
             node_id: $meta.node_id,
             driver: $meta.driver,
             provider_instance_id: $meta.provider_instance_id,
-            raw_event_id: $meta.raw_event_id,
             cleanup: $meta.cleanup.then(Default::default),
             occurred_at: $meta.occurred_at,
             r#type: $type,

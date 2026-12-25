@@ -793,7 +793,6 @@ impl Pass<'_> {
         macro_rules! row {
             ($type:ident, $signal:literal, $status:ident, $title:expr, $message:expr, $($field:ident: $value:expr),*) => {
                 $type {
-                    deferred_work: None,
                     tool_non_execution_kind: None,
                     tool_surface: None,
                     tool_icon: None,

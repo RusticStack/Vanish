@@ -46,7 +46,6 @@ pub(super) fn mark_stopped_run(
     let now = plan.decision().now;
     let item = OrchestrationV2TurnItem::RunInterruptRequest(Box::new(
         OrchestrationV2TurnItemRunInterruptRequest {
-            deferred_work: None,
             tool_non_execution_kind: None,
             tool_surface: None,
             tool_icon: None,

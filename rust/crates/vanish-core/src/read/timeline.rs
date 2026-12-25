@@ -464,9 +464,6 @@ pub(crate) fn history_page(
         next_cursor,
         has_more_history: has_more,
         subagents: (!subagents.is_empty()).then_some(subagents),
-        messages: None,
-        deferred_turn: None,
-        detached: None,
         has_earlier_user_message: has_earlier.then_some(lit::True),
         id_table: None,
     })

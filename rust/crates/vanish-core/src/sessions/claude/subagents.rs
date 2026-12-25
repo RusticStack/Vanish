@@ -233,7 +233,6 @@ fn workflow(value: &Workflow) -> OrchestrationV2SubagentWorkflow {
                 phase_title: agent.phase_title.clone(),
                 model: agent.model.clone(),
                 effort: None,
-                speed: None,
                 attempt: agent.attempt,
                 total_tokens: agent.total_tokens,
                 tool_calls: agent.tool_calls,

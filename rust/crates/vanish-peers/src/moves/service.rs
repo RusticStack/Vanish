@@ -597,8 +597,6 @@ impl Moves {
                 project_id,
                 continuation_prompt,
                 confirming_import: None,
-                sent_bundle: None,
-                sent_scratch: None,
                 step: Some(Step::Packing),
             }));
             change(threads, first(departing))
@@ -871,8 +869,6 @@ impl Moves {
                 project_id,
                 continuation_prompt,
                 confirming_import: None,
-                sent_bundle: None,
-                sent_scratch: None,
                 step: Some(Step::Packing),
             }))
         });

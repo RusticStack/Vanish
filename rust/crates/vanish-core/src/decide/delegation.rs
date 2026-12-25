@@ -1191,7 +1191,6 @@ fn new_task_item(
     now: DateTimeUtc,
 ) -> OrchestrationV2TurnItemSubagent {
     OrchestrationV2TurnItemSubagent {
-        deferred_work: None,
         tool_non_execution_kind: None,
         tool_surface: None,
         tool_icon: None,
@@ -1488,8 +1487,6 @@ fn request_task(
         started_at: Some(now),
         completed_at: None,
         updated_at: now,
-        prompt_omitted: None,
-        result_omitted: None,
     };
     let node = subagent_node(
         task_id.clone(),
@@ -1836,7 +1833,6 @@ fn record_created_thread(
     let now = plan.decision().now;
     let item =
         OrchestrationV2TurnItem::ThreadCreated(Box::new(OrchestrationV2TurnItemThreadCreated {
-            deferred_work: None,
             tool_non_execution_kind: None,
             tool_surface: None,
             tool_icon: None,
@@ -2012,8 +2008,6 @@ fn request_remote_task(
         started_at: Some(now),
         completed_at: None,
         updated_at: now,
-        prompt_omitted: None,
-        result_omitted: None,
     };
     let item = OrchestrationV2TurnItem::Subagent(Box::new(OrchestrationV2TurnItemSubagent {
         provider_thread_id: parent_run.provider_thread_id.clone(),

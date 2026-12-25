@@ -19,8 +19,8 @@ use vanish_contracts::{
     OrchestrationV2ProviderTurn, OrchestrationV2RunStatus, OrchestrationV2RuntimeRequest,
     OrchestrationV2Subagent, OrchestrationV2TurnItem, ProviderApprovalDecision, ProviderDriverKind,
     ProviderInstanceId, ProviderSessionId, ProviderThreadId, ProviderTurnId,
-    ProviderUserInputAnswers, RawEventId, RunAttemptId, RunId, RuntimeRequestId,
-    ServerProviderAuth, ThreadId, TurnItemId,
+    ProviderUserInputAnswers, RunAttemptId, RunId, RuntimeRequestId, ServerProviderAuth, ThreadId,
+    TurnItemId,
 };
 
 use super::RuntimePolicy;
@@ -684,8 +684,6 @@ pub struct IngestInput {
     pub run_id: Option<RunId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node_id: Option<NodeId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
     #[serde(rename = "event")]
     pub update: Update,
     /// Store only while the run still has this attempt and status.
