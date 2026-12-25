@@ -86,19 +86,12 @@ fn vanish_settings_defaults() -> ServerSettings {
     serde_json::from_value(json!({})).unwrap()
 }
 
-#[derive(Debug, Clone)]
-pub struct Opening {
-    pub selection: ModelSelection,
-    pub cwd: PathBuf,
-    pub project: PathBuf,
-}
-
 /// What the user has: settings, accounts and one program for all of them.
 pub struct Fakes {
     pub settings: ServerSettings,
     pub accounts: Vec<ServerProvider>,
     pub program: Program,
-    pub opened: std::sync::Mutex<Vec<Opening>>,
+    pub opened: std::sync::Mutex<Vec<ModelSelection>>,
     /// Whether an account's program is held at the moment.
     pub held: Arc<AtomicBool>,
 }
@@ -126,15 +119,11 @@ impl Accounts for User {
     async fn open(
         &self,
         selection: &ModelSelection,
-        cwd: &Path,
-        project: &Path,
+        _cwd: &Path,
+        _project: &Path,
     ) -> Result<Opened, String> {
         self.0.held.store(true, Ordering::SeqCst);
-        self.0.opened.lock().unwrap().push(Opening {
-            selection: selection.clone(),
-            cwd: cwd.to_owned(),
-            project: project.to_owned(),
-        });
+        self.0.opened.lock().unwrap().push(selection.clone());
         Ok(Opened {
             program: self.0.program.clone(),
             hold: Box::new(Hold(Arc::clone(&self.0.held))),
