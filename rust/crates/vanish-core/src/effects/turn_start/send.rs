@@ -695,8 +695,8 @@ impl Effects {
         })
     }
 
-    /// `startWithHandoffs`: hands the history over, injected into the session or ahead of the
-    /// prompt, and builds the turn that goes.
+    /// Hands the history over, injected into the session or ahead of the prompt, and builds the
+    /// turn that goes.
     async fn parcel(
         &self,
         start: &Start,

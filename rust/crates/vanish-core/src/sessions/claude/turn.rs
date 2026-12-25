@@ -1,5 +1,5 @@
 //! One native turn, from the prompt to its terminal: what the program says in it becomes the
-//! provider turn's items (`ActiveClaudeTurnContext`).
+//! provider turn's items.
 
 use std::time::Duration;
 
@@ -40,7 +40,6 @@ const MOVE_WINDOW: Duration = Duration::from_secs(15);
 const STOP_HOOK: &str = "Stop hook asked Claude to continue";
 const BYPASS_DOWNGRADE: &str = "Vanish could not confirm Claude bypass permissions here, so Full access is running with approval checks.";
 
-/// What a turn is started with.
 pub(super) struct TurnStart<'a> {
     pub driver: &'a ProviderDriverKind,
     pub thread_id: &'a ThreadId,

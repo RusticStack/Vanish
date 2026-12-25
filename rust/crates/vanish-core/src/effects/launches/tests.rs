@@ -304,8 +304,7 @@ async fn starts_go_when_they_did() {
     );
 }
 
-/// Follows tokio's clock, which a paused test moves.
-/// Tokio's time, and what the clock went on while no timer ran.
+/// Tokio's time, which a paused test moves, and what the clock went on while no timer ran.
 struct TokioClock(Instant, AtomicI64);
 
 impl Clock for TokioClock {

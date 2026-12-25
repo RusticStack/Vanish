@@ -66,7 +66,6 @@ impl Subagents {
         self.children.contains_key(thread_id)
     }
 
-    /// Whether a subagent of the session is still running.
     pub(super) fn has_running(&self, token: u64) -> bool {
         self.children
             .values()

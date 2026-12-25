@@ -902,7 +902,6 @@ impl State {
         }
     }
 
-    /// The node of a subagent's turn.
     pub(super) fn subagent_turn_node(
         &self,
         turn: &Turn,

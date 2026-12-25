@@ -1,5 +1,4 @@
-//! The thread's `/goal`, as the program's own replies and `Stop` hook tell it
-//! (`nextClaudeGoal`).
+//! The thread's `/goal`, as the program's own replies and `Stop` hook tell it.
 
 use std::sync::LazyLock;
 

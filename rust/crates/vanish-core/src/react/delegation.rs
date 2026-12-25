@@ -304,7 +304,7 @@ fn retry_time(
         }))
 }
 
-/// Whether a finished delegate still has something a stop would end (`childNeedsStop`).
+/// Whether a finished delegate still has something a stop would end.
 fn child_needs_stop(view: &View<'_>, child: &OrchestrationV2AppThread) -> Result<bool, Error> {
     if child.deleted_at.is_some() {
         return Ok(false);
@@ -382,8 +382,8 @@ enum StopStep {
     },
 }
 
-/// Stops the delegated tasks of a thread and theirs, for the `delegated-tasks.stop` effect
-/// (`stopDelegatedTasks`). Every task is tried; the first failure is returned.
+/// Stops the delegated tasks of a thread and theirs, for the `delegated-tasks.stop` effect. Every
+/// task is tried; the first failure is returned.
 pub async fn stop_delegated_tasks(
     env: &Env,
     commands: &dyn CommandSink,
@@ -542,8 +542,7 @@ async fn send_client(commands: &dyn CommandSink, command: serde_json::Value) -> 
         .map(drop)
 }
 
-/// Gives the finished tasks of `child_id` to its parent, and ends what they no longer need
-/// (`finalizeAppOwnedSubagent`).
+/// Gives the finished tasks of `child_id` to its parent, and ends what they no longer need.
 async fn finalize(
     env: &Env,
     commands: &dyn CommandSink,
@@ -664,8 +663,8 @@ pub(super) async fn dismiss_questions(
     Ok(())
 }
 
-/// Catches a delegated task up after a continuation was declined or its run's capture settled
-/// (`recoverDelegatedTask`). The completion wake itself follows from the committed rows.
+/// Catches a delegated task up after a continuation was declined or its run's capture settled. The
+/// completion wake itself follows from the committed rows.
 pub async fn recover_delegated_task(
     env: &Env,
     sessions: &Sessions,

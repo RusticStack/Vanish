@@ -289,8 +289,8 @@ impl Effects {
         Ok(Some(admission))
     }
 
-    /// Ends the run its effect gave up on (`failStartingRun`). Nothing happens once the run
-    /// no longer waits for a start.
+    /// Ends the run its effect gave up on. Nothing happens once the run no longer waits for a
+    /// start.
     pub(super) async fn fail_start(
         &self,
         thread_id: &ThreadId,
@@ -812,8 +812,7 @@ impl Effects {
             .await?)
     }
 
-    /// The ordinal of the checkpoint this run's baseline can be copied from
-    /// (`findBaselineSourceOrdinal`).
+    /// The ordinal of the checkpoint this run's baseline can be copied from.
     async fn baseline_source(&self, loaded: &Arc<Loaded>) -> Result<Option<u64>, Error> {
         let loaded = Arc::clone(loaded);
         self.inner

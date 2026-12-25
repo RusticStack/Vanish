@@ -468,8 +468,8 @@ impl CodexSession {
         })
     }
 
-    /// `turn/start` for the run's turn (`startNativeTurn`). `restart_goal` says the turn goes
-    /// on with a goal a restart cut off; `budget` is what is left of a retry.
+    /// `turn/start` for the run's turn. `restart_goal` says the turn goes on with a goal a restart
+    /// cut off; `budget` is what is left of a retry.
     pub(super) async fn start_native(
         &self,
         input: Arc<TurnInput>,

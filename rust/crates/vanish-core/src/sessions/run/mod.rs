@@ -1,5 +1,5 @@
 //! One turn's run: which of the session's updates it takes, how they are stored, and when it is
-//! done (`RunExecutionService`). The session's task drives it, one update at a time.
+//! done. The session's task drives it, one update at a time.
 
 mod finalize;
 mod route;

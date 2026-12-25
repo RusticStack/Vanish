@@ -1,9 +1,9 @@
 //! Why `agy` did not finish a prompt.
 //!
-//! The adapter before read this from the program's private session log. `agy` says over ACP only
-//! three things: the stop reason `refusal` for a used-up quota, the answer to a failed request, and
-//! for an error of Google's servers a last message in the chat, after which the prompt ends as if
-//! it were complete. What these texts name is shown; what they leave out stays unknown.
+//! Its private session log would say more, but is not a documented interface. `agy` says over ACP
+//! only three things: the stop reason `refusal` for a used-up quota, the answer to a failed
+//! request, and for an error of Google's servers a last message in the chat, after which the prompt
+//! ends as if it were complete. What these texts name is shown; what they leave out stays unknown.
 
 use std::sync::LazyLock;
 use std::time::Duration;

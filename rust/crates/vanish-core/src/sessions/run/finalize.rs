@@ -1,6 +1,6 @@
-//! The end of a run (`writeFinalRunEvents`), and the end of the work a lost process leaves
-//! behind. Everything it depends on is read in the transaction that writes it, so a Stop that
-//! races it either wins or finds the run settled.
+//! The end of a run, and the end of the work a lost process leaves behind. Everything it depends on
+//! is read in the transaction that writes it, so a Stop that races it either wins or finds the run
+//! settled.
 
 use vanish_contracts::{
     CommandId, DateTimeUtc, EventId, NodeId, OrchestrationV2ContextHandoff,
@@ -43,7 +43,6 @@ pub(super) struct Ref {
     pub worktree_path: Option<String>,
 }
 
-/// How it ends.
 pub(super) struct Ending {
     pub run: Ref,
     pub terminal: TurnTerminal,

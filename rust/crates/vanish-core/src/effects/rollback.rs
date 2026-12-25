@@ -100,9 +100,9 @@ fn client_message(failure: &Failure) -> &'static str {
     }
 }
 
-/// The checkpoint a file rewind to run `target` restores a tracked repository to
-/// (`repositoryRewindCheckpoint`). Its records are sparse: the first snapshot at or after the
-/// target is the target's own, or the baseline before the first later run that changed it.
+/// The checkpoint a file rewind to run `target` restores a tracked repository to. Its records are
+/// sparse: the first snapshot at or after the target is the target's own, or the baseline before
+/// the first later run that changed it.
 fn repository_target<'a>(
     checkpoints: &[&'a OrchestrationV2Checkpoint],
     target: u64,
@@ -127,8 +127,7 @@ fn repository_target<'a>(
     (!unrecorded).then_some(*first)
 }
 
-/// The full-thread handoff a failed first run left for the thread that replaced it
-/// (`findProviderHandoffAtRewindBoundary`).
+/// The full-thread handoff a failed first run left for the thread that replaced it.
 fn handoff_at_boundary(
     provider_thread: &OrchestrationV2ProviderThread,
     predecessor: &OrchestrationV2Run,

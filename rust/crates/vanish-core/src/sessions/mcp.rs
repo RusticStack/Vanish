@@ -1,6 +1,5 @@
-//! What a bridge needs to know about Vanish's MCP server and the user's tool settings for a
-//! thread (`McpProviderSessionConfig`). The server implements [`McpSessions`] and gives the
-//! same object to every bridge.
+//! What a bridge needs to know about Vanish's MCP server and the user's tool settings for a thread.
+//! The server implements [`McpSessions`] and gives the same object to every bridge.
 
 use std::fmt;
 

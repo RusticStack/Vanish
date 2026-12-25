@@ -150,7 +150,7 @@ pub fn vanish_tool_id(tool_name: &str) -> Option<&'static str> {
     VANISH_TOOLS.iter().find(|tool| **tool == name).copied()
 }
 
-/// `normalizeMcpText`: one line with single spaces, or nothing when empty or too long.
+/// One line with single spaces, or nothing when empty or too long.
 #[must_use]
 pub fn mcp_text(value: &str) -> Option<String> {
     let text = value.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -400,7 +400,7 @@ pub(crate) fn text_field<'a>(input: &'a Value, keys: &[&str]) -> Option<&'a str>
         .find(|text| !text.is_empty())
 }
 
-/// What a search in files looks for and where (`formatSearchToolLabel`).
+/// What a search in files looks for and where.
 #[must_use]
 pub fn search_label(input: &Value) -> Option<String> {
     let query = text_field(

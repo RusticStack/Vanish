@@ -1,6 +1,6 @@
-//! What a released session leaves on record (`writeReleaseRecords`): its status, the requests
-//! nobody can answer any more and, where background work ends with the process, that work.
-//! The caller holds the session's open lock, so no replacement reports in between.
+//! What a released session leaves on record: its status, the requests nobody can answer any more
+//! and, where background work ends with the process, that work. The caller holds the session's open
+//! lock, so no replacement reports in between.
 
 use std::time::Duration;
 
@@ -43,8 +43,8 @@ pub(super) enum Delivery {
     Done,
 }
 
-/// The result of the task the thread worked on last (`delegatedChildArchive`); `None` for every
-/// other thread, and for a task that did not complete.
+/// The result of the task the thread worked on last; `None` for every other thread, and for a task
+/// that did not complete.
 pub(super) fn task_delivery(
     conn: &Connection,
     thread_id: &ThreadId,

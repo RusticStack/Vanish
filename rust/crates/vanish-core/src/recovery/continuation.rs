@@ -198,8 +198,8 @@ enum Next {
 /// are named after the source run. `cause` is the effect's: `provider_exit`, or absent for a
 /// restart. Without `process_loss_count` the chain of continuations is counted instead.
 ///
-/// After `Ok` the caller lets the parent of a delegated task know (`recoverDelegatedTask` with
-/// `source_run_id`), whether or not a continuation was sent.
+/// After `Ok` the caller lets the parent of a delegated task know, whether or not a continuation
+/// was sent.
 pub async fn continue_restarted_run(
     env: &Env,
     commands: &dyn CommandSink,

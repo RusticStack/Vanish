@@ -1,6 +1,5 @@
 //! What every bridge builds from a provider's updates: native references, item positions, nodes,
-//! turn items, streamed text, subagent cards and provider failures. It is the record-building
-//! half the three adapters of `Adapters/*.ts` share.
+//! turn items, streamed text, subagent cards and provider failures.
 //!
 //! Ids come from [`crate::ids`], so the same native item gives the same node, item and message
 //! on every update.
@@ -134,7 +133,6 @@ pub fn is_active(status: OrchestrationV2TurnItemStatus) -> bool {
     matches!(status, Status::Pending | Status::Running | Status::Waiting)
 }
 
-/// The node status that goes with an item status.
 #[must_use]
 pub fn node_status(status: OrchestrationV2TurnItemStatus) -> OrchestrationV2ExecutionNodeStatus {
     use OrchestrationV2ExecutionNodeStatus as Node;
@@ -620,8 +618,8 @@ pub struct ChildThread {
     pub title: String,
 }
 
-/// The app thread of a provider's subagent (`makeSubagentChildThread`): the parent's settings,
-/// without what belongs to the parent alone.
+/// The app thread of a provider's subagent: the parent's settings, without what belongs to the
+/// parent alone.
 #[must_use]
 pub fn child_thread(
     parent: &OrchestrationV2AppThread,
@@ -697,7 +695,7 @@ pub struct ChildMessage<'a> {
     pub ordinal: u64,
 }
 
-/// `message.updated` and the matching item (`makeSubagentConversationArtifacts`).
+/// `message.updated` and the matching item.
 #[must_use]
 pub fn child_message(
     driver: &ProviderDriverKind,
@@ -1088,7 +1086,7 @@ pub struct Failure<'a> {
     pub reset_at: Option<&'a str>,
 }
 
-/// `makeProviderFailure`: redacted and bounded.
+/// Redacted and bounded.
 #[must_use]
 pub fn provider_failure(input: &Failure<'_>) -> OrchestrationV2ProviderFailure {
     let too_large = input.message.is_some_and(|message| {
@@ -1163,7 +1161,6 @@ pub fn item_scope(item: &OrchestrationV2TurnItem) -> (&ThreadId, Option<&RunId>,
     scope!(Notification UserMessage AssistantMessage Reasoning ProposedPlan TodoList UserInputRequest FileChange CommandExecution FileSearch WebSearch ApprovalRequest Checkpoint RunInterruptRequest RunInterruptResult SystemNotice Error Compaction Handoff Fork ThreadCreated SecretRequest LinkRequest HandoffRequest Subagent DynamicTool)
 }
 
-/// The id of an item of any kind.
 #[must_use]
 pub fn item_id(item: &OrchestrationV2TurnItem) -> &TurnItemId {
     macro_rules! id {

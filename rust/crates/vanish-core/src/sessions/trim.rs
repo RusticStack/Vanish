@@ -7,7 +7,7 @@ use regex::Regex;
 use serde_json::{Map, Value};
 use vanish_contracts::OrchestrationV2TurnItem;
 
-/// UTF-16 units, as the original counts.
+/// In UTF-16 units.
 const MAX_STORED_TEXT: usize = 128 * 1024;
 const REMOVED_MARKER_LENGTH: usize = 64;
 const MAX_DETAIL_BYTES: usize = 32 * 1024;
@@ -130,7 +130,7 @@ fn truncate_detail(text: &mut String) {
     text.push_str(DETAIL_MARKER);
 }
 
-/// `readToolOutputImage`: an image content block of a type a turn can send.
+/// An image content block of a type a turn can send.
 fn is_image_block(block: &Value) -> bool {
     if block["type"] != "image" {
         return false;
@@ -168,7 +168,7 @@ fn served_images(source: &Value) -> Vec<&Value> {
     }
 }
 
-/// Whether a tool's viewed image previews from its file (`viewedImagePreviewPath`).
+/// Whether a tool's viewed image previews from its file.
 fn previews_image(path: &str) -> bool {
     const EXTENSIONS: [&str; 15] = [
         ".apng", ".avif", ".bmp", ".gif", ".ico", ".heic", ".heif", ".jfif", ".jpeg", ".jpg",

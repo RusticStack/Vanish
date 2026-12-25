@@ -70,7 +70,8 @@ fn with_prompt_reference(items: &mut [HistoryItem], reference: Option<&(MessageI
 }
 
 impl Effects {
-    /// `prepareRetryHandoff`. `fell_back`: the whole thread is summarized already.
+    /// The history of the runs the native thread `target` missed, and their attachments.
+    /// `fell_back`: the whole thread is summarized already.
     pub(super) async fn retry_handoff(
         &self,
         start: &Start,
@@ -158,7 +159,7 @@ impl Effects {
             .await
     }
 
-    /// `recoveryRecords`: the summary handoff, its transfer and the row showing it.
+    /// The summary handoff, its transfer and the row showing it.
     pub(super) async fn recovery(&self, start: &Start) -> Result<Recovery, Error> {
         if let Some(rewound) = &start.rewound {
             return Ok(Recovery {
@@ -544,7 +545,6 @@ impl Effects {
         self.write_events(events).await
     }
 
-    /// An event of the starting run.
     pub(super) fn run_event(&self, start: &Start, body: EventBody) -> Result<DomainEvent, Error> {
         let run = &start.loaded.run;
         let mut meta = self.meta(&run.thread_id)?;

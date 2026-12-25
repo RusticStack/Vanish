@@ -50,7 +50,6 @@ pub(super) enum Waits {
     Nobody,
 }
 
-/// One tool call of a turn.
 pub(super) struct Call {
     pub state: ToolState,
     /// Cancelled by Stop: its failure shows as interrupted.

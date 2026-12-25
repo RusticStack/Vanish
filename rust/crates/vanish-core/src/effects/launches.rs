@@ -82,7 +82,7 @@ pub struct Observation<'a> {
     pub login_is_current: Option<&'a LoginCheck<'a>>,
 }
 
-// --- pressure -------------------------------------------------------------------------------
+// Pressure
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Pressure {
@@ -188,7 +188,7 @@ fn spacing(limit: i64) -> i64 {
     (BACKOFF_MS + limit - 1) / limit
 }
 
-// --- usage limits -----------------------------------------------------------------------------
+// Usage limits
 
 const SCOPED_WINDOW_PREFIX: &str = "seven_day_";
 
@@ -221,7 +221,7 @@ fn reset_of(window: &ServerProviderUsageWindow) -> Option<i64> {
     window.resets_at.as_deref().and_then(millis)
 }
 
-/// The used up window that opens last (`exhaustedUsageWindow` for a whole account).
+/// The used up window that opens last.
 fn exhausted_window<'a>(
     driver: &str,
     windows: &'a [ServerProviderUsageWindow],
@@ -437,7 +437,7 @@ fn merged_login(previous: &ServerProviderAuth, auth: &ServerProviderAuth) -> Ser
     }
 }
 
-// --- one account ------------------------------------------------------------------------------
+// One account
 
 #[derive(Debug, Clone)]
 struct Job {
@@ -686,7 +686,7 @@ impl Account {
     }
 }
 
-// --- all accounts -----------------------------------------------------------------------------
+// All accounts
 
 struct State {
     /// The account that granted last is last.
@@ -748,7 +748,6 @@ impl State {
         key
     }
 
-    /// Every account's readings.
     fn readings(&mut self, list: &[AccountFacts]) -> IndexMap<String, Vec<Report>> {
         let mut readings: IndexMap<String, Vec<Report>> = IndexMap::new();
         for facts in list {
@@ -1019,7 +1018,7 @@ impl Launches {
         result
     }
 
-    /// [`Launches::update` for something that may let another start go or change when.
+    /// [`Launches::update`] for something that may let another start go or change when.
     fn change<T>(&self, act: impl FnOnce(&mut State, i64) -> T) -> T {
         let result = self.update(act);
         self.wake.notify_waiters();

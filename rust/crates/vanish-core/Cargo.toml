@@ -8,8 +8,6 @@ publish.workspace = true
 # The loader for recorded fixtures and the replay doubles. Tests only.
 testing = ["dep:flate2", "dep:tempfile"]
 
-# Dependencies are listed for all packages of DESIGN.md section 7, so that none of them has to
-# edit this file for the usual ones.
 [dependencies]
 base64 = "0.23.1"
 flate2 = { version = "1.1", optional = true }

@@ -1,6 +1,5 @@
-//! What a thread is loaded with besides what `vanish-codex` adds itself
-//! (`codexThreadRuntimeParams`): Vanish's MCP server, the user's servers and skill switches and
-//! the variables of the thread's commands.
+//! What a thread is loaded with besides what `vanish-codex` adds itself: Vanish's MCP server, the
+//! user's servers and skill switches and the variables of the thread's commands.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{LazyLock, Mutex, PoisonError};

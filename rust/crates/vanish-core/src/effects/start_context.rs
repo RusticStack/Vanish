@@ -472,8 +472,7 @@ impl Loaded {
         turns.iter().map(|turn| turn.ordinal).max().unwrap_or(0) + 1 + unstored
     }
 
-    /// The run whose unsent request a manual continuation sends again
-    /// (`unsentManualContinuationSource`).
+    /// The run whose unsent request a manual continuation sends again.
     pub(super) fn unsent_source(&self) -> Option<&OrchestrationV2Run> {
         let accepted = self.delivered_attempts();
         let mut source_id = self.run.manual_continuation_of_run_id.as_ref();

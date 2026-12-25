@@ -142,7 +142,7 @@ impl Host for Rest {
     }
 }
 
-// --- the agent -------------------------------------------------------------------------------
+// The agent
 
 /// What the core asked of the agent's sessions, besides turns.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -655,7 +655,7 @@ impl Turn {
     }
 }
 
-// --- the server ------------------------------------------------------------------------------
+// The server
 
 /// What outlives a process.
 pub struct Disk {

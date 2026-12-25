@@ -250,7 +250,7 @@ fn summary_line(handoff: &OrchestrationV2ContextHandoff) -> String {
     format!("Context handoff ({strategy}):\n{coverage}")
 }
 
-/// `deliverContextHandoffs` up to the writes: which handoffs go, and what text they make.
+/// Which handoffs go, and what text they make. Nothing is written yet.
 pub(super) fn prepare(
     handoffs: &[OrchestrationV2ContextHandoff],
     provider_thread: &OrchestrationV2ProviderThread,

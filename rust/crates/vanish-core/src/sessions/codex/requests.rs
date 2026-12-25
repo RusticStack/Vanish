@@ -80,7 +80,6 @@ fn decision(decision: ProviderApprovalDecision) -> Decision {
     }
 }
 
-/// The records of one request.
 struct Records {
     updates: [Update; 3],
     request_id: RuntimeRequestId,
@@ -235,7 +234,6 @@ impl State {
         {
             return None;
         }
-        // The saved setting still names our server as older settings files do.
         let server = match tool.server.as_str() {
             "vanish" => "vanish",
             "vanish-direct" => "vanish-direct",

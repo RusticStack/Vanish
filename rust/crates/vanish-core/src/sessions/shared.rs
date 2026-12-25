@@ -227,7 +227,6 @@ impl Shared {
 }
 
 impl Deps {
-    /// Stores one update (`ingestNormalized`).
     pub async fn ingest_input(&self, input: IngestInput) -> Result<Vec<StoredEvent>, Error> {
         let ingest = self.ingest.clone();
         let input = Arc::new(input);

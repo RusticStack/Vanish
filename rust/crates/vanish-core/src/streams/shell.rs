@@ -150,7 +150,6 @@ impl Row {
     }
 }
 
-/// Reads the rows of what changed.
 fn read_rows(
     conn: &Connection,
     changed: Changed,

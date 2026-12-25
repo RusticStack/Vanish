@@ -1,7 +1,6 @@
-//! What a `claude` process is started with: the permission mode and tools a runtime policy means
-//! (`claudeRuntimeQueryPolicyForRuntimePolicy`), the MCP servers, the settings, the environment
-//! and the text appended to Claude Code's system prompt. Two turns share a process while this
-//! stays the same.
+//! What a `claude` process is started with: the permission mode and tools a runtime policy means,
+//! the MCP servers, the settings, the environment and the text appended to Claude Code's system
+//! prompt. Two turns share a process while this stays the same.
 
 use std::path::PathBuf;
 
@@ -78,7 +77,6 @@ fn never_approves(policy: &RuntimePolicy) -> bool {
     policy.approval_policy.as_ref().and_then(Value::as_str) == Some("never")
 }
 
-/// The permission mode a policy asks for.
 pub(super) fn requested_mode(policy: &RuntimePolicy) -> PermissionMode {
     if policy.interaction_mode == ProviderInteractionMode::Plan {
         return PermissionMode::Plan;

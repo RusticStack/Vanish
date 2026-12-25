@@ -56,8 +56,8 @@ pub struct TitleForkSource {
 }
 
 pub trait Host: Send + Sync + 'static {
-    /// One title from one short run of the provider's program (`textGeneration`): every call
-    /// is a model call. The error is what the program said.
+    /// One title from one short run of the provider's program: every call is a model call. The
+    /// error is what the program said.
     fn generate_title<'a>(
         &'a self,
         request: &'a TitleRequest,

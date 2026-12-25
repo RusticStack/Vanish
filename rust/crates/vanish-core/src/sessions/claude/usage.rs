@@ -1,5 +1,5 @@
-//! Token counts: what fills the context window now (`claudeProviderTurnTokenUsage`), and what a
-//! turn used (`normalizeClaudeTurnTokenUsage`), from the usage objects the program reports.
+//! Token counts: what fills the context window now, and what a turn used, from the usage objects
+//! the program reports.
 
 use std::collections::BTreeMap;
 use std::time::Duration;

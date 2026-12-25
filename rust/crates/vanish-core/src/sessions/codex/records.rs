@@ -275,7 +275,6 @@ pub(super) fn turn(
     Turn { options, context }
 }
 
-/// Whether the model takes audio as input.
 pub(super) fn takes_audio(models: &[ServerProviderModel], model: &str) -> bool {
     models
         .iter()

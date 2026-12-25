@@ -144,7 +144,7 @@ impl Fixture {
                 "context_transfers" => push!(context_transfers),
                 "effect_outbox" => records.effects.push(effect_row(row)?),
                 "projection_projects" => records.projects.push(project_row(row)?),
-                // Today's derived counters and schema notes: the new tables do not have them.
+                // Derived counters and schema notes, which the store does not have.
                 "metadata" | "turn_item_ordinal_buckets" => {}
                 _ => {
                     return Err(LoadError(format!(

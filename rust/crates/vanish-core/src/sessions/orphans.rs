@@ -1,5 +1,5 @@
-//! What ends a native subagent nothing drives any more (`endOrphanedNativeSubagent`,
-//! `endRunlessRootTurns`). Releasing a session and recovery after a restart both write these.
+//! What ends a native subagent nothing drives any more. Releasing a session and recovery after a
+//! restart both write these.
 
 use std::collections::HashSet;
 

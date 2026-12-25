@@ -264,8 +264,8 @@ mod tests {
         }
     }
 
-    /// The texts as the original gave them, without the features that are gone. Those about devices
-    /// are new: the tools are.
+    /// The texts as recorded, without the features that are gone. Those about devices were not
+    /// recorded.
     #[test]
     fn matches_the_recorded_text() -> Result<(), serde_json::Error> {
         let recorded: Value =

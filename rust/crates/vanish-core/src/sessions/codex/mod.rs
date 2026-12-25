@@ -43,13 +43,11 @@ use super::mcp::McpSessions;
 
 use process::Process;
 
-/// Today's driver kind.
 const DRIVER: &str = "codex";
 
 /// Marks what belongs to an MCP server's process group.
 const MCP_SERVER_ENV: &str = "VANISH_MCP_SERVER";
 
-/// One Codex provider instance.
 #[derive(Debug, Clone)]
 pub struct CodexConfig {
     pub instance_id: ProviderInstanceId,
@@ -114,7 +112,6 @@ pub struct SampleUsage<'a> {
 /// The variable Codex sets on each command it starts, naming the item of that command.
 pub const COMMAND_ITEM_ENV: &str = "CODEX_TOOL_CALL_ID";
 
-/// The Codex instance's adapter.
 pub struct CodexAdapter {
     shared: Arc<Shared>,
 }

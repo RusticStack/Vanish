@@ -1,6 +1,5 @@
-//! Which of a session's updates belong to one run (`routeProviderEvent`). A run goes on taking
-//! its background work and subagents after its root turn ended, while the next run of the same
-//! session takes its own.
+//! Which of a session's updates belong to one run. A run goes on taking its background work and
+//! subagents after its root turn ended, while the next run of the same session takes its own.
 
 use std::collections::{HashMap, HashSet};
 
@@ -64,7 +63,6 @@ macro_rules! every_item {
 }
 pub(super) use every_item;
 
-/// The status of an item of any kind.
 pub(in crate::sessions) fn item_status(
     item: &OrchestrationV2TurnItem,
 ) -> OrchestrationV2TurnItemStatus {

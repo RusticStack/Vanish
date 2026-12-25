@@ -36,8 +36,8 @@ use vanish_core::store::Store;
 use vanish_core::testing::{FixedClock, FixedSettings, folder};
 use vanish_db::Database;
 
-/// Virtual time a step may take; the clock is paused, so this costs nothing.
-// Virtual time: longer than any wait of the bridge, such as the 10 minutes of a stalled retry.
+/// Virtual time a step may take: longer than any wait of the bridge, such as the 10 minutes of a
+/// stalled retry. The clock is paused, so this costs nothing.
 const STEP: Duration = Duration::from_secs(3600);
 
 // Recording
@@ -765,7 +765,7 @@ impl Replay {
 
     async fn server(&mut self, s: u64) -> Result<&mut Server, String> {
         let recorded = self.recorded(s);
-        // The port closes an app-server that holds no thread, so a later load starts another:
+        // The bridge closes an app-server that holds no thread, so a later load starts another:
         // the recording kept the first one and has no handshake for it.
         if std::mem::take(&mut recorded.restarted)
             && let Ok(Some(stream)) =

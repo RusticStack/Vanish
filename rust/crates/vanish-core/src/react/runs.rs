@@ -1,5 +1,5 @@
-//! What follows a run: its end (`handleRunUpdate`), a failed checkpoint capture, and the steers
-//! that waited for a turn to start.
+//! What follows a run: its end, a failed checkpoint capture, and the steers that waited for a turn
+//! to start.
 
 use std::collections::BTreeSet;
 

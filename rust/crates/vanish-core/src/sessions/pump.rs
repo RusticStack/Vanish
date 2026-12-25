@@ -21,7 +21,7 @@ use crate::model::{
     TurnTerminal, Update,
 };
 
-/// Today's limits.
+/// How long an idle session stays open; longer where a closed one cannot be resumed.
 pub(super) const IDLE: Duration = Duration::from_secs(2 * 60);
 pub(super) const IDLE_NO_RESUME: Duration = Duration::from_secs(30 * 60);
 /// How long background work the process would survive keeps a session open.
