@@ -279,7 +279,6 @@ impl Tracker {
                 .filter(|_| disk_level != Level::None)
                 .map(|space| round_coarsely(space.free_bytes)),
             heaviest_agents: heaviest(agents, cpu > memory),
-            mac_os_memory: None,
             severe_since: Some(self.severe_since.clone()),
         }
     }

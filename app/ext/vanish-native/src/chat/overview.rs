@@ -114,7 +114,8 @@ pub async fn search(
 ) -> Result<ChatHit, String> {
     let start = from
         .map(|(item, occurrence)| serde_json::json!({ "entryId": item, "occurrence": occurrence }));
-    let mut input = serde_json::json!({ "threadId": &*chat.thread, "query": query, "offset": step });
+    let mut input =
+        serde_json::json!({ "threadId": &*chat.thread, "query": query, "offset": step });
     if let (Some(start), Some(fields)) = (start, input.as_object_mut()) {
         fields.insert("start".to_owned(), start);
     }

@@ -37,7 +37,6 @@ Devin = "devin",
 string_enum! {
 pub enum RemoteOpenTargetKind {
 Tailscale = "tailscale",
-Mdns = "mdns",
 }
 }
 
@@ -85,14 +84,6 @@ pub struct ExternalLauncherEditorSpawnError {
     pub cause: Value,
     pub editor: EditorId,
     pub target: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ExternalLauncherUnknownEditorError {
-    #[serde(rename = "_tag")]
-    pub tag: lit::ExternalLauncherUnknownEditorError,
-    pub editor: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]

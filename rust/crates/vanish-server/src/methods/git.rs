@@ -72,7 +72,6 @@ fn manager_error(operation: &str, cwd: String, detail: String) -> Failure {
         tag: Default::default(),
         operation: operation.to_owned(),
         cwd,
-        reason: None,
         detail,
         cause: None,
     }))
@@ -415,10 +414,6 @@ fn init_error(error: VcsError) -> VcsInitError {
             argument_count: Some(context.argument_count as u64),
             exit_code: exit_code.into(),
             detail,
-            failure_kind: None,
-            retryable: None,
-            stderr_length: None,
-            stderr_truncated: None,
         }),
         VcsError::RepositoryDetection {
             operation,

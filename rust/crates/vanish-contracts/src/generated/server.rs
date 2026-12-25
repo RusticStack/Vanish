@@ -10,7 +10,6 @@ use serde_json::Value;
 
 string_enum! {
 pub enum ServerDirectEndpointKind {
-Lan = "lan",
 Tailnet = "tailnet",
 }
 }
@@ -342,18 +341,6 @@ pub struct ServerProviderModel {
     pub slug: String,
     #[serde(deserialize_with = "de_string")]
     pub name: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_2"
-    )]
-    pub short_name: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_2"
-    )]
-    pub sub_provider: Option<String>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

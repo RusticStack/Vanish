@@ -29,12 +29,6 @@ Other = "other",
 #[serde(rename_all = "camelCase")]
 pub struct ProviderConsumeResetCreditInput {
     pub instance_id: ProviderInstanceId,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub credit_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -86,12 +80,6 @@ pub struct ServerProviderUsageLimits {
     pub windows: Vec<ServerProviderUsageWindow>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zero_spend_cap: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub credential_fingerprint: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset_credits: Option<ServerProviderResetCredits>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

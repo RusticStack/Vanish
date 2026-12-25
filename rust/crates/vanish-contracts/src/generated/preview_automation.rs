@@ -723,8 +723,6 @@ pub struct PreviewAutomationStatus {
     pub visible: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_visible_reason: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub profile_warning: Option<String>,
     #[serde(deserialize_with = "de_option_string_2_2")]
     pub tab_id: Option<String>,
     #[serde(deserialize_with = "de::required")]

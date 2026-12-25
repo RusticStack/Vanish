@@ -615,7 +615,6 @@ impl Service {
             available: true,
             visible: false,
             not_visible_reason: None,
-            profile_warning: None,
             tab_id: None,
             url: None,
             title: None,

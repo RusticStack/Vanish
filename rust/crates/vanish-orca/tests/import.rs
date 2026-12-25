@@ -514,7 +514,6 @@ fn choose(items: &[(&str, Choice)]) -> Choices {
             .iter()
             .map(|(key, choice)| ((*key).to_owned(), *choice))
             .collect(),
-        ..Choices::default()
     }
 }
 

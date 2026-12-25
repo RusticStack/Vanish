@@ -34,20 +34,6 @@ pub(crate) fn not_known_context_kind(kind: &str) -> Checked {
     )
 }
 
-pub(crate) fn theme_id(value: &str) -> Checked {
-    let mut bytes = value.bytes();
-    let first = bytes
-        .next()
-        .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
-    require(
-        first
-            && value.len() <= 48
-            && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-            && !matches!(value, "system" | "light" | "dark"),
-        "expected a custom theme id",
-    )
-}
-
 fn is_word(segment: &str) -> bool {
     !segment.is_empty()
         && segment

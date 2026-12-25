@@ -351,8 +351,6 @@ impl State {
                 } else {
                     ResourceTelemetryProcessCategory::ServerChild
                 },
-                electron_type: None,
-                electron_service_name: None,
                 cpu_percent,
                 cpu_time_ms: reading.cpu_ms,
                 resident_bytes: reading.resident_bytes,
@@ -363,7 +361,6 @@ impl State {
                 io_read_bytes_per_second: per_second(read_bytes, elapsed_ms),
                 io_write_bytes_per_second: per_second(written_bytes, elapsed_ms),
                 io_semantics: IO_SEMANTICS,
-                idle_wakeups_per_second: None,
                 run_time_ms: at_ms.saturating_sub(reading.identity.start_ms),
                 first_seen_at: date(first_seen_ms),
                 last_seen_at: date(at_ms),

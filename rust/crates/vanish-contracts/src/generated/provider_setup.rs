@@ -132,12 +132,6 @@ pub struct ProviderAuthInteractionTerminal {
     pub id: String,
     #[serde(deserialize_with = "de_string_8")]
     pub output: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_u64"
-    )]
-    pub output_offset: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -270,12 +264,6 @@ pub struct ProviderAuthStartInput {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub return_url: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub callback_mode: Option<ProviderAuthStartInputCallbackMode>,
 }
 
@@ -329,7 +317,6 @@ string_enum! {
 pub enum ProviderInstallStatePhase {
 Idle = "idle",
 Downloading = "downloading",
-Extracting = "extracting",
 Verifying = "verifying",
 Succeeded = "succeeded",
 Failed = "failed",
@@ -515,12 +502,6 @@ fn check_option_u64(v: &mut Option<u64>) -> check::Checked {
         check::int(*x0, &[Rule::SafeInt, Rule::Ge(0.0)])?;
     }
     Ok(())
-}
-
-fn de_option_u64<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> {
-    let mut value = de::some(d)?;
-    check_option_u64(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
 }
 
 fn check_vec_provider_auth_interaction_credential(

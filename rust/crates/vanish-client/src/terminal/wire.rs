@@ -199,7 +199,6 @@ fn attach_input(shared: &Shared) -> (u64, TerminalAttachInput) {
         cols: Some(size.cols.into()),
         rows: Some(size.rows.into()),
         env: (!spec.env.is_empty()).then(|| spec.env.clone()),
-        provider_instance_id: None,
         stop_on_settle: spec.stop_on_settle.then_some(true),
         restart_if_not_running: (!resume && spec.cwd.is_some()).then_some(true),
         resume: resume.then_some(true),

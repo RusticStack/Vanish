@@ -1386,12 +1386,6 @@ pub struct DatabaseStorageStatus {
         deserialize_with = "de::some"
     )]
     pub can_reclaim: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub reclaim_failure: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]

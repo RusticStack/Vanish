@@ -1320,7 +1320,6 @@ fn add_up(
                 provider: source.provider,
                 resolved_home_path: paths[index].clone(),
                 volume_id: source.volume_id.clone(),
-                physical_source_id: None,
             },
             status,
             scanned_files,
@@ -1328,7 +1327,6 @@ fn add_up(
             malformed_records: malformed as u64,
             distinct_sessions: sessions.len() as u64,
             message,
-            refreshing: None,
         });
     }
     (aggregator.finish(&paths), sources)

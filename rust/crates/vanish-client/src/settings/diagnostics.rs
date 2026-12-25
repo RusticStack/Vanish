@@ -116,7 +116,6 @@ impl<'a> Tree<'a> {
         match node.category {
             Category::Server => return "Server",
             Category::ServerChild | Category::ProviderRoot | Category::TerminalRoot => {}
-            _ => return "Other",
         }
         // The outermost one counts: an agent started in a terminal is part of that terminal.
         let mut found = self.root(node).map(|root| (root, true));

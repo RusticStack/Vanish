@@ -232,12 +232,6 @@ pub struct UsageSource {
     pub distinct_sessions: u64,
     #[serde(deserialize_with = "de_option_string_3")]
     pub message: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub refreshing: Option<lit::True>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -249,12 +243,6 @@ pub struct UsageSourceFingerprint {
     #[serde(deserialize_with = "de_string_2")]
     pub resolved_home_path: String,
     pub volume_id: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_4"
-    )]
-    pub physical_source_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -313,8 +301,6 @@ pub struct UsageSummaryInput {
         deserialize_with = "de_option_string"
     )]
     pub until_time: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub await_refresh: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provisional: Option<bool>,
     #[serde(
@@ -421,12 +407,6 @@ fn check_string_2(v: &mut String) -> check::Checked {
 fn de_string_2<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     let mut value = <String>::deserialize(d)?;
     check_string_2(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn de_option_string_4<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let mut value = de::some(d)?;
-    check_option_string(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }
 

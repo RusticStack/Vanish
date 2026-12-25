@@ -53,7 +53,6 @@ pub(crate) fn limits(
         checked_at,
         windows,
         zero_spend_cap: None,
-        credential_fingerprint: None,
         reset_credits: None,
         needs_usage_access: None,
         unavailable: None,

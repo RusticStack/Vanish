@@ -448,7 +448,6 @@ impl Usage {
     pub async fn use_reset(server: String, instance: String) -> Result<String, String> {
         let input = ProviderConsumeResetCreditInput {
             instance_id: account(instance)?,
-            credit_id: None,
         };
         let at = ServerKey::new(server);
         let answer =

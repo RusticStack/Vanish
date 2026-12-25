@@ -53,7 +53,6 @@ pub(crate) enum Rule {
     Max(usize),
     Pattern(&'static str),
     Trimmed,
-    Uuid,
     SafeInt,
     Ge(f64),
     Gt(f64),
@@ -148,7 +147,6 @@ pub(crate) fn str_rules(value: &str, rules: &[Rule]) -> Checked {
                 js_trim(value).len() == value.len(),
                 "expected a trimmed string",
             )?,
-            Rule::Uuid => require(is_uuid(value), "expected a UUID")?,
             Rule::Custom(check) => check(value)?,
             Rule::SafeInt
             | Rule::Ge(_)
@@ -162,13 +160,6 @@ pub(crate) fn str_rules(value: &str, rules: &[Rule]) -> Checked {
 }
 
 /// RFC 9562 text form of versions 1 to 8, plus the nil and max ids.
-fn is_uuid(value: &str) -> bool {
-    matches(
-        "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-        value,
-    )
-}
-
 /// Normalises and validates a string.
 pub(crate) fn text(value: &mut String, rules: &[Rule]) -> Checked {
     for rule in rules {

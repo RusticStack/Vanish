@@ -569,7 +569,6 @@ impl Accounts {
         let input = ProviderAuthStartInput {
             instance_id: instance(id)?,
             method_id: method,
-            return_url: None,
             callback_mode: None,
         };
         let server = ServerKey::new(server);
@@ -877,7 +876,7 @@ fn installing(state: ProviderInstallState) -> InstallState {
     InstallState {
         phase: match state.phase {
             Installing::Idle | Installing::Succeeded | Installing::Cancelled => InstallPhase::Idle,
-            Installing::Downloading | Installing::Extracting => InstallPhase::Downloading,
+            Installing::Downloading => InstallPhase::Downloading,
             Installing::Verifying => InstallPhase::Verifying,
             Installing::Failed => InstallPhase::Failed,
         },

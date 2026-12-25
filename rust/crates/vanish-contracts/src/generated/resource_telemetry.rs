@@ -7,20 +7,6 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
 string_enum! {
-pub enum DesktopElectronProcessType {
-Browser = "Browser",
-Tab = "Tab",
-Utility = "Utility",
-Zygote = "Zygote",
-SandboxHelper = "Sandbox helper",
-Gpu = "GPU",
-PepperPlugin = "Pepper Plugin",
-PepperPluginBroker = "Pepper Plugin Broker",
-Unknown = "Unknown",
-}
-}
-
-string_enum! {
 pub enum HostPressureLevel {
 None = "none",
 Elevated = "elevated",
@@ -31,7 +17,6 @@ Severe = "severe",
 string_enum! {
 pub enum ResourceTelemetryIoSemantics {
 Storage = "storage",
-Logical = "logical",
 AllIo = "all-io",
 Unavailable = "unavailable",
 }
@@ -43,12 +28,6 @@ Server = "server",
 ServerChild = "server-child",
 ProviderRoot = "provider-root",
 TerminalRoot = "terminal-root",
-ElectronMain = "electron-main",
-ElectronRenderer = "electron-renderer",
-ElectronGpu = "electron-gpu",
-ElectronUtility = "electron-utility",
-ResourceMonitor = "resource-monitor",
-UnknownVanish = "unknown-vanish",
 }
 }
 
@@ -73,13 +52,6 @@ pub struct HostPressure {
     pub disk_free_bytes: Option<u64>,
     pub heaviest_agents: Vec<HostPressureAgent>,
     #[serde(
-        rename = "macOSMemory",
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub mac_os_memory: Option<Option<HostPressureMacOsMemory>>,
-    #[serde(
         default,
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
@@ -98,15 +70,6 @@ pub struct HostPressureAgent {
     pub memory_bytes: u64,
     #[serde(deserialize_with = "de::required", serialize_with = "json::numbers")]
     pub cpu_cores: Option<f64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct HostPressureMacOsMemory {
-    #[serde(deserialize_with = "de_u64")]
-    pub since: u64,
-    #[serde(deserialize_with = "de_option_u64")]
-    pub agent_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
@@ -400,18 +363,6 @@ pub struct ResourceTelemetryProcess {
     pub command: String,
     pub status: String,
     pub category: ResourceTelemetryProcessCategory,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub electron_type: Option<DesktopElectronProcessType>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub electron_service_name: Option<String>,
     #[serde(serialize_with = "json::numbers")]
     pub cpu_percent: f64,
     #[serde(deserialize_with = "de_u64")]
@@ -431,13 +382,6 @@ pub struct ResourceTelemetryProcess {
     #[serde(serialize_with = "json::numbers")]
     pub io_write_bytes_per_second: f64,
     pub io_semantics: ResourceTelemetryIoSemantics,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some",
-        serialize_with = "json::numbers"
-    )]
-    pub idle_wakeups_per_second: Option<f64>,
     #[serde(deserialize_with = "de_u64")]
     pub run_time_ms: u64,
     pub first_seen_at: DateTimeUtc,

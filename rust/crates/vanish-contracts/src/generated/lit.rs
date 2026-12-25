@@ -6,13 +6,8 @@ literal!(After, "after");
 literal!(Always, "always");
 literal!(And, "and");
 literal!(AppId, "app-id");
-literal!(AppPath, "app-path");
 literal!(ApprovalRequest, "approval_request");
 literal!(AssetAttachmentNotFoundError, "AssetAttachmentNotFoundError");
-literal!(
-    AssetGitHubMediaUrlValidationError,
-    "AssetGitHubMediaUrlValidationError"
-);
 literal!(
     AssetPreviewTypeValidationError,
     "AssetPreviewTypeValidationError"
@@ -120,7 +115,6 @@ literal!(Emoji, "emoji");
 literal!(Empty, " ");
 literal!(Environment, "environment");
 literal!(EnvironmentPort, "environment-port");
-literal!(EnvironmentThemeBackground, "environment-theme-background");
 literal!(Error, "error");
 literal!(Event, "event");
 literal!(ExistingWorktree, "existing_worktree");
@@ -147,10 +141,6 @@ literal!(
     "ExternalLauncherRevealTargetMissingError"
 );
 literal!(
-    ExternalLauncherUnknownEditorError,
-    "ExternalLauncherUnknownEditorError"
-);
-literal!(
     ExternalLauncherUnsupportedEditorError,
     "ExternalLauncherUnsupportedEditorError"
 );
@@ -171,13 +161,7 @@ literal!(ForkDeltaContext, "fork_delta_context");
 literal!(Freeform, "freeform");
 literal!(GitCommandError, "GitCommandError");
 literal!(GitManagerError, "GitManagerError");
-literal!(
-    GitPullRequestMaterializationError,
-    "GitPullRequestMaterializationError"
-);
-literal!(GitRefs, "git-refs");
 literal!(GitRemote, "git-remote");
-literal!(GithubMedia, "github-media");
 literal!(Handoff, "handoff");
 literal!(HandoffRequest, "handoff_request");
 literal!(HookFinished, "hook_finished");
@@ -203,7 +187,6 @@ literal!(Loading, "Loading");
 literal!(LocalUpdated, "localUpdated");
 literal!(Lucide, "lucide");
 literal!(MainAgent, "main_agent");
-literal!(McpApp, "mcp-app");
 literal!(MediaFile, "media-file");
 literal!(Mention, "mention");
 literal!(Merged, "merged");
@@ -217,7 +200,6 @@ int_literal!(N1, 1);
 int_literal!(N2, 2);
 literal!(Native, "native");
 literal!(NativeApp, "native-app");
-literal!(NativeAppIcon, "native-app-icon");
 literal!(NativeFork, "native_fork");
 literal!(Navigated, "navigated");
 literal!(New, "new");
@@ -309,7 +291,6 @@ literal!(
     "PreviewAutomationUnavailableError"
 );
 literal!(PreviewClearProfileError, "PreviewClearProfileError");
-literal!(PreviewControlRequiredError, "PreviewControlRequiredError");
 literal!(PreviewInvalidUrlError, "PreviewInvalidUrlError");
 literal!(PreviewSessionLookupError, "PreviewSessionLookupError");
 literal!(PreviewStopLocalServerError, "PreviewStopLocalServerError");
@@ -335,7 +316,6 @@ literal!(ProviderMcpSignInError, "ProviderMcpSignInError");
 literal!(ProviderSessionDetach, "provider-session.detach");
 literal!(ProviderSessionDetached, "provider-session.detached");
 literal!(ProviderSetupError, "ProviderSetupError");
-literal!(ProviderStatus, "provider-status");
 literal!(ProviderStatuses, "providerStatuses");
 literal!(ProviderSwitch, "provider.switch");
 literal!(ProviderThread, "provider_thread");
@@ -410,14 +390,6 @@ literal!(TerminalCwdStatError, "TerminalCwdStatError");
 literal!(TerminalHistoryError, "TerminalHistoryError");
 literal!(TerminalNotRunningError, "TerminalNotRunningError");
 literal!(TerminalProcessChangedError, "TerminalProcessChangedError");
-literal!(
-    TerminalProviderEnvironmentError,
-    "TerminalProviderEnvironmentError"
-);
-literal!(
-    TerminalProviderInstanceNotFoundError,
-    "TerminalProviderInstanceNotFoundError"
-);
 literal!(TerminalResizeError, "TerminalResizeError");
 literal!(TerminalSessionLookupError, "TerminalSessionLookupError");
 literal!(TerminalWriteError, "TerminalWriteError");
@@ -493,7 +465,6 @@ literal!(
 literal!(VcsProcessOutputLimitError, "VcsProcessOutputLimitError");
 literal!(VcsProcessOutputReadError, "VcsProcessOutputReadError");
 literal!(VcsProcessSpawnError, "VcsProcessSpawnError");
-literal!(VcsProcessStdinWriteError, "VcsProcessStdinWriteError");
 literal!(VcsProcessTimeoutError, "VcsProcessTimeoutError");
 literal!(VcsRepositoryDetectionError, "VcsRepositoryDetectionError");
 literal!(VcsStatus, "vcs-status");
@@ -502,6 +473,5 @@ literal!(WebSearch, "web_search");
 literal!(Webhook, "webhook");
 literal!(Website, "website");
 literal!(WorkflowRequestError, "WorkflowRequestError");
-literal!(WorkspaceFile, "workspace-file");
 literal!(WorkspaceFoldersError, "WorkspaceFoldersError");
 literal!(Worktree, "worktree");

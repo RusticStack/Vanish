@@ -44,24 +44,6 @@ TagWouldBeClobbered = "tag_would_be_clobbered",
 }
 
 string_enum! {
-pub enum GitManagerFailureReason {
-BranchMissing = "branch-missing",
-BranchNotCheckedOut = "branch-not-checked-out",
-WorktreeStale = "worktree-stale",
-HeadMoved = "head-moved",
-DetachedHead = "detached-head",
-HeadIsBase = "head-is-base",
-NotPushed = "not-pushed",
-UnpushedCommits = "unpushed-commits",
-PushFailed = "push-failed",
-UpstreamNotRecorded = "upstream-not-recorded",
-PushHooksUnreadable = "push-hooks-unreadable",
-PrivateUnsupported = "private-unsupported",
-BodyNotWritten = "body-not-written",
-}
-}
-
-string_enum! {
 pub enum GitStackedAction {
 Commit = "commit",
 Push = "push",
@@ -430,12 +412,6 @@ pub struct GitManagerError {
     pub tag: lit::GitManagerError,
     pub operation: String,
     pub cwd: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_lenient_option_git_manager_failure_reason"
-    )]
-    pub reason: Option<GitManagerFailureReason>,
     pub detail: String,
     #[serde(
         default,
@@ -443,24 +419,6 @@ pub struct GitManagerError {
         deserialize_with = "de::some"
     )]
     pub cause: Option<Value>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct GitPullRequestMaterializationError {
-    #[serde(rename = "_tag")]
-    pub tag: lit::GitPullRequestMaterializationError,
-    #[serde(deserialize_with = "de_string_2")]
-    pub cwd: String,
-    #[serde(deserialize_with = "de_u64")]
-    pub pull_request_number: u64,
-    #[serde(deserialize_with = "de_option_string_2")]
-    pub head_repository: Option<String>,
-    #[serde(deserialize_with = "de_string_3")]
-    pub head_branch: String,
-    #[serde(deserialize_with = "de_string_3")]
-    pub local_branch: String,
-    pub cause: Value,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -1051,12 +1009,6 @@ fn de_option_u64_2<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Er
 fn de_lenient_option_git_command_failure_reason<'de, D: Deserializer<'de>>(
     d: D,
 ) -> Result<Option<GitCommandFailureReason>, D::Error> {
-    de::lenient(d, |_| Ok(()))
-}
-
-fn de_lenient_option_git_manager_failure_reason<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<Option<GitManagerFailureReason>, D::Error> {
     de::lenient(d, |_| Ok(()))
 }
 

@@ -77,8 +77,6 @@ pub struct TerminalAttachInput {
     )]
     pub env: Option<IndexMap<String, String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stop_on_settle: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restart_if_not_running: Option<bool>,
@@ -373,8 +371,6 @@ pub enum TerminalError: "_tag" {
 TerminalCwdError(TerminalCwdError) = Some("TerminalCwdNotFoundError") | Some("TerminalCwdNotDirectoryError") | Some("TerminalCwdStatError"),
 TerminalHistoryError(TerminalHistoryError) = Some("TerminalHistoryError"),
 TerminalSessionLookupError(TerminalSessionLookupError) = Some("TerminalSessionLookupError"),
-TerminalProviderInstanceNotFoundError(TerminalProviderInstanceNotFoundError) = Some("TerminalProviderInstanceNotFoundError"),
-TerminalProviderEnvironmentError(TerminalProviderEnvironmentError) = Some("TerminalProviderEnvironmentError"),
 TerminalNotRunningError(TerminalNotRunningError) = Some("TerminalNotRunningError"),
 TerminalProcessChangedError(TerminalProcessChangedError) = Some("TerminalProcessChangedError"),
 TerminalWriteError(TerminalWriteError) = Some("TerminalWriteError"),
@@ -402,7 +398,6 @@ string_enum! {
 pub enum TerminalHistoryErrorOperation {
 Read = "read",
 Truncate = "truncate",
-Migrate = "migrate",
 }
 }
 
@@ -413,23 +408,6 @@ pub struct TerminalSessionLookupError {
     pub tag: lit::TerminalSessionLookupError,
     pub thread_id: String,
     pub terminal_id: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct TerminalProviderInstanceNotFoundError {
-    #[serde(rename = "_tag")]
-    pub tag: lit::TerminalProviderInstanceNotFoundError,
-    pub provider_instance_id: ProviderInstanceId,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct TerminalProviderEnvironmentError {
-    #[serde(rename = "_tag")]
-    pub tag: lit::TerminalProviderEnvironmentError,
-    pub provider_instance_id: ProviderInstanceId,
-    pub cause: Value,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -597,8 +575,6 @@ pub struct TerminalOpenInput {
         deserialize_with = "de_option_index_map_string_string"
     )]
     pub env: Option<IndexMap<String, String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stop_on_settle: Option<bool>,
 }

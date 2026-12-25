@@ -191,7 +191,6 @@ pub struct ThreadsMoveWorkspaceOutput {
 
 tagged_union! {
 pub enum ShellOpenInEditorError: "_tag" {
-ExternalLauncherUnknownEditorError(ExternalLauncherUnknownEditorError) = Some("ExternalLauncherUnknownEditorError"),
 ExternalLauncherUnsupportedEditorError(ExternalLauncherUnsupportedEditorError) = Some("ExternalLauncherUnsupportedEditorError"),
 ExternalLauncherCommandNotFoundError(ExternalLauncherCommandNotFoundError) = Some("ExternalLauncherCommandNotFoundError"),
 ExternalLauncherUnsupportedTargetError(ExternalLauncherUnsupportedTargetError) = Some("ExternalLauncherUnsupportedTargetError"),
@@ -216,7 +215,6 @@ AssetAttachmentNotFoundError(AssetAttachmentNotFoundError) = Some("AssetAttachme
 AssetProjectFaviconResolutionError(AssetProjectFaviconResolutionError) = Some("AssetProjectFaviconResolutionError"),
 AssetProjectFaviconInspectionError(AssetProjectFaviconInspectionError) = Some("AssetProjectFaviconInspectionError"),
 AssetProjectFaviconNotFoundError(AssetProjectFaviconNotFoundError) = Some("AssetProjectFaviconNotFoundError"),
-AssetGitHubMediaUrlValidationError(AssetSourceControlMediaUrlValidationError) = Some("AssetGitHubMediaUrlValidationError"),
 AssetSigningKeyLoadError(AssetSigningKeyLoadError) = Some("AssetSigningKeyLoadError"),
 }
 }
@@ -224,7 +222,6 @@ AssetSigningKeyLoadError(AssetSigningKeyLoadError) = Some("AssetSigningKeyLoadEr
 tagged_union! {
 pub enum SubscribeVcsStatusError: "_tag" {
 GitManagerError(GitManagerError) = Some("GitManagerError"),
-GitPullRequestMaterializationError(GitPullRequestMaterializationError) = Some("GitPullRequestMaterializationError"),
 GitCommandError(GitCommandError) = Some("GitCommandError"),
 SourceControlProviderError(Box<SourceControlProviderError>) = Some("SourceControlProviderError"),
 TextGenerationError(TextGenerationError) = Some("TextGenerationError"),
@@ -248,7 +245,6 @@ VcsCheckpointStorageError(VcsCheckpointStorageError) = Some("VcsCheckpointStorag
 VcsProcessSpawnError(VcsProcessSpawnError) = Some("VcsProcessSpawnError"),
 VcsProcessExitError(VcsProcessExitError) = Some("VcsProcessExitError"),
 VcsProcessTimeoutError(VcsProcessTimeoutError) = Some("VcsProcessTimeoutError"),
-VcsProcessStdinWriteError(VcsProcessStdinWriteError) = Some("VcsProcessStdinWriteError"),
 VcsProcessOutputReadError(VcsProcessOutputReadError) = Some("VcsProcessOutputReadError"),
 VcsProcessOutputLimitError(VcsProcessOutputLimitError) = Some("VcsProcessOutputLimitError"),
 VcsProcessMissingExitCodeError(VcsProcessMissingExitCodeError) = Some("VcsProcessMissingExitCodeError"),
@@ -263,7 +259,6 @@ VcsCheckpointStorageError(VcsCheckpointStorageError) = Some("VcsCheckpointStorag
 VcsProcessSpawnError(VcsProcessSpawnError) = Some("VcsProcessSpawnError"),
 VcsProcessExitError(VcsProcessExitError) = Some("VcsProcessExitError"),
 VcsProcessTimeoutError(VcsProcessTimeoutError) = Some("VcsProcessTimeoutError"),
-VcsProcessStdinWriteError(VcsProcessStdinWriteError) = Some("VcsProcessStdinWriteError"),
 VcsProcessOutputReadError(VcsProcessOutputReadError) = Some("VcsProcessOutputReadError"),
 VcsProcessOutputLimitError(VcsProcessOutputLimitError) = Some("VcsProcessOutputLimitError"),
 VcsProcessMissingExitCodeError(VcsProcessMissingExitCodeError) = Some("VcsProcessMissingExitCodeError"),
@@ -280,8 +275,6 @@ TerminalCwdNotDirectoryError(TerminalCwdNotDirectoryError) = Some("TerminalCwdNo
 TerminalCwdStatError(TerminalCwdStatError) = Some("TerminalCwdStatError"),
 TerminalHistoryError(TerminalHistoryError) = Some("TerminalHistoryError"),
 TerminalSessionLookupError(TerminalSessionLookupError) = Some("TerminalSessionLookupError"),
-TerminalProviderInstanceNotFoundError(TerminalProviderInstanceNotFoundError) = Some("TerminalProviderInstanceNotFoundError"),
-TerminalProviderEnvironmentError(TerminalProviderEnvironmentError) = Some("TerminalProviderEnvironmentError"),
 TerminalNotRunningError(TerminalNotRunningError) = Some("TerminalNotRunningError"),
 TerminalProcessChangedError(TerminalProcessChangedError) = Some("TerminalProcessChangedError"),
 TerminalWriteError(TerminalWriteError) = Some("TerminalWriteError"),
@@ -293,7 +286,6 @@ tagged_union! {
 pub enum PreviewOpenError: "_tag" {
 PreviewSessionLookupError(PreviewSessionLookupError) = Some("PreviewSessionLookupError"),
 PreviewInvalidUrlError(PreviewInvalidUrlError) = Some("PreviewInvalidUrlError"),
-PreviewControlRequiredError(PreviewControlRequiredError) = Some("PreviewControlRequiredError"),
 }
 }
 

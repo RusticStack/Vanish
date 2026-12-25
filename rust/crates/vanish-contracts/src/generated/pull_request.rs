@@ -40,8 +40,6 @@ Merged = "merged",
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PullRequestActor {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub is_bot: Option<bool>,
     #[serde(deserialize_with = "de_string")]
     pub login: String,
     #[serde(deserialize_with = "de::required")]

@@ -249,7 +249,6 @@ impl Terminals {
             cols: None,
             rows: None,
             env: Some(spec.env),
-            provider_instance_id: None,
             stop_on_settle: Some(command.stop_on_settle),
         };
         let at = ServerKey::new(&server);

@@ -106,8 +106,6 @@ pub(crate) fn plain_model(slug: &str, name: &str) -> ServerProviderModel {
     ServerProviderModel {
         slug: slug.to_owned(),
         name: name.to_owned(),
-        short_name: None,
-        sub_provider: None,
         aliases: None,
         badge: None,
         is_custom: false,

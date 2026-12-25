@@ -169,7 +169,7 @@ pub fn resolve(input: &PreviewAutomationResizeInput) -> Option<PreviewViewportSe
     match (&input.mode, &input.preset) {
         (Mode::Fill, _) => Some(fill()),
         (Mode::Preset, Some(id)) => {
-            // Two enums name the same devices; the stored one also knows some no longer offered.
+            // Two enums name the same devices.
             let id: PresetId = id.as_str().parse().ok()?;
             let preset = PRESETS.iter().find(|preset| preset.id == id)?;
             let upright = preset.height >= preset.width;

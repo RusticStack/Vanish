@@ -111,7 +111,6 @@ pub(super) async fn discover(
                     detail: EffectOption(None),
                     accounts: None,
                 },
-                app_sign_in: None,
             })
             .collect(),
     })

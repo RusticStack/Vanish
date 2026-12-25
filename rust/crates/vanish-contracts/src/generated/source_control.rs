@@ -32,9 +32,7 @@ Missing = "missing",
 
 string_enum! {
 pub enum SourceControlFailureReason {
-MissingTool = "missing-tool",
 Unauthenticated = "unauthenticated",
-Forbidden = "forbidden",
 RateLimited = "rate-limited",
 NotFound = "not-found",
 Unreachable = "unreachable",
@@ -155,12 +153,6 @@ pub struct SourceControlProviderDiscoveryItem {
     #[serde(deserialize_with = "de_effect_option_string")]
     pub detail: EffectOption<String>,
     pub auth: SourceControlProviderAuth,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub app_sign_in: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -196,12 +188,6 @@ pub struct SourceControlProviderAuthAccountsItem {
         deserialize_with = "de_option_string_2"
     )]
     pub error: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_2"
-    )]
-    pub environment_variable: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]

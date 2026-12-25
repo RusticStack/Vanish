@@ -108,7 +108,6 @@ impl Window {
             }),
             since_time: self.hours.map(|(since, _)| iso(since)),
             until_time: self.hours.map(|(_, until)| iso(until)),
-            await_refresh: None,
             provisional: None,
             max_stale_ms: None,
             model_filter: None,

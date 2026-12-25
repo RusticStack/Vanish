@@ -259,7 +259,6 @@ pub(super) fn snapshot(
         closed_at: Some(pull.closed_at.clone()),
         merged_at: Some(pull.merged_at.clone()),
         author: Some(pull.author.clone().map(|login| PullRequestActor {
-            is_bot: None,
             login,
             name: None,
             avatar_url: None,
@@ -298,7 +297,6 @@ pub(super) fn says_the_same(
                 .clone()
                 .flatten()
                 .map(|author| PullRequestActor {
-                    is_bot: None,
                     name: None,
                     avatar_url: None,
                     ..author

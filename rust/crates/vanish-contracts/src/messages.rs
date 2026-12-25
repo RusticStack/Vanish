@@ -75,20 +75,6 @@ error_message!(TerminalSessionLookupError, |this, f| {
         this.thread_id, this.terminal_id
     )
 });
-error_message!(TerminalProviderInstanceNotFoundError, |this, f| {
-    write!(
-        f,
-        "Provider instance is not available: {}",
-        this.provider_instance_id
-    )
-});
-error_message!(TerminalProviderEnvironmentError, |this, f| {
-    write!(
-        f,
-        "Could not prepare the terminal environment for provider instance: {}",
-        this.provider_instance_id
-    )
-});
 error_message!(TerminalNotRunningError, |this, f| {
     write!(
         f,
@@ -166,13 +152,6 @@ error_message!(GitManagerError, |this, f| {
         this.operation, this.detail
     )
 });
-error_message!(GitPullRequestMaterializationError, |this, f| {
-    write!(
-        f,
-        "Failed to materialize pull request #{} branch {} as {}.",
-        this.pull_request_number, this.head_branch, this.local_branch
-    )
-});
 error_message!(SourceControlProviderError, |this, f| {
     write!(
         f,
@@ -209,13 +188,6 @@ error_message!(VcsProcessTimeoutError, |this, f| {
         f,
         "VCS process timed out in {}: {} ({}) after {}ms",
         this.operation, this.command, this.cwd, this.timeout_ms
-    )
-});
-error_message!(VcsProcessStdinWriteError, |this, f| {
-    write!(
-        f,
-        "VCS process failed to write {} bytes to stdin in {}: {} ({})",
-        this.stdin_bytes, this.operation, this.command, this.cwd
     )
 });
 error_message!(VcsProcessOutputReadError, |this, f| {
@@ -332,9 +304,6 @@ error_message!(ExternalLauncherEditorSpawnError, |this, f| {
     }
     f.write_str("'")
 });
-error_message!(ExternalLauncherUnknownEditorError, |this, f| {
-    write!(f, "Unknown editor: {}", this.editor)
-});
 error_message!(ExternalLauncherUnsupportedEditorError, |this, f| {
     write!(f, "Unsupported editor: {}", this.editor)
 });
@@ -424,11 +393,6 @@ error_message!(AssetProjectFaviconInspectionError, |this, f| {
 error_message!(AssetProjectFaviconNotFoundError, |this, f| {
     f.write_str("Project favicon was not found.")
 });
-error_message!(AssetSourceControlMediaUrlValidationError, |this, f| {
-    f.write_str(
-        "Only media a source control host keeps behind a credential can be fetched with one.",
-    )
-});
 error_message!(AssetSigningKeyLoadError, |this, f| {
     f.write_str("Failed to load the asset signing key.")
 });
@@ -437,9 +401,6 @@ error_message!(AttachmentUploadSigningKeyError, |this, f| {
 });
 error_message!(PreviewClearProfileError, |this, f| {
     f.write_str("The environment could not delete this browser profile's data.")
-});
-error_message!(PreviewControlRequiredError, |this, f| {
-    f.write_str("Take control of the server browser and use its viewer controls.")
 });
 error_message!(PreviewSessionLookupError, |this, f| {
     write!(
@@ -497,8 +458,6 @@ error_message!(TerminalError, |this, f| match this {
     TerminalError::TerminalCwdError(error) => fmt::Display::fmt(error, f),
     TerminalError::TerminalHistoryError(error) => fmt::Display::fmt(error, f),
     TerminalError::TerminalSessionLookupError(error) => fmt::Display::fmt(error, f),
-    TerminalError::TerminalProviderInstanceNotFoundError(error) => fmt::Display::fmt(error, f),
-    TerminalError::TerminalProviderEnvironmentError(error) => fmt::Display::fmt(error, f),
     TerminalError::TerminalNotRunningError(error) => fmt::Display::fmt(error, f),
     TerminalError::TerminalProcessChangedError(error) => fmt::Display::fmt(error, f),
     TerminalError::TerminalWriteError(error) => fmt::Display::fmt(error, f),
@@ -509,7 +468,6 @@ error_message!(VcsError, |this, f| match this {
     VcsError::VcsProcessSpawnError(error) => fmt::Display::fmt(error, f),
     VcsError::VcsProcessExitError(error) => fmt::Display::fmt(error, f),
     VcsError::VcsProcessTimeoutError(error) => fmt::Display::fmt(error, f),
-    VcsError::VcsProcessStdinWriteError(error) => fmt::Display::fmt(error, f),
     VcsError::VcsProcessOutputReadError(error) => fmt::Display::fmt(error, f),
     VcsError::VcsProcessOutputLimitError(error) => fmt::Display::fmt(error, f),
     VcsError::VcsProcessMissingExitCodeError(error) => fmt::Display::fmt(error, f),
@@ -520,7 +478,6 @@ error_message!(DeviceError, |this, f| f.write_str(&this.message));
 error_message!(PreviewError, |this, f| match this {
     PreviewError::PreviewSessionLookupError(error) => fmt::Display::fmt(error, f),
     PreviewError::PreviewInvalidUrlError(error) => fmt::Display::fmt(error, f),
-    PreviewError::PreviewControlRequiredError(error) => fmt::Display::fmt(error, f),
 });
 error_message!(ServerGetConfigError, |this, f| match this {
     ServerGetConfigError::KeybindingsConfigParseError(error) => fmt::Display::fmt(error, f),
@@ -531,8 +488,6 @@ error_message!(ProjectCloneStartError, |this, f| match this {
     ProjectCloneStartError::OrchestrationDispatchCommandError(error) => fmt::Display::fmt(error, f),
 });
 error_message!(ShellOpenInEditorError, |this, f| match this {
-    ShellOpenInEditorError::ExternalLauncherUnknownEditorError(error) =>
-        fmt::Display::fmt(error, f),
     ShellOpenInEditorError::ExternalLauncherUnsupportedEditorError(error) =>
         fmt::Display::fmt(error, f),
     ShellOpenInEditorError::ExternalLauncherCommandNotFoundError(error) =>
@@ -561,13 +516,10 @@ error_message!(AssetsCreateUrlError, |this, f| match this {
     AssetsCreateUrlError::AssetProjectFaviconResolutionError(error) => fmt::Display::fmt(error, f),
     AssetsCreateUrlError::AssetProjectFaviconInspectionError(error) => fmt::Display::fmt(error, f),
     AssetsCreateUrlError::AssetProjectFaviconNotFoundError(error) => fmt::Display::fmt(error, f),
-    AssetsCreateUrlError::AssetGitHubMediaUrlValidationError(error) => fmt::Display::fmt(error, f),
     AssetsCreateUrlError::AssetSigningKeyLoadError(error) => fmt::Display::fmt(error, f),
 });
 error_message!(SubscribeVcsStatusError, |this, f| match this {
     SubscribeVcsStatusError::GitManagerError(error) => fmt::Display::fmt(error, f),
-    SubscribeVcsStatusError::GitPullRequestMaterializationError(error) =>
-        fmt::Display::fmt(error, f),
     SubscribeVcsStatusError::GitCommandError(error) => fmt::Display::fmt(error, f),
     SubscribeVcsStatusError::SourceControlProviderError(error) => fmt::Display::fmt(error, f),
     SubscribeVcsStatusError::TextGenerationError(error) => fmt::Display::fmt(error, f),
@@ -577,7 +529,6 @@ error_message!(VcsInitError, |this, f| match this {
     VcsInitError::VcsProcessSpawnError(error) => fmt::Display::fmt(error, f),
     VcsInitError::VcsProcessExitError(error) => fmt::Display::fmt(error, f),
     VcsInitError::VcsProcessTimeoutError(error) => fmt::Display::fmt(error, f),
-    VcsInitError::VcsProcessStdinWriteError(error) => fmt::Display::fmt(error, f),
     VcsInitError::VcsProcessOutputReadError(error) => fmt::Display::fmt(error, f),
     VcsInitError::VcsProcessOutputLimitError(error) => fmt::Display::fmt(error, f),
     VcsInitError::VcsProcessMissingExitCodeError(error) => fmt::Display::fmt(error, f),
@@ -589,7 +540,6 @@ error_message!(ReviewGetBranchCommitsError, |this, f| match this {
     ReviewGetBranchCommitsError::VcsProcessSpawnError(error) => fmt::Display::fmt(error, f),
     ReviewGetBranchCommitsError::VcsProcessExitError(error) => fmt::Display::fmt(error, f),
     ReviewGetBranchCommitsError::VcsProcessTimeoutError(error) => fmt::Display::fmt(error, f),
-    ReviewGetBranchCommitsError::VcsProcessStdinWriteError(error) => fmt::Display::fmt(error, f),
     ReviewGetBranchCommitsError::VcsProcessOutputReadError(error) => fmt::Display::fmt(error, f),
     ReviewGetBranchCommitsError::VcsProcessOutputLimitError(error) => fmt::Display::fmt(error, f),
     ReviewGetBranchCommitsError::VcsProcessMissingExitCodeError(error) =>
@@ -604,8 +554,6 @@ error_message!(TerminalOpenError, |this, f| match this {
     TerminalOpenError::TerminalCwdStatError(error) => fmt::Display::fmt(error, f),
     TerminalOpenError::TerminalHistoryError(error) => fmt::Display::fmt(error, f),
     TerminalOpenError::TerminalSessionLookupError(error) => fmt::Display::fmt(error, f),
-    TerminalOpenError::TerminalProviderInstanceNotFoundError(error) => fmt::Display::fmt(error, f),
-    TerminalOpenError::TerminalProviderEnvironmentError(error) => fmt::Display::fmt(error, f),
     TerminalOpenError::TerminalNotRunningError(error) => fmt::Display::fmt(error, f),
     TerminalOpenError::TerminalProcessChangedError(error) => fmt::Display::fmt(error, f),
     TerminalOpenError::TerminalWriteError(error) => fmt::Display::fmt(error, f),
@@ -614,5 +562,4 @@ error_message!(TerminalOpenError, |this, f| match this {
 error_message!(PreviewOpenError, |this, f| match this {
     PreviewOpenError::PreviewSessionLookupError(error) => fmt::Display::fmt(error, f),
     PreviewOpenError::PreviewInvalidUrlError(error) => fmt::Display::fmt(error, f),
-    PreviewOpenError::PreviewControlRequiredError(error) => fmt::Display::fmt(error, f),
 });

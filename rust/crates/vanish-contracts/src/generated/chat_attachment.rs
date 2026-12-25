@@ -28,12 +28,6 @@ pub struct SnapShotSource {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_2"
-    )]
-    pub app_identifier: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
         deserialize_with = "de_option_string_3"
     )]
     pub app_icon_data_url: Option<String>,
@@ -288,19 +282,6 @@ fn check_option_string(v: &mut Option<String>) -> check::Checked {
 fn de_option_string<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     let mut value = <Option<String>>::deserialize(d)?;
     check_option_string(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_option_string_2(v: &mut Option<String>) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        check::text(x0, &[Rule::Trim, Rule::NonBlank, Rule::Max(255)])?;
-    }
-    Ok(())
-}
-
-fn de_option_string_2<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let mut value = <Option<String>>::deserialize(d)?;
-    check_option_string_2(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }
 

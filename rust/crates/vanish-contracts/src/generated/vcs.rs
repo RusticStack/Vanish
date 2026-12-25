@@ -11,17 +11,7 @@ use serde_json::Value;
 string_enum! {
 pub enum VcsDriverKind {
 Git = "git",
-Jj = "jj",
 Unknown = "unknown",
-}
-}
-
-string_enum! {
-pub enum VcsProcessExitFailureKind {
-Authentication = "authentication",
-NotFound = "not-found",
-RateLimited = "rate-limited",
-CommandFailed = "command-failed",
 }
 }
 
@@ -49,7 +39,6 @@ VcsCheckpointStorageError(VcsCheckpointStorageError) = Some("VcsCheckpointStorag
 VcsProcessSpawnError(VcsProcessSpawnError) = Some("VcsProcessSpawnError"),
 VcsProcessExitError(VcsProcessExitError) = Some("VcsProcessExitError"),
 VcsProcessTimeoutError(VcsProcessTimeoutError) = Some("VcsProcessTimeoutError"),
-VcsProcessStdinWriteError(VcsProcessStdinWriteError) = Some("VcsProcessStdinWriteError"),
 VcsProcessOutputReadError(VcsProcessOutputReadError) = Some("VcsProcessOutputReadError"),
 VcsProcessOutputLimitError(VcsProcessOutputLimitError) = Some("VcsProcessOutputLimitError"),
 VcsProcessMissingExitCodeError(VcsProcessMissingExitCodeError) = Some("VcsProcessMissingExitCodeError"),
@@ -92,18 +81,6 @@ pub struct VcsProcessExitError {
     #[serde(serialize_with = "json::numbers")]
     pub exit_code: f64,
     pub detail: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub failure_kind: Option<VcsProcessExitFailureKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub retryable: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_u64"
-    )]
-    pub stderr_length: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stderr_truncated: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -122,25 +99,6 @@ pub struct VcsProcessTimeoutError {
     pub argument_count: Option<u64>,
     #[serde(serialize_with = "json::numbers")]
     pub timeout_ms: f64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct VcsProcessStdinWriteError {
-    #[serde(rename = "_tag")]
-    pub tag: lit::VcsProcessStdinWriteError,
-    pub operation: String,
-    pub command: String,
-    pub cwd: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_u64"
-    )]
-    pub argument_count: Option<u64>,
-    #[serde(deserialize_with = "de_u64")]
-    pub stdin_bytes: u64,
-    pub cause: Value,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]

@@ -181,10 +181,6 @@ fn url_result(issued: IssuedUrl) -> AssetCreateUrlResult {
     AssetCreateUrlResult {
         relative_url: issued.relative_url,
         expires_at: issued.expires_at as f64,
-        source_path: None,
-        image_dimensions: None,
-        file_revision: None,
-        mcp_app_document_proof: None,
     }
 }
 
@@ -246,13 +242,6 @@ impl Assets {
         let named = match &resource {
             AssetResource::ToolOutputImage(image) => {
                 return self.tool_image_url(image, &resource).await;
-            }
-            AssetResource::WorkspaceFile(_)
-            | AssetResource::NativeAppIcon(_)
-            | AssetResource::EnvironmentThemeBackground(_)
-            | AssetResource::GithubMedia(_) => {
-                let error = AssetError::NotFound { checked_path: None };
-                return Err(create_url_error(&error, resource));
             }
             AssetResource::MediaFile(file) => {
                 // A network path is served only from the thread's own folder: Windows signs in to

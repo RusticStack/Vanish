@@ -150,15 +150,6 @@ pub struct OrcaChoices {
     /// By item key.
     #[serde(default)]
     pub items: IndexMap<String, OrcaChoice>,
-    /// Also projects hidden in Orca that no taken chat needs.
-    #[serde(default)]
-    pub hidden_projects: bool,
-    /// Also chats that can only be shown.
-    #[serde(default)]
-    pub history_only: bool,
-    /// Take chats another program has open, as forks.
-    #[serde(default)]
-    pub copy_open_chats: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

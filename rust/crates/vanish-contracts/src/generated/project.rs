@@ -13,9 +13,6 @@ WorkspaceRootNotFound = "workspace_root_not_found",
 WorkspaceRootCreateFailed = "workspace_root_create_failed",
 WorkspaceRootStatFailed = "workspace_root_stat_failed",
 WorkspaceRootNotDirectory = "workspace_root_not_directory",
-SearchIndexCreateFailed = "search_index_create_failed",
-SearchIndexScanTimedOut = "search_index_scan_timed_out",
-SearchIndexSearchFailed = "search_index_search_failed",
 DirectoryListFailed = "directory_list_failed",
 }
 }
@@ -538,12 +535,6 @@ pub struct ProjectReadFileError {
         deserialize_with = "de_option_string_4"
     )]
     pub resolved_path: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub resolved_workspace_root: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub operation: Option<ProjectFileOperation>,
     #[serde(
@@ -759,12 +750,6 @@ pub struct ProjectWriteFileError {
         deserialize_with = "de_option_string_4"
     )]
     pub resolved_path: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub resolved_workspace_root: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub operation: Option<ProjectFileOperation>,
     #[serde(

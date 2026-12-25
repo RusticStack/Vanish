@@ -27,20 +27,12 @@ Unknown = "unknown",
 string_enum! {
 pub enum HostPowerSource {
 Unknown = "unknown",
-NodeMacosShell = "node-macos-shell",
-NodeMacosNative = "node-macos-native",
-NodeLinux = "node-linux",
-NodeWindows = "node-windows",
-ElectronMain = "electron-main",
 }
 }
 
 string_enum! {
 pub enum HostPowerThermalState {
 Unknown = "unknown",
-Nominal = "nominal",
-Fair = "fair",
-Serious = "serious",
 Critical = "critical",
 }
 }
@@ -73,9 +65,7 @@ Unknown = "unknown",
 tagged_union! {
 pub enum BackgroundScope: "type" {
 ServerConfig(BackgroundScopeServerConfig) = Some("server-config"),
-ProviderStatus(BackgroundScopeProviderStatus) = Some("provider-status"),
 VcsStatus(BackgroundScopeVcsStatus) = Some("vcs-status"),
-GitRefs(BackgroundScopeGitRefs) = Some("git-refs"),
 Diagnostics(BackgroundScopeDiagnostics) = Some("diagnostics"),
 Thread(BackgroundScopeThread) = Some("thread"),
 }
@@ -89,27 +79,8 @@ pub struct BackgroundScopeServerConfig {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct BackgroundScopeProviderStatus {
-    pub r#type: lit::ProviderStatus,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub instance_id: Option<ProviderInstanceId>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct BackgroundScopeVcsStatus {
     pub r#type: lit::VcsStatus,
-    pub cwd: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct BackgroundScopeGitRefs {
-    pub r#type: lit::GitRefs,
     pub cwd: String,
 }
 

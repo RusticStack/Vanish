@@ -113,14 +113,6 @@ AsusZenbookFold = "asus-zenbook-fold",
 SamsungGalaxyA5171 = "samsung-galaxy-a51-71",
 NestHub = "nest-hub",
 NestHubMax = "nest-hub-max",
-Desktop1920x1080 = "desktop-1920x1080",
-Desktop1440x900 = "desktop-1440x900",
-Laptop1366x768 = "laptop-1366x768",
-Laptop1280x800 = "laptop-1280x800",
-IpadPro11 = "ipad-pro-11",
-Iphone15Pro = "iphone-15-pro",
-Pixel8 = "pixel-8",
-GalaxyS24 = "galaxy-s24",
 }
 }
 
@@ -222,19 +214,10 @@ pub struct PreviewCloseInput {
     pub tab_id: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct PreviewControlRequiredError {
-    #[serde(rename = "_tag")]
-    pub tag: lit::PreviewControlRequiredError,
-    pub tab_id: String,
-}
-
 tagged_union! {
 pub enum PreviewError: "_tag" {
 PreviewSessionLookupError(PreviewSessionLookupError) = Some("PreviewSessionLookupError"),
 PreviewInvalidUrlError(PreviewInvalidUrlError) = Some("PreviewInvalidUrlError"),
-PreviewControlRequiredError(PreviewControlRequiredError) = Some("PreviewControlRequiredError"),
 }
 }
 
@@ -265,7 +248,6 @@ pub enum PreviewInvalidUrlErrorReason {
 Empty = "empty",
 Parse = "parse",
 UnsupportedProtocol = "unsupported-protocol",
-Unexpected = "unexpected",
 }
 }
 

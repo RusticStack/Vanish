@@ -71,7 +71,6 @@ impl DatabaseCare {
                     incremental_vacuum_enabled: true,
                     compact_command: String::new(),
                     can_reclaim: Some(reclaimable_bytes > 0.0),
-                    reclaim_failure: None,
                 });
                 self.status.send_if_modified(|status| {
                     let changed = *status != next;

@@ -53,26 +53,12 @@ pub struct AssetWorkspaceContextNotFoundError {
 
 tagged_union! {
 pub enum AssetResource: "_tag" {
-WorkspaceFile(AssetResourceWorkspaceFile) = Some("workspace-file"),
 MediaFile(AssetResourceMediaFile) = Some("media-file"),
 DraftWorkspaceFile(AssetResourceDraftWorkspaceFile) = Some("draft-workspace-file"),
 Attachment(AssetResourceAttachment) = Some("attachment"),
 ToolOutputImage(AssetResourceToolOutputImage) = Some("tool-output-image"),
 ProjectFavicon(AssetResourceProjectFavicon) = Some("project-favicon"),
-NativeAppIcon(AssetResourceNativeAppIcon) = Some("native-app-icon"),
-EnvironmentThemeBackground(AssetResourceEnvironmentThemeBackground) = Some("environment-theme-background"),
-GithubMedia(AssetResourceGithubMedia) = Some("github-media"),
 }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct AssetResourceWorkspaceFile {
-    #[serde(rename = "_tag")]
-    pub tag: lit::WorkspaceFile,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de_string_3")]
-    pub path: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -89,12 +75,6 @@ pub struct AssetResourceMediaFile {
         deserialize_with = "de::some"
     )]
     pub disposition: Option<lit::Attachment>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub host_only: Option<lit::True>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -139,18 +119,6 @@ pub struct AssetResourceAttachment {
         deserialize_with = "de::some"
     )]
     pub disposition: Option<AssetResourceAttachmentDisposition>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub render_intent: Option<lit::McpApp>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_3"
-    )]
-    pub mcp_app_document_id: Option<String>,
 }
 
 string_enum! {
@@ -184,56 +152,6 @@ pub struct AssetResourceProjectFavicon {
         deserialize_with = "de_option_string_4"
     )]
     pub path: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct AssetResourceNativeAppIcon {
-    #[serde(rename = "_tag")]
-    pub tag: lit::NativeAppIcon,
-    pub app: NativeAppIconReference,
-}
-
-tagged_union! {
-pub enum NativeAppIconReference: "_tag" {
-ToolActivityNativeAppReference(ToolActivityNativeAppReference) = Some("app-id") | Some("display-name"),
-AppPath(NativeAppIconReferenceAppPath) = Some("app-path"),
-}
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct NativeAppIconReferenceAppPath {
-    #[serde(rename = "_tag")]
-    pub tag: lit::AppPath,
-    #[serde(deserialize_with = "de_string_3")]
-    pub path: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct AssetResourceEnvironmentThemeBackground {
-    #[serde(rename = "_tag")]
-    pub tag: lit::EnvironmentThemeBackground,
-    #[serde(deserialize_with = "de_string_5")]
-    pub theme_id: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct AssetResourceGithubMedia {
-    #[serde(rename = "_tag")]
-    pub tag: lit::GithubMedia,
-    #[serde(deserialize_with = "de_string_3")]
-    pub cwd: String,
-    #[serde(deserialize_with = "de_string_6")]
-    pub url: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_5"
-    )]
-    pub repository: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -339,13 +257,6 @@ pub struct AssetProjectFaviconNotFoundError {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct AssetSourceControlMediaUrlValidationError {
-    #[serde(rename = "_tag")]
-    pub tag: lit::AssetGitHubMediaUrlValidationError,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct AssetSigningKeyLoadError {
     #[serde(rename = "_tag")]
     pub tag: lit::AssetSigningKeyLoadError,
@@ -366,26 +277,6 @@ pub struct AssetCreateUrlResult {
     pub relative_url: String,
     #[serde(serialize_with = "json::numbers")]
     pub expires_at: f64,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_6"
-    )]
-    pub source_path: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub image_dimensions: Option<AssetImageDimensions>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_7"
-    )]
-    pub file_revision: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_8"
-    )]
-    pub mcp_app_document_proof: Option<String>,
 }
 
 tagged_union! {
@@ -533,19 +424,6 @@ fn de_option_string_2<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>,
     Ok(value)
 }
 
-fn check_option_string_3(v: &mut Option<String>) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        check::text(x0, &[Rule::Uuid])?;
-    }
-    Ok(())
-}
-
-fn de_option_string_3<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let mut value = de::some(d)?;
-    check_option_string_3(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
 fn check_u64_4(v: &mut u64) -> check::Checked {
     check::int(*v, &[Rule::SafeInt, Rule::Ge(0.0)])?;
     Ok(())
@@ -577,41 +455,6 @@ fn de_option_string_4<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>,
     Ok(value)
 }
 
-fn check_string_5(v: &mut String) -> check::Checked {
-    check::text(v, &[Rule::Custom(custom::theme_id)])?;
-    Ok(())
-}
-
-fn de_string_5<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let mut value = <String>::deserialize(d)?;
-    check_string_5(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_string_6(v: &mut String) -> check::Checked {
-    check::text(v, &[Rule::Trim, Rule::NonBlank, Rule::Max(2048)])?;
-    Ok(())
-}
-
-fn de_string_6<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let mut value = <String>::deserialize(d)?;
-    check_string_6(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_option_string_5(v: &mut Option<String>) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        check::text(x0, &[Rule::Trim, Rule::NonBlank, Rule::Max(512)])?;
-    }
-    Ok(())
-}
-
-fn de_option_string_5<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let mut value = de::some(d)?;
-    check_option_string_5(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
 fn check_string_7(v: &mut String) -> check::Checked {
     check::text(
         v,
@@ -628,45 +471,6 @@ fn check_string_7(v: &mut String) -> check::Checked {
 fn de_string_7<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     let mut value = <String>::deserialize(d)?;
     check_string_7(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_option_string_6(v: &mut Option<String>) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        check::text(x0, &[Rule::Trim, Rule::NonBlank, Rule::Max(4096)])?;
-    }
-    Ok(())
-}
-
-fn de_option_string_6<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let mut value = <Option<String>>::deserialize(d)?;
-    check_option_string_6(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_option_string_7(v: &mut Option<String>) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        check::text(x0, &[Rule::Trim, Rule::NonBlank, Rule::Max(256)])?;
-    }
-    Ok(())
-}
-
-fn de_option_string_7<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let mut value = <Option<String>>::deserialize(d)?;
-    check_option_string_7(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_option_string_8(v: &mut Option<String>) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        check::text(x0, &[Rule::Trim, Rule::NonBlank])?;
-    }
-    Ok(())
-}
-
-fn de_option_string_8<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let mut value = de::some(d)?;
-    check_option_string_8(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }
 
