@@ -66,16 +66,18 @@ fn value(headers: &HeaderMap, name: impl header::AsHeaderName) -> Option<&str> {
 }
 
 fn bytes_response(image: Image, asked: &Asked) -> Option<Response<Body>> {
-    let hash: String = Sha256::digest(&image.bytes)
-        .iter()
-        .take(16)
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    let etag = format!("W/\"b-{hash}\"");
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let digest = Sha256::digest(&image.bytes);
+    let mut etag_bytes = *b"W/\"b-00000000000000000000000000000000\"";
+    for (index, &byte) in digest[..16].iter().enumerate() {
+        etag_bytes[5 + index * 2] = HEX[usize::from(byte >> 4)];
+        etag_bytes[6 + index * 2] = HEX[usize::from(byte & 0x0f)];
+    }
+    let etag = std::str::from_utf8(&etag_bytes).ok()?;
     let current = asked
         .if_none_match
         .as_deref()
-        .is_some_and(|value| matches_if_none_match(value, &etag));
+        .is_some_and(|value| matches_if_none_match(value, etag));
     let mut response = if current {
         empty(StatusCode::NOT_MODIFIED)
     } else {
@@ -90,7 +92,7 @@ fn bytes_response(image: Image, asked: &Asked) -> Option<Response<Body>> {
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
     );
-    headers.insert(header::ETAG, HeaderValue::from_str(&etag).ok()?);
+    headers.insert(header::ETAG, HeaderValue::from_str(etag).ok()?);
     if current {
         headers.insert(header::VARY, HeaderValue::from_static("Accept-Encoding"));
         return Some(response);
