@@ -483,16 +483,14 @@ impl Status {
 
     async fn merge_base(
         &self,
-        cwd: &Path,
-        branch: Option<&str>,
-        known_inputs: Option<&str>,
-        spec_merge_base: Option<(&str, &str)>,
+        input: &TotalsInput<'_>,
         cancel: &CancellationToken,
     ) -> Result<(Option<String>, String), GitCommandError> {
+        let cwd = input.cwd;
         let no_base = (None, "HEAD".to_owned());
-        let base = match branch {
+        let base = match input.branch {
             Some(branch) => self
-                .base_without_upstream_with(cwd, branch, true, known_inputs, cancel)
+                .base_without_upstream_with(cwd, branch, true, input.known_inputs, cancel)
                 .await
                 .unwrap_or_default(),
             None => None,
@@ -500,10 +498,19 @@ impl Status {
         let Some(base) = base else {
             return Ok(no_base);
         };
-        if let Some((spec_ref, oid)) = spec_merge_base
+        if let Some((spec_ref, oid)) = input.spec_merge_base
             && spec_ref == base.comparison_ref
         {
             return Ok((Some(base.base_ref), oid.to_owned()));
+        }
+        let mb_key = match (input.common_dir, input.head) {
+            (Some(common), Some(head_oid)) => {
+                self.merge_base_cache_key(common, &base.comparison_ref, head_oid)
+            }
+            _ => None,
+        };
+        if let Some(oid) = mb_key.as_ref().and_then(|key| self.peek_merge_base(key)) {
+            return Ok((Some(base.base_ref), oid));
         }
         let call = Call::new(
             "GitVcsDriver.resolveReviewMergeBase",
@@ -523,6 +530,9 @@ impl Status {
         let result = call.run(self.git(), cancel).await?;
         let merge_base = result.stdout.trim();
         if result.exit_code == 0 && !merge_base.is_empty() {
+            if let Some(key) = mb_key {
+                self.store_merge_base(key, merge_base.to_owned());
+            }
             return Ok((Some(base.base_ref), merge_base.to_owned()));
         }
         let head = Call::new(
@@ -757,7 +767,7 @@ impl Status {
 
     pub(super) async fn branch_change_totals(
         &self,
-        input: TotalsInput<'_>,
+        mut input: TotalsInput<'_>,
         cancel: &CancellationToken,
     ) -> Result<BranchChanges, GitCommandError> {
         let cwd = input.cwd;
@@ -768,15 +778,10 @@ impl Status {
             includes(&roots_key, &failed.key) && Instant::now() < failed.retry_at
         });
         let need_listed = !input.roots.is_empty() && !untracked_backed_off;
+        let spec_listed = input.spec_listed.take();
         // Overlap `branch_exists`, `merge_base`, and listing untracked files.
         let (merge_base_res, exists_res, listed_res) = tokio::join!(
-            self.merge_base(
-                cwd,
-                input.branch,
-                input.known_inputs,
-                input.spec_merge_base,
-                cancel,
-            ),
+            self.merge_base(&input, cancel),
             async {
                 match (input.branch, input.spec_branch_exists) {
                     (Some(_), Some(exists)) => Ok(exists),
@@ -788,7 +793,7 @@ impl Status {
                 if !need_listed {
                     return None;
                 }
-                match input.spec_listed {
+                match spec_listed {
                     Some(listed) => Some(listed),
                     None => Some(self.list_untracked(cwd, input.roots, cancel).await),
                 }

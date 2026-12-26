@@ -9,12 +9,13 @@ use sha1::{Digest, Sha1};
 use tokio_util::sync::CancellationToken;
 
 use super::exec::{Call, trim_ascii};
-use super::{Bounded, CACHE_CAPACITY, Cache, Status, cache_path, lock};
+use super::{Bounded, CACHE_CAPACITY, Cache, Status, cache_path, is_oid, lock};
 use crate::error::GitCommandError;
 
 const TTL: Duration = Duration::from_secs(5 * 60);
 const DEFAULT_CANDIDATES: [&str; 2] = ["main", "master"];
 const PACKED_NAMES_CAPACITY: usize = 64;
+const MAX_PACKED_REFS_BYTES: u64 = 256 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Base {
@@ -66,6 +67,7 @@ struct Packed {
 pub(super) struct State {
     cache: Cache<Key, Entry>,
     packed: Arc<Mutex<Bounded<PathBuf, Packed>>>,
+    merge_bases: Mutex<Bounded<(PathBuf, String, String), String>>,
 }
 
 impl State {
@@ -73,8 +75,46 @@ impl State {
         Self {
             cache: Cache::new(CACHE_CAPACITY),
             packed: Arc::new(Mutex::new(Bounded::new(PACKED_NAMES_CAPACITY))),
+            merge_bases: Mutex::new(Bounded::new(CACHE_CAPACITY)),
         }
     }
+}
+
+fn is_missing(path: &Path) -> bool {
+    matches!(
+        std::fs::symlink_metadata(path),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound
+    )
+}
+
+/// Reads `packed-refs` when small enough to verify its contents directly rather than trusting
+/// size and timestamp. Returns `None` if unreadable, too large, or holding `refs/replace/`.
+fn read_verified_packed_ref(common_dir: &Path, full_ref: &str) -> Option<(Option<String>, bool)> {
+    let packed_path = common_dir.join("packed-refs");
+    let meta = match std::fs::metadata(&packed_path) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some((None, false)),
+        Err(_) => return None,
+    };
+    if meta.len() > MAX_PACKED_REFS_BYTES {
+        return None;
+    }
+    let contents = std::fs::read_to_string(&packed_path).ok()?;
+    let mut found = None;
+    let mut has_replace = false;
+    for line in contents.split('\n') {
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        let Some((oid, name)) = line.split_once(' ') else {
+            continue;
+        };
+        if name.starts_with("refs/replace/") {
+            has_replace = true;
+        }
+        if name == full_ref && is_oid(oid) {
+            found = Some(oid.to_owned());
+        }
+    }
+    Some((found, has_replace))
 }
 
 pub(super) fn sha1_hex(parts: &[&[u8]]) -> String {
@@ -486,6 +526,88 @@ impl Status {
             .await
             .ok()?
             .ok()
+    }
+
+    /// Resolves a commit OID from a loose ref or a small verified `packed-refs` file.
+    pub(super) fn resolve_commit_oid(&self, common_dir: &Path, full_ref: &str) -> Option<String> {
+        let loose = common_dir.join(full_ref);
+        match std::fs::read_to_string(&loose) {
+            Ok(text) => {
+                let oid = trim_ascii(&text);
+                return is_oid(oid).then(|| oid.to_owned());
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return None,
+        }
+        let (oid, _) = read_verified_packed_ref(common_dir, full_ref)?;
+        oid
+    }
+
+    /// Key for caching `git merge-base`, only when the commit graph cannot change under the OIDs
+    /// (no shallow file, grafts, replace refs, reftable, or env overrides).
+    pub(super) fn merge_base_cache_key(
+        &self,
+        common_dir: &Path,
+        full_ref: &str,
+        head_oid: &str,
+    ) -> Option<(PathBuf, String, String)> {
+        let git = self.git();
+        if !is_oid(head_oid)
+            || git.environment(&[], "GIT_SHALLOW_FILE").is_some()
+            || git.environment(&[], "GIT_GRAFT_FILE").is_some()
+            || git.environment(&[], "GIT_REPLACE_REF_BASE").is_some()
+            || !is_missing(&common_dir.join("shallow"))
+            || !is_missing(&common_dir.join("info").join("grafts"))
+            || !is_missing(&common_dir.join("reftable").join("tables.list"))
+        {
+            return None;
+        }
+        let replace_clean = match std::fs::read_dir(common_dir.join("refs").join("replace")) {
+            Ok(mut entries) => entries.next().is_none(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
+            Err(_) => false,
+        };
+        if !replace_clean {
+            return None;
+        }
+        let loose = common_dir.join(full_ref);
+        let (base_oid, has_replace) = match std::fs::read_to_string(&loose) {
+            Ok(text) => {
+                let oid = trim_ascii(&text);
+                if !is_oid(oid) {
+                    return None;
+                }
+                let (_, has_replace) = read_verified_packed_ref(common_dir, "")?;
+                (oid.to_owned(), has_replace)
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let (oid, has_replace) = read_verified_packed_ref(common_dir, full_ref)?;
+                (oid?, has_replace)
+            }
+            Err(_) => return None,
+        };
+        if has_replace {
+            return None;
+        }
+        let (a, b) = if base_oid.as_str() <= head_oid {
+            (base_oid, head_oid.to_owned())
+        } else {
+            (head_oid.to_owned(), base_oid)
+        };
+        Some((common_dir.to_path_buf(), a, b))
+    }
+
+    pub(super) fn peek_merge_base(&self, key: &(PathBuf, String, String)) -> Option<String> {
+        if key.1 == key.2 {
+            return Some(key.1.clone());
+        }
+        lock(&self.inner.base.merge_bases).get(key).cloned()
+    }
+
+    pub(super) fn store_merge_base(&self, key: (PathBuf, String, String), oid: String) {
+        if is_oid(&oid) {
+            lock(&self.inner.base.merge_bases).insert(key, oid);
+        }
     }
 
     /// Returns the cached base if `known_inputs` already matches its stamp.

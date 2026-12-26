@@ -519,11 +519,7 @@ impl Status {
                     pinned.map(str::to_owned)
                 } else {
                     branch.as_deref().and_then(|name| {
-                        let text =
-                            std::fs::read_to_string(common.join("refs").join("heads").join(name))
-                                .ok()?;
-                        let oid = trim_ascii(&text);
-                        is_oid(oid).then(|| oid.to_owned())
+                        self.resolve_commit_oid(common, &format!("refs/heads/{name}"))
                     })
                 };
                 (branch, head)
@@ -701,6 +697,12 @@ impl Status {
                     let (Some(base), Some(head)) = (&spec_merge_base_ref, pinned) else {
                         return None;
                     };
+                    let mb_key = common_dir.as_deref().and_then(|common| {
+                        self.merge_base_cache_key(common, &base.comparison_ref, head)
+                    });
+                    if let Some(oid) = mb_key.as_ref().and_then(|key| self.peek_merge_base(key)) {
+                        return Some((base.comparison_ref.as_str(), oid));
+                    }
                     let result = Call::new(
                         "GitVcsDriver.resolveReviewMergeBase",
                         cwd,
@@ -711,8 +713,14 @@ impl Status {
                     .await
                     .ok()?;
                     let oid = result.stdout.trim();
-                    (result.exit_code == 0 && !oid.is_empty())
-                        .then(|| (base.comparison_ref.as_str(), oid.to_owned()))
+                    if result.exit_code == 0 && !oid.is_empty() {
+                        if let Some(key) = mb_key {
+                            self.store_merge_base(key, oid.to_owned());
+                        }
+                        Some((base.comparison_ref.as_str(), oid.to_owned()))
+                    } else {
+                        None
+                    }
                 },
                 async {
                     let head = pinned?;
