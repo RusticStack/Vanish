@@ -97,6 +97,9 @@ pub(super) struct TotalsInput<'a> {
     pub index: Option<&'a Path>,
     pub lfs: Option<&'a Path>,
     pub relax_stat: bool,
+    pub known_inputs: Option<&'a str>,
+    pub spec_merge_base: Option<(&'a str, &'a str)>,
+    pub known_deleted: Option<&'a str>,
 }
 
 enum Untracked {
@@ -220,12 +223,14 @@ impl Status {
         &self,
         cwd: &Path,
         branch: Option<&str>,
+        known_inputs: Option<&str>,
+        spec_merge_base: Option<(&str, &str)>,
         cancel: &CancellationToken,
     ) -> Result<(Option<String>, String), GitCommandError> {
         let no_base = (None, "HEAD".to_owned());
         let base = match branch {
             Some(branch) => self
-                .base_without_upstream(cwd, branch, true, cancel)
+                .base_without_upstream_with(cwd, branch, true, known_inputs, cancel)
                 .await
                 .unwrap_or_default(),
             None => None,
@@ -233,6 +238,11 @@ impl Status {
         let Some(base) = base else {
             return Ok(no_base);
         };
+        if let Some((spec_ref, oid)) = spec_merge_base
+            && spec_ref == base.comparison_ref
+        {
+            return Ok((Some(base.base_ref), oid.to_owned()));
+        }
         let call = Call::new(
             "GitVcsDriver.resolveReviewMergeBase",
             cwd,
@@ -274,6 +284,7 @@ impl Status {
         cwd: &Path,
         pathspecs: &[String],
         known_index: Option<&Path>,
+        known_deleted: Option<&str>,
         cancel: &CancellationToken,
     ) -> Result<Untracked, GitCommandError> {
         let hardened = WORKSPACE_HARDENED_CONFIG_ARGS;
@@ -321,27 +332,33 @@ impl Status {
         };
         // Staged deletions never enter the index, so their worktree copies must not spend the
         // budget.
-        let args = hardened.into_iter().chain([
-            "diff",
-            "--cached",
-            "--no-renames",
-            "--name-only",
-            "--diff-filter=D",
-            "-z",
-            "HEAD",
-            "--",
-        ]);
-        let deleted = Call::new(
-            "GitVcsDriver.readUnifiedWorkingTreeReviewDiff.stagedDeletions",
-            cwd,
-            args,
-        )
-        .allow_failure()
-        .max_output(METADATA_MAX_OUTPUT_BYTES)
-        .run(self.git(), cancel)
-        .await?;
-        let deleted: HashSet<&str> = deleted
-            .stdout
+        let owned_deleted;
+        let deleted_stdout = match known_deleted {
+            Some(stdout) => stdout,
+            None => {
+                let args = hardened.into_iter().chain([
+                    "diff",
+                    "--cached",
+                    "--no-renames",
+                    "--name-only",
+                    "--diff-filter=D",
+                    "-z",
+                    "HEAD",
+                    "--",
+                ]);
+                owned_deleted = Call::new(
+                    "GitVcsDriver.readUnifiedWorkingTreeReviewDiff.stagedDeletions",
+                    cwd,
+                    args,
+                )
+                .allow_failure()
+                .max_output(METADATA_MAX_OUTPUT_BYTES)
+                .run(self.git(), cancel)
+                .await?;
+                &owned_deleted.stdout
+            }
+        };
+        let deleted: HashSet<&str> = deleted_stdout
             .split('\0')
             .filter(|p| !p.is_empty())
             .collect();
@@ -470,12 +487,53 @@ impl Status {
         cancel: &CancellationToken,
     ) -> Result<BranchChanges, GitCommandError> {
         let cwd = input.cwd;
-        let (mut base_ref, mut merge_base) = self.merge_base(cwd, input.branch, cancel).await?;
+        // Bound pathspec matching work and stay below Windows' command-line limit.
+        let length: usize = input.roots.iter().map(|r| exec::utf16_len(r) + 16).sum();
+        let pathspecs: Vec<String> = if input.roots.len() <= 128 && length < 8_000 {
+            input
+                .roots
+                .iter()
+                .map(|root| format!(":(top,literal){root}"))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        // A failed scan keeps its backoff while every root it scanned is still untracked.
+        let roots_key = input.roots.join("\0");
+        let remembered = lock(&self.inner.totals.0).untracked.get(cwd).cloned();
+        let untracked_backed_off = remembered.as_ref().is_some_and(|failed| {
+            includes(&roots_key, &failed.key) && Instant::now() < failed.retry_at
+        });
+        let may_build_untracked = !input.roots.is_empty() && !untracked_backed_off;
+        // Overlap `branch_exists` and `merge_base` with preparing the untracked temp index.
+        let (merge_base_res, exists_res, untracked_res) = tokio::join!(
+            self.merge_base(
+                cwd,
+                input.branch,
+                input.known_inputs,
+                input.spec_merge_base,
+                cancel,
+            ),
+            async {
+                match input.branch {
+                    Some(branch) => self.branch_exists(cwd, branch, cancel).await,
+                    None => Ok(true),
+                }
+            },
+            async {
+                if !may_build_untracked {
+                    return None;
+                }
+                Some(
+                    self.untracked_index(cwd, &pathspecs, input.index, input.known_deleted, cancel)
+                        .await,
+                )
+            },
+        );
+        let (mut base_ref, mut merge_base) = merge_base_res?;
         // A rename after `git status` read HEAD moves the base config away, so the base was
         // guessed.
-        if let Some(branch) = input.branch
-            && !self.branch_exists(cwd, branch, cancel).await?
-        {
+        if !exists_res? {
             (base_ref, merge_base) = (None, "HEAD".to_owned());
         }
         // Untracked files need a temporary index. Otherwise the same base gives the same totals.
@@ -498,32 +556,13 @@ impl Status {
         {
             return Err(scan_error(cwd, "git diff --numstat", failed.detail.clone()));
         }
-        // Bound pathspec matching work and stay below Windows' command-line limit.
-        let length: usize = input.roots.iter().map(|r| exec::utf16_len(r) + 16).sum();
-        let pathspecs: Vec<String> = if input.roots.len() <= 128 && length < 8_000 {
-            input
-                .roots
-                .iter()
-                .map(|root| format!(":(top,literal){root}"))
-                .collect()
-        } else {
-            Vec::new()
-        };
-        // A failed scan keeps its backoff while every root it scanned is still untracked.
-        let roots_key = input.roots.join("\0");
-        let remembered = lock(&self.inner.totals.0).untracked.get(cwd).cloned();
-        if let Some(failed) = &remembered
-            && includes(&roots_key, &failed.key)
-            && Instant::now() < failed.retry_at
-        {
+        if untracked_backed_off && let Some(failed) = &remembered {
             return Err(scan_error(cwd, "git ls-files", failed.detail.clone()));
         }
         // Status always lists untracked files, so no roots means there are none to scan.
-        let untracked = if input.roots.is_empty() {
-            Untracked::Index(None)
-        } else {
-            self.untracked_index(cwd, &pathspecs, input.index, cancel)
-                .await?
+        let untracked = match untracked_res {
+            Some(result) => result?,
+            None => Untracked::Index(None),
         };
         let index = match untracked {
             Untracked::Index(index) => index,

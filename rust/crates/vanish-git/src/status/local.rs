@@ -330,16 +330,26 @@ impl Status {
         let numstat = pin_head || !options.without_numstat;
         let not_a_repository = LocalDetails::default();
 
-        let config_call = Call::new(
-            "GitVcsDriver.statusDetails.config",
-            cwd,
-            [
-                "config",
-                "--null",
-                "--get-regexp",
-                "^(status\\.showuntrackedfiles|core\\.(trustctime|checkstat|fsmonitor|untrackedcache))$",
-            ],
-        )
+        let git_config_unset = self.git().environment(&[], "GIT_CONFIG").is_none();
+        let config_call = if git_config_unset {
+            Call::new(
+                "GitVcsDriver.statusDetails.config",
+                cwd,
+                ["config", "--list", "-z"],
+            )
+            .max_output(METADATA_MAX_OUTPUT_BYTES)
+        } else {
+            Call::new(
+                "GitVcsDriver.statusDetails.config",
+                cwd,
+                [
+                    "config",
+                    "--null",
+                    "--get-regexp",
+                    "^(status\\.showuntrackedfiles|core\\.(trustctime|checkstat|fsmonitor|untrackedcache))$",
+                ],
+            )
+        }
         .allow_failure()
         // Only `git config` honors `GIT_CONFIG`; the other commands read the full stack.
         .env_remove("GIT_CONFIG");
@@ -364,12 +374,19 @@ impl Status {
         if layout.exit_code != 0 && exec::is_non_repository_stderr(&layout.stderr) {
             return Ok(not_a_repository);
         }
-        let config = config.ok().filter(|c| matches!(c.exit_code, 0 | 1));
+        let config = config.ok().filter(|c| {
+            if git_config_unset {
+                c.exit_code == 0
+            } else {
+                matches!(c.exit_code, 0 | 1)
+            }
+        });
         let config_ok = config.is_some();
         let config = config
             .filter(|c| c.exit_code == 0)
             .map(|c| c.stdout)
             .unwrap_or_default();
+        let known_config = (git_config_unset && config_ok).then_some(config.as_str());
         let values = config_values(&config);
         let value = |key: &str| values.get(key).copied().flatten().map(str::trim);
         // Hidden untracked files could not be committed; `all` stays as configured.
@@ -481,6 +498,60 @@ impl Status {
             poll_stat,
         };
 
+        // Reuse Wave 1 config to compute the base stamp once and start independent
+        // branch/totals lookups alongside `status` and `diff-index`.
+        let known_inputs = if divergence || pin_head {
+            self.base_inputs_with(cwd, common_dir.as_deref(), known_config, cancel)
+                .await
+        } else {
+            None
+        };
+        let (spec_branch, spec_head) = match (combined, common_dir.as_deref()) {
+            (Some((_, _, _, git_dir)), Some(common)) if divergence || pin_head => {
+                let branch = std::fs::read_to_string(Path::new(git_dir).join("HEAD"))
+                    .ok()
+                    .and_then(|text| {
+                        let line = trim_ascii(&text);
+                        line.strip_prefix("ref: ").and_then(branch_of_head_ref)
+                    })
+                    .filter(|name| !matches!(name.as_str(), "(detached)" | "(unknown)"));
+                let head = if pin_head {
+                    pinned.map(str::to_owned)
+                } else {
+                    branch.as_deref().and_then(|name| {
+                        let text =
+                            std::fs::read_to_string(common.join("refs").join("heads").join(name))
+                                .ok()?;
+                        let oid = trim_ascii(&text);
+                        is_oid(oid).then(|| oid.to_owned())
+                    })
+                };
+                (branch, head)
+            }
+            _ => (None, None),
+        };
+        let default_hint = common_dir
+            .as_ref()
+            .and_then(|common| self.inner.default_branches.peek(common))
+            .flatten();
+        let spec_may_need_ahead = divergence
+            && spec_branch.as_deref().is_some_and(|branch| {
+                !is_default_name(Some(branch), default_hint.as_deref())
+                    || !values.contains_key(format!("branch.{branch}.merge").as_str())
+            });
+        let spec_ahead_base = spec_may_need_ahead
+            .then(|| {
+                let (branch, inputs) = (spec_branch.as_deref()?, known_inputs.as_deref()?);
+                self.peek_base(cwd, branch, false, inputs).flatten()
+            })
+            .flatten();
+        let spec_merge_base_ref = (pin_head && pinned.is_some())
+            .then(|| {
+                let (branch, inputs) = (spec_branch.as_deref()?, known_inputs.as_deref()?);
+                self.peek_base(cwd, branch, true, inputs).flatten()
+            })
+            .flatten();
+
         // Each reader re-hashes every stat-stale file itself, so the refresh saves the hashes
         // first. diff-index does not read status output, so both spawn together.
         let working_tree = async {
@@ -556,10 +627,81 @@ impl Status {
             };
             (has_remote, default_branch)
         };
+        let spec_ahead = async {
+            let (Some(base), Some(head)) = (&spec_ahead_base, &spec_head) else {
+                return None;
+            };
+            let range = format!("{}..{head}", base.comparison_ref);
+            let output = Call::new(
+                "GitVcsDriver.computeAheadCountAgainstBase",
+                cwd,
+                ["rev-list", "--count", "--end-of-options", &range],
+            )
+            .allow_failure()
+            .run(self.git(), cancel)
+            .await
+            .ok()?;
+            let count = if output.exit_code == 0 {
+                output.stdout.trim().parse().unwrap_or(0)
+            } else {
+                0
+            };
+            Some((base.comparison_ref.as_str(), count))
+        };
+        let spec_merge_base = async {
+            let (Some(base), Some(head)) = (&spec_merge_base_ref, pinned) else {
+                return None;
+            };
+            let result = Call::new(
+                "GitVcsDriver.resolveReviewMergeBase",
+                cwd,
+                ["merge-base", "--end-of-options", &base.comparison_ref, head],
+            )
+            .allow_failure()
+            .run(self.git(), cancel)
+            .await
+            .ok()?;
+            let oid = result.stdout.trim();
+            (result.exit_code == 0 && !oid.is_empty())
+                .then(|| (base.comparison_ref.as_str(), oid.to_owned()))
+        };
+        let spec_deleted = async {
+            let head = pinned?;
+            let args = WORKSPACE_HARDENED_CONFIG_ARGS.into_iter().chain([
+                "diff",
+                "--cached",
+                "--no-renames",
+                "--name-only",
+                "--diff-filter=D",
+                "-z",
+                head,
+                "--",
+            ]);
+            Call::new(
+                "GitVcsDriver.readUnifiedWorkingTreeReviewDiff.stagedDeletions",
+                cwd,
+                args,
+            )
+            .allow_failure()
+            .max_output(METADATA_MAX_OUTPUT_BYTES)
+            .run(self.git(), cancel)
+            .await
+            .ok()
+            .map(|output| output.stdout)
+        };
         let (
             (status, numstat_result, skipped_refresh, argument_count),
             (has_remote, default_branch),
-        ) = tokio::join!(working_tree, remote);
+            spec_ahead,
+            spec_merge_base,
+            spec_deleted,
+        ) = tokio::join!(
+            working_tree,
+            remote,
+            spec_ahead,
+            spec_merge_base,
+            spec_deleted
+        );
 
         let status = match status {
             Ok(status) => status,
@@ -672,13 +814,27 @@ impl Status {
         let is_default = is_default_name(branch.as_deref(), default_branch.as_deref());
         let needs_fallback = divergence && upstream.is_none() && branch.is_some();
         let needs_of_default = divergence && branch.is_some() && !is_default;
+        let head_matches_spec = spec_branch.as_deref() == branch.as_deref()
+            && spec_head.as_deref() == porcelain.head
+            && spec_head.is_some();
+        let head_matches_pinned = spec_branch.as_deref() == branch.as_deref()
+            && pinned.is_some()
+            && pinned == porcelain.head;
         let totals_due =
             options.include_branch_changes && !self.totals_backing_off(&totals_cwd, &roots.key);
+        let at_root = Some(cwd) == worktree_root.as_deref();
         let (base_ahead, branch_changes) = tokio::join!(
             async {
                 match &branch {
                     Some(branch) if needs_fallback || needs_of_default => self
-                        .ahead_of_base(cwd, branch, "HEAD", cancel)
+                        .ahead_of_base_with(
+                            cwd,
+                            branch,
+                            "HEAD",
+                            known_inputs.as_deref(),
+                            spec_ahead.filter(|_| head_matches_spec),
+                            cancel,
+                        )
                         .await
                         .unwrap_or(0),
                     _ => 0,
@@ -688,7 +844,6 @@ impl Status {
                 if !totals_due {
                     return None;
                 }
-                let at_root = Some(cwd) == worktree_root.as_deref();
                 self.branch_change_totals(
                     TotalsInput {
                         cwd: &totals_cwd,
@@ -701,6 +856,14 @@ impl Status {
                         index: combined.map(|(index, ..)| Path::new(index)),
                         lfs: lfs_path,
                         relax_stat,
+                        known_inputs: known_inputs.as_deref(),
+                        spec_merge_base: spec_merge_base
+                            .as_ref()
+                            .filter(|_| head_matches_pinned)
+                            .map(|(comparison, oid)| (*comparison, oid.as_str())),
+                        known_deleted: spec_deleted
+                            .as_deref()
+                            .filter(|_| at_root && pinned.is_some() && pinned == porcelain.head),
                     },
                     cancel,
                 )

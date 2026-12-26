@@ -450,25 +450,59 @@ impl Status {
         Ok(None)
     }
 
-    async fn base_inputs(&self, cwd: &Path, cancel: &CancellationToken) -> Option<String> {
-        let common_dir = self.layout(cwd, cancel).await.ok()??.common_dir.clone();
-        let config = Call::new(
-            "GitVcsDriver.readBaseBranchInputsStamp",
-            cwd,
-            ["config", "--list", "-z"],
-        )
-        .allow_failure()
-        .run(self.git(), cancel)
-        .await
-        .ok()?;
-        if config.exit_code != 0 {
-            return None;
-        }
+    pub(super) async fn base_inputs_with(
+        &self,
+        cwd: &Path,
+        known_common_dir: Option<&Path>,
+        known_config: Option<&str>,
+        cancel: &CancellationToken,
+    ) -> Option<String> {
+        let common_dir = match known_common_dir {
+            Some(common) => common.to_path_buf(),
+            None => self.layout(cwd, cancel).await.ok()??.common_dir.clone(),
+        };
+        let owned_config;
+        let config = match known_config {
+            Some(config) => config,
+            None => {
+                owned_config = Call::new(
+                    "GitVcsDriver.readBaseBranchInputsStamp",
+                    cwd,
+                    ["config", "--list", "-z"],
+                )
+                .allow_failure()
+                .run(self.git(), cancel)
+                .await
+                .ok()?;
+                if owned_config.exit_code != 0 {
+                    return None;
+                }
+                &owned_config.stdout
+            }
+        };
+        let config = config.to_owned();
         let packed = Arc::clone(&self.inner.base.packed);
-        tokio::task::spawn_blocking(move || refs_stamp(&common_dir, &config.stdout, &packed))
+        tokio::task::spawn_blocking(move || refs_stamp(&common_dir, &config, &packed))
             .await
             .ok()?
             .ok()
+    }
+
+    /// Returns the cached base if `known_inputs` already matches its stamp.
+    pub(super) fn peek_base(
+        &self,
+        cwd: &Path,
+        ref_name: &str,
+        allow_remote_of_current: bool,
+        known_inputs: &str,
+    ) -> Option<Option<Base>> {
+        let key = Key {
+            cwd: cache_path(cwd),
+            ref_name: ref_name.to_owned(),
+            allow_remote_of_current,
+        };
+        let cached = self.inner.base.cache.peek(&key)?;
+        (cached.inputs.as_deref() == Some(known_inputs)).then_some(cached.base)
     }
 
     /// The base a review of `branch` compares with, which may be the branch's own remote
@@ -496,6 +530,18 @@ impl Status {
         allow_remote_of_current: bool,
         cancel: &CancellationToken,
     ) -> Result<Option<Base>, GitCommandError> {
+        self.base_without_upstream_with(cwd, ref_name, allow_remote_of_current, None, cancel)
+            .await
+    }
+
+    pub(super) async fn base_without_upstream_with(
+        &self,
+        cwd: &Path,
+        ref_name: &str,
+        allow_remote_of_current: bool,
+        known_inputs: Option<&str>,
+        cancel: &CancellationToken,
+    ) -> Result<Option<Base>, GitCommandError> {
         let key = Key {
             cwd: cache_path(cwd),
             ref_name: ref_name.to_owned(),
@@ -503,14 +549,24 @@ impl Status {
         };
         let cache = &self.inner.base.cache;
         if let Some(cached) = cache.peek(&key) {
-            let inputs = self.base_inputs(cwd, cancel).await;
-            if inputs.is_some() && inputs == cached.inputs {
+            let owned;
+            let inputs = match known_inputs {
+                Some(known) => Some(known),
+                None => {
+                    owned = self.base_inputs_with(cwd, None, None, cancel).await;
+                    owned.as_deref()
+                }
+            };
+            if inputs.is_some() && inputs == cached.inputs.as_deref() {
                 return Ok(cached.base);
             }
             cache.invalidate(&key);
         }
         let load = async {
-            let inputs = self.base_inputs(&key.cwd, cancel).await;
+            let inputs = match known_inputs {
+                Some(known) => Some(known.to_owned()),
+                None => self.base_inputs_with(&key.cwd, None, None, cancel).await,
+            };
             let mut trace = Trace::default();
             let base = self
                 .find_base(
@@ -542,19 +598,26 @@ impl Status {
     }
 
     /// Commits of `head` that are not on the base of `ref_name`.
-    pub(super) async fn ahead_of_base(
+    pub(super) async fn ahead_of_base_with(
         &self,
         cwd: &Path,
         ref_name: &str,
         head: &str,
+        known_inputs: Option<&str>,
+        speculative: Option<(&str, u64)>,
         cancel: &CancellationToken,
     ) -> Result<u64, GitCommandError> {
         let Some(base) = self
-            .base_without_upstream(cwd, ref_name, false, cancel)
+            .base_without_upstream_with(cwd, ref_name, false, known_inputs, cancel)
             .await?
         else {
             return Ok(0);
         };
+        if let Some((spec_ref, count)) = speculative
+            && spec_ref == base.comparison_ref
+        {
+            return Ok(count);
+        }
         let range = format!("{}..{head}", base.comparison_ref);
         let output = Call::new(
             "GitVcsDriver.computeAheadCountAgainstBase",

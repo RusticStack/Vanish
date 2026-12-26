@@ -7,14 +7,8 @@ use tokio_util::sync::CancellationToken;
 use super::exec::{self, Call, trim_ascii};
 use super::local::is_default_name;
 use super::types::{RemoteDetails, RemoteOptions};
-use super::{Status, branch_of_head_ref, parse_remote_head};
+use super::{Status, branch_of_head_ref};
 use crate::error::GitCommandError;
-
-struct Upstream {
-    name: Option<String>,
-    /// `origin`'s default branch, when the lookup got that far.
-    origin_default: Option<Option<String>>,
-}
 
 /// The remote and branch of `<remote>/<branch>`; remote names may hold a slash.
 fn split_upstream(upstream: &str, remotes: &[String]) -> Option<String> {
@@ -47,47 +41,30 @@ impl Status {
         }
     }
 
-    async fn upstream_and_origin_default(
+    async fn upstream_only(
         &self,
         cwd: &Path,
         branch: Option<&str>,
         cancel: &CancellationToken,
-    ) -> Result<Upstream, GitCommandError> {
-        // Git stops at the first argument it cannot resolve, so `origin/HEAD` is only known once
-        // the upstream resolved.
+    ) -> Result<Option<String>, GitCommandError> {
         let spec = format!("{}@{{upstream}}", branch.unwrap_or_default());
         let output = Call::new(
             "GitVcsDriver.resolveCurrentUpstream",
             cwd,
-            [
-                "rev-parse",
-                "--symbolic-full-name",
-                &spec,
-                "refs/remotes/origin/HEAD",
-            ],
+            ["rev-parse", "--symbolic-full-name", &spec],
         )
         .allow_failure()
         .run(self.git(), cancel)
         .await?;
-        let mut lines = output.stdout.split('\n');
-        let line = trim_ascii(lines.next().unwrap_or_default());
-        let name = (!line.is_empty() && line != spec)
+        let line = trim_ascii(output.stdout.split('\n').next().unwrap_or_default());
+        Ok((!line.is_empty() && line != spec)
             .then(|| {
                 line.strip_prefix("refs/remotes/")
                     .or_else(|| line.strip_prefix("refs/heads/"))
                     .unwrap_or(line)
             })
             .filter(|name| !name.is_empty())
-            .map(str::to_owned);
-        let origin_default = name.is_some().then(|| {
-            (output.exit_code == 0)
-                .then(|| parse_remote_head(lines.next().unwrap_or_default(), "origin"))
-                .flatten()
-        });
-        Ok(Upstream {
-            name,
-            origin_default,
-        })
+            .map(str::to_owned))
     }
 
     /// The remote half of the status.
@@ -124,7 +101,39 @@ impl Status {
         )
         .allow_failure();
         let mut lookup_failed = lookup.error("Git branch lookup failed.");
-        let result = match lookup.run(self.git(), cancel).await {
+        let git_config_unset = self.git().environment(&[], "GIT_CONFIG").is_none();
+        let (result, origin_default_res, config_res, has_remote_res) = tokio::join!(
+            lookup.run(self.git(), cancel),
+            self.resolve_default_branch(cwd, "origin", &[], cancel),
+            async {
+                if !git_config_unset || (!include_of_default && !require) {
+                    return None;
+                }
+                Call::new(
+                    "GitVcsDriver.readBaseBranchInputsStamp",
+                    cwd,
+                    ["config", "--list", "-z"],
+                )
+                .allow_failure()
+                .max_output(super::local::METADATA_MAX_OUTPUT_BYTES)
+                .run(self.git(), cancel)
+                .await
+                .ok()
+                .filter(|c| c.exit_code == 0)
+                .map(|c| c.stdout)
+            },
+            async {
+                let key = super::cache_path(cwd);
+                let common = self
+                    .inner
+                    .layouts
+                    .peek(&key)
+                    .flatten()
+                    .map(|l| l.common_dir.clone())?;
+                self.cached_remote_exists(&common, cancel).await.ok()
+            },
+        );
+        let result = match result {
             Ok(result) => result,
             Err(_) if !cwd.is_dir() => return Ok(RemoteDetails::default()),
             Err(error) => return Err(error),
@@ -154,6 +163,7 @@ impl Status {
             // An unborn branch has no ref, so for-each-ref cannot report its upstream.
             (branch_of_head_ref(&symbolic), String::new())
         };
+        let origin_default = origin_default_res.ok();
         let mut upstream_remote = None;
         if !require && !options.without_refresh {
             // A detached HEAD prints `HEAD`, which has no upstream to refresh.
@@ -175,17 +185,53 @@ impl Status {
         let status_branch = branch
             .as_deref()
             .filter(|_| head_ref.starts_with("refs/heads/"));
-        // `%(upstream:remotename)` is empty exactly when `@{upstream}` does not resolve.
-        let current = if upstream_remote.as_deref() == Some("") {
-            Upstream {
-                name: None,
-                origin_default: None,
-            }
+        let known_inputs = if include_of_default || require {
+            self.base_inputs_with(cwd, None, config_res.as_deref(), cancel)
+                .await
         } else {
-            self.upstream_and_origin_default(cwd, status_branch, cancel)
-                .await?
+            None
         };
-        let mut upstream = current.name;
+        let spec_base = (include_of_default || require)
+            .then(|| {
+                let (b, inputs) = (branch.as_deref()?, known_inputs.as_deref()?);
+                self.peek_base(cwd, b, false, inputs).flatten()
+            })
+            .flatten();
+        // `%(upstream:remotename)` is empty exactly when `@{upstream}` does not resolve.
+        let (upstream_res, spec_ahead) = tokio::join!(
+            async {
+                if upstream_remote.as_deref() == Some("") {
+                    Ok(None)
+                } else {
+                    self.upstream_only(cwd, status_branch, cancel).await
+                }
+            },
+            async {
+                let base = spec_base.as_ref()?;
+                let head = if status_branch.is_some() {
+                    head_ref.as_str()
+                } else {
+                    "HEAD"
+                };
+                let range = format!("{}..{head}", base.comparison_ref);
+                let output = Call::new(
+                    "GitVcsDriver.computeAheadCountAgainstBase",
+                    cwd,
+                    ["rev-list", "--count", "--end-of-options", &range],
+                )
+                .allow_failure()
+                .run(self.git(), cancel)
+                .await
+                .ok()?;
+                let count = if output.exit_code == 0 {
+                    output.stdout.trim().parse().unwrap_or(0)
+                } else {
+                    0
+                };
+                Some((base.comparison_ref.as_str(), count))
+            },
+        );
+        let mut upstream = upstream_res?;
         // Trimming a remote that starts with Unicode whitespace can leave a leading slash.
         if let Some(name) = upstream.as_deref().filter(|name| name.starts_with('/')) {
             let remotes = self
@@ -243,14 +289,24 @@ impl Status {
             // Pushing without an upstream still needs this count to tell whether there is
             // anything to push.
             ahead = self
-                .ahead_of_base(cwd, branch, head, cancel)
+                .ahead_of_base_with(
+                    cwd,
+                    branch,
+                    head,
+                    known_inputs.as_deref(),
+                    spec_ahead,
+                    cancel,
+                )
                 .await
                 .unwrap_or(0);
         }
 
-        let has_remote = self.has_any_remote(cwd, cancel).await?;
+        let has_remote = match has_remote_res {
+            Some(has_remote) => has_remote,
+            None => self.has_any_remote(cwd, cancel).await?,
+        };
         let default_branch = if has_remote {
-            self.primary_default_branch(cwd, &[], current.origin_default, cancel)
+            self.primary_default_branch(cwd, &[], origin_default, cancel)
                 .await?
         } else {
             None
@@ -261,9 +317,16 @@ impl Status {
                 if upstream.is_none() {
                     ahead
                 } else {
-                    self.ahead_of_base(cwd, branch, "HEAD", cancel)
-                        .await
-                        .unwrap_or(0)
+                    self.ahead_of_base_with(
+                        cwd,
+                        branch,
+                        "HEAD",
+                        known_inputs.as_deref(),
+                        None,
+                        cancel,
+                    )
+                    .await
+                    .unwrap_or(0)
                 }
             }
             _ => 0,
