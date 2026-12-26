@@ -1,4 +1,6 @@
 //! The server program: puts the other crates together into one running server.
+// Checking that the WebSocket task is Send traverses the nested RPC futures.
+#![recursion_limit = "256"]
 #![allow(
     clippy::result_large_err,
     reason = "the errors are those of the contracts, made once for a failed request"
