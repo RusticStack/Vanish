@@ -947,7 +947,7 @@ pub(crate) fn build(input: &[Entry], chat: &Chat<'_>) -> Built {
     let active_compaction = entries
         .iter()
         .enumerate()
-        .find(|(_, entry)| entry.is_compaction() && entry.work().is_some_and(&in_active_run));
+        .find(|(_, entry)| entry.is_compaction() && entry.work().is_some_and(in_active_run));
     let compaction_run =
         chat.is_working && unsettled.is_some_and(|run| compaction.runs.contains_key(run));
     let finished = compaction_run

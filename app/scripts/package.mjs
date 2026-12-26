@@ -42,6 +42,8 @@ const name = values.trial ? "VanishTrial" : "Vanish";
 // NSH would build the app in one piece, which takes about 15 GB of memory and most of an hour.
 process.env.CARGO_PROFILE_RUNNER_LTO ??= "thin";
 process.env.CARGO_PROFILE_RUNNER_CODEGEN_UNITS ??= "16";
+// As in rust/Cargo.toml: no folder of this computer in the program.
+process.env.CARGO_PROFILE_RUNNER_TRIM_PATHS ??= "object";
 
 function run(program, args, cwd = app) {
   const shown = [program, ...args].join(" ");

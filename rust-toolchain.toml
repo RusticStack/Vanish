@@ -1,0 +1,9 @@
+[toolchain]
+channel = "nightly-2026-12-25"
+components = ["rust-analyzer", "rust-src", "miri"]
+targets = [
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+    "aarch64-linux-android",
+    "x86_64-linux-android",
+]

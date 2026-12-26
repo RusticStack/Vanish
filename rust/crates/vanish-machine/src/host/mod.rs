@@ -381,7 +381,7 @@ fn read_agents(
         let (at, before) = before.as_ref()?;
         let micros = now.duration_since(*at).as_micros();
         let added = used.get(group)?.saturating_sub(*before.get(group)?);
-        (micros > 0).then(|| added as f64 / micros as f64)
+        (micros > 0).then_some(added as f64 / micros as f64)
     };
     let usage = |agent: &AgentGroup| HostPressureAgent {
         thread_id: agent

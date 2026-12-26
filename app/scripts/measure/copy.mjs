@@ -16,6 +16,9 @@ for (const file of files) {
   if (file && !file.startsWith("ext/") && !file.startsWith("scripts/") && !/\.test\.tsx?$/.test(file)) cpSync(join(app, file), join(target, file));
 }
 
+// Outside the repository the pinned toolchain would not be found.
+cpSync(join(app, "../rust-toolchain.toml"), join(target, "rust-toolchain.toml"));
+
 const config = JSON.parse(readFileSync(join(app, "nsh.json"), "utf8"));
 config.name = "Vanish Measure";
 config.id += ".measure";

@@ -23,7 +23,7 @@ It began as a port of T3 Code. Nothing of that program is left in the repository
 
 ## Build and test
 
-Once after cloning, run `npm ci` in `rust/crates/vanish-claude/worker`: Claude Code and the tests of `vanish-claude` need it. Run cargo inside the repository: `.cargo/config.toml` links the C runtime statically, and without it the programs need the Visual C++ redistributable.
+Once after cloning, run `npm ci` in `rust/crates/vanish-claude/worker`: Claude Code and the tests of `vanish-claude` need it. Run cargo inside the repository: `.cargo/config.toml` links the C runtime statically, and without it the programs need the Visual C++ redistributable, and `rust-toolchain.toml` pins a nightly compiler, which rustup installs by itself. Move to another day only on purpose and after all tests, and use no `#![feature(...)]`: deleting the file has to be the way back to stable.
 
 ```sh
 cd rust

@@ -2687,8 +2687,8 @@ impl ProviderSession for CodexSession {
             let reply = self
                 .with(move |state| state.take_reply(token, answer))
                 .await
-                .map_err(&fail)??;
-            let codex = self.codex().map_err(&fail)?;
+                .map_err(fail)??;
+            let codex = self.codex().map_err(fail)?;
             match reply.answer {
                 Answer::Decision(decision) => codex.resolve_approval(&reply.native, decision).await,
                 Answer::Questions(answers) => codex.answer_questions(&reply.native, answers).await,
@@ -2704,7 +2704,7 @@ impl ProviderSession for CodexSession {
                 let id = request_id.clone();
                 self.with(move |state| state.approval_not_saved(&turn_id, &id, &approval))
                     .await
-                    .map_err(&fail)?;
+                    .map_err(fail)?;
             }
             Ok(())
         })

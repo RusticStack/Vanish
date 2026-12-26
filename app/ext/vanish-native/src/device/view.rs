@@ -247,7 +247,7 @@ impl View {
 
     fn ratio(&self) -> Option<f64> {
         let (width, height) = self.size.get();
-        (height > 0.0).then(|| width / height)
+        (height > 0.0).then_some(width / height)
     }
 
     fn draw(&self, picture: Arc<Picture>) {

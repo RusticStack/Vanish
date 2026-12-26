@@ -422,7 +422,7 @@ pub fn evaluate(
                 count: checks.len(),
                 required: false,
             });
-            owed_checks = Vec::new();
+            owed_checks.clear();
         } else if gate_failed {
             let rerun = failed_before.iter().any(|n| !failed_checks.contains(n));
             let running = unread

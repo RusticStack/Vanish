@@ -5,8 +5,8 @@
 # claude/ (Node.js and Anthropic's SDK, for a package of that platform) and the same as
 # claude.tar.zst (for a computer reached over SSH). app/scripts/package.mjs wants all of it.
 # Runs on Linux and in Git Bash.
-# Needs cargo-zigbuild and zig (they link for both processors), node with npm, and once
-#   rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+# Needs cargo-zigbuild and zig (they link for both processors) and node with npm. rustup installs both
+# targets with the toolchain of rust-toolchain.toml.
 set -euo pipefail
 
 [ $# -eq 1 ] || { echo "rust/scripts/build-linux.sh <folder>" >&2; exit 2; }

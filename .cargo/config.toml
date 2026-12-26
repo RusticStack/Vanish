@@ -1,4 +1,11 @@
 # Links the C runtime of MSVC into the programs, so that they start on computers without the Visual
 # C++ redistributable. Cargo reads this file for every build started inside the repository.
+#
+# The compiler of rust-toolchain.toml reads and checks one crate with several threads: with eight,
+# `cargo check -p vanish-core --tests` took 53 to 66 s instead of 93 to 99 s with its default of two.
+# Stable refuses that flag. Flags under [build] are ignored next to these, so both systems name it.
 [target.'cfg(all(windows, target_env = "msvc"))']
-rustflags = ["-C", "target-feature=+crt-static"]
+rustflags = ["-C", "target-feature=+crt-static", "-Zunstable-options", "--jobs-frontend=8"]
+
+[target.'cfg(unix)']
+rustflags = ["-Zunstable-options", "--jobs-frontend=8"]

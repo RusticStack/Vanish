@@ -29,7 +29,7 @@ pub(crate) fn each_line(
         if !skipping {
             if buffer.len() + taken > max_line {
                 skipping = true;
-                buffer = Vec::new();
+                buffer.clear();
             } else {
                 buffer.extend_from_slice(&available[..taken]);
             }

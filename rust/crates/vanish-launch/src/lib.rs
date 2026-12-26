@@ -312,7 +312,10 @@ fn apart(command: &mut Command) {
 /// Windows gives a child every handle that can be inherited, named or not. With the app's own
 /// output in the server's hands, whoever reads that output would wait for the server to end.
 #[cfg(windows)]
-#[expect(unsafe_code, reason = "std can only turn inheriting off on nightly")]
+#[expect(
+    unsafe_code,
+    reason = "std turns inheriting off for all handles, also for the file that gets the server's stderr"
+)]
 fn keep_output() {
     use std::os::windows::io::AsRawHandle as _;
     use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};

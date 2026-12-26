@@ -1621,8 +1621,8 @@ impl TaskFolders {
         let keep_branch_in = failed_creation.map(|f| f.had_branch).unwrap_or_default();
         let mut removal = Removal::default();
         let inspect = |checkout: &Checkout, phase| {
-            options.inspect.map_or_else(
-                || Inspection {
+            options.inspect.map_or(
+                Inspection {
                     keep: None,
                     force: options.force,
                     allow_untracked: false,

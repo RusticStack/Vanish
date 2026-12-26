@@ -232,13 +232,12 @@ async fn take_back(commands: side::Commands) -> Result<(), String> {
     let mut refused = None;
     while !chats.is_empty() {
         let sent: Vec<_> = chats
-            .into_iter()
+            .drain(..)
             .filter_map(|(chat, mut rest)| {
                 let answer = client.thread_command(chat.clone(), rest.pop_front()?);
                 Some((chat, rest, answer))
             })
             .collect();
-        chats = Vec::new();
         for (chat, rest, answer) in sent {
             match answer.await {
                 Ok(_) => chats.push((chat, rest)),

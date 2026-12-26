@@ -5,6 +5,7 @@ members = ["crates/*"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.101"
 publish = false
 
 [workspace.lints.rust]
@@ -32,6 +33,8 @@ opt-level = "s"
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
+# No folder of the computer that built it, and so no user name, in the finished programs.
+trim-paths = "object"
 
 [profile.release.package."*"]
 opt-level = 3
