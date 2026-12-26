@@ -88,12 +88,35 @@ fn tail(text: &str, bytes: usize) -> &str {
     &text[start..]
 }
 
-fn exit_code(line: &str, sentinel: &str) -> Option<i64> {
+/// What stands before the sentinel, and the exit code after it.
+fn end<'a>(line: &'a str, sentinel: &str) -> Option<(&'a str, i64)> {
     line.match_indices(sentinel).find_map(|(at, _)| {
         let rest = &line[at + sentinel.len()..];
         let sign = usize::from(rest.starts_with('-'));
         let digits = rest[sign..].bytes().take_while(u8::is_ascii_digit).count();
-        rest[..sign + digits].parse().ok()
+        Some((&line[..at], rest[..sign + digits].parse().ok()?))
+    })
+}
+
+/// The parts between cursor jumps: Windows' terminal sometimes jumps to the next line instead of
+/// writing a line break.
+fn rows(text: &str) -> impl Iterator<Item = &str> {
+    let mut rest = Some(text);
+    std::iter::from_fn(move || {
+        let whole = rest?;
+        let mut from = 0;
+        while let Some(at) = whole[from..].find('\x1b').map(|at| from + at) {
+            let Some(length) = sequence(&whole.as_bytes()[at..]) else {
+                break;
+            };
+            from = at + length;
+            if whole[at..from].starts_with("\x1b[") && whole[at..from].ends_with(['H', 'f']) {
+                rest = Some(&whole[from..]);
+                return Some(&whole[..at]);
+            }
+        }
+        rest = None;
+        Some(whole)
     })
 }
 
@@ -157,11 +180,16 @@ fn sequence(bytes: &[u8]) -> Option<usize> {
 impl Script {
     /// The exit code when the line says the script has ended.
     fn line(&self, raw: &str) -> Option<i64> {
-        let code = exit_code(raw, &self.sentinel);
-        if code.is_some() {
-            return code;
-        }
-        let sink = self.sink.as_ref()?;
+        let end = end(raw, &self.sentinel);
+        let printed = end.map_or(raw, |(before, _)| before);
+        rows(printed).for_each(|row| self.print(row));
+        end.map(|(_, code)| code)
+    }
+
+    fn print(&self, raw: &str) {
+        let Some(sink) = &self.sink else {
+            return;
+        };
         let stripped = strip_controls(raw);
         let line = stripped.trim_end();
         let echo = |typed: &String| {
@@ -171,7 +199,6 @@ impl Script {
         if !line.is_empty() && !line.contains(&self.sentinel) && !self.echoed.iter().any(echo) {
             sink(grapheme_prefix(line, OUTPUT_LINE_MAX));
         }
-        None
     }
 
     /// Takes output in and gives the exit code when the script's end is in it.
@@ -403,6 +430,16 @@ mod tests {
         // A later end does not change the first.
         watch.event(&EventBody::Closed);
         assert_eq!(watch.finished.borrow().unwrap().exit_code, Some(-7));
+    }
+
+    #[test]
+    fn a_line_that_ends_with_a_cursor_jump_is_a_line() {
+        let (watch, lines) = watched();
+        watch.event(&output(
+            "one\x1b[4;1H\x1b[32mtwo\x1b[0m\x1b[K\x1b[5;1HDONE_x:0\r\n",
+        ));
+        assert_eq!(watch.finished.borrow().unwrap().exit_code, Some(0));
+        assert_eq!(*lines.lock().unwrap(), ["one", "two"]);
     }
 
     #[test]
