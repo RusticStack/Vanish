@@ -12,8 +12,9 @@ use vanish_client::chat::pending_handoff;
 use vanish_client::contracts::{
     AssetResource, Empty, OrchestrationV2Command, OrchestrationV2ForceStopThreadInput,
     OrchestrationV2ForceStopThreadResultOutcome as Outcome, OrchestrationV2GetTurnItemInput,
-    OrchestrationV2ThreadProjection, OrchestrationV2TurnItem as Item, ProjectWriteFileInput,
-    WorktreeSetupCancelInput, WorktreeSetupSnapshot, WorktreeSetupSubscribeInput, methods,
+    OrchestrationV2RunStatus as RunStatus, OrchestrationV2ThreadProjection,
+    OrchestrationV2TurnItem as Item, ProjectWriteFileInput, WorktreeSetupCancelInput,
+    WorktreeSetupPhase, WorktreeSetupSnapshot, WorktreeSetupSubscribeInput, methods,
 };
 use vanish_client::{
     ChatChanges, ChatKey, ChatSnapshot, Client, Feed, FeedEvent, History, ServerKey,
@@ -37,7 +38,7 @@ use super::overview::{self, ChatHit, ChatMark};
 use super::quotes::{self, ChatQuote};
 use super::restart;
 use super::rewind::{self, ChatRewindFiles, ChatTakenBack, Rewind};
-use super::rows::{self, ChatRow, ChatTurn, number, shared, wire};
+use super::rows::{self, ChatRow, ChatTurn, number, shared};
 use super::sign_in::{self, ChatWithoutSignIn};
 use super::source::{self, Seen};
 use super::standing::{self, ChatNeeds, ChatRest, ChatRestKind, ChatStop, ChatWaiting};
@@ -201,7 +202,7 @@ struct Open {
     places: HashMap<Arc<str>, usize>,
     loaded: bool,
     /// The newest run and its status.
-    latest: Option<(String, String)>,
+    latest: Option<(String, RunStatus)>,
     /// The newest run, when it failed while its workspace was prepared.
     retry_run: Option<String>,
     /// The chat can start again without its worktree.
@@ -306,8 +307,25 @@ impl Open {
         let changed = update.changed.iter().filter_map(|&at| rows.get(at));
         change.changed.extend(changed.map(|row| shared(&row.key)));
         if change.splices.len() > first {
-            let keys = rows.iter().enumerate();
-            self.places = keys.map(|(at, row)| (Arc::clone(&row.key), at)).collect();
+            let added_splices = &change.splices[first..];
+            let old_len = self.places.len();
+            let append_only = added_splices
+                .iter()
+                .all(|splice| splice.removed == 0 && splice.at as usize >= old_len);
+            if append_only {
+                for splice in added_splices {
+                    let start = splice.at as usize;
+                    for offset in 0..splice.keys.len() {
+                        let at = start + offset;
+                        if let Some(row) = rows.get(at) {
+                            self.places.insert(Arc::clone(&row.key), at);
+                        }
+                    }
+                }
+            } else {
+                let keys = rows.iter().enumerate();
+                self.places = keys.map(|(at, row)| (Arc::clone(&row.key), at)).collect();
+            }
         }
     }
 
@@ -547,7 +565,7 @@ impl Open {
         let runs = data
             .runs
             .values()
-            .filter(|run| wire(&run.status) != "queued");
+            .filter(|run| run.status != RunStatus::Queued);
         let latest = runs.max_by_key(|run| run.ordinal);
         // A run that failed says by its error whether its workspace is why; one that was stopped
         // before the agent started can only have been stopped there.
@@ -559,14 +577,14 @@ impl Open {
         let retry_run = latest
             .filter(|run| {
                 run.workspace_preparation.is_some()
-                    && match wire(&run.status).as_str() {
-                        "failed" => data.turn_items.values().any(|item| {
+                    && match run.status {
+                        RunStatus::Failed => data.turn_items.values().any(|item| {
                             matches!(&**item, Item::Error(error)
                                 if error.run_id.as_ref() == Some(&run.id)
                                     && error.failure.code.as_deref()
                                         == Some("workspace_preparation_failed"))
                         }),
-                        "interrupted" => run.started_at.is_none(),
+                        RunStatus::Interrupted => run.started_at.is_none(),
                         _ => false,
                     }
             })
@@ -582,7 +600,7 @@ impl Open {
                 _ => false,
             });
         }
-        let latest = latest.map(|run| (run.id.as_str().to_owned(), wire(&run.status)));
+        let latest = latest.map(|run| (run.id.as_str().to_owned(), run.status));
         if latest == self.latest {
             return;
         }
@@ -592,7 +610,7 @@ impl Open {
         };
         let changed = if before != *latest {
             self.view.expanded_run_ids.remove(&before)
-        } else if now == "interrupted" && status != *now {
+        } else if *now == RunStatus::Interrupted && status != *now {
             self.view.expanded_run_ids.insert(before)
         } else {
             false
@@ -1369,7 +1387,7 @@ impl ChatFeed {
         let data = snapshot
             .and_then(|snapshot| snapshot.data.clone())
             .ok_or_else(|| "The chat is still loading.".to_owned())?;
-        let running = setup.is_some_and(|setup| wire(&setup.phase) == "running");
+        let running = setup.is_some_and(|setup| setup.phase == WorktreeSetupPhase::Running);
         if running && !ChatFeed::cancel_setup(this).await? {
             return Ok(None);
         }

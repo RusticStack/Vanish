@@ -589,15 +589,19 @@ pub enum ChatTurn {
 }
 
 /// How the newest turn stands, from its run's id and status, and the request or run that says so.
-pub fn turn(data: &ChatData, latest: Option<&(String, String)>) -> Option<(ChatTurn, String)> {
+pub fn turn(
+    data: &ChatData,
+    latest: Option<&(String, contracts::OrchestrationV2RunStatus)>,
+) -> Option<(ChatTurn, String)> {
+    use contracts::OrchestrationV2RunStatus as RunStatus;
     let pending = data
         .runtime_requests
         .values()
-        .filter(|request| wire(&request.status) == "pending");
+        .filter(|request| request.status.as_str() == "pending");
     let mut approval = None;
     for request in pending {
         let id = || request.id.as_str().to_owned();
-        match wire(&request.kind).as_str() {
+        match request.kind.as_str() {
             "user_input" | "mcp_elicitation" => return Some((ChatTurn::NeedsInput, id())),
             "auth_refresh" | "dynamic_tool_call" => {}
             _ => approval = approval.or_else(|| Some(id())),
@@ -607,11 +611,11 @@ pub fn turn(data: &ChatData, latest: Option<&(String, String)>) -> Option<(ChatT
         return Some((ChatTurn::NeedsApproval, request));
     }
     let (run, status) = latest?;
-    let turn = match status.as_str() {
-        "completed" => ChatTurn::Done,
-        "failed" => ChatTurn::Failed,
-        "interrupted" | "cancelled" => ChatTurn::Stopped,
-        "rolled_back" => return None,
+    let turn = match status {
+        RunStatus::Completed => ChatTurn::Done,
+        RunStatus::Failed => ChatTurn::Failed,
+        RunStatus::Interrupted | RunStatus::Cancelled => ChatTurn::Stopped,
+        RunStatus::RolledBack => return None,
         _ => ChatTurn::Working,
     };
     Some((turn, run.clone()))
@@ -744,8 +748,39 @@ pub fn wire(value: &impl Serialize) -> String {
 }
 
 pub fn millis(at: Option<&str>) -> Option<f64> {
-    let at: contracts::DateTimeUtc = serde_json::from_value(Value::from(at?)).ok()?;
+    let at = contracts::DateTimeUtc::parse(at?)?;
     Some(number(at.epoch_millis()))
+}
+
+pub fn started_at(item: &Item) -> Option<contracts::DateTimeUtc> {
+    match item {
+        Item::Notification(v) => v.started_at,
+        Item::UserMessage(v) => v.started_at,
+        Item::AssistantMessage(v) => v.started_at,
+        Item::Reasoning(v) => v.started_at,
+        Item::ProposedPlan(v) => v.started_at,
+        Item::TodoList(v) => v.started_at,
+        Item::UserInputRequest(v) => v.started_at,
+        Item::FileChange(v) => v.started_at,
+        Item::CommandExecution(v) => v.started_at,
+        Item::FileSearch(v) => v.started_at,
+        Item::WebSearch(v) => v.started_at,
+        Item::ApprovalRequest(v) => v.started_at,
+        Item::Checkpoint(v) => v.started_at,
+        Item::RunInterruptRequest(v) => v.started_at,
+        Item::RunInterruptResult(v) => v.started_at,
+        Item::SystemNotice(v) => v.started_at,
+        Item::Error(v) => v.started_at,
+        Item::Compaction(v) => v.started_at,
+        Item::Handoff(v) => v.started_at,
+        Item::Fork(v) => v.started_at,
+        Item::ThreadCreated(v) => v.started_at,
+        Item::SecretRequest(v) => v.started_at,
+        Item::LinkRequest(v) => v.started_at,
+        Item::HandoffRequest(v) => v.started_at,
+        Item::Subagent(v) => v.started_at,
+        Item::DynamicTool(v) => v.started_at,
+    }
 }
 
 impl Context<'_> {

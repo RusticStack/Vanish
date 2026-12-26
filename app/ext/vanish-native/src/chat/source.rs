@@ -16,8 +16,6 @@ use vanish_client::contracts::{
 use vanish_client::{ChatKey, ChatSnapshot, Client, Id, PendingMessage};
 use vanish_timeline::{ChatContext, ClientState, SubagentRequest};
 
-use super::rows::wire;
-
 fn values<T: Clone>(records: &Records<T>) -> Vec<T> {
     records.values().map(|record| T::clone(record)).collect()
 }
@@ -126,7 +124,7 @@ pub fn client_state(
         let child = agent.child_thread_id.as_ref()?.as_str();
         let thread = server.as_ref()?.chats.threads.get(child)?;
         let request = thread.pending_runtime_request.as_ref()?;
-        let kind = match wire(&request.kind).as_str() {
+        let kind = match request.kind.as_str() {
             "user_input" | "mcp_elicitation" => SubagentRequest::UserInput,
             _ => SubagentRequest::Approval,
         };
@@ -209,6 +207,6 @@ pub fn workspace(client: &Client, chat: &ChatKey, thread: &Thread) -> (Option<St
     let windows = server
         .config
         .as_ref()
-        .map(|config| wire(&config.environment.platform.os) == "windows");
+        .map(|config| config.environment.platform.os.as_str() == "windows");
     (root, windows.unwrap_or(cfg!(windows)))
 }

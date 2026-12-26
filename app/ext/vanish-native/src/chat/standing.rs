@@ -15,7 +15,7 @@ use vanish_timeline::{BackgroundKind, BackgroundTask, Timeline, command_text};
 
 use super::contexts::ChatPullState;
 use super::detail::{ChatCommand, ChatOutputText};
-use super::rows::{ChatAgent, agent_title, number, one_line, shared, subagent, wire};
+use super::rows::{ChatAgent, agent_title, number, one_line, shared, started_at, subagent};
 
 /// A chat the user can open from here.
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -159,7 +159,7 @@ fn counted(tasks: &[BackgroundTask]) -> String {
 fn asks(thread: &ThreadShell) -> Option<bool> {
     let request = thread.pending_runtime_request.as_ref()?;
     Some(matches!(
-        wire(&request.kind).as_str(),
+        request.kind.as_str(),
         "user_input" | "mcp_elicitation"
     ))
 }
@@ -196,9 +196,17 @@ pub(super) fn watched(link: &ThreadPullRequestLink) -> Option<ChatWatched> {
         author: (now.author.as_ref().and_then(Option::as_ref)).map(|author| shared(&author.login)),
         additions: now.additions.map(number),
         deletions: now.deletions.map(number),
-        checks: flat(now.checks_state.flatten().map(|state| wire(&state))),
+        checks: flat(
+            now.checks_state
+                .flatten()
+                .map(|state| state.as_str().to_owned()),
+        ),
         conflict: is_open && now.mergeability == Some(PullRequestMergeability::Conflicting),
-        review: flat(now.review_decision.flatten().map(|state| wire(&state))),
+        review: flat(
+            now.review_decision
+                .flatten()
+                .map(|state| state.as_str().to_owned()),
+        ),
     })
 }
 
@@ -213,10 +221,9 @@ pub struct Around<'a> {
 fn task(timeline: &Timeline, around: Around, task: &BackgroundTask) -> ChatTask {
     let server = around.server;
     let item = timeline.task_item(task).map(|source| &source.item);
-    let started = item.and_then(|item| serde_json::to_value(item).ok());
-    let started = started
-        .as_ref()
-        .and_then(|item| item.get("startedAt")?.as_str());
+    let started = item
+        .and_then(started_at)
+        .map(|at| number(at.epoch_millis()));
     let ran = match item {
         Some(Item::CommandExecution(command)) => Some(command),
         _ => None,
@@ -279,7 +286,7 @@ fn task(timeline: &Timeline, around: Around, task: &BackgroundTask) -> ChatTask 
             .map(one_line)
             .filter(|line| !line.is_empty())
             .map(shared),
-        started_at: super::rows::millis(started),
+        started_at: started,
         thread: child.map(shared),
         needs: needs.map(Into::into),
         command,
@@ -408,10 +415,7 @@ pub fn needs(server: &ServerSnapshot, thread: &str) -> Option<ChatNeeds> {
         let agent = shell
             .lineage
             .relationship_to_parent
-            .as_ref()
-            .map(wire)
-            .as_deref()
-            == Some("subagent");
+            .is_some_and(|rel| rel.as_str() == "subagent");
         let side = shell.lineage.side_chat == Some(true);
         if shell.archived_at.is_some() || !(agent || side) || !below(shell) {
             continue;
@@ -461,8 +465,12 @@ pub fn stop(data: &ChatData, is_background: bool) -> Option<ChatStop> {
         .filter(|run| run.status != RunStatus::Queued);
     let run = started.max_by_key(|run| run.ordinal)?;
     let over = matches!(
-        wire(&run.status).as_str(),
-        "completed" | "interrupted" | "failed" | "cancelled" | "rolled_back"
+        run.status,
+        RunStatus::Completed
+            | RunStatus::Interrupted
+            | RunStatus::Failed
+            | RunStatus::Cancelled
+            | RunStatus::RolledBack
     );
     let mut found = None;
     for item in data.turn_items.values().rev() {
@@ -519,7 +527,9 @@ pub fn rest(server: &ServerSnapshot, thread: &str, now: i64) -> Option<ChatRest>
             at: (until < INDEFINITE).then(|| number(until)),
         });
     }
-    let settled = shell.settled_override.as_ref().map(wire).as_deref() == Some("settled");
+    let settled = shell
+        .settled_override
+        .is_some_and(|settled| settled.as_str() == "settled");
     if settled {
         return Some(ChatRest {
             kind: ChatRestKind::Settled,

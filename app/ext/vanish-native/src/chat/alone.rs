@@ -8,7 +8,7 @@ use vanish_client::contracts::{
 };
 use vanish_client::{ChatKey, Client, ServerKey, ThreadCommand};
 
-use super::rows::{ChatAgentState, number, shared, wire};
+use super::rows::{ChatAgentState, number, shared};
 use crate::live::{self, LiveValue};
 use crate::threads::{Provider, provider};
 
@@ -113,14 +113,13 @@ fn alone(client: &Client, server: &ServerKey, thread: &str) -> Option<ChatLone> 
         state,
         ChatAgentState::Queued | ChatAgentState::Running | ChatAgentState::Waiting
     );
-    let needs =
-        shell
-            .pending_runtime_request
-            .as_ref()
-            .map(|request| match wire(&request.kind).as_str() {
-                "user_input" | "mcp_elicitation" => "Needs input",
-                _ => "Needs approval",
-            });
+    let needs = shell
+        .pending_runtime_request
+        .as_ref()
+        .map(|request| match request.kind.as_str() {
+            "user_input" | "mcp_elicitation" => "Needs input",
+            _ => "Needs approval",
+        });
     let effort = server.config.as_deref();
     let effort = effort.and_then(|config| effort_name(&config.providers, &shell.model_selection));
     Some(ChatLone {

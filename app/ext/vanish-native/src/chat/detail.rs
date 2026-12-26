@@ -347,7 +347,7 @@ pub fn of(timeline: &Timeline, entry: &WorkEntry, item: &Item) -> ChatDetail {
                 .iter()
                 .map(|step| ChatStep {
                     text: shared(&step.text),
-                    state: match wire(&step.status).as_str() {
+                    state: match step.status.as_str() {
                         "completed" => ChatStepState::Done,
                         "running" => ChatStepState::Running,
                         _ => ChatStepState::Open,
@@ -539,7 +539,7 @@ pub fn change_patch(change: &OrchestrationV2TurnItemFileChange, failed: bool) ->
     let deleted = change
         .operation
         .as_ref()
-        .is_some_and(|operation| wire(operation) == "delete");
+        .is_some_and(|operation| operation.as_str() == "delete");
     match (given_diff(change), &change.old_str, &change.new_str) {
         (Some(diff), ..) if failed && !diff.contains("@@") => None,
         (Some(diff), ..) if diff.contains("@@") => Some(whole_patch(&change.file_name, diff)),

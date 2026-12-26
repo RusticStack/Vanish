@@ -9,7 +9,7 @@ use vanish_client::contracts::{
     OrchestrationV2TurnItem as Item,
 };
 
-use super::rows::{shared, wire};
+use super::rows::shared;
 use crate::sidebar::driver;
 use crate::threads::Provider;
 
@@ -94,7 +94,7 @@ pub fn starting(data: &ChatData, server: Option<&ServerSnapshot>) -> Option<Chat
             begun && (phase.is_some() || !is_live)
         }
         Some(turn) => {
-            let goes_on = matches!(wire(&turn.status).as_str(), "pending" | "running");
+            let goes_on = matches!(turn.status.as_str(), "pending" | "running");
             goes_on && phase.is_some() && !answered(data, run.id.as_str())
         }
     };
