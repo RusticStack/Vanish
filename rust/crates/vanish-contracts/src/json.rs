@@ -68,6 +68,12 @@ fn skip_ws(bytes: &[u8], mut i: usize) -> usize {
     i
 }
 
+/// Fast conservative check before scanning for wire-expansion keys (`compactShell`, `ids`).
+#[must_use]
+pub(crate) fn might_have_wire_keys(raw: &str) -> bool {
+    raw.contains("\"compactShell\"") || raw.contains("\"ids\"")
+}
+
 /// Skips a JSON string starting at the opening `"`. Returns `(end, had_escape)`.
 fn skip_string(bytes: &[u8], start: usize) -> Option<(usize, bool)> {
     if bytes.get(start) != Some(&b'"') {
@@ -76,14 +82,13 @@ fn skip_string(bytes: &[u8], start: usize) -> Option<(usize, bool)> {
     let mut i = start + 1;
     let mut escaped = false;
     while i < bytes.len() {
-        match bytes[i] {
-            b'"' => return Some((i + 1, escaped)),
-            b'\\' => {
-                escaped = true;
-                i += 2;
-            }
-            _ => i += 1,
+        let rel = bytes[i..].iter().position(|&b| b == b'"' || b == b'\\')?;
+        i += rel;
+        if bytes[i] == b'"' {
+            return Some((i + 1, escaped));
         }
+        escaped = true;
+        i += 2;
     }
     None
 }
@@ -149,6 +154,7 @@ pub(crate) fn scan_top_level<'a>(
     if bytes.get(i) == Some(&b'}') {
         return (skip_ws(bytes, i + 1) == bytes.len()).then_some(TopScan { tag, has_wire });
     }
+    let check_wire = check_wire && might_have_wire_keys(raw);
     loop {
         let (key_end, key_escaped) = skip_string(bytes, i)?;
         if key_escaped {

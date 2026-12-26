@@ -13,6 +13,8 @@ use crate::check::Checked;
 pub trait Tagged {
     /// The field that names the variant.
     const TAG: &'static str;
+    /// Whether unknown tags decode into an open variant instead of failing.
+    const HAS_OPEN: bool = false;
     /// Whether some variant accepts this tag (`None` when the field is missing).
     fn knows(tag: Option<&str>) -> bool;
 }
@@ -134,6 +136,22 @@ impl<'de, T: Tagged + DeserializeOwned> Deserialize<'de> for KnownTags<T> {
                     let mut out = Vec::with_capacity(seq.size_hint().unwrap_or(0));
                     while let Some(raw) = seq.next_element::<&'de serde_json::value::RawValue>()? {
                         let text = raw.get();
+                        if !T::HAS_OPEN {
+                            match serde_json::from_str::<T>(text) {
+                                Ok(item) => {
+                                    out.push(item);
+                                    continue;
+                                }
+                                Err(err) => {
+                                    let item: Value =
+                                        serde_json::from_str(text).map_err(A::Error::custom)?;
+                                    if has_unknown_tag::<T>(&item) {
+                                        continue;
+                                    }
+                                    return Err(A::Error::custom(err));
+                                }
+                            }
+                        }
                         if let Some(scan) = crate::json::scan_top_level(text, Some(T::TAG), false) {
                             if scan.tag.is_some_and(|tag| !T::knows(Some(tag))) {
                                 continue;
@@ -190,6 +208,22 @@ impl<'de, T: Row + DeserializeOwned> Deserialize<'de> for KnownRows<T> {
                     let mut out = Vec::with_capacity(seq.size_hint().unwrap_or(0));
                     while let Some(raw) = seq.next_element::<&'de serde_json::value::RawValue>()? {
                         let text = raw.get();
+                        if !T::Item::HAS_OPEN {
+                            match serde_json::from_str::<T>(text) {
+                                Ok(row) => {
+                                    out.push(row);
+                                    continue;
+                                }
+                                Err(err) => {
+                                    let row: Value =
+                                        serde_json::from_str(text).map_err(A::Error::custom)?;
+                                    if row.get("item").is_some_and(has_unknown_tag::<T::Item>) {
+                                        continue;
+                                    }
+                                    return Err(A::Error::custom(err));
+                                }
+                            }
+                        }
                         match crate::json::top_field_raw(text, "item") {
                             Some(Some(item_raw)) => {
                                 if let Some(scan) =

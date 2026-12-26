@@ -136,6 +136,11 @@ fn drop_defaults(row: &mut Object, defaults: &[(&str, Default)]) {
 }
 
 fn add_defaults(row: &mut Object, defaults: &[(&str, Default)]) {
+    if row.len() < defaults.len() {
+        let mut full = Object::with_capacity(row.len() + defaults.len() + 4);
+        full.extend(std::mem::take(row));
+        *row = full;
+    }
     for (key, default) in defaults {
         if !row.contains_key(*key) {
             row.insert((*key).to_owned(), default.value());

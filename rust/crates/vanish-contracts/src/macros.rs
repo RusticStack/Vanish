@@ -137,6 +137,7 @@ macro_rules! tagged_union {
 
         impl crate::de::Tagged for $name {
             const TAG: &'static str = $tag;
+            const HAS_OPEN: bool = crate::macros::has_open!($($open)?);
 
             #[allow(unreachable_patterns)]
             fn knows(tag: Option<&str>) -> bool {
@@ -218,8 +219,8 @@ macro_rules! tagged_union {
                         serde::Deserialize::deserialize(deserializer)?;
                     let text = raw.get();
                     let check_wire = crate::macros::has_wire!($($wire)?);
-                    if let Some(scan) = crate::json::scan_top_level(text, Some($tag), check_wire)
-                        && !scan.has_wire
+                    if (!check_wire || !crate::json::might_have_wire_keys(text))
+                        && let Some(scan) = crate::json::scan_top_level(text, Some($tag), false)
                     {
                         let tag = scan.tag;
                         let mut failure = None;
@@ -375,6 +376,16 @@ macro_rules! text_newtype {
     };
 }
 
+/// Whether a `tagged_union!` declares an open unknown-tag variant.
+macro_rules! has_open {
+    () => {
+        false
+    };
+    ($open:ident) => {
+        true
+    };
+}
+
 /// Whether a `tagged_union!` declares a compact wire transform.
 macro_rules! has_wire {
     () => {
@@ -421,8 +432,11 @@ macro_rules! wire_form {
                     let raw: &'de serde_json::value::RawValue =
                         serde::Deserialize::deserialize(deserializer)?;
                     let text = raw.get();
-                    if let Some(scan) = crate::json::scan_top_level(text, None, true)
-                        && !scan.has_wire
+                    if !crate::json::might_have_wire_keys(text)
+                        || matches!(
+                            crate::json::scan_top_level(text, None, true),
+                            Some(scan) if !scan.has_wire
+                        )
                     {
                         let mut de = serde_json::Deserializer::from_str(text);
                         let value =
@@ -525,4 +539,4 @@ macro_rules! rpc_methods {
     };
 }
 
-pub(crate) use {has_wire, tagged_union_serialize, tagged_union_type, wire_serialize};
+pub(crate) use {has_open, has_wire, tagged_union_serialize, tagged_union_type, wire_serialize};
