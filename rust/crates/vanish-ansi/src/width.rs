@@ -20,6 +20,9 @@ pub(crate) fn text_width(text: &str) -> usize {
 
 /// Length in UTF-16 code units, the unit of every output budget.
 pub(crate) fn utf16_len(text: &str) -> usize {
+    if text.is_ascii() {
+        return text.len();
+    }
     text.bytes()
         .map(|b| usize::from(b & 0xC0 != 0x80) + usize::from(b >= 0xF0))
         .sum()

@@ -38,38 +38,147 @@ fn expand_tabs(text: &str) -> Cow<'_, str> {
     Cow::Owned(expanded)
 }
 
+const LO: u64 = 0x0101_0101_0101_0101;
+const HI: u64 = 0x8080_8080_8080_8080;
+
+#[inline]
+fn has_byte(word: u64, byte: u8) -> bool {
+    let x = word ^ (u64::from(byte) * LO);
+    x.wrapping_sub(LO) & !x & HI != 0
+}
+
+#[inline]
+fn may_have_control(word: u64) -> bool {
+    (word.wrapping_sub(0x20 * LO) & !word & HI) != 0 || has_byte(word, 0x7f) || has_byte(word, 0xC2)
+}
+
 /// Where the next control character other than a tab starts, and the character.
 fn next_control(input: &str, from: usize) -> Option<(usize, char)> {
     let bytes = input.as_bytes();
     let mut at = from;
-    while let Some(&byte) = bytes.get(at) {
-        if (byte < 0x20 && byte != b'\t') || byte == 0x7f {
-            return Some((at, char::from(byte)));
+    while at < bytes.len() {
+        let (chunks, _) = bytes[at..].as_chunks::<8>();
+        let mut skipped = 0;
+        for chunk in chunks {
+            let word = u64::from_ne_bytes(*chunk);
+            if may_have_control(word) {
+                break;
+            }
+            skipped += 8;
         }
-        // U+0080 to U+009F are C2 80 to C2 9F.
-        if byte == 0xC2
-            && let Some(&low @ 0x80..=0x9F) = bytes.get(at + 1)
-        {
-            return Some((at, char::from(low)));
+        at += skipped;
+        let stop = (at + 8).min(bytes.len());
+        while at < stop {
+            let byte = bytes[at];
+            if (byte < 0x20 && byte != b'\t') || byte == 0x7f {
+                return Some((at, char::from(byte)));
+            }
+            // U+0080 to U+009F are C2 80 to C2 9F.
+            if byte == 0xC2
+                && let Some(&low @ 0x80..=0x9F) = bytes.get(at + 1)
+            {
+                return Some((at, char::from(low)));
+            }
+            at += 1;
         }
-        at += 1;
     }
     None
 }
 
-/// Whether the input is only printable text, tabs and line breaks.
-fn is_plain_lines(input: &str) -> bool {
-    let mut newlines = false;
-    let mut from = 0;
-    while let Some((at, control)) = next_control(input, from) {
-        match control {
-            '\n' => newlines = true,
-            '\r' if input.as_bytes().get(at + 1) == Some(&b'\n') => {}
-            _ => return false,
+struct PlainLines {
+    total: usize,
+    has_tab: bool,
+    has_cr: bool,
+    ascii: bool,
+}
+
+/// Single SWAR pass checking whether `input` is only printable text, tabs and line breaks with
+/// at least one newline and every line within `max_chars`.
+fn plain_lines_info(input: &str, max_chars: usize) -> Option<PlainLines> {
+    let bytes = input.as_bytes();
+    let mut at = 0;
+    let mut total = 1usize;
+    let mut line_start = 0usize;
+    let mut max_line_bytes = 0usize;
+    let mut has_tab = false;
+    let mut has_cr = false;
+    let mut high = 0u64;
+    let mut tail_ascii = true;
+
+    while at < bytes.len() {
+        let (chunks, _) = bytes[at..].as_chunks::<8>();
+        let mut skipped = 0;
+        for chunk in chunks {
+            let word = u64::from_ne_bytes(*chunk);
+            high |= word;
+            if may_have_control(word) {
+                break;
+            }
+            skipped += 8;
         }
-        from = at + control.len_utf8();
+        at += skipped;
+        let stop = (at + 8).min(bytes.len());
+        while at < stop {
+            let byte = bytes[at];
+            tail_ascii &= byte < 0x80;
+            if byte == b'\n' {
+                let end = if at > line_start && bytes[at - 1] == b'\r' {
+                    at - 1
+                } else {
+                    at
+                };
+                let len = end - line_start;
+                max_line_bytes = max_line_bytes.max(len);
+                if len > max_chars && utf16_len(&input[line_start..end]) > max_chars {
+                    return None;
+                }
+                total += 1;
+                line_start = at + 1;
+            } else if byte == b'\r' {
+                if bytes.get(at + 1) != Some(&b'\n') {
+                    return None;
+                }
+                has_cr = true;
+            } else if byte == b'\t' {
+                has_tab = true;
+            } else if byte < 0x20
+                || byte == 0x7f
+                || (byte == 0xC2 && matches!(bytes.get(at + 1), Some(0x80..=0x9F)))
+            {
+                return None;
+            }
+            at += 1;
+        }
     }
-    newlines
+    if total < 2 {
+        return None;
+    }
+    let last_len = bytes.len() - line_start;
+    max_line_bytes = max_line_bytes.max(last_len);
+    if last_len > max_chars && utf16_len(&input[line_start..]) > max_chars {
+        return None;
+    }
+    let ascii = (high & HI) == 0 && tail_ascii;
+    if has_tab {
+        let budget = max_chars.min(MAX_COLUMN);
+        if max_line_bytes.saturating_mul(TAB_WIDTH) > budget {
+            for line in input
+                .split('\n')
+                .map(|line| line.strip_suffix('\r').unwrap_or(line))
+            {
+                let units = if ascii { line.len() } else { utf16_len(line) };
+                if units.saturating_mul(TAB_WIDTH) > budget {
+                    return None;
+                }
+            }
+        }
+    }
+    Some(PlainLines {
+        total,
+        has_tab,
+        has_cr,
+        ascii,
+    })
 }
 
 fn is_string_introducer(c: char) -> bool {
@@ -78,16 +187,20 @@ fn is_string_introducer(c: char) -> bool {
 
 /// How many bytes of `body` belong to the sequence that `intro` opened; `None` while unfinished.
 fn escape_length(intro: char, body: &str) -> Option<usize> {
+    let bytes = body.as_bytes();
     if intro == '[' {
-        for (i, c) in body.char_indices() {
-            match c {
+        for (i, &b) in bytes.iter().enumerate() {
+            match b {
                 // Like xterm.js, a new ESC cancels an unfinished CSI.
-                ESC => return Some(i),
+                b'\x1b' => return Some(i),
                 // CAN and SUB cancel it and are consumed.
-                '\x18' | '\x1a' => return Some(i + 1),
-                '\x40'..='\x7e' => return Some(i + 1),
+                b'\x18' | b'\x1a' => return Some(i + 1),
+                0x40..=0x7e => return Some(i + 1),
                 // So is a non-ASCII character, which aborts it.
-                c if !c.is_ascii() => return Some(i + c.len_utf8()),
+                0x80.. => {
+                    let len = body[i..].chars().next().map_or(1, char::len_utf8);
+                    return Some(i + len);
+                }
                 _ => {}
             }
         }
@@ -95,13 +208,14 @@ fn escape_length(intro: char, body: &str) -> Option<usize> {
     } else if is_string_introducer(intro) {
         // ST (and BEL for OSC) ends string sequences; also stop at newlines so that stray binary
         // introducers cannot hide later output.
-        for (i, c) in body.char_indices() {
-            match c {
-                '\x07' if intro == ']' => return Some(i + 1),
-                '\x18' | '\x1a' | '\u{9c}' => return Some(i + c.len_utf8()),
-                '\n' => return Some(i),
-                ESC => {
-                    return match body.as_bytes().get(i + 1) {
+        for (i, &b) in bytes.iter().enumerate() {
+            match b {
+                b'\x07' if intro == ']' => return Some(i + 1),
+                b'\x18' | b'\x1a' => return Some(i + 1),
+                0xC2 if bytes.get(i + 1) == Some(&0x9C) => return Some(i + 2),
+                b'\n' => return Some(i),
+                b'\x1b' => {
+                    return match bytes.get(i + 1) {
                         None => None,
                         Some(b'\\') => Some(i + 2),
                         Some(_) => Some(i),
@@ -531,45 +645,98 @@ impl TerminalScreen {
         }
     }
 
-    /// Whole lines that only append, which can go straight to the scrollback. False when a line
-    /// is long enough to need the parser's trimming.
-    fn feed_plain_lines(&mut self, input: &str) -> bool {
-        // Tabs widen a line up to eightfold.
-        let (budget, factor) = if input.contains('\t') {
-            (self.max_chars.min(MAX_COLUMN), TAB_WIDTH)
-        } else {
-            (self.max_chars, 1)
-        };
-        let lines = || {
-            input
-                .split('\n')
-                .map(|line| line.strip_suffix('\r').unwrap_or(line))
-        };
-        let too_long = |line: &str| {
-            line.len().saturating_mul(factor) > budget
-                && utf16_len(line).saturating_mul(factor) > budget
-        };
-        let mut total = 0;
-        for line in lines() {
-            if too_long(line) {
-                return false;
+    /// Whole lines that only append, which can go straight to the scrollback.
+    fn feed_plain_lines(&mut self, input: &str, info: PlainLines) {
+        let total = info.total;
+        let bytes = input.as_bytes();
+        let write_line = |this: &mut Self, text: &str| {
+            if info.has_tab {
+                this.write_tabbed(text);
+            } else if !text.is_empty() {
+                this.write(text);
             }
-            total += 1;
-        }
-        let mut lines = lines();
+        };
 
-        // Only the first line can overwrite cells, and only the last leaves the cursor.
-        self.write_tabbed(lines.next().unwrap_or(""));
+        // Fast bulk path: no tabs and no CR means settled lines can be copied verbatim in chunks.
+        let mut first_end = 0usize;
+        while first_end < bytes.len() && bytes[first_end] != b'\n' {
+            first_end += 1;
+        }
+        let first_text = if info.has_cr && first_end > 0 && bytes[first_end - 1] == b'\r' {
+            &input[..first_end - 1]
+        } else {
+            &input[..first_end]
+        };
+        write_line(self, first_text);
+        let mut line_start = (first_end + 1).min(bytes.len());
+
         let overflow = (self.lines.len() + total - 1).saturating_sub(LIVE_LINES);
         for _ in 0..overflow.min(self.lines.len()) {
             self.scroll_out();
         }
-        for i in 1..total - 1 {
-            let text = expand_tabs(lines.next().unwrap_or(""));
+
+        let settled_count = total.saturating_sub(LIVE_LINES + 1);
+        if !info.has_tab && !info.has_cr && settled_count > 0 {
+            let mut cursor = line_start;
+            let mut left = settled_count;
+            let limit = self.max_chars.max(1);
+            while left > 0 {
+                let block_start = cursor;
+                let mut block_end = cursor;
+                while left > 0 {
+                    let next_nl = bytes[cursor..]
+                        .iter()
+                        .position(|&b| b == b'\n')
+                        .unwrap_or(bytes.len() - cursor);
+                    cursor += next_nl + 1;
+                    block_end = cursor;
+                    left -= 1;
+                    if block_end - block_start >= limit {
+                        break;
+                    }
+                }
+                let slice = &input[block_start..block_end];
+                let units = if info.ascii {
+                    slice.len()
+                } else {
+                    utf16_len(slice)
+                };
+                self.settled.push_raw(slice, units);
+                if self.settled.units() > self.max_chars.saturating_mul(2) {
+                    self.settled.cut(self.max_chars);
+                    self.dropped = true;
+                }
+            }
+            line_start = cursor;
+        }
+
+        let start_i = if !info.has_tab && !info.has_cr && settled_count > 0 {
+            1 + settled_count
+        } else {
+            1
+        };
+        for i in start_i..total - 1 {
+            let rel_nl = bytes[line_start..]
+                .iter()
+                .position(|&b| b == b'\n')
+                .unwrap_or(bytes.len() - line_start);
+            let nl = line_start + rel_nl;
+            let end = if info.has_cr && nl > line_start && bytes[nl - 1] == b'\r' {
+                nl - 1
+            } else {
+                nl
+            };
+            let raw = &input[line_start..end];
+            line_start = nl + 1;
+            let text = if info.has_tab {
+                expand_tabs(raw)
+            } else {
+                Cow::Borrowed(raw)
+            };
             if i + LIVE_LINES < total {
                 self.settle(|out| {
                     out.push_str(&text);
-                    if text.is_ascii() {
+                    if info.ascii {
                         text.len()
                     } else {
                         utf16_len(&text)
@@ -583,12 +750,17 @@ impl TerminalScreen {
                 self.lines.push_back(line);
             }
         }
+        let last_end = if info.has_cr && bytes.len() > line_start && bytes[bytes.len() - 1] == b'\r'
+        {
+            bytes.len() - 1
+        } else {
+            bytes.len()
+        };
         let line = self.blank_line();
         self.lines.push_back(line);
         self.row = self.lines.len() - 1;
         self.col = 0;
-        self.write_tabbed(lines.next().unwrap_or(""));
-        true
+        write_line(self, &input[line_start..last_end]);
     }
 
     /// Applies `input`; returns the unfinished escape left at its end.
@@ -597,9 +769,9 @@ impl TerminalScreen {
         if self.pen == Pen::DEFAULT
             && self.saved.is_none()
             && self.row + 1 == self.lines.len()
-            && is_plain_lines(input)
-            && self.feed_plain_lines(input)
+            && let Some(info) = plain_lines_info(input, self.max_chars)
         {
+            self.feed_plain_lines(input, info);
             return String::new();
         }
         let mut printable = 0;
@@ -701,13 +873,12 @@ impl TerminalScreen {
 
     /// Applies the controls inside a CSI now and leaves them out of it.
     fn strip_controls<'a>(&mut self, rest: &'a str) -> Cow<'a, str> {
-        let inside = |c: char| matches!(c, '\0' | '\x07'..='\r');
-        if !rest.contains(inside) {
+        if !rest.bytes().any(|b| b == 0 || (0x07..=0x0d).contains(&b)) {
             return Cow::Borrowed(rest);
         }
         let mut kept = String::with_capacity(rest.len());
         for c in rest.chars() {
-            if inside(c) {
+            if matches!(c, '\0' | '\x07'..='\r') {
                 self.control(c);
             } else {
                 kept.push(c);

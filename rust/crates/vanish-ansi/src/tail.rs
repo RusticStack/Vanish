@@ -139,6 +139,12 @@ impl Settled {
         self.buffer.push('\n');
     }
 
+    /// Appends already-newline-terminated lines with their known UTF-16 length.
+    pub(crate) fn push_raw(&mut self, text: &str, units: usize) {
+        self.buffer.push_str(text);
+        self.units += units;
+    }
+
     /// Keeps the last `max` units; true when something was dropped.
     pub(crate) fn cut(&mut self, max: usize) -> bool {
         if self.units <= max {
