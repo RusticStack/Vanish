@@ -1003,6 +1003,7 @@ impl Timeline {
             return None;
         }
         let saved_id = Arc::clone(&old_work.entry.id);
+        let saved_label = Arc::clone(&old_work.entry.label);
         let saved_raw = Arc::clone(&old_work.raw_label);
         let saved_icon = old_work.entry.icon;
         let saved_status = old_work.entry.status;
@@ -1080,8 +1081,10 @@ impl Timeline {
             if let Some(slot_src) = Arc::get_mut(&mut self.slots[at].source)
                 && let TurnItem::Reasoning(v) = &mut slot_src.item
             {
+                let old_ends_ws = v.text.chars().next_back().is_some_and(char::is_whitespace);
                 v.text.push_str(chunk);
-                let label: Text = crate::text::collapse_whitespace(&v.text).into();
+                let label = append_collapsed_label(&saved_label, old_ends_ws, chunk)
+                    .unwrap_or_else(|| crate::text::collapse_whitespace(&v.text).into());
                 let thought = is_last_reasoning
                     .then(|| crate::thought::live_thought_line(&v.text))
                     .filter(|line| !line.is_empty())
@@ -1096,8 +1099,10 @@ impl Timeline {
             let TurnItem::Reasoning(v) = &mut src.item else {
                 return None;
             };
+            let old_ends_ws = v.text.chars().next_back().is_some_and(char::is_whitespace);
             v.text.push_str(chunk);
-            let label: Text = crate::text::collapse_whitespace(&v.text).into();
+            let label = append_collapsed_label(&saved_label, old_ends_ws, chunk)
+                .unwrap_or_else(|| crate::text::collapse_whitespace(&v.text).into());
             let thought = is_last_reasoning
                 .then(|| crate::thought::live_thought_line(&v.text))
                 .filter(|line| !line.is_empty())
@@ -1927,6 +1932,33 @@ fn same_work_shape(a: &crate::work::Work, b: &crate::work::Work) -> bool {
         && ea.tool_source == eb.tool_source
         && ea.question == eb.question
         && ea.link == eb.link
+}
+
+fn append_collapsed_label(old_label: &str, old_ends_ws: bool, chunk: &str) -> Option<Text> {
+    if old_label.is_empty() || chunk.is_empty() {
+        return None;
+    }
+    let bytes = chunk.as_bytes();
+    if bytes.first()?.is_ascii_whitespace() || bytes.last()?.is_ascii_whitespace() {
+        return None;
+    }
+    let mut prev_space = false;
+    for c in chunk.chars() {
+        if c.is_whitespace() {
+            if c != ' ' || prev_space {
+                return None;
+            }
+            prev_space = true;
+        } else {
+            prev_space = false;
+        }
+    }
+    let sep = if old_ends_ws { " " } else { "" };
+    let mut out = String::with_capacity(old_label.len() + sep.len() + chunk.len());
+    out.push_str(old_label);
+    out.push_str(sep);
+    out.push_str(chunk);
+    Some(out.into())
 }
 
 fn slot_item(slot: &Slot) -> &TurnItem {

@@ -435,9 +435,40 @@ fn latest_heading(markdown: &str) -> Option<&str> {
     Some(heading)
 }
 
+fn is_plain_sentence(sentence: &str) -> bool {
+    if matches!(
+        sentence.as_bytes().first(),
+        Some(b'#' | b'-' | b'*' | b'+' | b'0'..=b'9')
+    ) {
+        return false;
+    }
+    let mut prev_space = false;
+    for c in sentence.chars() {
+        if matches!(c, '*' | '_' | '`' | '~' | '[') {
+            return false;
+        }
+        if c.is_whitespace() {
+            if c != ' ' || prev_space {
+                return false;
+            }
+            prev_space = true;
+        } else {
+            prev_space = false;
+        }
+    }
+    true
+}
+
 pub(crate) fn live_thought_line(detail: &str) -> String {
     if let Some(heading) = latest_heading(detail) {
         return plain(&unlinked(heading)).trim().to_owned();
+    }
+    // Plain leading prose avoids scanning the entire growing thought buffer.
+    let trimmed = detail.trim_start();
+    if let Some(sentence) = first_sentence(trimmed)
+        && is_plain_sentence(sentence)
+    {
+        return sentence.to_owned();
     }
     // A streaming thought grows without bound, so read doubling prefixes that
     // end at a blank line until one shows the first sentence.
