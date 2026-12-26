@@ -45,14 +45,86 @@ fn unpack(word: u32) -> Option<Color> {
     }
 }
 
-fn push_number(out: &mut String, value: u8) {
-    if value >= 100 {
-        out.push(char::from(b'0' + value / 100));
+const DIGITS: &[u8; 200] = b"\
+0001020304050607080910111213141516171819\
+2021222324252627282930313233343536373839\
+4041424344454647484950515253545556575859\
+6061626364656667686970717273747576777879\
+8081828384858687888990919293949596979899";
+
+struct SgrBuf {
+    // Longest canonical SGR (6 attrs + two 24-bit colors) is 45 bytes.
+    bytes: [u8; 64],
+    len: usize,
+}
+
+impl SgrBuf {
+    fn new() -> Self {
+        let mut bytes = [0u8; 64];
+        bytes[..4].copy_from_slice(b"\x1b[0;");
+        Self { bytes, len: 4 }
     }
-    if value >= 10 {
-        out.push(char::from(b'0' + value / 10 % 10));
+
+    fn push(&mut self, byte: u8) {
+        if let Some(slot) = self.bytes.get_mut(self.len) {
+            *slot = byte;
+            self.len += 1;
+        }
     }
-    out.push(char::from(b'0' + value % 10));
+
+    fn extend(&mut self, src: &[u8]) {
+        let end = self.len + src.len();
+        if let Some(dst) = self.bytes.get_mut(self.len..end) {
+            dst.copy_from_slice(src);
+            self.len = end;
+        }
+    }
+
+    fn separate(&mut self) {
+        if self.len > 4 {
+            self.push(b';');
+        }
+    }
+
+    fn push_u8(&mut self, value: u8) {
+        if value >= 100 {
+            let hundreds = value / 100;
+            self.push(b'0' + hundreds);
+            let rem = usize::from(value - hundreds * 100) * 2;
+            if let Some(pair) = DIGITS.get(rem..rem + 2) {
+                self.extend(pair);
+            }
+        } else if value >= 10 {
+            let idx = usize::from(value) * 2;
+            if let Some(pair) = DIGITS.get(idx..idx + 2) {
+                self.extend(pair);
+            }
+        } else {
+            self.push(b'0' + value);
+        }
+    }
+
+    fn push_color(&mut self, color: Color, base: u8) {
+        self.separate();
+        match color {
+            Color::Named(n) if n < 8 => self.push_u8(base + n),
+            Color::Named(n) => self.push_u8(base + 52 + (n & 15)),
+            Color::Indexed(n) => {
+                self.push_u8(base + 8);
+                self.extend(b";5;");
+                self.push_u8(n);
+            }
+            Color::Rgb(r, g, b) => {
+                self.push_u8(base + 8);
+                self.extend(b";2;");
+                self.push_u8(r);
+                self.push(b';');
+                self.push_u8(g);
+                self.push(b';');
+                self.push_u8(b);
+            }
+        }
+    }
 }
 
 impl Pen {
@@ -87,58 +159,42 @@ impl Pen {
         self.fg = (self.fg & !COLOR_MASK) | pack(color);
     }
 
-    /// Canonical SGR parameters, such as `1;38;5;208`; empty for the default pen.
-    fn write_params(self, out: &mut String) {
-        let start = out.len();
-        let separate = |out: &mut String| {
-            if out.len() > start {
-                out.push(';');
-            }
-        };
-        for (flag, code) in [
-            (BOLD, '1'),
-            (DIM, '2'),
-            (ITALIC, '3'),
-            (UNDERLINE, '4'),
-            (INVERSE, '7'),
-            (STRIKE, '9'),
-        ] {
-            if self.fg & flag != 0 {
-                separate(out);
-                out.push(code);
-            }
-        }
-        for (color, base) in [(self.fg(), 30), (self.bg(), 40)] {
-            let Some(color) = color else { continue };
-            separate(out);
-            match color {
-                Color::Named(n) if n < 8 => push_number(out, base + n),
-                Color::Named(n) => push_number(out, base + 52 + (n & 15)),
-                Color::Indexed(n) => {
-                    push_number(out, base + 8);
-                    out.push_str(";5;");
-                    push_number(out, n);
-                }
-                Color::Rgb(r, g, b) => {
-                    push_number(out, base + 8);
-                    out.push_str(";2");
-                    for channel in [r, g, b] {
-                        out.push(';');
-                        push_number(out, channel);
-                    }
-                }
-            }
-        }
-    }
-
     /// Writes the escape that selects this pen from any other.
     pub(crate) fn write_sgr(self, out: &mut String) {
         if self == Pen::default() {
             out.push_str(RESET);
-        } else {
-            out.push_str("\x1b[0;");
-            self.write_params(out);
-            out.push('m');
+            return;
+        }
+        let mut buf = SgrBuf::new();
+        let attrs = self.fg & !COLOR_MASK;
+        if attrs != 0 {
+            for (flag, code) in [
+                (BOLD, b'1'),
+                (DIM, b'2'),
+                (ITALIC, b'3'),
+                (UNDERLINE, b'4'),
+                (INVERSE, b'7'),
+                (STRIKE, b'9'),
+            ] {
+                if attrs & flag != 0 {
+                    buf.separate();
+                    buf.push(code);
+                }
+            }
+        }
+        if self.fg & COLOR_MASK != 0
+            && let Some(color) = unpack(self.fg)
+        {
+            buf.push_color(color, 30);
+        }
+        if self.bg != 0
+            && let Some(color) = unpack(self.bg)
+        {
+            buf.push_color(color, 40);
+        }
+        buf.push(b'm');
+        if let Ok(text) = std::str::from_utf8(&buf.bytes[..buf.len]) {
+            out.push_str(text);
         }
     }
 

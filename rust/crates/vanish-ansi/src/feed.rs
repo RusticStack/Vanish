@@ -371,6 +371,51 @@ impl TerminalScreen {
         self.move_to(self.row, tab_stop_after(self.col));
     }
 
+    /// Parses and applies a plain numeric/semicolon CSI starting right after `ESC [` in a single
+    /// byte pass; returns `None` to fall back to the full parser.
+    fn try_fast_csi(&mut self, bytes: &[u8], start: usize) -> Option<usize> {
+        let mut nums = [0u64; 16];
+        let mut count = 0usize;
+        let mut value = 0u64;
+        let mut has_num = false;
+        let mut at = start;
+        while let Some(&byte) = bytes.get(at) {
+            match byte {
+                b'0'..=b'9' => {
+                    value = value
+                        .saturating_mul(10)
+                        .saturating_add(u64::from(byte - b'0'));
+                    has_num = true;
+                }
+                b';' => {
+                    *nums.get_mut(count)? = value;
+                    count += 1;
+                    value = 0;
+                    has_num = false;
+                }
+                0x40..=0x7e => {
+                    if byte == b'P' {
+                        return None;
+                    }
+                    if has_num || count > 0 {
+                        *nums.get_mut(count)? = value;
+                        count += 1;
+                    }
+                    let slice = &nums[..count];
+                    if byte == b'm' {
+                        self.pen.apply(slice);
+                    } else {
+                        self.command(slice, char::from(byte));
+                    }
+                    return Some(at + 1);
+                }
+                _ => return None,
+            }
+            at += 1;
+        }
+        None
+    }
+
     fn csi(&mut self, params: &str, command: char) {
         if !params
             .bytes()
@@ -800,6 +845,14 @@ impl TerminalScreen {
                         self.control(c);
                     }
                 }
+                continue;
+            }
+
+            if c == ESC
+                && input.as_bytes().get(printable) == Some(&b'[')
+                && let Some(end) = self.try_fast_csi(input.as_bytes(), printable + 1)
+            {
+                printable = end;
                 continue;
             }
 
