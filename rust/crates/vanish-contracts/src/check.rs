@@ -112,6 +112,31 @@ fn keep_slice(value: &mut String, trim: fn(&str) -> &str) {
 
 /// Patterns are compiled once; the set is fixed by the schemas.
 fn matches(pattern: &'static str, value: &str) -> bool {
+    match pattern {
+        "^[a-zA-Z][a-zA-Z0-9_-]*$" => {
+            let mut bytes = value.bytes();
+            return bytes.next().is_some_and(|b| b.is_ascii_alphabetic())
+                && bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'));
+        }
+        "^[a-zA-Z0-9_-]+$" | "(?i)^[a-z0-9_-]+$" => {
+            return !value.is_empty()
+                && value
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'));
+        }
+        "^[^\\p{Cc}]+$" => {
+            return !value.is_empty() && !value.chars().any(char::is_control);
+        }
+        "^[a-z][a-z0-9-]{0,39}$" => {
+            let bytes = value.as_bytes();
+            return (1..=40).contains(&bytes.len())
+                && bytes[0].is_ascii_lowercase()
+                && bytes[1..]
+                    .iter()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-');
+        }
+        _ => {}
+    }
     static PATTERNS: LazyLock<Mutex<HashMap<&'static str, Option<Regex>>>> =
         LazyLock::new(Mutex::default);
     let regex = PATTERNS
@@ -241,6 +266,51 @@ pub(crate) fn map_keys<V>(map: &mut IndexMap<String, V>, rules: &[Rule]) -> Chec
 #[cfg(test)]
 mod tests {
     use regex::Regex;
+
+    #[test]
+    fn fast_patterns_match_regex() {
+        let patterns = [
+            "^[a-zA-Z][a-zA-Z0-9_-]*$",
+            "^[a-zA-Z0-9_-]+$",
+            "(?i)^[a-z0-9_-]+$",
+            "^[^\\p{Cc}]+$",
+            "^[a-z][a-z0-9-]{0,39}$",
+        ];
+        let samples = [
+            "",
+            "a",
+            "A",
+            "0",
+            "_",
+            "-",
+            "devReplay",
+            "claude-3_5",
+            "a\n",
+            "a\r",
+            "a\t",
+            "a b",
+            "\u{007f}",
+            "\u{0080}",
+            "\u{0085}",
+            "\u{009f}",
+            "\u{00a0}",
+            "café",
+            "日本語",
+            "😀",
+            &"a".repeat(40),
+            &"a".repeat(41),
+        ];
+        for pattern in patterns {
+            let re = Regex::new(pattern).expect("valid regex");
+            for sample in samples {
+                assert_eq!(
+                    super::matches(pattern, sample),
+                    re.is_match(sample),
+                    "{pattern} on {sample:?}"
+                );
+            }
+        }
+    }
 
     /// A pattern that does not compile would reject every value.
     #[test]

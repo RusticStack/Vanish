@@ -116,9 +116,39 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
     }
 
     let expecting = format!("struct {name}");
+    let key_count = keys.len();
+    let indices: Vec<usize> = (0..key_count).collect();
     let body = quote! {
         #(#seeds)*
         const KEYS: &[&str] = &[#(#keys),*];
+        struct Key;
+        impl<'de> ::serde::de::DeserializeSeed<'de> for Key {
+            type Value = usize;
+
+            fn deserialize<D: ::serde::Deserializer<'de>>(
+                self,
+                deserializer: D,
+            ) -> ::core::result::Result<usize, D::Error> {
+                deserializer.deserialize_identifier(self)
+            }
+        }
+        impl ::serde::de::Visitor<'_> for Key {
+            type Value = usize;
+
+            fn expecting(&self, out: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                out.write_str("field identifier")
+            }
+
+            fn visit_str<E: ::serde::de::Error>(
+                self,
+                key: &str,
+            ) -> ::core::result::Result<usize, E> {
+                ::core::result::Result::Ok(match key {
+                    #(#keys => #indices,)*
+                    _ => #key_count,
+                })
+            }
+        }
         struct Visit;
         impl<'de> ::serde::de::Visitor<'de> for Visit {
             type Value = #name;
@@ -132,9 +162,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                 mut map: A,
             ) -> ::core::result::Result<#name, A::Error> {
                 #(#slots)*
-                while let ::core::option::Option::Some(index) =
-                    map.next_key_seed(crate::read::Key(KEYS))?
-                {
+                while let ::core::option::Option::Some(index) = map.next_key_seed(Key)? {
                     match index {
                         #(#arms)*
                         _ => crate::read::skip(&mut map)?,
