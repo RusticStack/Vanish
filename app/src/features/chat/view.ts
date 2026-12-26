@@ -100,9 +100,9 @@ export const once = <T>(read: () => T): T => untracked(read);
 export function dataOf<B extends { kind: string }, K extends B["kind"]>(read: () => B, kind: K) {
   type Data = Extract<B, { kind: K; data: unknown }>["data"];
   let last: Data;
-  return (): Data => {
+  return computed((): Data => {
     const now = read();
     if (now.kind === kind) last = (now as unknown as { data: Data }).data;
     return last;
-  };
+  });
 }

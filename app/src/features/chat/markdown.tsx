@@ -1,6 +1,6 @@
 // The text of messages, plans and thoughts.
 import { cleanup, Clipboard, computed, effect, signal, View, type ClipboardWrite, type JSX } from "nsh";
-import { TextView, type TextViewClasses, type TextViewInline, type TextViewRange, type TextViewRef, type TextViewTable } from "nsh/base";
+import { TextView, type TextViewClasses, type TextViewDocument, type TextViewInline, type TextViewRange, type TextViewRef, type TextViewTable } from "nsh/base";
 import { ChatLinks, type ChatPromptContext, type ChatSize } from "vanish-native";
 import { setting } from "../../shell/api";
 import { fullPath, openFavorite, openFile, relativePath, revealIn, revealLabelOf, saveCopyOf } from "../../shell/files";
@@ -96,9 +96,7 @@ function TableActions(props: { table: TextViewTable }) {
 }
 
 /** The code blocks of a text and where each begins in its plain text. */
-function codesOf(markdown: string, options: Parameters<typeof TextView.parse>[1]): { code: string; start: number }[] {
-  const document = TextView.parse(markdown, options, extensions);
-  const plain = TextView.plainText(document);
+function codesOf(document: TextViewDocument, plain: string): { code: string; start: number }[] {
   let from = 0;
   return nodesOf(document.blocks, (node) => (node.type === "codeBlock" ? (node as { code?: string }).code : undefined)).map((code) => {
     const start = Math.max(from, plain.indexOf(code, from));
@@ -111,9 +109,7 @@ function codesOf(markdown: string, options: Parameters<typeof TextView.parse>[1]
 const slug = (words: string) => words.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-");
 
 /** Where in the plain text of a message its own link leads: to a heading or a footnote. */
-function placeOfAnchor(markdown: string, anchor: string, options: Parameters<typeof TextView.parse>[1]): TextViewRange | null {
-  const document = TextView.parse(markdown, options, extensions);
-  const all = TextView.plainText(document);
+function placeOfAnchor(document: TextViewDocument, all: string, anchor: string): TextViewRange | null {
   const wordsOf = (content: TextViewInline[]) => TextView.plainText({ blocks: [{ type: "paragraph", content }] }).trim();
   const note = document.footnotes?.find((one) => `footnote-${one.label}` === anchor);
   const heading = document.blocks.flatMap((block) => (block.type === "heading" ? [{ anchor: block.anchor, words: wordsOf(block.content) }] : [])).find((one) => (one.anchor ?? slug(one.words)) === anchor);
@@ -138,15 +134,16 @@ function nodesOf<T>(blocks: unknown, take: (node: { type?: string }) => T | unde
 }
 
 /** Every picture of a text, in order. */
-const picturesOf = (markdown: string, options: Parameters<typeof TextView.parse>[1]): Asset[] =>
-  nodesOf(TextView.parse(markdown, options, extensions).blocks, (node) => {
+const picturesOf = (document: TextViewDocument): Asset[] =>
+  nodesOf(document.blocks, (node) => {
     const image = node as { type?: string; src?: string; alt?: string };
     return image.type === "image" && image.src ? assetAt(image.src, image.alt ?? "") : undefined;
   }).filter((asset) => !asset.media);
 
-const menu = (view: ChatView) => {
-  const reveal = revealLabelOf(view.chat);
-  return [
+const USER_OPTIONS: NonNullable<Parameters<typeof TextView.parse>[1]> = { html: false, math: false, preserveLineBreaks: true };
+const EMPTY_MATCHES: TextViewRange[] = [];
+
+const buildMenu = (reveal: string | null) => [
   { id: "openLink", label: "Open link" },
   { id: "here", label: "Open in Vanish", linkSchemes: ["http", "https"] },
   { id: "outside", label: "Open in your browser", linkSchemes: ["http", "https"] },
@@ -157,7 +154,15 @@ const menu = (view: ChatView) => {
   { id: "copyRelative", label: "Copy relative path", linkSchemes: ["path", "file"] },
   { id: "copyPath", label: "Copy full path", linkSchemes: ["path", "file"] },
   ...(reveal ? [{ id: "reveal", label: reveal, linkSchemes: ["path", "file"] }] : []),
-  ];
+];
+const menus = new WeakMap<ChatView, { reveal: string | null; items: ReturnType<typeof buildMenu> }>();
+const menu = (view: ChatView) => {
+  const reveal = revealLabelOf(view.chat);
+  const cached = menus.get(view);
+  if (cached && cached.reveal === reveal) return cached.items;
+  const items = buildMenu(reveal);
+  menus.set(view, { reveal, items });
+  return items;
 };
 
 export function Markdown(props: {
@@ -177,12 +182,16 @@ export function Markdown(props: {
   let shown: TextViewRef | null = null;
   const options = computed(() =>
     props.voice === "user"
-      ? { html: false, math: false, preserveLineBreaks: true }
+      ? USER_OPTIONS
       : { math: setting("mathRenderingEnabled"), streaming: props.streaming ?? false, preserveLineBreaks: props.text.includes("★ Insight") },
   );
   const text = computed(() => (props.view.state().names, props.view.feed.marked(props.text) ?? props.text));
-  const hits = computed(() => (props.item && props.view.found() ? matches(TextView.plainText(TextView.parse(text(), options(), extensions)), props.view.found()!.query) : []));
-  const marked = computed(() => (hits().length > 0 ? withOpenCode(TextView.parse(text(), options(), extensions)) : null));
+  const parsed = computed(() => TextView.parse(text(), options(), extensions));
+  const plain = computed(() => TextView.plainText(parsed()));
+  const codes = computed(() => codesOf(parsed(), plain()));
+  const pictures = computed(() => picturesOf(parsed()));
+  const hits = computed(() => (props.item && props.view.found() ? matches(plain(), props.view.found()!.query) : EMPTY_MATCHES));
+  const marked = computed(() => (hits().length > 0 ? withOpenCode(parsed()) : null));
   const current = computed(() => (props.view.found()?.item === props.item && hits().length > 0 ? Math.min(props.view.found()!.occurrence, hits().length - 1) : null));
   effect(() => {
     const at = current();
@@ -192,11 +201,11 @@ export function Markdown(props: {
   const placeIn = (code: string): number | null => {
     const at = current();
     const hit = at === null ? null : hits()[at]!.start;
-    const block = hit === null ? undefined : codesOf(text(), options()).find((block) => block.code === code && hit >= block.start && hit < block.start + code.length);
+    const block = hit === null ? undefined : codes().find((block) => block.code === code && hit >= block.start && hit < block.start + code.length);
     return block ? hit! - block.start : null;
   };
   const pressed = (url: string, other: boolean) => {
-    const anchor = url.startsWith("#") ? once(() => placeOfAnchor(text(), decodeURIComponent(url.slice(1)), options())) : null;
+    const anchor = url.startsWith("#") ? once(() => placeOfAnchor(parsed(), plain(), decodeURIComponent(url.slice(1)))) : null;
     if (!anchor) return openLink(props.view, url, other);
     props.view.hold();
     void shown?.revealRange(anchor);
@@ -243,7 +252,7 @@ export function Markdown(props: {
         <Media
           view={props.view}
           asset={assetAt(image.src, image.alt ?? "")}
-          beside={picturesOf(text(), options())}
+          beside={pictures()}
           size={props.sizes?.find((size) => size.at === image.src)}
           link={context.link?.url}
         />

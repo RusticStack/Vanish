@@ -259,11 +259,14 @@ export function Timeline(props: { view: ChatView; onReady: (position: Position |
       accessibilityLabel="Conversation"
       testID="chat-rows"
     >
-      {(key) => (
-        <View class={`mx-auto w-full ${widths[setting("chatWidth")]}`}>
-          <If when={view.rows.row(key())}>{(row) => <Row view={view} row={row()} />}</If>
-        </View>
-      )}
+      {(key) => {
+        const row = computed(() => view.rows.row(key()));
+        return (
+          <View class={`mx-auto w-full ${widths[setting("chatWidth")]}`}>
+            <If when={row()}>{(shown) => <Row view={view} row={shown()} />}</If>
+          </View>
+        );
+      }}
     </List>
   );
 }
