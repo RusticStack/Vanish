@@ -651,6 +651,12 @@ impl Timeline {
         {
             return update;
         }
+        if matches!(&self.slots[at].source.item, TurnItem::Reasoning(v) if !v.text.trim().is_empty())
+            && matches!(self.slots[at].derived, Derived::Work(_))
+            && let Some(update) = self.try_append_reasoning_in_place(at, chunk)
+        {
+            return update;
+        }
         let paths = Paths {
             root: self.settings.workspace_root.as_deref(),
             windows_host: self.settings.windows_host,
@@ -846,6 +852,218 @@ impl Timeline {
             }
             return;
         }
+    }
+
+    /// Updates a streaming thought inside its live work row without rebuilding
+    /// the enclosing segment, and appends in place when uniquely owned.
+    fn try_append_reasoning_in_place(&mut self, at: usize, chunk: &str) -> Option<Update> {
+        if self.pass != Pass::Now || self.client.worktree_setup.is_some() {
+            return None;
+        }
+        let id = self.slots[at].source.source_item_id.as_str();
+        let entry_idx = self
+            .entries
+            .iter()
+            .rposition(|e| !e.optimistic && e.source.source_item_id.as_str() == id)?;
+        let (mut first_entry, mut found_seg) = (0, None);
+        for (number, segment) in self.segments.iter().enumerate() {
+            if entry_idx < first_entry + segment.entries.len() {
+                found_seg = Some(number);
+                break;
+            }
+            first_entry += segment.entries.len();
+        }
+        let seg_idx = found_seg?;
+        let se = entry_idx - first_entry;
+        let old_work = match &self.slots[at].derived {
+            Derived::Work(w) => Arc::clone(w),
+            _ => return None,
+        };
+        if !old_work.entry.expandable
+            || old_work.entry.tone != crate::row::Tone::Thinking
+            || old_work.entry.tool_icon.is_some()
+            || old_work.entry.tool_source.is_some()
+            || old_work.entry.link.is_some()
+            || old_work.entry.question.is_some()
+            || old_work.action != crate::work::Action::Other
+            || old_work.failed
+        {
+            return None;
+        }
+        // Only patch a WorkLive row whose entry list is collapsed; other shapes
+        // fall through to `patch_entry`.
+        let mut found_row = None;
+        for (index, row) in self.rows.iter().enumerate().rev() {
+            if let RowKind::WorkLive(live) = &row.kind
+                && let Some(pos) = live
+                    .entries
+                    .iter()
+                    .position(|e| Arc::ptr_eq(e, &old_work.entry))
+            {
+                if live.expanded {
+                    return None;
+                }
+                found_row = Some((index, pos, Arc::ptr_eq(&live.entry, &old_work.entry)));
+                break;
+            }
+        }
+        let (row_idx, entry_pos, is_current) = found_row?;
+        let entry_work_matches = matches!(
+            &self.entries[entry_idx].kind,
+            Kind::Work(w) if Arc::ptr_eq(w, &old_work)
+        );
+        let seg_work_matches = matches!(
+            &self.segments[seg_idx].entries[se].kind,
+            Kind::Work(w) if Arc::ptr_eq(w, &old_work)
+        );
+        if !entry_work_matches || !seg_work_matches {
+            return None;
+        }
+        let saved_id = Arc::clone(&old_work.entry.id);
+        let saved_raw = Arc::clone(&old_work.raw_label);
+        let saved_icon = old_work.entry.icon;
+        let saved_status = old_work.entry.status;
+        let saved_created_at = old_work.entry.created_at;
+        let saved_failed = old_work.entry.failed;
+        let saved_tool_like = old_work.entry.tool_like;
+        let in_place = if Arc::strong_count(&self.rows[row_idx]) == 1
+            && Arc::ptr_eq(&self.entries[entry_idx].source, &self.slots[at].source)
+            && Arc::ptr_eq(
+                &self.segments[seg_idx].entries[se].source,
+                &self.slots[at].source,
+            )
+            && Arc::ptr_eq(&old_work.entry.source, &self.slots[at].source)
+        {
+            // source: slot, old_work.entry, entries[entry_idx], seg.entries[se]
+            // work: slot.derived, entries[entry_idx], seg.entries[se], local old_work
+            // entry: old_work, live.entries[pos], and live.entry if is_current
+            Arc::strong_count(&self.slots[at].source) == 4
+                && Arc::strong_count(&old_work) == 4
+                && Arc::strong_count(&old_work.entry) == 2 + usize::from(is_current)
+        } else {
+            false
+        };
+        let is_last_reasoning = if let RowKind::WorkLive(live) = &self.rows[row_idx].kind {
+            live.entries[entry_pos + 1..]
+                .iter()
+                .all(|e| !matches!(e.source.item, TurnItem::Reasoning(_)))
+        } else {
+            false
+        };
+        let (label, thought_line) = if in_place {
+            let placeholder = match &self.placeholder {
+                Some(p) => Arc::clone(p),
+                None => {
+                    let mut blank = (*self.slots[at].source).clone();
+                    if let TurnItem::Reasoning(v) = &mut blank.item {
+                        v.text.clear();
+                    }
+                    let p = Arc::new(blank);
+                    self.placeholder = Some(Arc::clone(&p));
+                    p
+                }
+            };
+            // Drop every Arc pointing at the old Work/WorkEntry/Source except slot.source.
+            self.slots[at].derived = Derived::Event;
+            self.entries[entry_idx].kind = Kind::Event;
+            self.entries[entry_idx].source = Arc::clone(&placeholder);
+            self.segments[seg_idx].entries[se].kind = Kind::Event;
+            self.segments[seg_idx].entries[se].source = Arc::clone(&placeholder);
+            let dummy_entry = Arc::new(WorkEntry {
+                link: None,
+                id: Arc::clone(&saved_id),
+                label: "".into(),
+                icon: saved_icon,
+                tool_icon: None,
+                tone: crate::row::Tone::Thinking,
+                status: saved_status,
+                failed: saved_failed,
+                tool_like: saved_tool_like,
+                expandable: true,
+                created_at: saved_created_at,
+                tool_source: None,
+                question: None,
+                source: placeholder,
+            });
+            if let Some(row) = Arc::get_mut(&mut self.rows[row_idx])
+                && let RowKind::WorkLive(live) = &mut row.kind
+            {
+                live.entries[entry_pos] = Arc::clone(&dummy_entry);
+                if is_current {
+                    live.entry = dummy_entry;
+                }
+            }
+            drop(old_work);
+            if let Some(slot_src) = Arc::get_mut(&mut self.slots[at].source)
+                && let TurnItem::Reasoning(v) = &mut slot_src.item
+            {
+                v.text.push_str(chunk);
+                let label: Text = crate::text::collapse_whitespace(&v.text).into();
+                let thought = is_last_reasoning
+                    .then(|| crate::thought::live_thought_line(&v.text))
+                    .filter(|line| !line.is_empty())
+                    .map(Text::from);
+                (label, Some(thought))
+            } else {
+                return None;
+            }
+        } else {
+            drop(old_work);
+            let src = Arc::make_mut(&mut self.slots[at].source);
+            let TurnItem::Reasoning(v) = &mut src.item else {
+                return None;
+            };
+            v.text.push_str(chunk);
+            let label: Text = crate::text::collapse_whitespace(&v.text).into();
+            let thought = is_last_reasoning
+                .then(|| crate::thought::live_thought_line(&v.text))
+                .filter(|line| !line.is_empty())
+                .map(Text::from);
+            (label, Some(thought))
+        };
+        let updated = Arc::clone(&self.slots[at].source);
+        let new_entry = Arc::new(WorkEntry {
+            link: None,
+            id: saved_id,
+            label: Arc::clone(&label),
+            icon: saved_icon,
+            tool_icon: None,
+            tone: crate::row::Tone::Thinking,
+            status: saved_status,
+            failed: saved_failed,
+            tool_like: saved_tool_like,
+            expandable: true,
+            created_at: saved_created_at,
+            tool_source: None,
+            question: None,
+            source: Arc::clone(&updated),
+        });
+        let new_work = Arc::new(crate::work::Work {
+            entry: Arc::clone(&new_entry),
+            raw_label: saved_raw,
+            action: crate::work::Action::Other,
+            failed: false,
+        });
+        self.slots[at].derived = Derived::Work(Arc::clone(&new_work));
+        self.entries[entry_idx].source = Arc::clone(&updated);
+        self.entries[entry_idx].kind = Kind::Work(Arc::clone(&new_work));
+        self.segments[seg_idx].entries[se].source = updated;
+        self.segments[seg_idx].entries[se].kind = Kind::Work(new_work);
+        if let RowKind::WorkLive(live) = &mut Arc::make_mut(&mut self.rows[row_idx]).kind {
+            live.entries[entry_pos] = Arc::clone(&new_entry);
+            if is_current {
+                live.entry = new_entry;
+                live.label = label;
+            }
+            if let Some(thought) = thought_line {
+                live.thought = thought;
+            }
+        }
+        self.tail_dirty_from = self.tail_dirty_from.min(entry_idx);
+        Some(Update {
+            changed: vec![row_idx],
+            ..Update::default()
+        })
     }
 
     /// Appends to a streaming answer without cloning when this timeline holds
