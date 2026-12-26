@@ -1,5 +1,5 @@
 // The settings' list of pages in the sidebar, with a search over every setting.
-import { computed, effect, keymap, Scroll, signal, Text, untracked, View, cleanup, type InputRef, type ViewRef } from "nsh";
+import { computed, effect, keymap, List, Scroll, signal, Text, untracked, View, cleanup, type InputRef, type ListRef } from "nsh";
 import { focusWithin, navigate, registerRegion, route, settingsDetails, settingsLabel, settingsNav, type SettingsPage } from "../../shell/api";
 import { Button, editableFocus, Icon, Kbd, ListRow, SearchInput, SectionHeader } from "../../ui";
 import type { Place } from "./catalogue/pages";
@@ -40,26 +40,16 @@ function Pages() {
 }
 
 function Result(props: { place: Place; active: boolean; onPress: () => void }) {
-  let node: ViewRef | null = null;
-  effect(() => {
-    if (props.active) node?.reveal({ vertical: "nearest", animated: false });
-  });
   return (
-    <View
-      ref={(ref) => {
-        node = ref;
-      }}
-    >
-      <ListRow
-        surface="sidebar"
-        leading={<Icon name={icons.get(owner(props.place.page))!} tone="sidebar-muted" />}
-        title={props.place.title}
-        subtitle={settingsLabel(props.place.page)}
-        accessibilityLabel={`${props.place.title}, ${settingsLabel(props.place.page)}`}
-        selected={props.active}
-        onPress={props.onPress}
-      />
-    </View>
+    <ListRow
+      surface="sidebar"
+      leading={<Icon name={icons.get(owner(props.place.page))!} tone="sidebar-muted" />}
+      title={props.place.title}
+      subtitle={settingsLabel(props.place.page)}
+      accessibilityLabel={`${props.place.title}, ${settingsLabel(props.place.page)}`}
+      selected={props.active}
+      onPress={props.onPress}
+    />
   );
 }
 
@@ -67,10 +57,11 @@ export function SettingsNav() {
   const query = signal("");
   const active = signal(0);
   let field: InputRef | null = null;
+  let list: ListRef | null = null;
   const searching = computed(() => query().trim() !== "");
   const inside = focusWithin();
   registerRegion("sidebar", () => field?.focus(), inside.focused);
-  const results = () => searchSettings(query());
+  const results = computed(() => searchSettings(query()));
   const at = () => Math.min(active(), results().length - 1);
 
   const change = (text: string) => {
@@ -84,7 +75,10 @@ export function SettingsNav() {
   };
   const move = (step: 1 | -1) => {
     const count = untracked(results).length;
-    if (count > 0) active.set((untracked(at) + step + count) % count);
+    if (count === 0) return;
+    const next = (untracked(at) + step + count) % count;
+    active.set(next);
+    list?.scrollToIndex({ index: next, animated: false });
   };
 
   effect(() => {
@@ -132,18 +126,38 @@ export function SettingsNav() {
           }
         />
       </View>
-      <Scroll class="min-h-0 flex-1" contentClass="gap-0.5 px-2 pb-3">
-        <If when={searching()} else={<Pages />}>
-          <If when={results().length === 0}>
+      <If
+        when={searching()}
+        else={
+          <Scroll class="min-h-0 flex-1" contentClass="gap-0.5 px-2 pb-3">
+            <Pages />
+          </Scroll>
+        }
+      >
+        <List
+          keyboardShouldPersistTaps="handled"
+          ref={(made: ListRef) => {
+            list = made;
+          }}
+          class="min-h-0 flex-1"
+          contentClass="px-2 pb-3"
+          each={results()}
+          keyExtractor={(place) => `${place.page}/${place.title}`}
+          estimatedItemSize={52}
+          accessibilityLabel="Settings search results"
+          empty={() => (
             <Text class="px-2.5 py-2 text-sm text-sidebar-muted-foreground" accessibilityLiveRegion="polite">
               No settings found
             </Text>
-          </If>
-          <Each of={results()} key={(place) => `${place.page}/${place.title}`}>
-            {(place, index) => <Result place={place()} active={index() === at()} onPress={() => open(place())} />}
-          </Each>
-        </If>
-      </Scroll>
+          )}
+        >
+          {(place, index) => (
+            <View class="pb-0.5">
+              <Result place={place()} active={index() === at()} onPress={() => open(place())} />
+            </View>
+          )}
+        </List>
+      </If>
     </View>
   );
 }
