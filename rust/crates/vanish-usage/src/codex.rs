@@ -386,7 +386,12 @@ impl State {
 
         let previous = self.cumulative;
         let previous_at_ms = self.cumulative_at_ms;
-        let pending = self.unreported.clone();
+        // Only snapshots with `total_token_usage` rebase or consume `self.unreported`.
+        let pending = if cumulative.is_some() {
+            std::mem::take(&mut self.unreported)
+        } else {
+            Vec::new()
+        };
         // A valid snapshot stays the next baseline even when its request is malformed.
         if let Some(cumulative) = cumulative {
             self.rebase(cumulative, at_ms);

@@ -252,27 +252,32 @@ pub(crate) fn read(
     };
     let mut records = Vec::new();
     file.seek(SeekFrom::Start(start))?;
-    let (committed, tail, tail_state) = if archive {
+    let (committed, tail, tail_state, guard_hash) = if archive {
         let frames = frames(&mut file)?;
         let reader = Frames {
             file,
             frames: frames.into_iter(),
             current: None,
         };
-        parser.run(BufReader::with_capacity(READ_BYTES, reader), &mut records)?
+        let (committed, tail, tail_state) =
+            parser.run(BufReader::with_capacity(READ_BYTES, reader), &mut records)?;
+        (committed, tail, tail_state, 0)
     } else {
-        parser.run(
+        let (committed, tail, tail_state) = parser.run(
             BufReader::with_capacity(READ_BYTES, &mut file),
             &mut records,
-        )?
+        )?;
+        let offset = start + committed;
+        let guard_length = offset.min(GUARD_LENGTH);
+        let guard_hash = if guard_length > 0 {
+            guard(&mut file, offset, guard_length)?
+        } else {
+            0
+        };
+        (committed, tail, tail_state, guard_hash)
     };
     let offset = if archive { 0 } else { start + committed };
     let guard_length = offset.min(GUARD_LENGTH);
-    let guard_hash = if guard_length > 0 {
-        guard(&mut File::open(path)?, offset, guard_length)?
-    } else {
-        0
-    };
     Ok(Parsed {
         records,
         tail,
