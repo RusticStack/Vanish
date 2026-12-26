@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 use vanish_contracts::{
     OrchestrationV2Checkpoint, OrchestrationV2CheckpointFileSummary,
     OrchestrationV2CheckpointFileTotals, OrchestrationV2ContextHandoff,
-    OrchestrationV2NotificationSource, OrchestrationV2ProjectedTurnItem,
-    OrchestrationV2ThreadProjection, OrchestrationV2TurnItem as TurnItem, lit,
+    OrchestrationV2NotificationSource, OrchestrationV2ThreadProjection,
+    OrchestrationV2TurnItem as TurnItem, lit,
 };
 
 use super::items::into_projection;
@@ -150,14 +150,7 @@ pub(crate) fn turn_item(mut item: TurnItem) -> TurnItem {
     item
 }
 
-pub(crate) fn projected_row(
-    mut row: OrchestrationV2ProjectedTurnItem,
-) -> OrchestrationV2ProjectedTurnItem {
-    row.item = turn_item(row.item);
-    row
-}
-
-/// A whole thread. `items` are its turn items as stored, before [`turn_item`].
+/// A whole thread whose `items` and `visible_turn_items` have already passed through [`turn_item`].
 pub(crate) fn projection(
     mut value: OrchestrationV2ThreadProjection,
     items: Vec<TurnItem>,
@@ -168,15 +161,7 @@ pub(crate) fn projection(
         .into_iter()
         .map(context_handoff)
         .collect();
-    value.turn_items = items
-        .into_iter()
-        .map(|item| into_projection(turn_item(item)))
-        .collect();
-    value.visible_turn_items = value
-        .visible_turn_items
-        .into_iter()
-        .map(projected_row)
-        .collect();
+    value.turn_items = items.into_iter().map(into_projection).collect();
     value
 }
 

@@ -1095,7 +1095,10 @@ fn thread_window(
 ) -> Result<(OrchestrationV2ThreadProjection, Vec<TurnItem>), Error> {
     let eligible = Eligible::new(conn, &thread, cut)?;
     let ids = retained(conn, &thread.id, &eligible, limits)?;
-    let items = load_items(conn, &ids)?;
+    let items: Vec<TurnItem> = load_items(conn, &ids)?
+        .into_iter()
+        .map(super::wire::turn_item)
+        .collect();
     let id = thread.id.clone();
     let mut projection = records(conn, thread, &items, limits, cut.map(|cut| &cut.run))?;
 
@@ -1323,6 +1326,7 @@ pub(crate) fn read(
     )?
     .into_iter()
     .filter(|item| !held.contains(any_item!(item, i => i.id.as_str())))
+    .map(super::wire::turn_item)
     .collect();
     if !cards.is_empty() {
         items.extend(cards);

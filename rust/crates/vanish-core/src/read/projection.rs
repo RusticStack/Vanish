@@ -195,7 +195,10 @@ fn history(
 ) -> Result<History, Error> {
     let runs = reads::runs(conn, &thread.id)?;
     let attempts = reads::run_attempts(conn, &thread.id)?;
-    let items = reads::turn_items(conn, &thread.id)?;
+    let items: Vec<TurnItem> = reads::turn_items(conn, &thread.id)?
+        .into_iter()
+        .map(super::wire::turn_item)
+        .collect();
     let shown = shown_rows(conn, &thread, &runs, &attempts, &items, seen)?;
     Ok(History {
         thread,
