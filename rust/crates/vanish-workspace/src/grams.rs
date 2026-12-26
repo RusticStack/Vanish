@@ -35,8 +35,8 @@ fn letter(byte: u8) -> Option<usize> {
 
 fn pairs(bytes: &[u8]) -> impl Iterator<Item = usize> {
     bytes
-        .windows(2)
-        .filter_map(|two| Some(letter(two[0])? * LETTERS + letter(two[1])?))
+        .array_windows::<2>()
+        .filter_map(|&[a, b]| Some(letter(a)? * LETTERS + letter(b)?))
 }
 
 pub(crate) fn signature(bytes: &[u8]) -> Signature {

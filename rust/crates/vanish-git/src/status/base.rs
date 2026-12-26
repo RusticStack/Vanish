@@ -128,7 +128,7 @@ fn refs_stamp(
         Some(packed) => packed,
         None => {
             let contents = match std::fs::read(&packed_path) {
-                Ok(contents) => String::from_utf8_lossy(&contents).into_owned(),
+                Ok(contents) => String::from_utf8_lossy_owned(contents),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
                 Err(error) => return Err(error),
             };
@@ -186,7 +186,7 @@ fn refs_stamp(
     }
     for head in remote_heads {
         let target = match std::fs::read(&head) {
-            Ok(target) => String::from_utf8_lossy(&target).into_owned(),
+            Ok(target) => String::from_utf8_lossy_owned(target),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => "-".to_owned(),
             Err(error) => return Err(error),
         };

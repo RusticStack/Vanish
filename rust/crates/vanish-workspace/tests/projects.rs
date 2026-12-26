@@ -24,6 +24,18 @@ fn found(files: &[(&str, &str)]) -> Option<String> {
 }
 
 #[test]
+fn a_bad_utf8_byte_does_not_hide_the_project_settings() {
+    let project = temp();
+    put(
+        &project.path,
+        "vanish.json",
+        b"{\"iconPath\":\"brand/\xff.svg\"}",
+    );
+    let file = project::load(&project.path).unwrap();
+    assert_eq!(file.icon_path.as_deref(), Some("brand/\u{fffd}.svg"));
+}
+
+#[test]
 fn icons_come_from_the_project_file_then_well_known_places() {
     let mark = found(&[
         ("vanish.json", r#"{ "iconPath": "brand/mark.svg" }"#),

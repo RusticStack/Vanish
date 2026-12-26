@@ -210,7 +210,7 @@ pub fn strip_lenient_json(input: &str) -> String {
         out.push(bytes[at]);
         at += 1;
     }
-    String::from_utf8_lossy(&out).into_owned()
+    String::from_utf8_lossy_owned(out)
 }
 
 /// Reads a `vanish.json` text. `None` when it is not one the server accepts.
@@ -238,7 +238,7 @@ pub fn load(workspace_root: &str) -> Option<ProjectFile> {
     let path = Path::new(workspace_root).join(FILE_NAME);
     let read = path.clone();
     let text = match blocking::run(workspace_root, move || fs::read(&read)).flatten() {
-        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Ok(bytes) => String::from_utf8_lossy_owned(bytes),
         Err(error) => {
             if error.kind() != io::ErrorKind::NotFound {
                 tracing::warn!(%error, path = %path.display(), "failed to read vanish.json");

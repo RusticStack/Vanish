@@ -238,9 +238,7 @@ impl Sink for Lines<'_> {
     type Error = std::io::Error;
 
     fn matched(&mut self, _: &Searcher, line: &SinkMatch<'_>) -> Result<bool, Self::Error> {
-        let bytes = line.bytes();
-        let bytes = bytes.strip_suffix(b"\n").unwrap_or(bytes);
-        let bytes = bytes.strip_suffix(b"\r").unwrap_or(bytes);
+        let bytes = line.bytes().trim_suffix(b"\n").trim_suffix(b"\r");
         let ranges = self.ranges(bytes);
         if self.whole_word && ranges.is_empty() {
             return Ok(true);

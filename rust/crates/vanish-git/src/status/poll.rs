@@ -404,7 +404,7 @@ impl Status {
         }
 
         let read_graph_file = |path: &str| match std::fs::read(path) {
-            Ok(bytes) => Some(String::from_utf8_lossy(&bytes).into_owned()),
+            Ok(bytes) => Some(String::from_utf8_lossy_owned(bytes)),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(String::new()),
             Err(_) => None,
         };
@@ -741,7 +741,7 @@ impl Status {
         // Deepening a shallow clone changes ancestry without moving refs.
         let common_dir = self.common_dir(cwd, cancel).await.ok()?;
         let shallow = match std::fs::read(common_dir.join("shallow")) {
-            Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+            Ok(bytes) => String::from_utf8_lossy_owned(bytes),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(_) => return None,
         };

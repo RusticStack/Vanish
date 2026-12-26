@@ -429,6 +429,23 @@ fn searches_contents_with_lines_and_ranges() {
 }
 
 #[test]
+fn content_search_removes_only_the_line_ending() {
+    let project = temp();
+    put(
+        &project.path,
+        "mixed.txt",
+        "needle\r\nneedle\nneedle\r\r\nneedle\r",
+    );
+    let found = contents(&workspaces(), &project.path, "needle", [false; 3]);
+    let lines: Vec<_> = found
+        .matches
+        .iter()
+        .map(|m| m.line_content.as_str())
+        .collect();
+    assert_eq!(lines, ["needle", "needle", "needle\r", "needle"]);
+}
+
+#[test]
 fn content_search_honours_case_and_ignore_rules() {
     let project = repository();
     let cwd = &project.path;
