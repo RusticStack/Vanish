@@ -27,14 +27,19 @@ impl Named {
 
     pub fn names(&self, pull_request: &PullRequest) -> bool {
         match self {
-            Self::Number(number) => *number == pull_request.number.to_string(),
+            Self::Number(number) => {
+                let mut buf = [0u8; 20];
+                let formatted = super::subject::fmt_u64(pull_request.number, &mut buf);
+                *number == formatted
+            }
             Self::Scoped(scoped) => {
-                let mut references = pull_request.references.iter();
-                references.any(|reference| reference.to_lowercase() == *scoped)
+                let mut buf = String::new();
+                pull_request
+                    .for_each_reference(&mut buf, |reference| reference.to_lowercase() == *scoped)
             }
             Self::Link(link) => {
-                let mut references = pull_request.references.iter();
-                references.any(|reference| canonical(reference) == *link)
+                let mut buf = String::new();
+                pull_request.for_each_reference(&mut buf, |reference| canonical(reference) == *link)
             }
         }
     }

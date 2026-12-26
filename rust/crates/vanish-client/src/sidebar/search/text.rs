@@ -129,27 +129,55 @@ pub(super) struct Field {
 }
 
 impl Field {
+    pub fn empty() -> Self {
+        Self {
+            text: Vec::new(),
+            starts: Vec::new(),
+            accented: false,
+        }
+    }
+
     pub fn new(source: &str) -> Self {
-        let mut text = Vec::with_capacity(source.len());
-        let mut starts = Vec::with_capacity(source.len());
-        let mut accented = false;
+        let mut field = Self::empty();
+        field.fill(source);
+        field
+    }
+
+    pub fn fill(&mut self, source: &str) {
+        self.text.clear();
+        self.starts.clear();
+        self.accented = false;
+        if source.is_ascii() {
+            let bytes = source.as_bytes();
+            self.text.reserve(bytes.len());
+            self.starts.reserve(bytes.len());
+            let (mut before, mut previous) = (None, None);
+            for (index, &byte) in bytes.iter().enumerate() {
+                let next = bytes.get(index + 1).copied();
+                self.starts
+                    .push(starts_word_ascii(before, previous, byte, next));
+                self.text.push(u16::from(byte.to_ascii_lowercase()));
+                before = previous;
+                previous = Some(byte);
+            }
+            return;
+        }
+        self.text.reserve(source.len());
+        self.starts.reserve(source.len());
         let (mut before, mut previous) = (None, None);
         let mut rest = source.chars();
         while let Some(c) = rest.next() {
-            starts.push(starts_word(before, previous, c, rest.as_str()));
-            text.extend_from_slice(fold(c).encode_utf16(&mut [0; 2]));
-            starts.resize(text.len(), false);
+            self.starts
+                .push(starts_word(before, previous, c, rest.as_str()));
+            self.text
+                .extend_from_slice(fold(c).encode_utf16(&mut [0; 2]));
+            self.starts.resize(self.text.len(), false);
             let is_accent = is_accent_char(c);
-            accented |= is_accent || matches!(c, '\u{3099}' | '\u{309a}');
+            self.accented |= is_accent || matches!(c, '\u{3099}' | '\u{309a}');
             if !is_accent || previous.is_none() {
                 before = previous;
                 previous = Some(c);
             }
-        }
-        Self {
-            text,
-            starts,
-            accented,
         }
     }
 
@@ -252,10 +280,21 @@ impl Field {
     /// The places where a text stands, in order.
     pub fn find<'a>(&'a self, word: &'a [u16]) -> impl Iterator<Item = (usize, usize)> + 'a {
         let first = word.first().copied();
-        self.text
+        let limit = if self.accented || word.is_empty() {
+            self.text.len()
+        } else {
+            self.text.len().saturating_sub(word.len() - 1)
+        };
+        let slice = if first.is_some() {
+            &self.text[..limit]
+        } else {
+            &[]
+        };
+        let first = first.unwrap_or(0);
+        slice
             .iter()
             .enumerate()
-            .filter(move |(_, unit)| Some(**unit) == first)
+            .filter(move |(_, unit)| **unit == first)
             .filter_map(move |(at, _)| Some((at, self.match_at(word, at)?)))
     }
 
@@ -294,6 +333,25 @@ fn composes(letter: u16, mark: u16) -> bool {
         (Some(letter), Some(mark)) => [letter, mark].into_iter().nfc().count() == 1,
         _ => false,
     }
+}
+
+/// Fast path of [`starts_word`] for pure ASCII input (no symbols, accents, marks, or CJK).
+fn starts_word_ascii(before: Option<u8>, previous: Option<u8>, c: u8, next: Option<u8>) -> bool {
+    if !c.is_ascii_alphanumeric() {
+        return false;
+    }
+    let Some(previous) = previous else {
+        return true;
+    };
+    if previous == b'\'' && before.is_some_and(|byte| byte.is_ascii_alphanumeric()) {
+        return false;
+    }
+    !previous.is_ascii_alphanumeric()
+        || (previous.is_ascii_lowercase() && c.is_ascii_uppercase())
+        || (previous.is_ascii_uppercase()
+            && c.is_ascii_uppercase()
+            && next.is_some_and(|byte| byte.is_ascii_lowercase()))
+        || previous.is_ascii_digit() != c.is_ascii_digit()
 }
 
 /// Whether a word starts at a character: also inside `camelCase`, `HTTPServer` and `v12`.

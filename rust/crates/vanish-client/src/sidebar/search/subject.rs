@@ -2,13 +2,14 @@
 //! project and server it belongs to.
 
 use std::cmp::{Ordering, Reverse};
+use std::fmt::Write as _;
 
 use crate::contracts::{OrchestrationV2ThreadOpens as Opens, ThreadLinkedPullRequest as Reference};
 use crate::sidebar::model::Millis;
 use crate::sidebar::pull_requests;
 use crate::sidebar::thread::{Thread, millis};
 
-use super::fields::{Fields, Fit, Query, Role, WHOLE_NAME, holds};
+use super::fields::{Fields, Fit, Query, Role, WHOLE_NAME, holds_in};
 use super::reference::{self, Named};
 use super::text::fold_words;
 use super::token::WHOLE_WORD;
@@ -16,21 +17,53 @@ use super::token::WHOLE_WORD;
 /// Names of new branches start like this until the thread has a title.
 const BRANCH_PREFIX: &str = "vanish";
 
-/// A pull request as the search knows it.
-#[derive(Debug)]
+/// Formats `value` into `buf` without heap allocation.
+pub(super) fn fmt_u64(mut value: u64, buf: &mut [u8; 20]) -> &str {
+    let mut at = buf.len();
+    loop {
+        at -= 1;
+        buf[at] = b'0' + (value % 10) as u8;
+        value /= 10;
+        if value == 0 {
+            break;
+        }
+    }
+    // SAFETY/no-unsafe: bytes are ASCII digits '0'..='9'.
+    std::str::from_utf8(&buf[at..]).unwrap_or("")
+}
+
+fn fmt_hash_u64(value: u64, buf: &mut [u8; 21]) -> &str {
+    let mut digits = [0u8; 20];
+    let text = fmt_u64(value, &mut digits);
+    buf[0] = b'#';
+    buf[1..1 + text.len()].copy_from_slice(text.as_bytes());
+    std::str::from_utf8(&buf[..1 + text.len()]).unwrap_or("#")
+}
+
+/// A pull request as the search knows it, borrowing from the thread shell.
+#[derive(Debug, Clone, Copy)]
 pub(super) struct PullRequest<'a> {
     pub number: u64,
+    pub repository: &'a str,
+    pub url: &'a str,
+    pub extra_url: Option<&'a str>,
     pub title: Option<&'a str>,
-    /// `owner/repo#12` and its addresses.
-    pub references: Vec<String>,
 }
 
 impl<'a> PullRequest<'a> {
-    fn new(repository: &str, number: u64, url: &str, title: Option<&'a str>) -> Self {
+    fn new(
+        repository: &'a str,
+        number: u64,
+        url: &'a str,
+        extra_url: Option<&'a str>,
+        title: Option<&'a str>,
+    ) -> Self {
         Self {
             number,
+            repository,
+            url,
+            extra_url,
             title: title.filter(|title| !title.is_empty()),
-            references: vec![format!("{repository}#{number}"), url.to_owned()],
         }
     }
 
@@ -40,51 +73,71 @@ impl<'a> PullRequest<'a> {
             &reference.repository,
             reference.number,
             &reference.url,
+            None,
             read.map(|snapshot| snapshot.title.as_str()),
         )
     }
+
+    pub fn for_each_reference(
+        &self,
+        buf: &mut String,
+        mut check: impl FnMut(&str) -> bool,
+    ) -> bool {
+        buf.clear();
+        let _ = write!(buf, "{}#{}", self.repository, self.number);
+        if check(buf) || check(self.url) {
+            return true;
+        }
+        self.extra_url.is_some_and(check)
+    }
 }
 
-/// A thread's pull requests, the last changed first, and before them the one of its branch when
-/// it is not among them.
-fn pull_requests_of<'a>(thread: &Thread<'a>) -> Vec<PullRequest<'a>> {
+/// Fills `out` with a thread's pull requests, the last changed first, and before them the one of
+/// its branch when it is not among them.
+pub(super) fn fill_pull_requests<'a>(thread: &Thread<'a>, out: &mut Vec<PullRequest<'a>>) {
     /// Threads can collect many; only these count with their titles.
     const TITLED: usize = 3;
+    out.clear();
     let shell = thread.shell;
     let branch = shell.branch_pull_request.as_ref().and_then(Option::as_ref);
     let links = shell.pull_requests.as_deref().unwrap_or_default();
     if links.is_empty() {
         let linked = shell.linked_pull_request.as_ref().and_then(Option::as_ref);
-        return branch
-            .into_iter()
-            .chain(linked)
-            .map(PullRequest::of)
-            .collect();
+        out.extend(branch.into_iter().chain(linked).map(PullRequest::of));
+        return;
     }
     let of_branch = branch.and_then(|branch| {
         let host = pull_requests::host(&branch.url)?;
         links.iter().find(|link| {
             link.number == branch.number
-                && link.repository.to_lowercase() == branch.repository.to_lowercase()
+                && link.repository.eq_ignore_ascii_case(&branch.repository)
                 && pull_requests::host(&link.url) == Some(host)
         })
     });
     let mut visible: Vec<_> = pull_requests::visible(shell).collect();
     visible.sort_by_cached_key(|link| Reverse(pull_requests::updated_at(link)));
-    let linked = visible.into_iter().enumerate().map(|(at, link)| {
+    if let Some(branch) = branch
+        && of_branch.is_none()
+    {
+        out.push(PullRequest::of(branch));
+    }
+    for (at, link) in visible.into_iter().enumerate() {
         let title = link.snapshot.as_ref().filter(|_| at < TITLED);
         let title = title.map(|snapshot| snapshot.title.as_str());
-        let mut entry = PullRequest::new(&link.repository, link.number, &link.url, title);
-        if let (Some(branch), Some(same)) = (branch, of_branch)
-            && std::ptr::eq(link, same)
-            && link.url != branch.url
-        {
-            entry.references.push(branch.url.clone());
-        }
-        entry
-    });
-    let alone = branch.filter(|_| of_branch.is_none()).map(PullRequest::of);
-    alone.into_iter().chain(linked).collect()
+        let extra_url = match (branch, of_branch) {
+            (Some(branch), Some(same)) if std::ptr::eq(link, same) && link.url != branch.url => {
+                Some(branch.url.as_str())
+            }
+            _ => None,
+        };
+        out.push(PullRequest::new(
+            &link.repository,
+            link.number,
+            &link.url,
+            extra_url,
+            title,
+        ));
+    }
 }
 
 /// A branch without the prefix that all new branches share.
@@ -107,75 +160,73 @@ fn is_hex(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// A thread as the search sees it, taken apart once for all passes.
-#[derive(Debug)]
-pub(super) struct Subject<'a> {
-    id: &'a str,
-    fields: Fields<'a>,
-    pub pull_requests: Vec<PullRequest<'a>>,
-    branch: Option<&'a str>,
-    project: Option<&'a str>,
-    server: Option<&'a str>,
-    usage: f64,
-    settled: bool,
+/// Reusable heap buffers for scoring threads without allocating per thread.
+pub(super) struct SubjectScratch {
+    fields: Fields,
+    holds_fields: Fields,
+    text_buf: String,
+    ref_buf: String,
+    rest_words: Vec<String>,
 }
 
-impl<'a> Subject<'a> {
-    pub fn new(
+impl SubjectScratch {
+    pub fn new() -> Self {
+        Self {
+            fields: Fields::empty(),
+            holds_fields: Fields::empty(),
+            text_buf: String::new(),
+            ref_buf: String::new(),
+            rest_words: Vec::new(),
+        }
+    }
+
+    pub fn fit_thread<'a>(
+        &mut self,
         thread: &Thread<'a>,
+        pull_requests: &[PullRequest<'a>],
         project: Option<&'a str>,
         server: Option<&'a str>,
-        now: Millis,
-    ) -> Self {
+        usage: f64,
+        settled: bool,
+        query: &ThreadQuery,
+        typos: bool,
+    ) -> Option<Match> {
         let shell = thread.shell;
         let some = |text: &&str| !text.is_empty();
-        let pull_requests = pull_requests_of(thread);
         let branch = shell.branch.as_deref().map(short_branch).filter(some);
         let (project, server) = (project.filter(some), server.filter(some));
-        let mut fields = Fields::new(&shell.title, Role::Name);
-        for pull_request in &pull_requests {
-            fields.add(&format!("#{}", pull_request.number), 1.0, Role::Content);
-            if let Some(title) = pull_request.title {
-                fields.add(title, 0.5, Role::Content);
+        let title = shell.title.as_str();
+        self.fields.reset(title, Role::Name);
+        let mut num_buf = [0u8; 21];
+        for pull_request in pull_requests {
+            self.fields.add(
+                title,
+                fmt_hash_u64(pull_request.number, &mut num_buf),
+                1.0,
+                Role::Content,
+            );
+            if let Some(pr_title) = pull_request.title {
+                self.fields.add(title, pr_title, 0.5, Role::Content);
             }
         }
         if let Some(branch) = branch {
-            fields.add(branch, 0.6, Role::Content);
+            self.fields.add(title, branch, 0.6, Role::Content);
         }
         for context in [project, server].into_iter().flatten() {
-            fields.add(context, 0.25, Role::Context);
+            self.fields.add(title, context, 0.25, Role::Context);
         }
-        Self {
-            id: shell.id.as_str(),
-            fields,
-            pull_requests,
-            branch,
-            project,
-            server,
-            usage: usage(thread, now),
-            settled: thread.is_settled(),
-        }
-    }
-
-    /// The pull request a query names, by number, reference or link.
-    pub fn named(&self, query: &ThreadQuery) -> Option<&PullRequest<'a>> {
-        let named = query.named.as_ref()?;
-        self.pull_requests.iter().find(|entry| named.names(entry))
-    }
-
-    pub fn fit(&self, query: &ThreadQuery, typos: bool) -> Option<Match> {
         let fit = self.fields.fit(&query.fields, typos);
-        if self.named(query).is_some() {
-            return Some(self.matched(WHOLE_NAME, true, true).linked());
+        if named_in(pull_requests, query).is_some() {
+            return Some(matched(WHOLE_NAME, true, true, settled, usage).linked());
         }
         let Some(fit) = fit else {
-            return self
-                .is_referred(query)
-                .then(|| self.matched(0.6, false, true));
+            return (query.words_utf16 >= 8
+                && self.is_referred(shell.id.as_str(), pull_requests, &query.words))
+            .then(|| matched(0.6, false, true, settled, usage));
         };
         // Words scattered over several texts are no match unless one of them explains it.
         let is_scattered = !fit.in_name && query.fields.tokens.len() > 1;
-        if is_scattered && !self.explains(query, typos) {
+        if is_scattered && !self.explains(pull_requests, branch, project, server, query, typos) {
             return None;
         }
         let Fit {
@@ -187,83 +238,119 @@ impl<'a> Subject<'a> {
         } = fit;
         Some(Match {
             context_only,
-            ..self.matched(quality, whole_words, strong)
+            ..matched(quality, whole_words, strong, settled, usage)
         })
     }
 
-    /// How much its use counts; more than this says nothing more.
-    pub fn boost(&self) -> f64 {
-        const MOST: f64 = 2.5;
-        self.usage.min(MOST)
-    }
-
-    fn matched(&self, quality: f64, whole_words: bool, strong: bool) -> Match {
-        Match {
-            quality,
-            score: quality * self.boost(),
-            whole_words,
-            strong,
-            linked: false,
-            context_only: false,
-            settled: self.settled,
-            usage: self.usage,
+    fn is_referred(&mut self, id: &str, pull_requests: &[PullRequest<'_>], words: &str) -> bool {
+        if reference::is_part_of(id, words) {
+            return true;
         }
-    }
-
-    fn is_referred(&self, query: &ThreadQuery) -> bool {
-        let references = self
-            .pull_requests
+        let buf = &mut self.ref_buf;
+        pull_requests
             .iter()
-            .flat_map(|entry| entry.references.iter().map(String::as_str));
-        std::iter::once(self.id)
-            .chain(references)
-            .any(|reference| reference::is_part_of(reference, &query.words))
+            .any(|entry| entry.for_each_reference(buf, |r| reference::is_part_of(r, words)))
     }
 
     /// Whether one text other than the title holds the query, or what its project and server
     /// leave of it.
-    fn explains(&self, query: &ThreadQuery, typos: bool) -> bool {
-        let any_holds = |query: &Query| {
-            self.pull_requests.iter().any(|entry| {
-                let title = entry
-                    .title
-                    .map_or_else(String::new, |title| format!(" {title}"));
-                holds(&format!("#{}{title}", entry.number), query, typos)
-            }) || [self.branch, self.project, self.server]
-                .into_iter()
-                .flatten()
-                .any(|text| holds(text, query, typos))
+    fn explains(
+        &mut self,
+        pull_requests: &[PullRequest<'_>],
+        branch: Option<&str>,
+        project: Option<&str>,
+        server: Option<&str>,
+        query: &ThreadQuery,
+        typos: bool,
+    ) -> bool {
+        let any_holds = |this: &mut Self, query: &Query| {
+            for entry in pull_requests {
+                this.text_buf.clear();
+                match entry.title {
+                    Some(title) => {
+                        let _ = write!(this.text_buf, "#{} {title}", entry.number);
+                    }
+                    None => {
+                        let _ = write!(this.text_buf, "#{}", entry.number);
+                    }
+                }
+                if holds_in(&mut this.holds_fields, &this.text_buf, query, typos) {
+                    return true;
+                }
+            }
+            for text in [branch, project, server].into_iter().flatten() {
+                if holds_in(&mut this.holds_fields, text, query, typos) {
+                    return true;
+                }
+            }
+            false
         };
-        if any_holds(&query.fields) {
+        if any_holds(self, &query.fields) {
             return true;
         }
         let mut in_project = false;
         let mut in_server = false;
-        let mut rest: Vec<&str> = Vec::new();
+        self.rest_words.clear();
         for (word, token) in query.field_words.split(' ').zip(&query.fields.tokens) {
             if query.fields.is_optional(token) {
                 continue;
             }
             let word_query = Query::new(word, false);
-            let is_in =
-                |text: Option<&str>| text.is_some_and(|text| holds(text, &word_query, typos));
-            if is_in(self.project) {
+            let is_in = |fields: &mut Fields, text: Option<&str>| {
+                text.is_some_and(|text| holds_in(fields, text, &word_query, typos))
+            };
+            if is_in(&mut self.holds_fields, project) {
                 in_project = true;
-            } else if is_in(self.server) {
+            } else if is_in(&mut self.holds_fields, server) {
                 in_server = true;
             } else {
-                rest.push(word);
+                self.rest_words.push(word.to_owned());
             }
         }
-        if rest.is_empty() {
+        if self.rest_words.is_empty() {
             return in_project;
         }
-        (in_project || in_server) && any_holds(&Query::new(&rest.join(" "), false))
+        if !(in_project || in_server) {
+            return false;
+        }
+        let rest_joined = self.rest_words.join(" ");
+        any_holds(self, &Query::new(&rest_joined, false))
     }
 }
 
+/// The pull request a query names, by number, reference or link.
+pub(super) fn named_in<'a>(
+    pull_requests: &[PullRequest<'a>],
+    query: &ThreadQuery,
+) -> Option<PullRequest<'a>> {
+    let named = query.named.as_ref()?;
+    pull_requests
+        .iter()
+        .copied()
+        .find(|entry| named.names(entry))
+}
+
+fn matched(quality: f64, whole_words: bool, strong: bool, settled: bool, usage: f64) -> Match {
+    Match {
+        quality,
+        score: quality * boost(usage),
+        whole_words,
+        strong,
+        linked: false,
+        context_only: false,
+        settled,
+        usage,
+    }
+}
+
+/// How much its use counts; more than this says nothing more.
+pub(super) fn boost(usage: f64) -> f64 {
+    const MOST: f64 = 2.5;
+    usage.min(MOST)
+}
+
 /// How often and how lately the user was in a thread.
-fn usage(thread: &Thread, now: Millis) -> f64 {
+pub(super) fn usage(thread: &Thread, now: Millis) -> f64 {
     let shell = thread.shell;
     let opens: Option<&Opens> = shell.opens.as_ref().and_then(Option::as_ref);
     let is_authored_known = shell.latest_user_authored_message_at.is_some();
@@ -303,6 +390,7 @@ fn decay(age: f64) -> f64 {
 pub(super) struct ThreadQuery {
     /// Folded, without quotes around it.
     words: String,
+    words_utf16: usize,
     /// Without the "pr" and "#" of a number and the prefix of a branch.
     field_words: String,
     fields: Query,
@@ -327,6 +415,7 @@ impl ThreadQuery {
             fields: Query::new(&field_words, exact),
             named: Named::parse(words),
             field_words,
+            words_utf16: words.encode_utf16().count(),
             words: words.to_owned(),
         }
     }

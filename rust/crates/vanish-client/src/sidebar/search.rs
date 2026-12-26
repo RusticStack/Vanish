@@ -24,7 +24,10 @@ use super::pull_requests;
 use super::sections::Sections;
 use super::world::{Index, World};
 use fields::{Fields, Query, Role};
-use subject::{Match, PullRequest, Subject, ThreadQuery, fold_query, path_term};
+use subject::{
+    Match, PullRequest, SubjectScratch, ThreadQuery, boost, fill_pull_requests, fold_query,
+    named_in, path_term, usage,
+};
 
 /// The most threads a search lists for anything but their messages.
 const MOST: usize = 50;
@@ -72,7 +75,9 @@ pub struct Excerpt {
 /// A thread that can be found.
 struct Candidate<'a> {
     index: Index,
-    subject: Subject<'a>,
+    project: Option<&'a str>,
+    server: Option<&'a str>,
+    usage: f64,
     /// Listed among the settled threads.
     settled: bool,
 }
@@ -94,12 +99,62 @@ pub fn search(
     let world = World::new(servers);
     let directory = Directory::new(servers, &options.hidden_servers, &options.grouping);
     let scope = directory.scope(&options.scope, &options.grouping);
-    let sections = Sections::new(&world, &directory, scope.as_ref(), &options);
+    let mut sections = Sections::unsorted(&world, &directory, scope.as_ref(), &options);
     let candidates = candidates(&world, &directory, &sections, options.now);
 
-    let mut named = rank(&candidates, |candidate, typos| {
-        candidate.subject.fit(&query, typos)
-    });
+    let mut scratch = SubjectScratch::new();
+    let mut prs: Vec<PullRequest<'_>> = Vec::new();
+    let mut run_pass = |typos: bool| -> Vec<(usize, Match)> {
+        let mut out = Vec::new();
+        for (at, candidate) in candidates.iter().enumerate() {
+            let thread = &world.threads[candidate.index];
+            fill_pull_requests(thread, &mut prs);
+            if let Some(matched) = scratch.fit_thread(
+                thread,
+                &prs,
+                candidate.project,
+                candidate.server,
+                candidate.usage,
+                candidate.settled,
+                &query,
+                typos,
+            ) {
+                out.push((at, matched));
+            }
+        }
+        out
+    };
+    let mut named = run_pass(false);
+    if !named.iter().any(|(_, found)| found.strong) {
+        named = run_pass(true);
+    }
+    named.sort_by(|(_, left), (_, right)| left.compare(right));
+    // Exact ties inherit section sort order; only pay for sorting sections if a tie exists.
+    if named
+        .windows(2)
+        .any(|pair| pair[0].1.compare(&pair[1].1) == std::cmp::Ordering::Equal)
+    {
+        sections.sort(&world, &options);
+        let mut order = vec![usize::MAX; world.threads.len()];
+        for (pos, index) in [
+            &sections.pinned,
+            &sections.active,
+            &sections.working,
+            &sections.snoozed,
+            &sections.settled,
+        ]
+        .into_iter()
+        .flatten()
+        .enumerate()
+        {
+            order[*index] = pos;
+        }
+        named.sort_by(|(left_at, left), (right_at, right)| {
+            left.compare(right).then_with(|| {
+                order[candidates[*left_at].index].cmp(&order[candidates[*right_at].index])
+            })
+        });
+    }
     named.truncate(MOST);
     let found = rank_messages(&world, &candidates, messages.found);
     let lead = (messages.query.trim() == typed.trim())
@@ -110,9 +165,22 @@ pub fn search(
                 .and_then(|open| world.row_of(open, &options.hidden_servers));
             found.iter().find(|(at, found)| {
                 let candidate = &candidates[*at];
+                let thread = &world.threads[candidate.index];
+                fill_pull_requests(thread, &mut prs);
                 found.quality.unwrap_or(1.0) >= MESSAGE_WORDS
                     && Some(candidate.index) != open
-                    && candidate.subject.fit(&query, false).is_none()
+                    && scratch
+                        .fit_thread(
+                            thread,
+                            &prs,
+                            candidate.project,
+                            candidate.server,
+                            candidate.usage,
+                            candidate.settled,
+                            &query,
+                            false,
+                        )
+                        .is_none()
             })
         })
         .flatten()
@@ -140,9 +208,12 @@ pub fn search(
         }
     }
 
+    let mut typed_folded: Option<String> = None;
     rows.into_iter()
         .map(|at| {
             let candidate = &candidates[at];
+            let thread = &world.threads[candidate.index];
+            fill_pull_requests(thread, &mut prs);
             let excerpt = found
                 .iter()
                 .find(|(found, _)| *found == at && for_messages.contains(&at))
@@ -158,7 +229,14 @@ pub fn search(
                     message: found.message_id.as_ref().map(|id| id.as_str().to_owned()),
                 });
             Hit {
-                pull_request: found_pull_request(&world, candidate, &query, typed),
+                pull_request: found_pull_request(
+                    &world,
+                    candidate,
+                    &prs,
+                    &query,
+                    typed,
+                    &mut typed_folded,
+                ),
                 excerpt,
                 ..hit(&world, &directory, candidate)
             }
@@ -254,7 +332,9 @@ fn candidates<'a>(
         let label = has_servers.then_some(server.label.as_str());
         Candidate {
             index,
-            subject: Subject::new(thread, project, label, now),
+            project,
+            server: label,
+            usage: usage(thread, now),
             settled,
         }
     })
@@ -262,8 +342,8 @@ fn candidates<'a>(
 }
 
 /// What matches, best first. Typos count only when nothing matches well without them.
-fn rank<T>(items: &[T], fit: impl Fn(&T, bool) -> Option<Match>) -> Vec<(usize, Match)> {
-    let pass = |typos: bool| -> Vec<(usize, Match)> {
+fn rank<T>(items: &[T], mut fit: impl FnMut(&T, bool) -> Option<Match>) -> Vec<(usize, Match)> {
+    let mut pass = |typos: bool| -> Vec<(usize, Match)> {
         let items = items.iter().enumerate();
         items
             .filter_map(|(at, item)| Some((at, fit(item, typos)?)))
@@ -283,6 +363,9 @@ fn rank_messages<'f>(
     candidates: &[Candidate],
     found: &'f [(ServerKey, Found)],
 ) -> Vec<(usize, &'f Found)> {
+    if found.is_empty() {
+        return Vec::new();
+    }
     struct Rank {
         tier: u8,
         quality: f64,
@@ -312,7 +395,7 @@ fn rank_messages<'f>(
         let rank = Rank {
             tier: u8::from(quality >= MESSAGE_WORDS) + u8::from(quality >= MESSAGE_PHRASE),
             quality,
-            score: (1.0 + (1.0 + hits).log2()) * candidates[at].subject.boost() * source,
+            score: (1.0 + (1.0 + hits).log2()) * boost(candidates[at].usage) * source,
         };
         ranked.push((rank, at, found));
     }
@@ -334,19 +417,37 @@ fn rank_messages<'f>(
 fn found_pull_request(
     world: &World,
     candidate: &Candidate,
+    pull_requests: &[PullRequest<'_>],
     query: &ThreadQuery,
     typed: &str,
+    typed_folded: &mut Option<String>,
 ) -> Option<u64> {
-    if let Some(named) = candidate.subject.named(query) {
+    if let Some(named) = named_in(pull_requests, query) {
         return Some(named.number);
     }
-    let terms = |entry: &PullRequest| {
+    if pull_requests.is_empty() {
+        return None;
+    }
+    let mut all = String::new();
+    for entry in pull_requests {
         let title = entry.title.unwrap_or_default();
-        format!("#{} {} {title} ", entry.number, entry.references.join(" "))
-    };
-    let all: String = candidate.subject.pull_requests.iter().map(terms).collect();
+        use std::fmt::Write as _;
+        let _ = write!(
+            all,
+            "#{} {}#{} ",
+            entry.number, entry.repository, entry.number
+        );
+        all.push_str(entry.url);
+        if let Some(extra) = entry.extra_url {
+            all.push(' ');
+            all.push_str(extra);
+        }
+        all.push(' ');
+        all.push_str(title);
+        all.push(' ');
+    }
     let all = text::fold_words(&all);
-    let words = text::fold_words(typed);
+    let words = typed_folded.get_or_insert_with(|| text::fold_words(typed));
     let is_found = !words.is_empty() && words.split(' ').all(|word| all.contains(word));
     let shell = world.threads[candidate.index].shell;
     is_found
@@ -393,17 +494,12 @@ pub fn names<S: AsRef<str>>(items: &[(&str, Vec<S>)], typed: &str) -> Vec<usize>
     let whole_words = query.is_short();
     // A short word typed in full ("pr") is meant, more than the mere start of a name.
     let weight = if whole_words { 0.8 } else { 0.6 };
-    let items: Vec<Fields> = items
-        .iter()
-        .map(|(name, terms)| {
-            let mut fields = Fields::new(name, Role::Content);
-            for term in terms {
-                fields.add(term.as_ref(), weight, Role::Keyword { whole_words });
-            }
-            fields
-        })
-        .collect();
-    let ranked = rank(&items, |fields, typos| {
+    let mut fields = Fields::empty();
+    let ranked = rank(items, |&(name, ref terms), typos| {
+        fields.reset(name, Role::Content);
+        for term in terms {
+            fields.add(name, term.as_ref(), weight, Role::Keyword { whole_words });
+        }
         Some(Match::of_name(fields.fit(&query, typos)?))
     });
     ranked.into_iter().map(|(at, _)| at).collect()

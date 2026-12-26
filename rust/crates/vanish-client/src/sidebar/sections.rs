@@ -41,6 +41,17 @@ impl Sections {
         scope: Option<&HashSet<usize>>,
         options: &ListOptions,
     ) -> Self {
+        let mut sections = Self::unsorted(world, directory, scope, options);
+        sections.sort(world, options);
+        sections
+    }
+
+    pub fn unsorted(
+        world: &World,
+        directory: &Directory,
+        scope: Option<&HashSet<usize>>,
+        options: &ListOptions,
+    ) -> Self {
         let now = options.now;
         let hidden: Vec<bool> = world
             .servers
@@ -85,11 +96,10 @@ impl Sections {
                 sections.active.push(index);
             }
         }
-        sections.sort(world, options);
         sections
     }
 
-    fn sort(&mut self, world: &World, options: &ListOptions) {
+    pub(crate) fn sort(&mut self, world: &World, options: &ListOptions) {
         sort::follow_pinned_groups(world, &mut self.pinned, &mut self.active);
         sort::sort_pinned(world, &mut self.pinned);
         sort::gather_groups(world, &mut self.pinned, false);

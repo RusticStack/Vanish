@@ -83,9 +83,9 @@ pub(super) struct Weighted {
 
 /// The texts of one thing, its name first.
 #[derive(Debug)]
-pub(super) struct Fields<'a> {
-    name: &'a str,
+pub(super) struct Fields {
     list: Vec<Weighted>,
+    count: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -100,23 +100,43 @@ pub(super) struct Fit {
     pub in_name: bool,
 }
 
-impl<'a> Fields<'a> {
-    pub fn new(name: &'a str, role: Role) -> Self {
-        let mut fields = Self {
-            name,
+impl Fields {
+    pub fn empty() -> Self {
+        Self {
             list: Vec::with_capacity(4),
-        };
-        fields.add(name, 1.0, role);
-        fields
+            count: 0,
+        }
     }
 
-    pub fn add(&mut self, text: &str, weight: f64, role: Role) {
-        self.list.push(Weighted {
-            field: Field::new(text),
-            weight,
-            role,
-            is_name: text == self.name,
-        });
+    pub fn reset(&mut self, name: &str, role: Role) {
+        self.count = 0;
+        self.add_with_name(name, 1.0, role, name);
+    }
+
+    pub fn add(&mut self, name: &str, text: &str, weight: f64, role: Role) {
+        self.add_with_name(text, weight, role, name);
+    }
+
+    fn add_with_name(&mut self, text: &str, weight: f64, role: Role, name: &str) {
+        let is_name = text == name;
+        if let Some(slot) = self.list.get_mut(self.count) {
+            slot.field.fill(text);
+            slot.weight = weight;
+            slot.role = role;
+            slot.is_name = is_name;
+        } else {
+            self.list.push(Weighted {
+                field: Field::new(text),
+                weight,
+                role,
+                is_name,
+            });
+        }
+        self.count += 1;
+    }
+
+    fn entries(&self) -> &[Weighted] {
+        &self.list[..self.count]
     }
 
     pub fn fit(&self, query: &Query, typos: bool) -> Option<Fit> {
@@ -132,11 +152,12 @@ impl<'a> Fields<'a> {
             context_only: true,
             in_name: false,
         };
+        let entries = self.entries();
         for token in &query.tokens {
             let mut best: f64 = 0.0;
             let mut at_word_start = false;
             let mut in_content = false;
-            for (at, weighted) in self.list.iter().enumerate() {
+            for (at, weighted) in entries.iter().enumerate() {
                 if weighted.field.text.is_empty()
                     || (at > 0 && best >= weighted.weight && at_word_start)
                 {
@@ -192,7 +213,7 @@ impl<'a> Fields<'a> {
     }
 
     fn name_bonus(&self, query: &Query) -> f64 {
-        let Some(Weighted { field: name, .. }) = self.list.first() else {
+        let Some(Weighted { field: name, .. }) = self.entries().first() else {
             return 0.0;
         };
         if name.text.is_empty() {
@@ -211,7 +232,7 @@ impl<'a> Fields<'a> {
         let mut best: f64 = 0.0;
         let mut context_only = true;
         let mut in_name = None;
-        for (at, weighted) in self.list.iter().enumerate() {
+        for (at, weighted) in self.entries().iter().enumerate() {
             let Some(place) = find_phrase(&weighted.field, &query.tokens) else {
                 continue;
             };
@@ -266,7 +287,8 @@ fn is_space_unit(unit: u16) -> bool {
     !is_accent(unit) && char::from_u32(u32::from(unit)).is_some_and(is_space)
 }
 
-/// Whether a text by itself holds a query.
-pub(super) fn holds(text: &str, query: &Query, typos: bool) -> bool {
-    Fields::new(text, Role::Content).fit(query, typos).is_some()
+/// Whether a text by itself holds a query, reusing `scratch`.
+pub(super) fn holds_in(scratch: &mut Fields, text: &str, query: &Query, typos: bool) -> bool {
+    scratch.reset(text, Role::Content);
+    scratch.fit(query, typos).is_some()
 }
