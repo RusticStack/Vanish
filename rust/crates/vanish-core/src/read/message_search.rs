@@ -119,8 +119,10 @@ impl Text {
                 .extend(self.chars.iter().map(char::to_ascii_lowercase));
         } else {
             self.ascii = false;
-            self.plain.extend(self.chars.iter().map(|c| straight(lower(*c))));
-            self.folded.extend(self.chars.iter().map(|c| straight(fold(*c))));
+            self.plain
+                .extend(self.chars.iter().map(|c| straight(lower(*c))));
+            self.folded
+                .extend(self.chars.iter().map(|c| straight(fold(*c))));
         }
     }
 
@@ -367,8 +369,16 @@ fn ascii_starts_word(raw: &[u8], index: usize) -> bool {
     if !c.is_ascii_alphanumeric() {
         return true;
     }
-    let previous = index.checked_sub(1).and_then(|i| raw.get(i)).copied().unwrap_or(0);
-    let before = index.checked_sub(2).and_then(|i| raw.get(i)).copied().unwrap_or(0);
+    let previous = index
+        .checked_sub(1)
+        .and_then(|i| raw.get(i))
+        .copied()
+        .unwrap_or(0);
+    let before = index
+        .checked_sub(2)
+        .and_then(|i| raw.get(i))
+        .copied()
+        .unwrap_or(0);
     let next = raw.get(index + 1).copied().unwrap_or(0);
     is_ascii_word_start(before, previous, c, next)
 }
@@ -396,12 +406,7 @@ fn ascii_inside_hex(raw: &[u8], index: usize, end: usize) -> bool {
         && run.iter().any(u8::is_ascii_digit)
 }
 
-fn ascii_find(
-    raw: &[u8],
-    lower: &str,
-    needle: &str,
-    first: bool,
-) -> Option<(f64, Vec<usize>)> {
+fn ascii_find(raw: &[u8], lower: &str, needle: &str, first: bool) -> Option<(f64, Vec<usize>)> {
     if needle.is_empty() {
         return None;
     }
@@ -441,7 +446,10 @@ fn ascii_phrase(raw: &[u8], lower: &str, words: &[String], exact: bool) -> Optio
     let rest = &words[1..];
     let bytes = lower.as_bytes();
     let mut offset = 0;
-    'start: while let Some(rel) = lower.get(offset..).and_then(|tail| tail.find(first.as_str())) {
+    'start: while let Some(rel) = lower
+        .get(offset..)
+        .and_then(|tail| tail.find(first.as_str()))
+    {
         let start = offset + rel;
         offset = start + 1;
         if !ascii_starts_word(raw, start) {
@@ -506,15 +514,14 @@ struct Query {
 }
 
 fn ascii_words(words: &[Vec<char>]) -> Option<Vec<String>> {
-    if words.len() <= 1 || words.iter().any(|w| w.is_empty() || w.iter().any(|c| !c.is_ascii())) {
+    if words.len() <= 1
+        || words
+            .iter()
+            .any(|w| w.is_empty() || w.iter().any(|c| !c.is_ascii()))
+    {
         return None;
     }
-    Some(
-        words
-            .iter()
-            .map(|w| w.iter().collect::<String>())
-            .collect(),
-    )
+    Some(words.iter().map(|w| w.iter().collect::<String>()).collect())
 }
 
 impl Query {
@@ -910,9 +917,15 @@ fn shown(
                AND type IN ('user_message', 'assistant_message') AND run_id = ?3
                AND (json_extract(body, '$.inputIntent') IS NOT 'queued_turn' OR ?4))",
         )?
-        .query_row((message.thread_id.as_ref(), message.id.as_ref(), run_id, started), |row| {
-            row.get(0)
-        })?)
+        .query_row(
+            (
+                message.thread_id.as_ref(),
+                message.id.as_ref(),
+                run_id,
+                started,
+            ),
+            |row| row.get(0),
+        )?)
 }
 
 /// Grades the candidates the index finds, keeping the best message of each thread.
@@ -1050,12 +1063,11 @@ fn hits(
         let rowid: i64 = row.get(3)?;
         let user = message.role.as_str() == "user";
         let make_hit = |order, hits| -> Result<Hit, Error> {
-            let project_id = ProjectId::new(row.get::<_, String>(2)?).map_err(|error| {
-                Error::StoredRecord {
+            let project_id =
+                ProjectId::new(row.get::<_, String>(2)?).map_err(|error| Error::StoredRecord {
                     table: "threads",
                     cause: error.to_string(),
-                }
-            })?;
+                })?;
             let message_id =
                 MessageId::new(message.id.as_ref()).map_err(|error| Error::StoredRecord {
                     table: "message",
@@ -1232,7 +1244,10 @@ pub(super) fn search(
         if ranked.len() == limit
             && let Some(worst) = ranked.last()
         {
-            match tier.cmp(&worst.0).then_with(|| hit.quality.total_cmp(&worst.2.quality)) {
+            match tier
+                .cmp(&worst.0)
+                .then_with(|| hit.quality.total_cmp(&worst.2.quality))
+            {
                 std::cmp::Ordering::Less => break,
                 std::cmp::Ordering::Equal if upper_score(&hit) < worst.1 => break,
                 _ => {}
@@ -1246,12 +1261,11 @@ pub(super) fn search(
             .get_ref(0)?
             .as_str()
             .map_err(vanish_db::rusqlite::Error::from)?;
-        let thread: ThreadRank<'_> = serde_json::from_str(body).map_err(|error| {
-            Error::StoredRecord {
+        let thread: ThreadRank<'_> =
+            serde_json::from_str(body).map_err(|error| Error::StoredRecord {
                 table: "thread",
                 cause: error.to_string(),
-            }
-        })?;
+            })?;
         let last_message = match row.get_ref(1)? {
             vanish_db::rusqlite::types::ValueRef::Null => None,
             value => Some(value.as_str().map_err(vanish_db::rusqlite::Error::from)?),
