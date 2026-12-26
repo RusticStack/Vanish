@@ -1,4 +1,5 @@
 // Invented projects, folders and actions. They answer like the real modules.
+import { signal } from "nsh";
 import type { ActionDraft, ActionList, ActionRow, LayoutCommand, ProjectActionsModule, ProjectInfo, ProjectDetailsModule, ProjectFolder } from "vanish-native";
 import { client } from "../../../shell/api";
 
@@ -45,7 +46,7 @@ export function fixtureProjects(scenario: ProjectsScenario = {}): { ProjectDetai
     await wait(20);
     if (scenario.fails) throw new Error(scenario.fails);
   };
-  const removed = new Set<string>();
+  const removed = signal<ReadonlySet<string>>(new Set());
   const marks: Record<string, ProjectInfo["mark"]> = { "harbor-api": { kind: "lucide", value: "server", color: "blue" }, orchard: { kind: "emoji", value: "🌱" } };
   const details = kept<ProjectInfo | null>((server, id) => {
     const project = client().projects().find((entry) => entry.server === server && entry.id === id);
@@ -94,7 +95,7 @@ export function fixtureProjects(scenario: ProjectsScenario = {}): { ProjectDetai
         const own = one(server, project);
         const alone = all === "separate" || rules.some((rule) => rule.grouping === "separate" && rule.checkout.endsWith(`:${known.path}`));
         const other = client().connections().find((entry) => entry.server !== server)?.server;
-        const twin = scenario.twin && other && !alone && !removed.has(other) ? [{ ...one(other, project), threads: 3 }] : [];
+        const twin = scenario.twin && other && !alone && !removed().has(other) ? [{ ...one(other, project), threads: 3 }] : [];
         return { title: known.title, pinned: known.pinned, archived: known.archived, checkouts: [own, ...twin] };
       },
       rename: (server, project, title) => change(server, project, { title }),
@@ -115,7 +116,7 @@ export function fixtureProjects(scenario: ProjectsScenario = {}): { ProjectDetai
       setArchived: (server, project, archived) => change(server, project, { archived }),
       async remove(server, project) {
         await work();
-        removed.add(server);
+        removed.update((set) => new Set(set).add(server));
         details.put(server, project, null);
       },
       async folders() {
