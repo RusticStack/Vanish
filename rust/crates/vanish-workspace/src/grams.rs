@@ -9,10 +9,10 @@ use regex_syntax::hir::{Hir, HirKind};
 
 /// Printable ASCII with upper case folded onto lower; a tab counts as a space.
 const LETTERS: u32 = 95;
-const TRIGRAM_BUCKETS: usize = 8192;
-const BIGRAM_BUCKETS: usize = 2048;
+const TRIGRAM_BUCKETS: usize = 61_440;
+const BIGRAM_BUCKETS: usize = 4_096;
 const BUCKETS: usize = TRIGRAM_BUCKETS + BIGRAM_BUCKETS;
-pub(crate) const WORDS: usize = BUCKETS.div_ceil(64);
+const WORDS: usize = BUCKETS / 64;
 /// Files past this many are not remembered and are always read.
 const MAX_FILES: usize = 200_000;
 /// A query is judged by at most this many alternatives.
@@ -44,7 +44,7 @@ pub(crate) enum Signature {
     Never,
     /// The letters cannot be trusted: read it every time.
     Always,
-    Listed(Box<[u64; WORDS]>),
+    Listed(Box<[u16]>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -54,22 +54,70 @@ pub(crate) enum SigKind {
     Listed,
 }
 
+/// Reusable per-thread dedup bitset for [`signature_into`].
+pub(crate) struct Scratch {
+    bits: Box<[u64; WORDS]>,
+    touched: Vec<u16>,
+}
+
+impl Default for Scratch {
+    fn default() -> Self {
+        Self {
+            bits: Box::new([0_u64; WORDS]),
+            touched: Vec::new(),
+        }
+    }
+}
+
+impl Scratch {
+    #[inline]
+    fn set(&mut self, bucket: u16) {
+        let word = usize::from(bucket) / 64;
+        let bit = 1_u64 << (usize::from(bucket) % 64);
+        if self.bits[word] == 0 {
+            self.touched.push(word as u16);
+        }
+        self.bits[word] |= bit;
+    }
+
+    #[inline]
+    fn reset(&mut self) {
+        for word in self.touched.drain(..) {
+            self.bits[usize::from(word)] = 0;
+        }
+    }
+
+    #[inline]
+    fn drain_buckets(&mut self, out: &mut Vec<u16>) {
+        out.clear();
+        for word in self.touched.drain(..) {
+            let word_idx = usize::from(word);
+            let mut held = std::mem::replace(&mut self.bits[word_idx], 0);
+            let base = word * 64;
+            while held != 0 {
+                out.push(base + held.trailing_zeros() as u16);
+                held &= held - 1;
+            }
+        }
+    }
+}
+
 #[inline]
-fn pair_bucket(a: u8, b: u8) -> usize {
+fn pair_bucket(a: u8, b: u8) -> u16 {
     let hash = u32::from(a) * LETTERS + u32::from(b);
     let mixed = hash.wrapping_mul(0x9E37_79B1);
-    TRIGRAM_BUCKETS + (mixed >> 21) as usize
+    (TRIGRAM_BUCKETS + (mixed >> 20) as usize) as u16
 }
 
 #[inline]
-fn triple_bucket(a: u8, b: u8, c: u8) -> usize {
+fn triple_bucket(a: u8, b: u8, c: u8) -> u16 {
     let hash = (u32::from(a) * LETTERS + u32::from(b)) * LETTERS + u32::from(c);
     let mixed = hash.wrapping_mul(0x9E37_79B1);
-    (mixed >> 19) as usize
+    ((u64::from(mixed) * TRIGRAM_BUCKETS as u64) >> 32) as u16
 }
 
-/// Fills `out` with hashed trigram and bigram bits in one pass over `bytes`.
-pub(crate) fn signature_into(bytes: &[u8], out: &mut [u64; WORDS]) -> SigKind {
+/// Collects the unique hashed trigram and bigram buckets of `bytes` in one pass.
+pub(crate) fn signature_into(bytes: &[u8], scratch: &mut Scratch, out: &mut Vec<u16>) -> SigKind {
     // The searcher reads UTF-16 with a byte order mark as text.
     if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) {
         return SigKind::Always;
@@ -77,7 +125,6 @@ pub(crate) fn signature_into(bytes: &[u8], out: &mut [u64; WORDS]) -> SigKind {
     if memchr::memchr(0, bytes).is_some() {
         return SigKind::Never;
     }
-    out.fill(0);
     let mut prev2 = NO_LETTER;
     let mut prev1 = NO_LETTER;
     let mut at = 0;
@@ -88,6 +135,7 @@ pub(crate) fn signature_into(bytes: &[u8], out: &mut [u64; WORDS]) -> SigKind {
             if (byte == 0xe2 && bytes.get(at + 1..at + 3) == Some(&[0x84, 0xaa]))
                 || (byte == 0xc5 && bytes.get(at + 1) == Some(&0xbf))
             {
+                scratch.reset();
                 return SigKind::Always;
             }
             prev2 = NO_LETTER;
@@ -97,32 +145,32 @@ pub(crate) fn signature_into(bytes: &[u8], out: &mut [u64; WORDS]) -> SigKind {
         }
         let current = LETTER[usize::from(byte)];
         if current != NO_LETTER && prev1 != NO_LETTER {
-            let pair = pair_bucket(prev1, current);
-            out[pair / 64] |= 1_u64 << (pair % 64);
+            scratch.set(pair_bucket(prev1, current));
             if prev2 != NO_LETTER {
-                let triple = triple_bucket(prev2, prev1, current);
-                out[triple / 64] |= 1_u64 << (triple % 64);
+                scratch.set(triple_bucket(prev2, prev1, current));
             }
         }
         prev2 = prev1;
         prev1 = current;
         at += 1;
     }
+    scratch.drain_buckets(out);
     SigKind::Listed
 }
 
 #[cfg(test)]
 pub(crate) fn signature(bytes: &[u8]) -> Signature {
-    let mut out = Box::new([0_u64; WORDS]);
-    match signature_into(bytes, &mut out) {
+    let mut scratch = Scratch::default();
+    let mut out = Vec::new();
+    match signature_into(bytes, &mut scratch, &mut out) {
         SigKind::Never => Signature::Never,
         SigKind::Always => Signature::Always,
-        SigKind::Listed => Signature::Listed(out),
+        SigKind::Listed => Signature::Listed(out.into_boxed_slice()),
     }
 }
 
 /// Emits trigrams for runs of 3+ ASCII letters, and a bigram for any exact 2-letter run.
-fn literal_buckets(bytes: &[u8]) -> Vec<usize> {
+fn literal_buckets(bytes: &[u8]) -> Vec<u16> {
     let mut buckets = Vec::new();
     let mut prev2 = NO_LETTER;
     let mut prev1 = NO_LETTER;
@@ -155,7 +203,7 @@ fn literal_buckets(bytes: &[u8]) -> Vec<usize> {
 
 /// Buckets a match must hold: one of the alternatives, each in full. An empty
 /// alternative asks for nothing.
-pub(crate) type Required = Vec<Vec<usize>>;
+pub(crate) type Required = Vec<Vec<u16>>;
 
 fn anything() -> Required {
     vec![Vec::new()]
@@ -215,12 +263,84 @@ enum State {
     Listed,
 }
 
+#[derive(Default)]
+struct Posting {
+    last: u32,
+    data: Vec<u8>,
+}
+
+#[inline]
+fn push_varint(data: &mut Vec<u8>, mut value: u32) {
+    while value >= 0x80 {
+        data.push((value as u8) | 0x80);
+        value >>= 7;
+    }
+    data.push(value as u8);
+}
+
+#[inline]
+fn decode_posting(data: &[u8], out: &mut Vec<u32>) {
+    out.clear();
+    let mut id = 0_u32;
+    let mut at = 0;
+    while at < data.len() {
+        let mut shift = 0;
+        let mut delta = 0_u32;
+        loop {
+            let byte = data[at];
+            at += 1;
+            delta |= u32::from(byte & 0x7f) << shift;
+            if byte & 0x80 == 0 {
+                break;
+            }
+            shift += 7;
+        }
+        id = id.wrapping_add(delta);
+        out.push(id);
+    }
+}
+
+#[inline]
+fn intersect_posting(data: &[u8], current: &[u32], out: &mut Vec<u32>) {
+    out.clear();
+    let Some(&max_id) = current.last() else {
+        return;
+    };
+    let mut id = 0_u32;
+    let mut at = 0;
+    let mut cur_i = 0;
+    while at < data.len() && cur_i < current.len() {
+        let mut shift = 0;
+        let mut delta = 0_u32;
+        loop {
+            let byte = data[at];
+            at += 1;
+            delta |= u32::from(byte & 0x7f) << shift;
+            if byte & 0x80 == 0 {
+                break;
+            }
+            shift += 7;
+        }
+        id = id.wrapping_add(delta);
+        if id > max_id {
+            break;
+        }
+        while cur_i < current.len() && current[cur_i] < id {
+            cur_i += 1;
+        }
+        if cur_i < current.len() && current[cur_i] == id {
+            out.push(id);
+            cur_i += 1;
+        }
+    }
+}
+
 struct Slot {
     /// Goes up when the file changes, so that an older read is not kept.
     generation: u32,
     state: State,
-    /// Whether any column may hold a bit for this slot.
-    used: bool,
+    /// Monotonic posting id of the latest `Listed` snapshot (`0` when none).
+    post_id: u32,
 }
 
 /// A file's place, and whether it has to be read.
@@ -235,8 +355,10 @@ pub(crate) struct Place {
 pub(crate) struct Grams {
     slots: HashMap<Box<str>, u32>,
     files: Vec<Slot>,
-    /// By pair: a bit for each slot. Empty until a file holds the pair.
-    columns: Vec<Vec<u64>>,
+    /// Maps `post_id - 1` back to `slot`.
+    id_to_slot: Vec<u32>,
+    /// Sparse delta-varint posting lists indexed by bucket (`0..BUCKETS`).
+    columns: Vec<Posting>,
     /// A background reader is at work.
     pub reading: bool,
 }
@@ -251,7 +373,7 @@ impl Grams {
                 self.files.push(Slot {
                     generation: 0,
                     state: State::Unknown,
-                    used: false,
+                    post_id: 0,
                 });
                 self.slots.insert(path.into(), slot);
                 slot
@@ -279,13 +401,15 @@ impl Grams {
     #[cfg(test)]
     pub(crate) fn store(&mut self, place: Place, signature: Signature) {
         match signature {
-            Signature::Never => self.store_bits(place, SigKind::Never, None),
-            Signature::Always => self.store_bits(place, SigKind::Always, None),
-            Signature::Listed(set) => self.store_bits(place, SigKind::Listed, Some(&set)),
+            Signature::Never => self.store_buckets(place, SigKind::Never, None),
+            Signature::Always => self.store_buckets(place, SigKind::Always, None),
+            Signature::Listed(buckets) => {
+                self.store_buckets(place, SigKind::Listed, Some(&buckets));
+            }
         }
     }
 
-    pub(crate) fn store_bits(&mut self, place: Place, kind: SigKind, bits: Option<&[u64; WORDS]>) {
+    pub(crate) fn store_buckets(&mut self, place: Place, kind: SigKind, buckets: Option<&[u16]>) {
         let at = place.slot as usize;
         let Some(file) = self.files.get_mut(at) else {
             return;
@@ -293,35 +417,39 @@ impl Grams {
         if file.generation != place.generation {
             return;
         }
-        let (word, bit) = (at / 64, 1_u64 << (at % 64));
-        if file.used {
-            for column in &mut self.columns {
-                if let Some(entry) = column.get_mut(word) {
-                    *entry &= !bit;
+        match (kind, buckets) {
+            (SigKind::Never, _) => {
+                file.post_id = 0;
+                file.state = State::Never;
+            }
+            (SigKind::Always, _) => {
+                file.post_id = 0;
+                file.state = State::Always;
+            }
+            (SigKind::Listed, Some(buckets)) => {
+                if self.id_to_slot.len() >= u32::MAX as usize - 1 {
+                    self.clear();
+                    return;
+                }
+                let id = (self.id_to_slot.len() + 1) as u32;
+                self.id_to_slot.push(place.slot);
+                let file = &mut self.files[at];
+                file.post_id = id;
+                file.state = State::Listed;
+                if self.columns.is_empty() {
+                    self.columns.resize_with(BUCKETS, Posting::default);
+                }
+                for &bucket in buckets {
+                    let column = &mut self.columns[usize::from(bucket)];
+                    push_varint(&mut column.data, id - column.last);
+                    column.last = id;
                 }
             }
-            file.used = false;
+            (SigKind::Listed, None) => {
+                file.post_id = 0;
+                file.state = State::Always;
+            }
         }
-        file.state = match (kind, bits) {
-            (SigKind::Never, _) => State::Never,
-            (SigKind::Always, _) => State::Always,
-            (SigKind::Listed, Some(set)) => {
-                file.used = true;
-                self.columns.resize_with(BUCKETS, Vec::new);
-                for (index, mut held) in set.iter().copied().enumerate() {
-                    while held != 0 {
-                        let column = &mut self.columns[index * 64 + held.trailing_zeros() as usize];
-                        if column.len() <= word {
-                            column.resize(word + 1, 0);
-                        }
-                        column[word] |= bit;
-                        held &= held - 1;
-                    }
-                }
-                State::Listed
-            }
-            (SigKind::Listed, None) => State::Always,
-        };
     }
 
     pub(crate) fn forget(&mut self, path: &str) {
@@ -329,6 +457,7 @@ impl Grams {
             let file = &mut self.files[slot as usize];
             file.generation = file.generation.wrapping_add(1);
             file.state = State::Unknown;
+            file.post_id = 0;
         }
     }
 
@@ -336,7 +465,10 @@ impl Grams {
         for file in &mut self.files {
             file.generation = file.generation.wrapping_add(1);
             file.state = State::Unknown;
+            file.post_id = 0;
         }
+        self.id_to_slot.clear();
+        self.columns.clear();
     }
 
     /// The listed slots that hold what `required` asks; `None` when it asks nothing.
@@ -345,36 +477,50 @@ impl Grams {
             return None;
         }
         let words = self.files.len().div_ceil(64);
-        let mut any = vec![0; words];
-        let mut all = Vec::with_capacity(words);
+        let mut any = vec![0_u64; words];
+        let mut current = Vec::new();
+        let mut next = Vec::new();
         for alternative in required {
-            let shortest = alternative
-                .iter()
-                .copied()
-                .min_by_key(|&bucket| self.columns.get(bucket).map_or(0, Vec::len))?;
-            let first_col = self.columns.get(shortest).map_or(&[][..], Vec::as_slice);
-            if first_col.is_empty() {
+            let shortest = alternative.iter().copied().min_by_key(|&bucket| {
+                self.columns
+                    .get(usize::from(bucket))
+                    .map_or(0, |col| col.data.len())
+            })?;
+            let Some(first_col) = self.columns.get(usize::from(shortest)) else {
+                continue;
+            };
+            if first_col.data.is_empty() {
                 continue;
             }
-            all.clear();
-            all.extend_from_slice(first_col);
+            decode_posting(&first_col.data, &mut current);
             for &bucket in alternative {
                 if bucket == shortest {
                     continue;
                 }
-                let column = self.columns.get(bucket).map_or(&[][..], Vec::as_slice);
-                if column.len() < all.len() {
-                    all.truncate(column.len());
-                }
-                if all.is_empty() {
+                let Some(col) = self.columns.get(usize::from(bucket)) else {
+                    current.clear();
+                    break;
+                };
+                if col.data.is_empty() {
+                    current.clear();
                     break;
                 }
-                for (bits, &held) in all.iter_mut().zip(column) {
-                    *bits &= held;
+                intersect_posting(&col.data, &current, &mut next);
+                std::mem::swap(&mut current, &mut next);
+                if current.is_empty() {
+                    break;
                 }
             }
-            for (bits, &held) in any.iter_mut().zip(&all) {
-                *bits |= held;
+            for &id in &current {
+                if let Some(&slot) = self.id_to_slot.get(id.wrapping_sub(1) as usize)
+                    && self
+                        .files
+                        .get(slot as usize)
+                        .is_some_and(|file| file.state == State::Listed && file.post_id == id)
+                {
+                    let index = slot as usize;
+                    any[index / 64] |= 1_u64 << (index % 64);
+                }
             }
         }
         Some(any)

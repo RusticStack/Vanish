@@ -377,7 +377,7 @@ struct Job {
 struct PendingSig {
     place: Place,
     kind: SigKind,
-    bits: Option<Box<[u64; grams::WORDS]>>,
+    buckets: Option<Box<[u16]>>,
 }
 
 impl Job {
@@ -387,7 +387,8 @@ impl Job {
             .line_terminator(LineTerminator::crlf())
             .build();
         let mut buf = Vec::new();
-        let mut sig = Box::new([0_u64; grams::WORDS]);
+        let mut scratch = grams::Scratch::default();
+        let mut buckets = Vec::new();
         let mut pending: Vec<PendingSig> = Vec::new();
         let flush = |pending: &mut Vec<PendingSig>| {
             if pending.is_empty() {
@@ -395,7 +396,7 @@ impl Job {
             }
             let mut grams = lock(&self.grams);
             for entry in pending.drain(..) {
-                grams.store_bits(entry.place, entry.kind, entry.bits.as_deref());
+                grams.store_buckets(entry.place, entry.kind, entry.buckets.as_deref());
             }
         };
         while !self.stop.load(Ordering::Relaxed) && !self.cancel.is_cancelled() {
@@ -411,9 +412,13 @@ impl Job {
                 if let Some(place) = target.place
                     && place.unread
                 {
-                    let kind = grams::signature_into(&buf, &mut sig);
-                    let bits = (kind == SigKind::Listed).then(|| sig.clone());
-                    pending.push(PendingSig { place, kind, bits });
+                    let kind = grams::signature_into(&buf, &mut scratch, &mut buckets);
+                    let stored = (kind == SigKind::Listed).then(|| buckets.as_slice().into());
+                    pending.push(PendingSig {
+                        place,
+                        kind,
+                        buckets: stored,
+                    });
                     if pending.len() >= 16 {
                         flush(&mut pending);
                     }
@@ -512,7 +517,8 @@ fn learn(root: PathBuf, index: Arc<Index>, grams: Weak<Mutex<Grams>>) {
             let next = &next;
             scope.spawn(move || {
                 let mut buf = Vec::new();
-                let mut sig = Box::new([0_u64; grams::WORDS]);
+                let mut scratch = grams::Scratch::default();
+                let mut buckets = Vec::new();
                 let mut to_read: Vec<(usize, Place)> = Vec::with_capacity(LEARN_BATCH);
                 let mut learned: Vec<PendingSig> = Vec::with_capacity(LEARN_BATCH);
                 loop {
@@ -546,16 +552,21 @@ fn learn(root: PathBuf, index: Arc<Index>, grams: Weak<Mutex<Grams>>) {
                     for &(at, place) in &to_read {
                         let item = &index.files[at];
                         if read_into(&root.join(&*item.path), &mut buf) {
-                            let kind = grams::signature_into(&buf, &mut sig);
-                            let bits = (kind == SigKind::Listed).then(|| sig.clone());
-                            learned.push(PendingSig { place, kind, bits });
+                            let kind = grams::signature_into(&buf, &mut scratch, &mut buckets);
+                            let stored =
+                                (kind == SigKind::Listed).then(|| buckets.as_slice().into());
+                            learned.push(PendingSig {
+                                place,
+                                kind,
+                                buckets: stored,
+                            });
                             trim_buffer(&mut buf);
                         }
                     }
                     if !learned.is_empty() {
                         let mut held = lock(&grams_arc);
                         for entry in learned.drain(..) {
-                            held.store_bits(entry.place, entry.kind, entry.bits.as_deref());
+                            held.store_buckets(entry.place, entry.kind, entry.buckets.as_deref());
                         }
                     }
                     if full {
