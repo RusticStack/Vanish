@@ -274,6 +274,9 @@ pub struct Timeline {
     last_latest_id: Option<Text>,
     last_runless_active: bool,
     state_in_earlier_segment: bool,
+    /// Reusable empty item used to temporarily release internal `Arc` clones
+    /// when appending to a uniquely owned streaming answer.
+    placeholder: Option<Source>,
 }
 
 /// Several changes told as one.
@@ -328,6 +331,7 @@ impl Timeline {
             last_latest_id: None,
             last_runless_active: false,
             state_in_earlier_segment: false,
+            placeholder: None,
         })
     }
 
@@ -626,6 +630,12 @@ impl Timeline {
         if chunk.is_empty() {
             return Update::default();
         }
+        if matches!(&self.slots[at].source.item, TurnItem::AssistantMessage(v) if v.streaming)
+            && matches!(self.slots[at].derived, Derived::Message(_))
+            && let Some(update) = self.try_append_answer_in_place(at, chunk)
+        {
+            return update;
+        }
         let paths = Paths {
             root: self.settings.workspace_root.as_deref(),
             windows_host: self.settings.windows_host,
@@ -821,6 +831,105 @@ impl Timeline {
             }
             return;
         }
+    }
+
+    /// Appends to a streaming answer without cloning when this timeline holds
+    /// the only references to its item and rows.
+    fn try_append_answer_in_place(&mut self, at: usize, chunk: &str) -> Option<Update> {
+        if self.pass != Pass::Now {
+            return None;
+        }
+        let id = self.slots[at].source.source_item_id.as_str();
+        let entry_idx = self
+            .entries
+            .iter()
+            .rposition(|e| e.source.source_item_id.as_str() == id)?;
+        if !Arc::ptr_eq(&self.entries[entry_idx].source, &self.slots[at].source) {
+            return None;
+        }
+        let mut msg_row_idx = None;
+        let mut meta_row_idx = None;
+        for (index, row) in self.rows.iter().enumerate().rev() {
+            match &row.kind {
+                RowKind::Message(m) if m.source.source_item_id.as_str() == id => {
+                    if !Arc::ptr_eq(&m.source, &self.slots[at].source)
+                        || Arc::strong_count(row) != 1
+                    {
+                        return None;
+                    }
+                    msg_row_idx = Some(index);
+                    break;
+                }
+                RowKind::AssistantMeta(m) if m.source.source_item_id.as_str() == id => {
+                    if !Arc::ptr_eq(&m.source, &self.slots[at].source)
+                        || Arc::strong_count(row) != 1
+                    {
+                        return None;
+                    }
+                    meta_row_idx = Some(index);
+                }
+                _ => {}
+            }
+        }
+        let expected =
+            2 + usize::from(msg_row_idx.is_some()) + usize::from(meta_row_idx.is_some());
+        if Arc::strong_count(&self.slots[at].source) != expected {
+            return None;
+        }
+        let placeholder = match &self.placeholder {
+            Some(p) => Arc::clone(p),
+            None => {
+                let mut blank = (*self.slots[at].source).clone();
+                if let TurnItem::AssistantMessage(v) = &mut blank.item {
+                    v.text.clear();
+                    v.attachments = None;
+                }
+                let p = Arc::new(blank);
+                self.placeholder = Some(Arc::clone(&p));
+                p
+            }
+        };
+        self.entries[entry_idx].source = Arc::clone(&placeholder);
+        if let Some(i) = msg_row_idx
+            && let Some(row) = Arc::get_mut(&mut self.rows[i])
+            && let RowKind::Message(m) = &mut row.kind
+        {
+            m.source = Arc::clone(&placeholder);
+        }
+        if let Some(i) = meta_row_idx
+            && let Some(row) = Arc::get_mut(&mut self.rows[i])
+            && let RowKind::AssistantMeta(m) = &mut row.kind
+        {
+            m.source = placeholder;
+        }
+        if let Some(slot_src) = Arc::get_mut(&mut self.slots[at].source)
+            && let TurnItem::AssistantMessage(v) = &mut slot_src.item
+        {
+            v.text.push_str(chunk);
+        }
+        let updated = Arc::clone(&self.slots[at].source);
+        self.entries[entry_idx].source = Arc::clone(&updated);
+        let mut update = Update::default();
+        if let Some(i) = meta_row_idx
+            && let Some(row) = Arc::get_mut(&mut self.rows[i])
+            && let RowKind::AssistantMeta(m) = &mut row.kind
+        {
+            m.source = Arc::clone(&updated);
+            update.changed.push(i);
+        }
+        if let Some(i) = msg_row_idx
+            && let Some(row) = Arc::get_mut(&mut self.rows[i])
+            && let RowKind::Message(m) = &mut row.kind
+        {
+            m.source = updated;
+            update.changed.push(i);
+            update.changed.reverse();
+            update.appended = Some(i);
+        } else {
+            self.patch_preview(&mut update);
+        }
+        self.tail_dirty_from = self.tail_dirty_from.min(entry_idx);
+        Some(update)
     }
 
     /// Text added to a streaming answer changes that row and nothing else.
