@@ -83,24 +83,29 @@ impl ImageBuffer for Planes<'_> {
     fn fill_buffers(&self, y: u16, buffers: &mut [Vec<u8>; 4]) {
         let frame = self.0;
         let y = usize::from(y);
+        let width = frame.width;
         let [luma, blue, red, _] = buffers;
-        let row = |plane: &[u8], at: usize, length: usize| -> Vec<u8> {
-            plane
-                .get(at * length..(at + 1) * length)
-                .map_or_else(|| vec![128; length], <[u8]>::to_vec)
-        };
-        luma.extend(
-            row(&frame.y, y, frame.width)
-                .iter()
-                .map(|value| LUMA[usize::from(*value)]),
-        );
-        let half = frame.width / 2;
+        match frame.y.get(y * width..(y + 1) * width) {
+            Some(row) => {
+                luma.reserve(row.len());
+                luma.extend(row.iter().map(|&value| LUMA[usize::from(value)]));
+            }
+            None => luma.extend(std::iter::repeat_n(LUMA[128], width)),
+        }
+        let half = width / 2;
+        let row_y = y / 2;
         for (plane, buffer) in [(&frame.u, blue), (&frame.v, red)] {
-            let row = row(plane, y / 2, half);
-            let wide = row
-                .iter()
-                .flat_map(|value| [CHROMA[usize::from(*value)]; 2]);
-            buffer.extend(wide.take(frame.width));
+            match plane.get(row_y * half..(row_y + 1) * half) {
+                Some(row) => {
+                    buffer.reserve(row.len() * 2);
+                    for &value in row {
+                        let c = CHROMA[usize::from(value)];
+                        buffer.push(c);
+                        buffer.push(c);
+                    }
+                }
+                None => buffer.extend(std::iter::repeat_n(CHROMA[128], half * 2)),
+            }
         }
     }
 }
