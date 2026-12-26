@@ -287,7 +287,8 @@ impl OnTailnet {
     /// The name of this PC in Tailscale's DNS.
     #[must_use]
     pub fn name(&self) -> Option<String> {
-        Some(self.tailnet.own().dns_name).filter(|name| !name.is_empty())
+        let own = self.tailnet.own();
+        (!own.dns_name.is_empty()).then(|| own.dns_name.clone())
     }
 
     /// Resolves when the address came, changed or went; `None` once the server stops.
@@ -345,9 +346,10 @@ async fn reconcile<A: App>(
     drain: &mpsc::Sender<Infallible>,
     open: &mut Vec<(IpAddr, watch::Sender<bool>)>,
 ) {
-    let wanted = state.tailnet.refresh().await.addresses;
+    let own = state.tailnet.refresh().await;
+    let wanted = &own.addresses;
     open.retain(|(address, _)| wanted.contains(address));
-    for address in wanted {
+    for &address in wanted {
         if open.iter().any(|(open, _)| *open == address) {
             continue;
         }
@@ -480,17 +482,18 @@ fn refused(code: &str, message: &str) -> Response<Body> {
 
 /// Keeps web pages from sending commands: one that reaches this server through its own name
 /// fails on `Host`, one from elsewhere on `Origin`, and none can add the app header.
-fn check(
+fn check<S: AsRef<str>>(
     headers: &HeaderMap,
     host: &str,
-    names: &[String],
+    names: &[S],
     addressed: bool,
 ) -> Result<(), Response<Body>> {
     let named = host.parse::<http::uri::Authority>().is_ok_and(|authority| {
+        let authority_host = authority.host().trim_end_matches('.');
         !host.contains('@')
             && names
                 .iter()
-                .any(|name| name.eq_ignore_ascii_case(authority.host().trim_end_matches('.')))
+                .any(|name| name.as_ref().eq_ignore_ascii_case(authority_host))
     });
     if !named {
         return Err(refused(
@@ -498,9 +501,14 @@ fn check(
             "The Host header of this request does not name this server.",
         ));
     }
-    let own = format!("http://{host}");
+    let host_bytes = host.as_bytes();
     let mut origins = headers.get_all(header::ORIGIN).iter();
-    if origins.any(|origin| !origin.as_bytes().eq_ignore_ascii_case(own.as_bytes())) {
+    if origins.any(|origin| {
+        let bytes = origin.as_bytes();
+        bytes.len() != 7 + host_bytes.len()
+            || !bytes[..7].eq_ignore_ascii_case(b"http://")
+            || !bytes[7..].eq_ignore_ascii_case(host_bytes)
+    }) {
         return Err(refused(
             "origin_refused",
             "Web pages cannot use this server.",
@@ -561,16 +569,13 @@ async fn handle<A: App>(
     if !local && let Err(refusal) = state.tailnet.admit(from.peer).await {
         return refused("device_refused", &refusal.to_string());
     }
-    let this_pc;
-    let names = match from.side {
-        Side::ThisPc => {
-            this_pc = ["127.0.0.1".to_owned(), "localhost".to_owned()];
-            &this_pc[..]
-        }
-        Side::Tailnet => &own.names[..],
-    };
+    const THIS_PC: &[&str] = &["127.0.0.1", "localhost"];
     let addressed = by_signed_address(&request) || by_secret_address(&request);
-    if let Err(response) = check(request.headers(), host, names, addressed) {
+    let checked = match from.side {
+        Side::ThisPc => check(request.headers(), host, THIS_PC, addressed),
+        Side::Tailnet => check(request.headers(), host, &own.names, addressed),
+    };
+    if let Err(response) = checked {
         return response;
     }
     match (request.method(), request.uri().path()) {

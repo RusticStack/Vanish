@@ -3,11 +3,14 @@
 /// `If-None-Match` compares weakly (RFC 9110 §13.1.2).
 #[must_use]
 pub fn matches_if_none_match(value: &str, etag: &str) -> bool {
-    let strong = |tag: &str| tag.strip_prefix("W/").unwrap_or(tag).to_owned();
+    fn strong(tag: &str) -> &str {
+        tag.strip_prefix("W/").unwrap_or(tag)
+    }
+    let target = strong(etag);
     value
         .split(',')
         .map(str::trim)
-        .any(|candidate| candidate == "*" || strong(candidate) == strong(etag))
+        .any(|candidate| candidate == "*" || strong(candidate) == target)
 }
 
 #[cfg(test)]

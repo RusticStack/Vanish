@@ -10,7 +10,7 @@ use std::net::IpAddr;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::process::Stdio;
-use std::sync::RwLock;
+use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -203,14 +203,14 @@ const REMEMBERED: usize = 256;
 type Answers = HashMap<IpAddr, (Instant, Result<(), Refusal>)>;
 
 pub(crate) struct Tailnet {
-    pub(crate) tailscale: std::sync::Arc<dyn Tailscale>,
-    own: RwLock<Own>,
+    pub(crate) tailscale: Arc<dyn Tailscale>,
+    own: RwLock<Arc<Own>>,
     /// Also makes lookups take turns, so that a crowd cannot start a crowd of programs.
     answers: tokio::sync::Mutex<Answers>,
 }
 
 impl Tailnet {
-    pub(crate) fn new(tailscale: std::sync::Arc<dyn Tailscale>) -> Self {
+    pub(crate) fn new(tailscale: Arc<dyn Tailscale>) -> Self {
         Self {
             tailscale,
             own: RwLock::default(),
@@ -218,29 +218,31 @@ impl Tailnet {
         }
     }
 
-    pub(crate) fn own(&self) -> Own {
-        self.own
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
+    pub(crate) fn own(&self) -> Arc<Own> {
+        Arc::clone(
+            &self
+                .own
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
     }
 
     /// Asks again who this PC is. Keeps what it knew when Tailscale cannot answer: a device is
     /// still only let in on an answer about it.
-    pub(crate) async fn refresh(&self) -> Own {
+    pub(crate) async fn refresh(&self) -> Arc<Own> {
         let status = match self.tailscale.status().await {
             Ok(json) => Own::parse(&json).map_err(io::Error::from),
             Err(error) => Err(error),
         };
         match status {
-            Ok(own) if own != self.own() => {
+            Ok(own) if own != *self.own() => {
                 // Held while both change, so that no answer about the old state is kept.
                 let mut answers = self.answers.lock().await;
                 answers.clear();
                 *self
                     .own
                     .write()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = own;
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::new(own);
             }
             Ok(_) => {}
             // Not installed is an ordinary state: the server is then for this PC only.
@@ -307,7 +309,7 @@ mod tests {
         let error = tailscale.status().await.unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::NotFound);
         assert_eq!(
-            Tailnet::new(std::sync::Arc::new(tailscale)).refresh().await,
+            *Tailnet::new(std::sync::Arc::new(tailscale)).refresh().await,
             Own::default()
         );
     }
