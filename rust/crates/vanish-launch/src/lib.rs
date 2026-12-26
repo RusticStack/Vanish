@@ -89,11 +89,11 @@ impl Launch {
     /// The server of this folder, if one runs and is ready.
     #[must_use]
     pub fn running(&self) -> Option<Running> {
-        if !held(&self.state_dir()).unwrap_or(false) {
+        let state = self.state_dir();
+        if !held(&state).unwrap_or(false) {
             return None;
         }
-        let text = std::fs::read_to_string(self.state_dir().join("server-runtime.json")).ok()?;
-        serde_json::from_str(&text).ok()
+        read_runtime(&state)
     }
 
     /// The running server, or a new one once it is ready. The process is given back too, for
@@ -103,29 +103,31 @@ impl Launch {
     /// # Errors
     /// If there is no server and none can be started.
     pub fn ensure(&self) -> Result<(Running, Option<Child>), LaunchError> {
-        let deadline = Instant::now() + READY_WITHIN;
+        let started = Instant::now();
+        let deadline = started + READY_WITHIN;
+        let state = self.state_dir();
         let mut port = self.port;
         let mut child: Option<Child> = None;
         let mut service = self.service().is_chosen().then(ServiceCalls::default);
         loop {
+            let taken = held(&state).map_err(|source| LaunchError::Folder {
+                folder: self.base_dir.clone(),
+                source,
+            })?;
             // After a crash the record is the old one's until the new server has written its own.
-            if let Some(running) = self.running().filter(answers) {
+            if taken && let Some(running) = read_runtime(&state).filter(answers) {
                 // The one started here lost to another that was started at the same moment.
                 let own = child.filter(|child| child.id() == running.pid);
                 return Ok((running, own));
             }
-            if Instant::now() > deadline {
+            let elapsed = started.elapsed();
+            if started + elapsed > deadline {
                 return Err(LaunchError::Silent);
             }
             let ended = match &mut child {
                 Some(child) => child.try_wait().map_err(LaunchError::Start)?.is_some(),
                 None => false,
             };
-            let state = self.state_dir();
-            let taken = held(&state).map_err(|source| LaunchError::Folder {
-                folder: self.base_dir.clone(),
-                source,
-            })?;
             // While another process holds the folder it is starting or ending.
             if !taken && ended {
                 if port == 0 || is_free(port) {
@@ -139,13 +141,13 @@ impl Launch {
                     .as_mut()
                     .is_some_and(|calls| calls.wait_on(self.service()))
                 {
-                    std::thread::sleep(LOOK_EVERY);
+                    std::thread::sleep(ensure_poll_delay(elapsed));
                     continue;
                 }
                 service = None;
                 child = Some(self.spawn(port, false)?);
             }
-            std::thread::sleep(LOOK_EVERY);
+            std::thread::sleep(ensure_poll_delay(elapsed));
         }
     }
 
@@ -258,6 +260,22 @@ impl ServiceCalls {
         }
         self.last = Some(Instant::now());
         service.start().is_ok()
+    }
+}
+
+fn read_runtime(state_dir: &Path) -> Option<Running> {
+    let text = std::fs::read_to_string(state_dir.join("server-runtime.json")).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+/// Polls frequently while a server usually starts, then backs off to [`LOOK_EVERY`].
+fn ensure_poll_delay(elapsed: Duration) -> Duration {
+    if elapsed < Duration::from_millis(100) {
+        Duration::from_millis(5)
+    } else if elapsed < Duration::from_secs(1) {
+        Duration::from_millis(10)
+    } else {
+        LOOK_EVERY
     }
 }
 
