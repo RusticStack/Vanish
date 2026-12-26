@@ -1,5 +1,5 @@
 // What is being typed in each composer, saved as it is typed so it outlives a crash.
-import { signal, Storage, untracked, type Signal } from "nsh";
+import { computed, signal, Storage, untracked, type Signal } from "nsh";
 
 const PREFIX = "vanish.draft.";
 // Typing is saved this long after its first unsaved change, at the latest.
@@ -29,7 +29,7 @@ const isDiscarded = ({ key }: UnsentChat) => key.includes(DISCARDED);
 
 /** New chats with text or something attached, newest first. It follows typing a little behind, so a list that shows
  *  them is not redrawn at every key. */
-export const unsentChats = () => unsent().filter((item) => !isDiscarded(item));
+export const unsentChats = computed(() => unsent().filter((item) => !isDiscarded(item)));
 /** The keys of those that wait to be forgotten. */
 export const discardedDrafts = () => unsent().filter(isDiscarded).map((item) => item.key);
 
@@ -48,7 +48,13 @@ export const hasUnsent = (key: string) => typedIn().has(key);
 void Storage.getItem(TYPED)
   .then((stored) => {
     const keys: unknown = stored ? JSON.parse(stored) : [];
-    if (Array.isArray(keys)) typedIn.update((now) => new Set([...keys.filter((key) => typeof key === "string"), ...now]));
+    if (!Array.isArray(keys)) return;
+    const loaded = keys.filter((key): key is string => typeof key === "string");
+    if (loaded.length === 0) return;
+    typedIn.update((now) => {
+      if (loaded.every((key) => now.has(key))) return now;
+      return new Set([...loaded, ...now]);
+    });
   })
   .catch((error) => console.warn("the chats with unsent text could not be read", error));
 
@@ -57,7 +63,12 @@ void Storage.getItem(LISTED)
     const list: unknown = stored ? JSON.parse(stored) : [];
     if (!Array.isArray(list)) return;
     // What was typed before the read finished wins.
-    unsent.update((now) => [...now, ...list.filter(isUnsent).filter((item) => !now.some((other) => other.key === item.key))]);
+    const valid = list.filter(isUnsent);
+    if (valid.length === 0) return;
+    unsent.update((now) => {
+      const added = valid.filter((item) => !now.some((other) => other.key === item.key));
+      return added.length === 0 ? now : [...now, ...added];
+    });
   })
   .catch((error) => console.warn("the unsent chats could not be read", error));
 

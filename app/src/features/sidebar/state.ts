@@ -120,6 +120,8 @@ export function useOptions() {
     const value = setting("sidebarProjectSortOrder");
     return value === "manual" ? "manual" : value === "created_at" ? "created" : "updated";
   };
+  let lastData: ReturnType<typeof sidebarData> | null = null;
+  let lastOptions = "";
   effect(() => {
     const options: Options = {
       open: currentChat(),
@@ -141,7 +143,12 @@ export function useOptions() {
       ...projectGrouping(),
       drafts: unsentChats().map(draftOf),
     };
-    untracked(() => sidebarData().setOptions(options));
+    const data = sidebarData();
+    const serialized = JSON.stringify(options);
+    if (data === lastData && serialized === lastOptions) return;
+    lastData = data;
+    lastOptions = serialized;
+    untracked(() => data.setOptions(options));
   });
 }
 
