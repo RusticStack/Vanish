@@ -280,24 +280,62 @@ impl Timeline {
             root: self.settings.workspace_root.as_deref(),
             windows_host: self.settings.windows_host,
         };
-        let mut old: Vec<Option<Slot>> = std::mem::take(&mut self.slots)
-            .into_iter()
-            .map(Some)
-            .collect();
-        let slots = items
-            .into_iter()
-            .map(|item| {
-                // An item that has not changed keeps its place in memory, so
-                // its rows stay as they are and it is not held twice.
-                self.slot_of
-                    .get(item.source_item_id.as_str())
-                    .and_then(|&at| old.get_mut(at)?.take_if(|slot| *slot.source == item))
-                    .unwrap_or_else(|| Slot::new(Arc::new(item), paths))
-            })
-            .collect();
+        let same_len = items.len() == self.slots.len();
+        let shared = items.len().min(self.slots.len());
+        let mut prefix = 0;
+        while prefix < shared && *self.slots[prefix].source == items[prefix] {
+            prefix += 1;
+        }
+        if same_len && prefix == items.len() {
+            if self.context == context {
+                return Update::default();
+            }
+            self.apply_context(context);
+            return self.recompute();
+        }
+        let mut old: Vec<Option<Slot>> = self.slots.drain(prefix..).map(Some).collect();
+        let mut order_changed = !same_len;
+        let mut any_changed = !same_len;
+        let mut slots = Vec::with_capacity(items.len());
+        slots.append(&mut self.slots);
+        for (offset, item) in items.into_iter().skip(prefix).enumerate() {
+            let idx = prefix + offset;
+            // An item that has not changed keeps its place in memory, so
+            // its rows stay as they are and it is not held twice.
+            let reused = self
+                .slot_of
+                .get(item.source_item_id.as_str())
+                .and_then(|&at| {
+                    let old_idx = at.checked_sub(prefix)?;
+                    let slot = old.get_mut(old_idx)?.take_if(|slot| *slot.source == item)?;
+                    if at != idx {
+                        order_changed = true;
+                    }
+                    Some(slot)
+                });
+            let slot = match reused {
+                Some(slot) => slot,
+                None => {
+                    any_changed = true;
+                    if self.slot_of.get(item.source_item_id.as_str()).copied() != Some(idx) {
+                        order_changed = true;
+                    }
+                    Slot::new(Arc::new(item), paths)
+                }
+            };
+            slots.push(slot);
+        }
         self.slots = slots;
-        self.reindex();
-        self.apply_context(context);
+        if order_changed {
+            self.reindex();
+        }
+        let context_changed = self.context != context;
+        if context_changed {
+            self.apply_context(context);
+        }
+        if !any_changed && !order_changed && !context_changed {
+            return Update::default();
+        }
         self.recompute()
     }
 
@@ -703,12 +741,12 @@ impl Timeline {
     }
 
     fn reindex(&mut self) {
-        self.slot_of = self
-            .slots
-            .iter()
-            .enumerate()
-            .map(|(at, slot)| (slot.source.source_item_id.as_str().to_owned(), at))
-            .collect();
+        self.slot_of.clear();
+        self.slot_of.reserve(self.slots.len());
+        for (at, slot) in self.slots.iter().enumerate() {
+            self.slot_of
+                .insert(slot.source.source_item_id.as_str().to_owned(), at);
+        }
     }
 
     fn apply_context(&mut self, context: ChatContext) {
