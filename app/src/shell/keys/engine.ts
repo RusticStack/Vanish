@@ -81,21 +81,32 @@ export function useShortcuts() {
   const inComposer = computed(() => keyContext("composerFocus"));
   const overFocused = computed(() => keyContext("terminalFocus") || inComposer());
   effect(() => {
-    const unbind: (() => void)[] = [];
     const over = overFocused();
-    const when = inComposer() ? "always" : undefined;
+    const when = inComposer() ? ("always" as const) : undefined;
+    const options = { overFocused: over, when, scope: "app" as const };
+    const entries: [string, string][] = [];
     for (const line of table().split("\n")) {
       if (!line) continue;
-      const [keys, id] = line.split(" ") as [string, string];
-      try {
-        unbind.push(keymap.bind(keys, () => press(id), { overFocused: over, when, scope: "app" }));
-      } catch (error) {
-        // A user's rule may name a key the platform keeps or does not know.
-        console.warn(`shortcut "${keys}" for ${id} is not usable`, error);
-      }
+      entries.push(line.split(" ") as [string, string]);
     }
-    cleanup(() => {
-      for (const remove of unbind) remove();
-    });
+    if (entries.length === 0) return;
+    const batch: Record<string, () => void> = {};
+    for (const [keys, id] of entries) batch[keys] = () => press(id);
+    try {
+      cleanup(keymap.bind(batch, options));
+    } catch {
+      const unbind: (() => void)[] = [];
+      for (const [keys, id] of entries) {
+        try {
+          unbind.push(keymap.bind(keys, () => press(id), options));
+        } catch (error) {
+          // A user's rule may name a key the platform keeps or does not know.
+          console.warn(`shortcut "${keys}" for ${id} is not usable`, error);
+        }
+      }
+      cleanup(() => {
+        for (const remove of unbind) remove();
+      });
+    }
   });
 }

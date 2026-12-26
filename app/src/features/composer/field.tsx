@@ -218,49 +218,72 @@ export function Field(props: FieldProps) {
     if (!all || !props.onScrollChat(step < 0 ? "pageUp" : "pageDown")) editor!.run(step < 0 ? "movePageUp" : "movePageDown");
   };
 
+  const bindWhenFocused = (keys: Record<string, () => void>, repeat = false) => cleanup(keymap.bind(keys, { when: "always", overFocused: true, repeat }));
   effect(() => {
     if (!focused()) return;
-    const bind = (keys: Record<string, () => void>, repeat = false) => cleanup(keymap.bind(keys, { when: "always", overFocused: true, repeat }));
-    // Keys of a code editor that would surprise in a message.
-    bind({ "mod+/": nothing, "shift+alt+a": nothing, "shift+alt+i": nothing, "mod+.": nothing, f12: nothing });
     const mustModify = props.requiresModifier && !props.readOnly;
-    bind({ enter: () => (mustModify ? newLine() : props.onEnter()), "shift+enter": newLine });
-    if (mustModify && !empty()) bind({ "mod+enter": props.onEnter });
-    bind({
+    const { rich } = props;
+    const inList = () => rich && isListItem(lineOf(text, caret.line));
+    const base: Record<string, () => void> = {
+      // Keys of a code editor that would surprise in a message.
+      "mod+/": nothing,
+      "shift+alt+a": nothing,
+      "shift+alt+i": nothing,
+      "mod+.": nothing,
+      f12: nothing,
+      enter: () => (untracked(() => props.menuOpen) ? acceptMenu() : mustModify ? newLine() : props.onEnter()),
+      "shift+enter": newLine,
       "mod+shift+v": () => {
         plainPaste = true;
         editor!.run("paste");
       },
-    });
-    const { rich } = props;
-    if (rich) bind({ "mod+i": () => mark("*"), "mod+e": () => mark("`") });
-    // Without a selection it is the sidebar's.
-    if (rich && selecting()) bind({ "mod+b": () => mark("**") });
-    const inList = () => rich && isListItem(lineOf(text, caret.line));
-    bind({
-      tab: () => (inList() ? editor!.run("indent") : props.onLeave(1)),
+      tab: () => (untracked(() => props.menuOpen) ? acceptMenu() : untracked(offered) ? take() : inList() ? editor!.run("indent") : props.onLeave(1)),
       "shift+tab": () => (inList() ? editor!.run("outdent") : props.onLeave(-1)),
+    };
+    if (rich) {
+      base["mod+i"] = () => mark("*");
+      base["mod+e"] = () => mark("`");
+    }
+    bindWhenFocused(base);
+    bindWhenFocused({ pageup: () => void page(-1), pagedown: () => void page(1) }, true);
+  });
+  const acceptMenu = () => props.onMenuKey("accept");
+  effect(() => {
+    if (!focused() || !props.requiresModifier || props.readOnly || empty()) return;
+    bindWhenFocused({ "mod+enter": props.onEnter });
+  });
+  effect(() => {
+    // Without a selection it is the sidebar's.
+    if (!focused() || !props.rich || !selecting()) return;
+    bindWhenFocused({ "mod+b": () => mark("**") });
+  });
+  effect(() => {
+    if (!focused() || !offered()) return;
+    bindWhenFocused({ right: take, escape: props.onDismissOffered });
+  });
+  effect(() => {
+    if (!focused() || !empty()) return;
+    bindWhenFocused({ home: () => void props.onScrollChat("start"), end: () => void props.onScrollChat("end") });
+  });
+  effect(() => {
+    const length = chipBefore();
+    if (!focused() || length <= 0) return;
+    bindWhenFocused({ backspace: () => editor!.edit([{ range: { start: { line: caret.line, column: caret.column - length }, end: caret }, text: "" }]) });
+  });
+  effect(() => {
+    if (!focused() || !recalling() || props.menuOpen) return;
+    bindWhenFocused({ up: () => void recall(1), down: () => void recall(-1) });
+  });
+  effect(() => {
+    if (!focused() || !props.menuOpen) return;
+    bindWhenFocused({ up: () => props.onMenuKey("up"), down: () => props.onMenuKey("down") }, true);
+    bindWhenFocused({
+      escape: () => {
+        dismissed = opened && { line: opened.line, start: opened.start };
+        opened = null;
+        props.onMenuKey("close");
+      },
     });
-    if (offered()) bind({ tab: take, right: take, escape: props.onDismissOffered });
-    bind({ pageup: () => void page(-1), pagedown: () => void page(1) }, true);
-    if (empty()) bind({ home: () => void props.onScrollChat("start"), end: () => void props.onScrollChat("end") });
-    if (chipBefore() > 0) {
-      const length = chipBefore();
-      bind({ backspace: () => editor!.edit([{ range: { start: { line: caret.line, column: caret.column - length }, end: caret }, text: "" }]) });
-    }
-    if (recalling() && !props.menuOpen) bind({ up: () => void recall(1), down: () => void recall(-1) });
-    if (props.menuOpen) {
-      bind({ up: () => props.onMenuKey("up"), down: () => props.onMenuKey("down") }, true);
-      bind({
-        enter: () => props.onMenuKey("accept"),
-        tab: () => props.onMenuKey("accept"),
-        escape: () => {
-          dismissed = opened && { line: opened.line, start: opened.start };
-          opened = null;
-          props.onMenuKey("close");
-        },
-      });
-    }
   });
 
   props.ref({
