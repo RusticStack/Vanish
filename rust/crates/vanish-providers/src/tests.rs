@@ -675,10 +675,11 @@ async fn a_folder_is_read_once_and_sent_on_demand() {
     let ask = async || {
         let input = json!({ "instanceId": "antigravity", "cwd": cwd });
         let input: ServerRefreshProvidersInput = serde_json::from_value(input).unwrap();
-        let answer = providers.refresh_request(&input, None).await.unwrap();
-        let mut answer = answer.providers.into_iter();
-        let account = answer.find(|provider| provider.instance_id == id("antigravity"));
-        account.unwrap().workspace_snapshots.unwrap().remove(0)
+        let mut answer = providers.refresh_request(&input, None).await.unwrap();
+        assert_eq!(answer.providers.len(), 1);
+        let account = answer.providers.remove(0);
+        assert!(account.models.is_empty(), "the config has them");
+        account.workspace_snapshots.unwrap().remove(0)
     };
     let folder = ask().await;
     assert_eq!(

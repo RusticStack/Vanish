@@ -15,6 +15,7 @@ use vanish_rpc::PingGroup;
 use crate::activity::Looking;
 use crate::changes::{Changes, ChatChanges, ServerChanges};
 use crate::chat_sync::ChatEntry;
+use crate::composer::Folders;
 use crate::later::Later;
 use crate::mode::Mode;
 use crate::ports::{self, Forward};
@@ -68,6 +69,8 @@ pub(crate) struct Server {
     pub later: Vec<Later>,
     /// Commands of one thread go to the server one after another.
     pub lanes: HashMap<Id, Rc<tokio::sync::Mutex<()>>>,
+    /// The folders whose commands and skills the config has.
+    pub folders: Folders,
     /// The app came to the front: subscriptions start over to be sure nothing was lost.
     pub resubscribe: Rc<Notify>,
     /// The list's cache is older than the rows.

@@ -34,7 +34,7 @@ import { askPlace, openMoved } from "../../shell/moved";
 import { setNextModel } from "../../shell/next-model";
 import { openAccounts } from "../../shell/project-settings";
 import { provideDraftFiles } from "../../shell/unsent";
-import { BranchNotice } from "../../shell/git";
+import { BranchNotice, workspaceChoice } from "../../shell/git";
 import { AddSecretDialog, type PastedKey } from "./add-secret";
 import { AttachmentStrip } from "./attachments";
 import { composing, provideComposing, type Files, type ModelSelection, type NewFile, type Notice, type QueuedMessage, type Stashed, type Suggestion, type Target } from "./data";
@@ -165,6 +165,10 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     untracked(() => !state.sending() && forgetLater(key));
   };
   const menu = suggestions(() => data);
+  effect(() => {
+    if (data.skillsRead() !== null) untracked(() => void menu.refresh());
+  });
+  if (!target.chat) effect(() => data.workIn(workspaceChoice(target.server, target.projectId).worktreePath));
   const send = (intent: Intent) => {
     menu.close();
     gate.release();

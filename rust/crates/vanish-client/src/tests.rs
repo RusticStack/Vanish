@@ -44,6 +44,7 @@ fn raw(value: &Value) -> Json {
 enum Push {
     Attention(Value),
     Thread(Value),
+    Config(Value),
     Viewer(preview::ToViewer),
 }
 
@@ -150,6 +151,9 @@ impl Service for Fake {
         if request.tag == DISPATCH {
             return Exit::success(&json!({ "sequence": 102 }));
         }
+        if request.tag == skills::REFRESH {
+            return Exit::success(&skills::answer(&self.config, &payload));
+        }
         let mut pushes = self.push.subscribe();
         let first = match request.tag.as_str() {
             CONFIG => vec![json!({ "version": 1, "type": "snapshot", "config": self.config })],
@@ -185,6 +189,7 @@ impl Service for Fake {
             let item = match pushes.recv().await {
                 Ok(Push::Attention(item)) if request.tag == ATTENTION => item,
                 Ok(Push::Thread(item)) if request.tag == THREAD => item,
+                Ok(Push::Config(item)) if request.tag == CONFIG => item,
                 Ok(_) => continue,
                 Err(_) => return Exit::void(),
             };
@@ -670,4 +675,5 @@ mod device;
 mod later;
 mod measure;
 mod preview;
+mod skills;
 mod transfers;

@@ -39,6 +39,22 @@ export function suggestions(data: () => Composing) {
     slow.set(false);
     answered.set(false);
   };
+  /** Whether the answer is the one to the newest question. */
+  const look = async ({ marker, query, atStart }: OpenTrigger) => {
+    const mine = (asked += 1);
+    const timer = setTimeout(() => {
+      if (asked === mine) slow.set(true);
+    }, SLOW);
+    const answer = await data()
+      .suggest(marker, query, atStart)
+      .catch(() => []);
+    clearTimeout(timer);
+    if (asked !== mine) return false;
+    slow.set(false);
+    answered.set(true);
+    found.set(answer);
+    return true;
+  };
   return {
     trigger,
     found,
@@ -55,19 +71,14 @@ export function suggestions(data: () => Composing) {
         return;
       }
       trigger.set(next);
-      const mine = (asked += 1);
-      const timer = setTimeout(() => {
-        if (asked === mine) slow.set(true);
-      }, SLOW);
-      const answer = await data()
-        .suggest(next.marker, next.query, next.atStart)
-        .catch(() => []);
-      clearTimeout(timer);
-      if (asked !== mine) return;
-      slow.set(false);
-      answered.set(true);
-      found.set(answer);
-      at.set(0);
+      if (await look(next)) at.set(0);
+    },
+    /** The skills are others now: an open list shows them, and what is highlighted stays so. */
+    async refresh() {
+      const now = untracked(trigger);
+      if (!now || now.marker === "@") return;
+      const held = untracked(found)[untracked(at)]?.id;
+      if (await look(now)) at.set(Math.max(0, untracked(found).findIndex((item) => item.id === held)));
     },
     move(step: 1 | -1) {
       const count = untracked(found).length;

@@ -417,6 +417,11 @@ export interface Composing extends Files {
   /** The same for one value under a name; resolves to the text for the message. */
   storeSecret(name: string, value: string): Promise<string>;
 
+  /** When the skills and commands of the chat's folder were last found to be others: what `suggest`
+   *  answered before can be out of date then. Null before they are known. */
+  skillsRead(): string | null;
+  /** The worktree a new chat is to work in; null for the project's own folder. */
+  workIn(worktree: string | null): void;
   /** `marker` is the character that opened the list, `query` what follows it. */
   suggest(marker: Marker, query: string, atStart: boolean): Promise<readonly Suggestion[]>;
   /** What the file of a skill tells the agent. */

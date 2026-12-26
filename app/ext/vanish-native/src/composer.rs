@@ -279,18 +279,6 @@ impl Composer {
         }
     }
 
-    /// The folder the agent works in.
-    fn folder(&self, server: &ServerSnapshot) -> Option<String> {
-        let own = self.shared.target.thread.as_ref();
-        let thread = own.and_then(|thread| server.chats.threads.get(thread));
-        if let Some(worktree) = thread.and_then(|thread| thread.worktree_path.clone()) {
-            return Some(worktree);
-        }
-        let project = self.shared.project(server)?;
-        let project = server.chats.projects.get(&project)?;
-        Some(project.workspace_root.clone())
-    }
-
     /// Notes that an answer is on its way, or tells that one is already.
     fn begin(&self, request: &str, answer: Option<JsonValue>) -> Option<Id> {
         let command = self
@@ -790,7 +778,10 @@ impl Composer {
     pub async fn mode_limits(this: Instance<Self>) -> Result<Vec<ComposerModeLimit>, String> {
         let reply = this.with(|composer| {
             let (client, server) = composer.server()?;
-            let chosen = composer.shared.selection().zip(composer.folder(&server));
+            let chosen = composer
+                .shared
+                .selection()
+                .zip(composer.shared.folder(&server));
             Ok::<_, String>(chosen.map(|(selection, folder)| {
                 logic::mode_limits(&client, server.key.clone(), &selection.instance, &folder)
             }))
@@ -812,9 +803,11 @@ impl Composer {
         let reply = this.with(|composer| {
             let (client, server) = composer.server()?;
             let place = server.config.as_deref().zip(composer.shared.selection());
-            let file =
-                place.and_then(|(config, selection)| logic::skill_file(config, &selection, &name));
-            let folder = composer.folder(&server);
+            let folder = composer.shared.folder(&server);
+            let file = place.zip(folder.as_deref());
+            let file = file.and_then(|((config, selection), folder)| {
+                logic::skill_file(config, &selection, folder, &name)
+            });
             let (Some(file), Some(folder)) = (file, folder) else {
                 return Err("The skill has no file here.".to_owned());
             };
@@ -905,6 +898,22 @@ impl Composer {
         told(reply.await)
     }
 
+    /// The worktree that the new chat is to work in; null for the project's own folder.
+    pub fn work_in(&self, worktree: Option<String>) {
+        self.shared.work_in(worktree);
+    }
+
+    /// When the commands and skills of the folder were last found to be others; null before they
+    /// are known. What `suggest` answered before can be out of date then.
+    pub fn skills(&self) -> Option<String> {
+        self.shared.parts.skills.now()
+    }
+
+    /// Hears when that changes.
+    pub fn on_skills(&self, #[args(skills)] listener: Callback<Option<String>>) -> Stop {
+        self.shared.parts.skills.on_change(listener)
+    }
+
     /// What can follow a marker. An older question than the newest has no answers. `skills` lists
     /// them among the commands too.
     pub async fn suggest(
@@ -939,7 +948,7 @@ impl Composer {
                 threads.extend(logic::suggest_models(config, project.as_deref(), &query));
             }
             threads.extend(logic::suggest_projects(&server, project.as_ref(), &query));
-            let folder = composer.folder(&server);
+            let folder = composer.shared.folder(&server);
             let files = folder
                 .map(|folder| logic::find_files(&client, server.key.clone(), &folder, &query));
             Ok::<_, String>((threads, files))
@@ -1518,7 +1527,7 @@ impl Composer {
         let (client, server) = self.server()?;
         let chat = self.shared.chat().and_then(|chat| client.chat(&chat));
         let selection = self.shared.selection();
-        let folder = self.folder(&server);
+        let folder = self.shared.folder(&server);
         let place = logic::Place {
             chat: chat.as_ref().and_then(|chat| chat.data.as_deref()),
             config: server.config.as_deref(),

@@ -107,6 +107,16 @@ pub fn for_config(providers: &[ServerProvider], view: ConfigView) -> Vec<ServerP
     providers
 }
 
+/// Leaves one folder of an account for a client that asked for it: the config carries the rest.
+fn only_folder(provider: &mut ServerProvider, cwd: &str) {
+    if let Some(folders) = &mut provider.workspace_snapshots {
+        folders.retain(|folder| folder.cwd == cwd);
+    }
+    provider.models = Vec::new();
+    provider.slash_commands = Vec::new();
+    provider.skills = Vec::new();
+}
+
 impl Providers {
     /// Follows the accounts for one client.
     #[must_use]
@@ -177,9 +187,14 @@ impl Providers {
         if input.omit_providers == Some(true) && (id.is_none() || input.cwd.is_none()) {
             return nothing;
         }
-        Ok(ServerProviderUpdatedPayload {
-            providers: self.snapshots().to_vec(),
-        })
+        let mut providers = self.snapshots().to_vec();
+        if let (Some(id), Some(cwd)) = (id, &input.cwd) {
+            providers.retain(|provider| provider.instance_id == *id);
+            providers
+                .iter_mut()
+                .for_each(|provider| only_folder(provider, cwd));
+        }
+        Ok(ServerProviderUpdatedPayload { providers })
     }
 
     /// Answers `server.getProviderRuntimeModeLimits`: modes the user's own settings turn off.

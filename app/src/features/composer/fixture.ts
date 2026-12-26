@@ -302,6 +302,9 @@ interface FixtureComposing extends Composing {
     connected: Signal<boolean>;
     server: Signal<Reach>;
     nextPrompt: Signal<string | null>;
+    skillsRead: Signal<string | null>;
+    /** The skills of the chat's folder. */
+    skills: Signal<readonly (readonly [name: string, detail: string, scope: string])[]>;
     blocked: Signal<string | null>;
     turn: Signal<Turn>;
     requests: Signal<readonly AgentRequest[]>;
@@ -380,6 +383,8 @@ function create(target: Target): FixtureComposing {
     connected: signal(true),
     server: signal<Reach>({ label: "Workstation", givenUp: false, reason: "The connection was refused", remote: true }),
     nextPrompt: signal<string | null>(null),
+    skillsRead: signal<string | null>(null),
+    skills: signal<readonly (readonly [string, string, string])[]>(skills),
     blocked: signal<string | null>(null),
     turn: signal((from.turn as Turn | undefined) ?? idle),
     requests: signal((from.requests as AgentRequest[] | undefined) ?? []),
@@ -527,6 +532,8 @@ function create(target: Target): FixtureComposing {
       await command("secure", null);
       return text.replace(/\bsk-[A-Za-z0-9-]{16,}/g, "OPENAI_API_KEY (saved in `key-1`; read it inside commands and never print it)");
     },
+    skillsRead: set.skillsRead,
+    workIn: () => {},
     suggest: async (marker, query, atStart) => {
       const wanted = query.toLowerCase();
       const has = (text: string) => text.toLowerCase().includes(wanted);
@@ -537,7 +544,7 @@ function create(target: Target): FixtureComposing {
           found.push({ id: path, kind: "file", label: path.slice(cut + 1), detail: cut < 0 ? null : path.slice(0, cut), badge: null, insert: `@${path}`, action: null, disabled: null });
         }
       } else if (marker === "$" || marker === ":") {
-        for (const [name, detail, scope] of skills.filter(([name]) => has(name)))
+        for (const [name, detail, scope] of untracked(set.skills).filter(([name]) => has(name)))
           found.push({ id: name, kind: "skill", label: name, detail, badge: scope, insert: `$${name}`, action: null, disabled: null });
       } else {
         for (const [name, detail, action] of commands.filter(([name, , action]) => has(name) && (atStart || action === "model" || action === "secret")))

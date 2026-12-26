@@ -478,10 +478,16 @@ fn best(mut found: Vec<(usize, Suggestion)>, most: usize) -> Vec<Suggestion> {
         .collect()
 }
 
-/// The file of a skill of the chosen account.
+/// The file of a skill that the chosen account finds in the folder.
 #[must_use]
-pub fn skill_file(config: &ServerConfig, selection: &Selection, name: &str) -> Option<String> {
-    let skills = &provider(config, &selection.instance)?.skills;
+pub fn skill_file(
+    config: &ServerConfig,
+    selection: &Selection,
+    folder: &str,
+    name: &str,
+) -> Option<String> {
+    let provider = provider(config, &selection.instance)?;
+    let skills = workspace(provider, folder).map_or(&provider.skills, |here| &here.skills);
     let skill = skills.iter().find(|skill| skill.name == name)?;
     // One that the agent keeps in memory has an address in place of a file.
     (!skill.path.contains("://")).then(|| skill.path.clone())

@@ -433,6 +433,9 @@ export class Composer {
   skillText: (name: string) => Promise<string> = idle;
   secure: (text: string) => Promise<string> = idle;
   storeSecret: (name: string, value: string) => Promise<string> = idle;
+  workIn: (worktree: string | null) => void = () => {};
+  skills: () => string | null = () => null;
+  onSkills: (listener: (value: string | null) => void) => () => void = none;
   suggest: (marker: ComposerSuggestionMarker, query: string, atStart: boolean, skills: boolean) => Promise<(ComposerSuggestion)[]> = idle;
   send: (message: ComposerMessage) => Promise<ComposerChat> = idle;
   startLike: (thread: string) => void = () => {};

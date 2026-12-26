@@ -8,6 +8,7 @@ use vanish_contracts::{
 };
 use vanish_rpc::Json;
 
+use crate::composer::keep_folders;
 use crate::core::Core;
 use crate::{Failure, FailureReason, ServerConfig, ServerKey, ServerTarget, time};
 
@@ -124,6 +125,7 @@ pub(crate) fn project(config: &mut Option<Arc<ServerConfig>>, event: Event) -> b
         let mut next = snapshot.config;
         // Pressure has its own events; a snapshot lacks it.
         if let Some(held) = config.as_deref() {
+            keep_folders(held, &mut next);
             next.host_pressure = next.host_pressure.or_else(|| held.host_pressure.clone());
             if *held == next {
                 return false;
@@ -141,7 +143,10 @@ pub(crate) fn project(config: &mut Option<Arc<ServerConfig>>, event: Event) -> b
             next.keybindings = event.payload.keybindings;
             next.issues = event.payload.issues;
         }
-        Event::ProviderStatuses(event) => next.providers = event.payload.providers,
+        Event::ProviderStatuses(event) => {
+            next.providers = event.payload.providers;
+            keep_folders(held, &mut next);
+        }
         Event::SettingsUpdated(event) => {
             next.settings = event.payload.settings;
             next.settings_file_failure = event.payload.settings_file_failure;

@@ -604,6 +604,7 @@ fn add_server(core: &Rc<Core>, target: ServerTarget) {
                 launching: Default::default(),
                 later: Vec::new(),
                 lanes: Default::default(),
+                folders: Default::default(),
                 resubscribe: Default::default(),
                 list_unsaved: Default::default(),
                 attention_cursor: None,

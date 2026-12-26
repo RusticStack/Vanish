@@ -430,6 +430,19 @@ test("a prompt put aside comes back with the same key", async () => {
   await app.waitUntil(() => text(app) === "for later");
 });
 
+test("an open list takes up skills that are found later, and the highlight stays", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.type(message, "$");
+  await app.waitFor("role:option[write-tests]");
+  await app.keyboard.press("down");
+  const skills = [["berth-plan", "Plans the berths", "Project"], ["release-notes", "Writes the notes", "Personal"]] as const;
+  await change(app, { thread: "queue", set: { skills, skillsRead: "2026-12-25T10:00:00.000Z" } });
+  await app.waitFor("role:option[berth-plan]");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => text(app) === "$release-notes ");
+});
+
 test("a colon and a skill put what the skill says into the message", async () => {
   const app = await start();
   await openChat(app, "Refactor the event queue");

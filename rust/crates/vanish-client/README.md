@@ -8,7 +8,8 @@ Vanish servers and every piece of their state, kept once. Plain Rust, no UI.
 - Connection per server over `vanish-rpc`: the `x-vanish-app` header, liveness, backoff and
   status texts, resubscribing without loss or repeats, immediate retry on wake.
 - Chat list and projects (snapshot, updates, patches, resume), opened chats (reducer, streamed text,
-  older history, release after five minutes), server config and settings.
+  older history, release after five minutes), server config and settings. The skills and commands
+  of a folder are asked for by the composer that shows it (`composer/folder`).
 - Thread commands with optimistic list changes and rollbacks, sending messages (new chat,
   attachments, delivery modes), any request (`call`) and subscription (`watch`). Settling and
   snoozing wait on disk for a server that is away (`later.rs`).

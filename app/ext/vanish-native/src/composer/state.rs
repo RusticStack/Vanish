@@ -26,6 +26,10 @@ use super::types::{
 pub use crate::live::keep_running;
 use crate::live::{self, Kept, Listening};
 
+/// A chat that is only passed by does not ask for its folder: an agent's program may have to start
+/// to answer.
+const STAYS_AFTER: Duration = Duration::from_millis(400);
+
 /// A chat, or the new chat of a project.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Target {
@@ -126,6 +130,11 @@ pub struct Local {
     listening: Vec<Listening>,
     /// Of a new chat: the model and mode of the chat it was started from.
     like: Option<(Option<logic::Selection>, ProviderInteractionMode)>,
+    /// The worktree a new chat is to work in.
+    worktree: Option<String>,
+    /// The folder whose skills were asked for; none until the screen stays.
+    folder: Option<logic::ShownFolder>,
+    staying: Option<Kept<()>>,
 }
 
 impl Local {
@@ -178,6 +187,8 @@ pub struct Parts {
     pub attachments: Rc<Part<Vec<ComposerAttachment>>>,
     /// What the user may want to write next.
     pub next_prompt: Rc<Part<Option<String>>>,
+    /// When the commands and skills of the folder were last found to be others.
+    pub skills: Rc<Part<Option<String>>>,
 }
 
 pub struct Shared {
@@ -326,7 +337,10 @@ impl Shared {
         };
         if first {
             let listening = self.follow();
-            self.local.borrow_mut().listening = listening;
+            let staying = self.slot.is_none().then(|| self.stay());
+            let mut local = self.local.borrow_mut();
+            local.listening = listening;
+            local.staying = staying;
         }
     }
 
@@ -340,13 +354,67 @@ impl Shared {
         let listening = std::mem::take(&mut local.listening);
         let children = std::mem::take(&mut local.children);
         let timer = local.timer.take();
+        let staying = local.staying.take();
+        local.folder = None;
         local.next_prompt.stop();
         // Outside the borrow: closing a chat can call back.
         drop(local);
         if let Some((_, timer)) = timer {
             timer.cancel();
         }
+        if let Some(staying) = staying {
+            staying.cancel();
+        }
         drop((listening, children));
+    }
+
+    fn stay(self: &Rc<Self>) -> Kept<()> {
+        let weak = Rc::downgrade(self);
+        keep_running(async move {
+            timer(STAYS_AFTER).await;
+            if let Some(shared) = weak.upgrade() {
+                shared.local.borrow_mut().folder = Some(logic::ShownFolder::default());
+                shared.show_folder();
+            }
+        })
+    }
+
+    /// The folder the agent works in.
+    pub fn folder(&self, server: &ServerSnapshot) -> Option<String> {
+        let worktree = match &self.target.thread {
+            Some(thread) => server.chats.threads.get(thread)?.worktree_path.clone(),
+            None => self.local.borrow().worktree.clone(),
+        };
+        worktree.or_else(|| {
+            let project = server.chats.projects.get(&self.project(server)?)?;
+            Some(project.workspace_root.clone())
+        })
+    }
+
+    /// The new chat is to work in this worktree, or in the project's folder.
+    pub fn work_in(&self, worktree: Option<String>) {
+        if self.local.borrow().worktree != worktree {
+            self.local.borrow_mut().worktree = worktree;
+            self.show_folder();
+        }
+    }
+
+    /// Asks for the commands and skills of the folder where that is needed, and tells of new ones.
+    fn show_folder(&self) {
+        let Some(client) = live::client() else { return };
+        let Some(server) = client.server(&self.target.server) else {
+            return;
+        };
+        let place = self.selection().zip(self.folder(&server));
+        let (selection, folder) = place.as_ref().map(|(one, other)| (one, &**other)).unzip();
+        if let Some(shown) = &mut self.local.borrow_mut().folder {
+            shown.show(&client, &server, selection, folder);
+        }
+        let read_at = server
+            .config
+            .as_deref()
+            .and_then(|config| logic::folder_read_at(config, selection?, folder?));
+        self.parts.skills.set(read_at);
     }
 
     fn follow(self: &Rc<Self>) -> Vec<Listening> {
@@ -509,6 +577,7 @@ impl Shared {
         }
         if stale.chat || stale.config || stale.connection {
             self.parts.status.set(self.status(&server, chat.as_deref()));
+            self.show_folder();
         }
     }
 

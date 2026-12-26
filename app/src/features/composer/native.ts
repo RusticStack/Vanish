@@ -98,6 +98,8 @@ export function nativeComposing(target: Target): Composing {
     pastedChat: (text) => rust.pastedChat(text),
     secure: (text) => rust.secure(text),
     storeSecret: (name, value) => rust.storeSecret(name, value),
+    skillsRead: live(() => rust.skills(), (listener) => rust.onSkills(listener)),
+    workIn: (worktree) => rust.workIn(worktree),
     suggest: async (marker, query, atStart) => (await rust.suggest(marker === ":" ? "$" : marker, query, atStart, setting("showSkillsInSlashMenu"))) as Sent<Awaited<ReturnType<Composer["suggest"]>>>,
     skillText: (name) => rust.skillText(name),
     setSelection: (selection) => rust.setSelection({ ...selection, options: [...selection.options] }),

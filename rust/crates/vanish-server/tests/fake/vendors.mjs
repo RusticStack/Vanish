@@ -5,7 +5,7 @@
 // fails while <log>.broken does.
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { text } from "node:stream/consumers";
@@ -77,6 +77,14 @@ function account() {
   return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
 }
 
+/** What codex finds in a project's folder. */
+function skillsOf(folder) {
+  const roots = [".codex", ".agents"].map((name) => join(folder, name, "skills")).filter(existsSync);
+  return roots.flatMap((root) =>
+    readdirSync(root).map((name) => ({ name, description: `Does ${name}`, path: join(root, name, "SKILL.md"), scope: "repo", enabled: true })),
+  );
+}
+
 function codex({ id, method, params }) {
   const answer = (result) => say({ id, result });
   if (method === "initialize") return answer({ userAgent: "vanish/0.170.0 (fake)" });
@@ -91,7 +99,7 @@ function codex({ id, method, params }) {
     const data = models.map((model, index) => ({ model, displayName: model, isDefault: index === 0, ...common }));
     return answer({ data, nextCursor: null });
   }
-  if (method === "skills/list") return answer({ data: [] });
+  if (method === "skills/list") return answer({ data: (params.cwds ?? []).map((cwd) => ({ cwd, skills: skillsOf(cwd), errors: [] })) });
   if (method === "thread/name/set") return answer({});
   if (["thread/start", "thread/resume", "thread/fork"].includes(method)) {
     note({ method, session: params.threadId ?? null, folder: params.cwd, model: params.model });

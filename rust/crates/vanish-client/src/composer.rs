@@ -8,6 +8,7 @@ mod actions;
 mod answers;
 mod context;
 mod files;
+mod folder;
 mod goal;
 mod history;
 mod kept;
@@ -43,6 +44,8 @@ pub use files::{
     CapturedWindow, FileKind, FileText, Intake, MAX_ATTACHMENTS, MAX_PICTURES, NewFile, Prepared,
     ServerPlace, discard, file_text, prepare,
 };
+pub(crate) use folder::{Folders, keep as keep_folders};
+pub use folder::{ShownFolder, folder_read_at};
 pub use goal::{Goal, goal};
 pub use history::written_before;
 pub use kept::{Kept, Unsent, read_kept, write_kept};
