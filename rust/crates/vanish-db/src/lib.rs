@@ -24,6 +24,8 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// Keeps the write-ahead log from staying as large as its biggest burst.
 const JOURNAL_SIZE_LIMIT: i64 = 128 * 1024 * 1024;
 const STATEMENT_CACHE: usize = 64;
+/// Shared OS page cache mapping (up to 256 MiB) avoids duplicating page caches across readers.
+const MMAP_SIZE: i64 = 256 * 1024 * 1024;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -234,6 +236,7 @@ fn prepare(connection: &Connection) -> rusqlite::Result<()> {
     connection.busy_timeout(BUSY_TIMEOUT)?;
     connection.pragma_update(None, "foreign_keys", true)?;
     connection.pragma_update(None, "temp_store", "MEMORY")?;
+    connection.pragma_update(None, "mmap_size", MMAP_SIZE)?;
     connection.set_prepared_statement_cache_capacity(STATEMENT_CACHE);
     Ok(())
 }
