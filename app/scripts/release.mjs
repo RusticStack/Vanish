@@ -42,7 +42,7 @@ function stop(message) {
   process.exit(1);
 }
 
-const { version } = readVersion();
+const { version, build } = readVersion();
 const { id, updater } = JSON.parse(readFileSync(join(app, "nsh.json"), "utf8"));
 const updateKey = resolve(process.env.VANISH_UPDATE_KEY ?? join(root, "../Vanish-keys/vanish-update.secret"));
 // The tags v… are from before Vanish.
@@ -157,10 +157,20 @@ function whatIsNew() {
 function manifest() {
   for (const file of readdirSync(out)) if (file.startsWith("latest.json") || file.endsWith(".patch")) rmSync(at(file));
   const before = values.previous ? readdirSync(values.previous).filter((file) => /-(windows|linux)-x86_64\.(zip|tar\.gz)$/.test(file)).flatMap((file) => ["--previous", join(resolve(values.previous), file)]) : [];
-  run(process.env.NSH ?? "nsh", [
-    "update-manifest", at(names.windows), at(names.linux), at(names.android),
-    "--key", updateKey, "--notes", changes, "--base-url", `https://github.com/${REPOSITORY}/releases/download/${tag}`, "--out", out, ...before,
-  ]);
+  // nsh takes the version from the nsh.json of the folder it runs in, and ours leaves it to rust/Cargo.toml.
+  const folder = at("manifest");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "nsh.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(app, "nsh.json"), "utf8")), version, build }, null, 2));
+  // Only looked for, never read.
+  writeFileSync(join(folder, "App.tsx"), "");
+  try {
+    run(process.env.NSH ?? "nsh", [
+      "update-manifest", at(names.windows), at(names.linux), at(names.android),
+      "--key", updateKey, "--notes", changes, "--base-url", `https://github.com/${REPOSITORY}/releases/download/${tag}`, "--out", out, ...before,
+    ], folder);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 }
 
 /** The check of the installed apps, with the key they carry: they refuse everything else. */
