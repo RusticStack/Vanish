@@ -37,7 +37,54 @@ impl DateTimeUtc {
     /// Reads an ISO 8601 date or date and time. Without an offset the time is UTC.
     #[must_use]
     pub fn parse(value: &str) -> Option<Self> {
-        let mut input = Cursor(value.as_bytes());
+        let bytes = value.as_bytes();
+        if let &[
+            y0,
+            y1,
+            y2,
+            y3,
+            b'-',
+            m0,
+            m1,
+            b'-',
+            d0,
+            d1,
+            b'T',
+            h0,
+            h1,
+            b':',
+            n0,
+            n1,
+            b':',
+            s0,
+            s1,
+            b'.',
+            f0,
+            f1,
+            f2,
+            b'Z',
+        ] = bytes
+        {
+            let year = parse_d4(y0, y1, y2, y3)?;
+            let month = parse_d2(m0, m1)?;
+            let day = parse_d2(d0, d1)?;
+            let hour = parse_d2(h0, h1)?;
+            let minute = parse_d2(n0, n1)?;
+            let second = parse_d2(s0, s1)?;
+            let fraction = parse_d3(f0, f1, f2)?;
+            if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+                return None;
+            }
+            let end_of_day = hour == 24 && minute == 0 && second == 0 && fraction == 0;
+            if (hour > 23 && !end_of_day) || minute > 59 || second > 59 {
+                return None;
+            }
+            let millis = days_from_civil(year, month, day) * MILLIS_PER_DAY
+                + ((hour * 60 + minute) * 60 + second) * 1000
+                + fraction;
+            return Self::from_epoch_millis(millis).ok();
+        }
+        let mut input = Cursor(bytes);
         let negative = input.0.first() == Some(&b'-');
         let year = if input.take(b'+') || input.take(b'-') {
             input.digits(6)?
@@ -165,24 +212,70 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
     (year, month, day)
 }
 
+fn parse_digit(byte: u8) -> Option<i64> {
+    let digit = byte.wrapping_sub(b'0');
+    (digit < 10).then(|| i64::from(digit))
+}
+
+fn parse_d2(a: u8, b: u8) -> Option<i64> {
+    Some(parse_digit(a)? * 10 + parse_digit(b)?)
+}
+
+fn parse_d3(a: u8, b: u8, c: u8) -> Option<i64> {
+    Some(parse_digit(a)? * 100 + parse_digit(b)? * 10 + parse_digit(c)?)
+}
+
+fn parse_d4(a: u8, b: u8, c: u8, d: u8) -> Option<i64> {
+    Some(parse_digit(a)? * 1000 + parse_digit(b)? * 100 + parse_digit(c)? * 10 + parse_digit(d)?)
+}
+
+fn write_d2(dst: &mut [u8], value: u32) {
+    dst[0] = b'0' + (value / 10) as u8;
+    dst[1] = b'0' + (value % 10) as u8;
+}
+
+impl DateTimeUtc {
+    fn format_into(self, buf: &mut [u8; 27]) -> usize {
+        let (year, month, day) = civil_from_days(self.0.div_euclid(MILLIS_PER_DAY));
+        let millis = self.0.rem_euclid(MILLIS_PER_DAY) as u32;
+        let at = if (0..=9999).contains(&year) {
+            let y = year as u32;
+            write_d2(&mut buf[0..2], y / 100);
+            write_d2(&mut buf[2..4], y % 100);
+            4
+        } else {
+            buf[0] = if year < 0 { b'-' } else { b'+' };
+            let mut y = year.unsigned_abs();
+            for index in (1..=6).rev() {
+                buf[index] = b'0' + (y % 10) as u8;
+                y /= 10;
+            }
+            7
+        };
+        buf[at] = b'-';
+        write_d2(&mut buf[at + 1..at + 3], month as u32);
+        buf[at + 3] = b'-';
+        write_d2(&mut buf[at + 4..at + 6], day as u32);
+        buf[at + 6] = b'T';
+        write_d2(&mut buf[at + 7..at + 9], millis / 3_600_000);
+        buf[at + 9] = b':';
+        write_d2(&mut buf[at + 10..at + 12], millis / 60_000 % 60);
+        buf[at + 12] = b':';
+        write_d2(&mut buf[at + 13..at + 15], millis / 1000 % 60);
+        buf[at + 15] = b'.';
+        let frac = millis % 1000;
+        buf[at + 16] = b'0' + (frac / 100) as u8;
+        write_d2(&mut buf[at + 17..at + 19], frac % 100);
+        buf[at + 19] = b'Z';
+        at + 20
+    }
+}
+
 impl std::fmt::Display for DateTimeUtc {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let (year, month, day) = civil_from_days(self.0.div_euclid(MILLIS_PER_DAY));
-        let millis = self.0.rem_euclid(MILLIS_PER_DAY);
-        if (0..=9999).contains(&year) {
-            write!(f, "{year:04}")?;
-        } else {
-            let sign = if year < 0 { '-' } else { '+' };
-            write!(f, "{sign}{:06}", year.unsigned_abs())?;
-        }
-        write!(
-            f,
-            "-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
-            millis / 3_600_000,
-            millis / 60_000 % 60,
-            millis / 1000 % 60,
-            millis % 1000
-        )
+        let mut buf = [0_u8; 27];
+        let len = self.format_into(&mut buf);
+        f.write_str(std::str::from_utf8(&buf[..len]).unwrap_or_default())
     }
 }
 
@@ -196,7 +289,9 @@ impl std::str::FromStr for DateTimeUtc {
 
 impl Serialize for DateTimeUtc {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(self)
+        let mut buf = [0_u8; 27];
+        let len = self.format_into(&mut buf);
+        serializer.serialize_str(std::str::from_utf8(&buf[..len]).unwrap_or_default())
     }
 }
 
