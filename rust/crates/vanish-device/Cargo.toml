@@ -19,7 +19,7 @@ h2 = "0.4.21"
 http = "1.6.0"
 jpeg-encoder = { version = "0.7.1", features = ["simd"] }
 prost = "0.14.6"
-quick-xml = "0.43.0"
+quick-xml = "0.42"
 rusty_h264-common = "1.0.0"
 rusty_h264-decoder = "1.0.0"
 serde = { version = "1.0.230", features = ["derive"] }

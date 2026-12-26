@@ -2007,7 +2007,7 @@ dependencies = [
  "merman-theme-contract",
  "merman-unicode-linebreak",
  "pulldown-cmark",
- "quick-xml 0.42.0",
+ "quick-xml",
  "ryu-js",
  "serde",
  "serde_json",
@@ -2034,7 +2034,7 @@ dependencies = [
  "merman-model",
  "merman-render-core",
  "merman-theme-contract",
- "quick-xml 0.42.0",
+ "quick-xml",
  "rustc-hash",
  "ryu-js",
  "serde",
@@ -2657,15 +2657,6 @@ name = "quick-xml"
 version = "0.42.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "41b1177fdf999d2321d3fb46ff47159d9c1fb9ad66a4879f8c50a0b504615e9b"
-dependencies = [
- "memchr",
-]
-
-[[package]]
-name = "quick-xml"
-version = "0.43.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d2163a4eb88ec81db00536d33b0a98bc395555c95c6df9da1e5e12b9733b40d7"
 dependencies = [
  "memchr",
 ]
@@ -4136,7 +4127,7 @@ dependencies = [
  "http",
  "jpeg-encoder",
  "prost",
- "quick-xml 0.43.0",
+ "quick-xml",
  "rusty_h264-common",
  "rusty_h264-decoder",
  "serde",
@@ -4327,7 +4318,7 @@ dependencies = [
 name = "vanish-office"
 version = "0.1.1"
 dependencies = [
- "quick-xml 0.42.0",
+ "quick-xml",
  "tempfile",
  "thiserror 2.0.24",
  "zip",
