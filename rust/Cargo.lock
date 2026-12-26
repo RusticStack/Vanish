@@ -4386,7 +4386,6 @@ version = "0.1.1"
 dependencies = [
  "aho-corasick",
  "base64 0.23.1",
- "bytes",
  "futures-util",
  "regex",
  "serde",
