@@ -13,37 +13,100 @@ pub type Json = Box<RawValue>;
 ///
 /// Our client sends numbers; strings are accepted too.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct RequestId(Arc<str>);
+pub struct RequestId(Repr);
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Repr {
+    Number(u64),
+    Raw(Arc<str>),
+}
 
 impl RequestId {
     pub(crate) fn number(id: u64) -> Self {
-        Self(id.to_string().into())
+        Self(Repr::Number(id))
     }
 
     pub(crate) fn as_u64(&self) -> Option<u64> {
-        self.0.parse().ok()
+        match &self.0 {
+            Repr::Number(id) => Some(*id),
+            Repr::Raw(text) => text.parse().ok(),
+        }
     }
 
     /// `None` unless `raw` is a JSON string or number.
     fn from_raw(raw: &RawValue) -> Option<Self> {
         let text = raw.get();
+        if let Some(id) = parse_canonical_u64(text) {
+            return Some(Self(Repr::Number(id)));
+        }
         text.starts_with(|c: char| c == '"' || c == '-' || c.is_ascii_digit())
-            .then(|| Self(text.into()))
+            .then(|| Self(Repr::Raw(text.into())))
+    }
+
+    fn write_json(&self, out: &mut String) {
+        match &self.0 {
+            Repr::Number(id) => push_u64(out, *id),
+            Repr::Raw(text) => out.push_str(text),
+        }
+    }
+
+    fn json_len(&self) -> usize {
+        match &self.0 {
+            Repr::Number(_) => 20,
+            Repr::Raw(text) => text.len(),
+        }
+    }
+}
+
+fn parse_canonical_u64(text: &str) -> Option<u64> {
+    let bytes = text.as_bytes();
+    if bytes.is_empty() || (bytes.len() > 1 && bytes[0] == b'0') {
+        return None;
+    }
+    let mut value = 0_u64;
+    for &byte in bytes {
+        if !byte.is_ascii_digit() {
+            return None;
+        }
+        value = value.checked_mul(10)?.checked_add(u64::from(byte - b'0'))?;
+    }
+    Some(value)
+}
+
+fn push_u64(out: &mut String, mut value: u64) {
+    let mut digits = [0_u8; 20];
+    let mut at = digits.len();
+    loop {
+        at -= 1;
+        digits[at] = b'0' + (value % 10) as u8;
+        value /= 10;
+        if value == 0 {
+            break;
+        }
+    }
+    if let Ok(text) = std::str::from_utf8(&digits[at..]) {
+        out.push_str(text);
     }
 }
 
 impl fmt::Display for RequestId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        match &self.0 {
+            Repr::Number(id) => write!(f, "{id}"),
+            Repr::Raw(text) => f.write_str(text),
+        }
     }
 }
 
 impl Serialize for RequestId {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        // The text was checked to be a JSON string or number when the id was made.
-        match serde_json::from_str::<&RawValue>(&self.0) {
-            Ok(raw) => raw.serialize(serializer),
-            Err(error) => Err(serde::ser::Error::custom(error)),
+        match &self.0 {
+            Repr::Number(id) => serializer.serialize_u64(*id),
+            // The text was checked to be a JSON string or number when the id was made.
+            Repr::Raw(text) => match serde_json::from_str::<&RawValue>(text) {
+                Ok(raw) => raw.serialize(serializer),
+                Err(error) => Err(serde::ser::Error::custom(error)),
+            },
         }
     }
 }
@@ -218,6 +281,22 @@ fn envelopes(frame: &str) -> Result<Vec<&RawValue>, serde_json::Error> {
     }
 }
 
+/// Borrows common unescaped `_tag` names without parsing them again.
+fn fast_tag(kind: Option<&RawValue>) -> Option<&'static str> {
+    match kind?.get() {
+        "\"Request\"" => Some("Request"),
+        "\"Ack\"" => Some("Ack"),
+        "\"Interrupt\"" => Some("Interrupt"),
+        "\"Ping\"" => Some("Ping"),
+        "\"Eof\"" => Some("Eof"),
+        "\"Chunk\"" => Some("Chunk"),
+        "\"Exit\"" => Some("Exit"),
+        "\"Defect\"" => Some("Defect"),
+        "\"Pong\"" => Some("Pong"),
+        _ => None,
+    }
+}
+
 /// The name a `_tag` has in Effect's "Unknown request tag" message.
 fn tag_name(kind: Option<&RawValue>) -> String {
     kind.map_or_else(
@@ -227,6 +306,11 @@ fn tag_name(kind: Option<&RawValue>) -> String {
 }
 
 pub(crate) fn decode_client(frame: &str) -> Result<Vec<ClientMessage>, serde_json::Error> {
+    if frame.trim_start().starts_with('{')
+        && let Ok(raw) = serde_json::from_str::<&RawValue>(frame)
+    {
+        return Ok(vec![client_message(raw)]);
+    }
     Ok(envelopes(frame)?.into_iter().map(client_message).collect())
 }
 
@@ -240,14 +324,14 @@ fn client_message(raw: &RawValue) -> ClientMessage {
         ClientMessage::Invalid(format!("Invalid request id: {shown}"))
     };
     let request_id = || incoming.request_id.and_then(RequestId::from_raw);
-    match tag_name(incoming.kind).as_str() {
-        "Request" => {
+    match fast_tag(incoming.kind) {
+        Some("Request") => {
             let Some(id) = incoming.id.and_then(RequestId::from_raw) else {
                 return bad_id(incoming.id);
             };
             // Read only to refuse what is no list of headers.
             let headers = incoming.headers.map_or("[]", RawValue::get);
-            if serde_json::from_str::<Vec<(String, String)>>(headers).is_err() {
+            if headers != "[]" && serde_json::from_str::<Vec<(String, String)>>(headers).is_err() {
                 return ClientMessage::Invalid("Invalid request headers".to_owned());
             }
             ClientMessage::Request(Request {
@@ -256,13 +340,13 @@ fn client_message(raw: &RawValue) -> ClientMessage {
                 payload: incoming.payload.unwrap_or_else(null),
             })
         }
-        "Ack" => request_id().map_or_else(|| bad_id(incoming.request_id), ClientMessage::Ack),
-        "Interrupt" => {
+        Some("Ack") => request_id().map_or_else(|| bad_id(incoming.request_id), ClientMessage::Ack),
+        Some("Interrupt") => {
             request_id().map_or_else(|| bad_id(incoming.request_id), ClientMessage::Interrupt)
         }
-        "Ping" => ClientMessage::Ping,
-        "Eof" => ClientMessage::Eof,
-        other => unknown(other),
+        Some("Ping") => ClientMessage::Ping,
+        Some("Eof") => ClientMessage::Eof,
+        _ => unknown(&tag_name(incoming.kind)),
     }
 }
 
@@ -292,8 +376,8 @@ fn server_message(incoming: Incoming<'_>) -> Result<ServerMessage, String> {
             .and_then(RequestId::from_raw)
             .ok_or_else(|| "response without a request id".to_owned())
     };
-    match tag_name(incoming.kind).as_str() {
-        "Chunk" => Ok(ServerMessage::Chunk {
+    match fast_tag(incoming.kind) {
+        Some("Chunk") => Ok(ServerMessage::Chunk {
             id: id()?,
             values: incoming
                 .values
@@ -302,7 +386,7 @@ fn server_message(incoming: Incoming<'_>) -> Result<ServerMessage, String> {
                 .map(RawValue::to_owned)
                 .collect(),
         }),
-        "Exit" => {
+        Some("Exit") => {
             let id = id()?;
             let exit = incoming.exit.ok_or("exit without a result")?;
             Ok(ServerMessage::Exit {
@@ -310,9 +394,9 @@ fn server_message(incoming: Incoming<'_>) -> Result<ServerMessage, String> {
                 exit: decode_exit(exit)?,
             })
         }
-        "Defect" => Ok(ServerMessage::Defect(incoming.defect.unwrap_or_else(null))),
-        "Pong" => Ok(ServerMessage::Pong),
-        other => Err(format!("unknown response tag: {other}")),
+        Some("Defect") => Ok(ServerMessage::Defect(incoming.defect.unwrap_or_else(null))),
+        Some("Pong") => Ok(ServerMessage::Pong),
+        _ => Err(format!("unknown response tag: {}", tag_name(incoming.kind))),
     }
 }
 
@@ -382,11 +466,82 @@ impl Outgoing<'_> {
     /// Every field is a string or already encoded JSON, so encoding cannot fail. Were that to
     /// change, the peer gets a `Defect` frame.
     pub(crate) fn encode(&self) -> String {
-        serde_json::to_string(self).unwrap_or_else(|error| {
-            format!(
-                r#"{{"_tag":"Defect","defect":{}}}"#,
-                string(&error.to_string())
-            )
-        })
+        match self {
+            Self::Chunk { request_id, values } => {
+                let extra: usize = values.iter().map(|v| v.get().len() + 1).sum();
+                let mut out = String::with_capacity(42 + request_id.json_len() + extra);
+                out.push_str(r#"{"_tag":"Chunk","requestId":"#);
+                request_id.write_json(&mut out);
+                out.push_str(r#","values":["#);
+                for (index, value) in values.iter().enumerate() {
+                    if index > 0 {
+                        out.push(',');
+                    }
+                    out.push_str(value.get());
+                }
+                out.push_str("]}");
+                out
+            }
+            Self::Exit {
+                request_id,
+                exit: Exit::Success { value },
+            } => {
+                let mut out = String::with_capacity(64 + request_id.json_len() + value.get().len());
+                out.push_str(r#"{"_tag":"Exit","requestId":"#);
+                request_id.write_json(&mut out);
+                out.push_str(r#","exit":{"_tag":"Success","value":"#);
+                out.push_str(value.get());
+                out.push_str("}}");
+                out
+            }
+            Self::Ack { request_id } => {
+                let mut out = String::with_capacity(30 + request_id.json_len());
+                out.push_str(r#"{"_tag":"Ack","requestId":"#);
+                request_id.write_json(&mut out);
+                out.push('}');
+                out
+            }
+            Self::Interrupt { request_id } => {
+                let mut out = String::with_capacity(36 + request_id.json_len());
+                out.push_str(r#"{"_tag":"Interrupt","requestId":"#);
+                request_id.write_json(&mut out);
+                out.push('}');
+                out
+            }
+            Self::Request {
+                id,
+                tag,
+                payload,
+                headers,
+            } if headers.is_empty()
+                && tag
+                    .bytes()
+                    .all(|b| (0x20..0x7f).contains(&b) && b != b'"' && b != b'\\') =>
+            {
+                let mut out =
+                    String::with_capacity(56 + id.json_len() + tag.len() + payload.get().len());
+                out.push_str(r#"{"_tag":"Request","id":"#);
+                id.write_json(&mut out);
+                out.push_str(r#","tag":""#);
+                out.push_str(tag);
+                out.push_str(r#"","payload":"#);
+                out.push_str(payload.get());
+                out.push_str(r#","headers":[]}"#);
+                out
+            }
+            Self::Defect { defect } => {
+                let mut out = String::with_capacity(28 + defect.get().len());
+                out.push_str(r#"{"_tag":"Defect","defect":"#);
+                out.push_str(defect.get());
+                out.push('}');
+                out
+            }
+            _ => serde_json::to_string(self).unwrap_or_else(|error| {
+                format!(
+                    r#"{{"_tag":"Defect","defect":{}}}"#,
+                    string(&error.to_string())
+                )
+            }),
+        }
     }
 }
