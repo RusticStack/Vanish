@@ -548,11 +548,13 @@ impl Timeline {
         });
         if let Some(at) = existing {
             let old = std::mem::replace(&mut self.slots[at], slot);
-            if self.pass != Pass::Due
-                && self.changes_one_line(&old.source, at)
-                && let Some(update) = self.patch_entry(at)
-            {
-                return self.told(update);
+            if self.pass != Pass::Due && self.changes_one_line(&old.source, at) {
+                if let Some(update) = self.patch_live_work(&old, at) {
+                    return self.told(update);
+                }
+                if let Some(update) = self.patch_entry(at) {
+                    return self.told(update);
+                }
             }
             self.entries_dirty = true;
         } else {
@@ -854,13 +856,12 @@ impl Timeline {
         }
     }
 
-    /// Updates a streaming thought inside its live work row without rebuilding
-    /// the enclosing segment, and appends in place when uniquely owned.
-    fn try_append_reasoning_in_place(&mut self, at: usize, chunk: &str) -> Option<Update> {
-        if self.pass != Pass::Now || self.client.worktree_setup.is_some() {
-            return None;
-        }
-        let id = self.slots[at].source.source_item_id.as_str();
+    /// Locates the entry, segment, and collapsed `WorkLive` row holding `old_entry`.
+    fn find_collapsed_live_entry(
+        &self,
+        id: &str,
+        old_entry: &Arc<WorkEntry>,
+    ) -> Option<(usize, usize, usize, usize, usize, bool)> {
         let entry_idx = self
             .entries
             .iter()
@@ -875,6 +876,95 @@ impl Timeline {
         }
         let seg_idx = found_seg?;
         let se = entry_idx - first_entry;
+        for (index, row) in self.rows.iter().enumerate().rev() {
+            if let RowKind::WorkLive(live) = &row.kind
+                && let Some(pos) = live.entries.iter().position(|e| Arc::ptr_eq(e, old_entry))
+            {
+                if live.expanded {
+                    return None;
+                }
+                return Some((
+                    entry_idx,
+                    seg_idx,
+                    se,
+                    index,
+                    pos,
+                    Arc::ptr_eq(&live.entry, old_entry),
+                ));
+            }
+        }
+        None
+    }
+
+    /// Replaces a work item inside its collapsed `WorkLive` row when only its
+    /// underlying source changed (e.g. command output growing).
+    fn patch_live_work(&mut self, old_slot: &Slot, at: usize) -> Option<Update> {
+        if self.pass != Pass::Now || self.client.worktree_setup.is_some() {
+            return None;
+        }
+        let (Derived::Work(old_work), Derived::Work(new_work)) =
+            (&old_slot.derived, &self.slots[at].derived)
+        else {
+            return None;
+        };
+        if matches!(
+            new_work.item(),
+            TurnItem::Reasoning(_) | TurnItem::ProposedPlan(_) | TurnItem::DynamicTool(_)
+        ) {
+            return None;
+        }
+        if !same_work_shape(old_work, new_work) {
+            return None;
+        }
+        let id = self.slots[at].source.source_item_id.as_str();
+        let (entry_idx, seg_idx, se, row_idx, entry_pos, is_current) =
+            self.find_collapsed_live_entry(id, &old_work.entry)?;
+        let entry_work_matches = matches!(
+            &self.entries[entry_idx].kind,
+            Kind::Work(w) if Arc::ptr_eq(w, old_work)
+        );
+        let seg_work_matches = matches!(
+            &self.segments[seg_idx].entries[se].kind,
+            Kind::Work(w) if Arc::ptr_eq(w, old_work)
+        );
+        if !entry_work_matches || !seg_work_matches {
+            return None;
+        }
+        if is_current
+            && let RowKind::WorkLive(live) = &self.rows[row_idx].kind
+            && new_work.live_label(live.active, self.paths()) != *live.label
+        {
+            return None;
+        }
+        let updated = Arc::clone(&self.slots[at].source);
+        let new_work = Arc::clone(new_work);
+        let new_entry = Arc::clone(&new_work.entry);
+        self.entries[entry_idx].source = Arc::clone(&updated);
+        self.entries[entry_idx].created_at = head(&updated.item).created_at();
+        self.entries[entry_idx].kind = Kind::Work(Arc::clone(&new_work));
+        self.segments[seg_idx].entries[se].source = updated;
+        self.segments[seg_idx].entries[se].created_at = self.entries[entry_idx].created_at;
+        self.segments[seg_idx].entries[se].kind = Kind::Work(new_work);
+        if let RowKind::WorkLive(live) = &mut Arc::make_mut(&mut self.rows[row_idx]).kind {
+            live.entries[entry_pos] = Arc::clone(&new_entry);
+            if is_current {
+                live.entry = new_entry;
+            }
+        }
+        self.tail_dirty_from = self.tail_dirty_from.min(entry_idx);
+        Some(Update {
+            changed: vec![row_idx],
+            ..Update::default()
+        })
+    }
+
+    /// Updates a streaming thought inside its live work row without rebuilding
+    /// the enclosing segment, and appends in place when uniquely owned.
+    fn try_append_reasoning_in_place(&mut self, at: usize, chunk: &str) -> Option<Update> {
+        if self.pass != Pass::Now || self.client.worktree_setup.is_some() {
+            return None;
+        }
+        let id = self.slots[at].source.source_item_id.as_str();
         let old_work = match &self.slots[at].derived {
             Derived::Work(w) => Arc::clone(w),
             _ => return None,
@@ -890,24 +980,8 @@ impl Timeline {
         {
             return None;
         }
-        // Only patch a WorkLive row whose entry list is collapsed; other shapes
-        // fall through to `patch_entry`.
-        let mut found_row = None;
-        for (index, row) in self.rows.iter().enumerate().rev() {
-            if let RowKind::WorkLive(live) = &row.kind
-                && let Some(pos) = live
-                    .entries
-                    .iter()
-                    .position(|e| Arc::ptr_eq(e, &old_work.entry))
-            {
-                if live.expanded {
-                    return None;
-                }
-                found_row = Some((index, pos, Arc::ptr_eq(&live.entry, &old_work.entry)));
-                break;
-            }
-        }
-        let (row_idx, entry_pos, is_current) = found_row?;
+        let (entry_idx, seg_idx, se, row_idx, entry_pos, is_current) =
+            self.find_collapsed_live_entry(id, &old_work.entry)?;
         let entry_work_matches = matches!(
             &self.entries[entry_idx].kind,
             Kind::Work(w) if Arc::ptr_eq(w, &old_work)
@@ -1825,6 +1899,26 @@ impl Timeline {
         }
         true
     }
+}
+
+fn same_work_shape(a: &crate::work::Work, b: &crate::work::Work) -> bool {
+    let (ea, eb) = (&a.entry, &b.entry);
+    a.action == b.action
+        && a.failed == b.failed
+        && a.raw_label == b.raw_label
+        && ea.id == eb.id
+        && ea.label == eb.label
+        && ea.icon == eb.icon
+        && ea.tool_icon == eb.tool_icon
+        && ea.tone == eb.tone
+        && ea.status == eb.status
+        && ea.failed == eb.failed
+        && ea.tool_like == eb.tool_like
+        && ea.expandable == eb.expandable
+        && ea.created_at == eb.created_at
+        && ea.tool_source == eb.tool_source
+        && ea.question == eb.question
+        && ea.link == eb.link
 }
 
 fn slot_item(slot: &Slot) -> &TurnItem {
