@@ -18,6 +18,32 @@ use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use tokio::sync::{oneshot, watch};
 
+/// Safe SWAR search for NUL (0), avoiding byte-by-byte scanning on large CDP screenshots/events.
+#[optimize(speed)]
+fn find_nul(bytes: &[u8]) -> Option<usize> {
+    const LO: u64 = 0x0101_0101_0101_0101;
+    const HI: u64 = 0x8080_8080_8080_8080;
+    let (chunks, tail) = bytes.as_chunks::<8>();
+    let mut offset = 0usize;
+    for chunk in chunks {
+        let word = u64::from_ne_bytes(*chunk);
+        if word.wrapping_sub(LO) & !word & HI != 0 {
+            for (i, &b) in chunk.iter().enumerate() {
+                if b == 0 {
+                    return Some(offset + i);
+                }
+            }
+        }
+        offset += 8;
+    }
+    for (i, &b) in tail.iter().enumerate() {
+        if b == 0 {
+            return Some(offset + i);
+        }
+    }
+    None
+}
+
 /// Commands the browser has not read yet. It reads at once unless it hangs.
 const QUEUED_COMMANDS: usize = 8192;
 /// An answer is at most a picture of a whole page or a recording.
@@ -180,7 +206,7 @@ impl Connection {
             };
             let mut new = chunk.get(..read).unwrap_or_default();
             if skipping {
-                let Some(end) = new.iter().position(|byte| *byte == 0) else {
+                let Some(end) = find_nul(new) else {
                     continue;
                 };
                 new = new.get(end + 1..).unwrap_or_default();
@@ -188,10 +214,7 @@ impl Connection {
             }
             buffer.extend_from_slice(new);
             let mut start = 0;
-            while let Some(end) = buffer
-                .get(searched..)
-                .and_then(|rest| rest.iter().position(|byte| *byte == 0))
-            {
+            while let Some(end) = buffer.get(searched..).and_then(find_nul) {
                 let end = searched + end;
                 self.incoming(buffer.get(start..end).unwrap_or_default());
                 start = end + 1;
