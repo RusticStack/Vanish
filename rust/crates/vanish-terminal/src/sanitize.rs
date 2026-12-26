@@ -96,11 +96,40 @@ pub fn state_after(state: State, text: &str) -> State {
         Some(escape) => (ESCAPE, &text[escape + 1..]),
         None => (state, text),
     };
-    for c in rest.chars() {
+    let bytes = rest.as_bytes();
+    let mut index = 0;
+    while let Some(&unit) = bytes.get(index) {
         if state == GROUND {
             break;
         }
+        if unit < 0x80 {
+            if unit == 0x18 || unit == 0x1a {
+                state = GROUND;
+            } else {
+                state = match state {
+                    ESCAPE => match unit {
+                        0x00..=0x1f | 0x7f => ESCAPE,
+                        0x20..=0x2f => INTERMEDIATE,
+                        b'[' => CSI,
+                        b']' => OSC,
+                        b'P' => DCS,
+                        b'X' | b'^' | b'_' => SOS_PM_APC,
+                        _ => GROUND,
+                    },
+                    INTERMEDIATE if unit >= 0x30 && unit != 0x7f => GROUND,
+                    CSI if unit >= 0x40 && unit != 0x7f => GROUND,
+                    OSC if unit == 0x07 => GROUND,
+                    _ => state,
+                };
+            }
+            index += 1;
+            continue;
+        }
+        let Some(c) = rest.get(index..).and_then(|s| s.chars().next()) else {
+            break;
+        };
         state = next_state(state, c, &mut |_, _| {});
+        index += c.len_utf8();
     }
     state
 }
@@ -428,9 +457,40 @@ fn escape_end(bytes: &[u8], start: usize) -> Option<usize> {
     }
 }
 
+/// Safe SWAR search for ESC (0x1b), working at any byte offset.
+fn find_esc(bytes: &[u8], from: usize) -> Option<usize> {
+    const LO: u64 = 0x0101_0101_0101_0101;
+    const HI: u64 = 0x8080_8080_8080_8080;
+    const MASK: u64 = (ESC as u64) * LO;
+    let rest = bytes.get(from..)?;
+    let (chunks, tail) = rest.as_chunks::<8>();
+    let mut offset = 0usize;
+    for chunk in chunks {
+        let word = u64::from_ne_bytes(*chunk);
+        let x = word ^ MASK;
+        if x.wrapping_sub(LO) & !x & HI != 0 {
+            for (i, &b) in chunk.iter().enumerate() {
+                if b == ESC {
+                    return Some(from + offset + i);
+                }
+            }
+        }
+        offset += 8;
+    }
+    for (i, &b) in tail.iter().enumerate() {
+        if b == ESC {
+            return Some(from + offset + i);
+        }
+    }
+    None
+}
+
 /// Keeps only the controls a CSI executes while it is being read.
-fn executed_controls(text: &str) -> String {
-    text.chars().filter(|&c| u32::from(c) <= 0x0f).collect()
+fn executed_controls(text: &str) -> Cow<'_, str> {
+    if !text.bytes().any(|b| b <= 0x0f) {
+        return Cow::Borrowed("");
+    }
+    Cow::Owned(text.chars().filter(|&c| u32::from(c) <= 0x0f).collect())
 }
 
 fn only(text: &str, allowed: &str) -> bool {
@@ -549,16 +609,26 @@ struct Output<'a> {
     input: &'a str,
     visible: String,
     kept_start: usize,
+    modified: bool,
 }
 
 impl Output<'_> {
+    fn ensure_capacity(&mut self) {
+        if self.visible.capacity() == 0 {
+            self.visible.reserve(self.input.len());
+        }
+    }
+
     fn flush(&mut self, end: usize) {
         if end > self.kept_start {
+            self.ensure_capacity();
             self.visible.push_str(&self.input[self.kept_start..end]);
         }
     }
 
     fn replace(&mut self, start: usize, next: usize, value: &str) {
+        self.modified = true;
+        self.ensure_capacity();
         self.flush(start);
         self.visible.push_str(value);
         self.kept_start = next;
@@ -581,8 +651,13 @@ pub fn sanitize<'d>(
     let held = std::mem::take(pending).text;
     let resumes_oversized = held.starts_with(OVERSIZED);
     let held = &held[usize::from(resumes_oversized)..];
-    let input = format!("{held}{data}");
-    let input = input.as_str();
+    let joined;
+    let input = if held.is_empty() {
+        data
+    } else {
+        joined = format!("{held}{data}");
+        joined.as_str()
+    };
     // Only the held text's final character can begin an end split across chunks.
     let scan_start = held.char_indices().next_back().map_or(0, |(at, _)| at);
     let bytes = input.as_bytes();
@@ -590,6 +665,7 @@ pub fn sanitize<'d>(
         input,
         visible: String::new(),
         kept_start: 0,
+        modified: false,
     };
     let mut index = 0;
     // Set when a C1 code point began the sequence at `index`: the ESC form that stands in for it.
@@ -597,10 +673,7 @@ pub fn sanitize<'d>(
 
     while index < bytes.len() {
         if introducer.is_empty() && bytes[index] != ESC {
-            index = input.as_bytes()[index + 1..]
-                .iter()
-                .position(|&b| b == ESC)
-                .map_or(input.len(), |at| index + 1 + at);
+            index = find_esc(bytes, index + 1).unwrap_or(input.len());
             continue;
         }
         // Empty for a sequence the input introduces itself, which starts with ESC at `index`.
@@ -630,14 +703,16 @@ pub fn sanitize<'d>(
                 let cancelled = byte == 0x18 || byte == 0x1a;
                 if cancelled || (0x40..=0x7e).contains(&byte) {
                     let strip = oversized
-                        || (!cancelled
-                            && strips_csi(
-                                &input[content_start..cursor]
-                                    .chars()
-                                    .filter(|c| matches!(c, ' '..='~'))
-                                    .collect::<String>(),
-                                byte,
-                            ));
+                        || (!cancelled && {
+                            let body = &input[content_start..cursor];
+                            if body.bytes().all(|b| (b' '..=b'~').contains(&b)) {
+                                strips_csi(body, byte)
+                            } else {
+                                let cleaned: String =
+                                    body.chars().filter(|c| matches!(c, ' '..='~')).collect();
+                                strips_csi(&cleaned, byte)
+                            }
+                        });
                     let end = cursor + 1;
                     if !strip {
                         if !prefix.is_empty() {
@@ -673,7 +748,9 @@ pub fn sanitize<'d>(
                             }
                         } else {
                             let controls = executed_controls(&input[content_start..cursor]);
-                            out.replace(index, end, &(controls + &c1.safe));
+                            let mut replaced = controls.into_owned();
+                            replaced.push_str(&c1.safe);
+                            out.replace(index, end, &replaced);
                         }
                         introducer = c1.next;
                         index = end;
@@ -732,12 +809,18 @@ pub fn sanitize<'d>(
                 return Cow::Owned(out.visible);
             };
             let content_end = c1.as_ref().map_or(end, |(_, at)| *at);
-            let raw = format!(
-                "{}{}",
-                prefix.get(2..).unwrap_or(""),
+            let raw_owned;
+            let raw = if prefix.len() <= 2 {
                 input.get(content_start..content_end).unwrap_or("")
-            );
-            let content = strip_terminator(&raw);
+            } else {
+                raw_owned = format!(
+                    "{}{}",
+                    prefix.get(2..).unwrap_or(""),
+                    input.get(content_start..content_end).unwrap_or("")
+                );
+                raw_owned.as_str()
+            };
+            let content = strip_terminator(raw);
             let span = &input[index..end];
             // ST ends what the query's ESC cut short and leaves ground state, as the query does
             // when it has its own terminator. Without one the query stays.
@@ -805,7 +888,10 @@ pub fn sanitize<'d>(
         index = end;
     }
 
-    out.flush(input.len());
     *pending = Pending::new(introducer);
+    if !out.modified && held.is_empty() {
+        return Cow::Borrowed(data);
+    }
+    out.flush(input.len());
     Cow::Owned(out.visible)
 }

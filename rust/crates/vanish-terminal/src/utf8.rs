@@ -27,7 +27,9 @@ impl Utf8Decoder {
                 }
                 Err(error) => {
                     let (valid, after) = rest.split_at(error.valid_up_to());
-                    out.push_str(&String::from_utf8_lossy(valid));
+                    if let Ok(text) = std::str::from_utf8(valid) {
+                        out.push_str(text);
+                    }
                     let Some(bad) = error.error_len() else {
                         self.tail = after.to_vec();
                         break;

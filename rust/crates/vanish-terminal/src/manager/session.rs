@@ -135,7 +135,7 @@ impl Session {
         self.omitted = VecDeque::new();
     }
 
-    pub fn record_delta(&mut self, data: &str, limit: usize) {
+    pub fn record_delta(&mut self, data: Arc<str>, limit: usize) {
         let pending_after = !self.pending.is_empty();
         let deltas = &mut self.deltas;
         if data.len() > limit {
@@ -148,7 +148,7 @@ impl Session {
         deltas.bytes += data.len();
         deltas.entries.push_back(Delta {
             sequence: self.sequence,
-            data: data.into(),
+            data,
             pending_after,
         });
         while deltas.bytes > limit || deltas.entries.len() > MAX_DELTA_ENTRIES {

@@ -252,12 +252,17 @@ impl Inner {
         if !omitted.is_empty() {
             session.record_omitted(omitted);
         }
-        session.record_delta(&visible, limit);
+        let output: Arc<str> = Arc::from(data);
+        let delta: Arc<str> = match &visible {
+            std::borrow::Cow::Borrowed(text) if text.len() == data.len() => Arc::clone(&output),
+            text => Arc::from(text.as_ref()),
+        };
+        session.record_delta(delta, limit);
         let history = (!visible.is_empty()).then(|| Arc::clone(&session.history));
-        let body = EventBody::Output { data: data.into() };
+        let body = EventBody::Output { data: output };
         state.publish(event(key, Some(sequence), body));
         if let Some(history) = history {
-            self.persist.queue(key.clone(), history);
+            self.persist.queue(key, history);
         }
     }
 

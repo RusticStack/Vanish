@@ -142,10 +142,19 @@ impl Persist {
     }
 
     /// Saves the history after the next pause.
-    pub fn queue(self: &Arc<Self>, key: Key, history: Arc<HistoryFile>) {
-        if self.dirty().insert(key.clone(), history).is_some() {
+    pub fn queue(self: &Arc<Self>, key: &Key, history: Arc<HistoryFile>) {
+        let mut dirty = self.dirty();
+        if dirty
+            .get(key)
+            .is_some_and(|existing| Arc::ptr_eq(existing, &history))
+        {
             return;
         }
+        let key = key.clone();
+        if dirty.insert(key.clone(), history).is_some() {
+            return;
+        }
+        drop(dirty);
         let persist = Arc::clone(self);
         tokio::spawn(async move {
             tokio::time::sleep(DEBOUNCE).await;
