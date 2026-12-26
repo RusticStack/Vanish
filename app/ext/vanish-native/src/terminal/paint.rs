@@ -237,28 +237,30 @@ impl Colors {
 }
 
 /// The widths of what the font does not draw one cell wide, as they were measured.
+/// Indexed by font style (`0..4`) so lookups borrow `&str` without allocating.
 #[derive(Default)]
-pub struct Widths(HashMap<(usize, Box<str>), f32>);
+pub struct Widths([HashMap<Box<str>, f32>; 4]);
 
 /// More different characters than a screen shows; then they are measured again.
 const MOST_WIDTHS: usize = 8192;
 
 impl Widths {
     fn of(&mut self, metrics: &Metrics, font: usize, text: &str) -> f32 {
-        let key = (font, Box::from(text));
-        if let Some(width) = self.0.get(&key) {
+        if let Some(width) = self.0[font].get(text) {
             return *width;
         }
-        if self.0.len() >= MOST_WIDTHS {
-            self.0.clear();
+        if self.0.iter().map(HashMap::len).sum::<usize>() >= MOST_WIDTHS {
+            self.clear();
         }
         let width = advance(&metrics.fonts[font], text, 32);
-        self.0.insert(key, width);
+        self.0[font].insert(Box::from(text), width);
         width
     }
 
     pub fn clear(&mut self) {
-        self.0.clear();
+        for map in &mut self.0 {
+            map.clear();
+        }
     }
 }
 
@@ -281,13 +283,14 @@ fn shape(text: &str) -> Option<char> {
     text.chars().next().filter(|c| shapes::is_shape(*c))
 }
 
-/// Cuts a row into pieces, as few as the font allows.
-fn pieces(
+/// Cuts a row into pieces, as few as the font allows, reusing `out`.
+fn pieces_into(
     row: &FrameRow,
     metrics: &Metrics,
+    out: &mut Vec<Piece>,
     mut width: impl FnMut(usize, &str) -> f32,
-) -> Vec<Piece> {
-    let mut out: Vec<Piece> = Vec::new();
+) {
+    out.clear();
     // Runs leave out blanks, which need no cut: a space is a cell wide like the rest.
     let blanks = |from: usize, to: usize, cells: u16| {
         let between = row.text.get(from..to);
@@ -353,6 +356,12 @@ fn pieces(
             });
         }
     }
+}
+
+#[cfg(test)]
+fn pieces(row: &FrameRow, metrics: &Metrics, width: impl FnMut(usize, &str) -> f32) -> Vec<Piece> {
+    let mut out = Vec::new();
+    pieces_into(row, metrics, &mut out, width);
     out
 }
 
@@ -546,7 +555,12 @@ impl Pen {
 }
 
 /// What is written in the cell of the cursor.
-fn under_cursor(row: &FrameRow, cursor: Cursor, metrics: &Metrics) -> Option<Piece> {
+fn under_cursor(
+    row: &FrameRow,
+    cursor: Cursor,
+    metrics: &Metrics,
+    widths: &mut Widths,
+) -> Option<Piece> {
     let run = row
         .runs
         .iter()
@@ -568,12 +582,12 @@ fn under_cursor(row: &FrameRow, cursor: Cursor, metrics: &Metrics) -> Option<Pie
         end,
         color: run.look.foreground,
         font,
-        width: (!even).then(|| advance(&metrics.fonts[font], &row.text[start..end], 32)),
+        width: (!even).then(|| widths.of(metrics, font, &row.text[start..end])),
         shape: shape(text),
     })
 }
 
-fn cursor(pen: &mut Pen, scene: &Scene<'_>) {
+fn cursor(pen: &mut Pen, scene: &Scene<'_>, widths: &mut Widths) {
     let Some(cursor) = scene.frame.cursor else {
         return;
     };
@@ -621,7 +635,7 @@ fn cursor(pen: &mut Pen, scene: &Scene<'_>) {
         CursorShape::Block => {
             pen.cells(metrics, color, row, cursor.column, to);
             if let Some(cells) = scene.frame.rows.get(row)
-                && let Some(piece) = under_cursor(cells, cursor, metrics)
+                && let Some(piece) = under_cursor(cells, cursor, metrics, widths)
             {
                 let background = rgb(scene.frame.background).into();
                 let text = &cells.text[piece.start..piece.end];
@@ -678,10 +692,14 @@ pub fn paint(scene: &Scene<'_>, widths: &mut Widths) -> Painter {
             pen.cells(metrics, colors.selection, index, from, to);
         }
     }
+    let mut row_pieces = Vec::new();
     for (index, row) in frame.rows.iter().enumerate() {
-        for piece in pieces(row, metrics, |font, text| widths.of(metrics, font, text)) {
+        pieces_into(row, metrics, &mut row_pieces, |font, text| {
+            widths.of(metrics, font, text)
+        });
+        for piece in &row_pieces {
             let text = &row.text[piece.start..piece.end];
-            pen.text(metrics, &piece, rgb(piece.color).into(), text, index);
+            pen.text(metrics, piece, rgb(piece.color).into(), text, index);
         }
         for run in &row.runs {
             if run.look.underline != Underline::None || run.look.strike {
@@ -702,7 +720,7 @@ pub fn paint(scene: &Scene<'_>, widths: &mut Widths) -> Painter {
         let y = metrics.snap(metrics.top(row) + metrics.baseline) + metrics.pixel;
         pen.rect(color, left, y, metrics.left(cell(to)) - left, metrics.pixel);
     }
-    cursor(&mut pen, scene);
+    cursor(&mut pen, scene, widths);
     if let Some((top, long)) = thumb(frame.above, frame.rows.len(), frame.total, scene.height) {
         let color = if scene.scrolling {
             colors.thumb_held
