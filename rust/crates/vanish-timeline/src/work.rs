@@ -193,21 +193,23 @@ pub(crate) fn tool_name<'a>(item: &'a TurnItem, raw_label: &'a str) -> &'a str {
         return name;
     }
     match tool_title(item) {
-        Some(title) if own::definition(title, &Value::Null).is_some() => title,
+        Some(title) if own::tool_id(title).is_some() => title,
         _ => raw_label,
     }
 }
 
 pub(crate) fn definition(item: &TurnItem, raw_label: &str) -> Option<&'static own::Definition> {
-    own::definition(tool_name(item, raw_label), &tool_input(item))
+    let name = tool_name(item, raw_label);
+    own::tool_id(name)?;
+    own::definition(name, &tool_input(item))
 }
 
-pub(crate) fn own_tool(
+fn own_tool_from(
+    definition: Option<&'static own::Definition>,
     item: &TurnItem,
-    raw_label: &str,
     status: Option<ToolStatus>,
 ) -> Option<OwnTool> {
-    let definition = definition(item, raw_label)?;
+    let definition = definition?;
     let input = tool_input(item);
     let result = tool_output(item);
     let failed = own::result_failed(&result);
@@ -221,6 +223,14 @@ pub(crate) fn own_tool(
         icon: definition.icon,
         action: Action::pull_request(definition.summary),
     })
+}
+
+pub(crate) fn own_tool(
+    item: &TurnItem,
+    raw_label: &str,
+    status: Option<ToolStatus>,
+) -> Option<OwnTool> {
+    own_tool_from(definition(item, raw_label), item, status)
 }
 
 /// GitHub, for the short rows about a pull request: watching and linking it,
@@ -431,48 +441,57 @@ fn action_of(
     }
 }
 
-/// Whether the call failed; `with_command` also reads the command's own text.
-fn indicates_failure(
+/// `(display_failed, failed)` — computed together so tool output is scanned once.
+fn failure_flags(
     item: &TurnItem,
-    raw_label: &str,
+    def: Option<&'static own::Definition>,
     tone: Tone,
     status: Option<ToolStatus>,
     tool_like: bool,
-    with_command: bool,
-) -> bool {
+) -> (bool, bool) {
     if tone == Tone::Error || matches!(status, Some(ToolStatus::Failed | ToolStatus::Declined)) {
-        return true;
+        return (true, true);
     }
     // Reasoning is the model's own prose, not tool output.
     if !tool_like || matches!(item, TurnItem::Reasoning(_)) {
-        return false;
+        return (false, false);
     }
-    if definition(item, raw_label).is_some() && own::result_failed(&tool_output(item)) {
-        return true;
+    if def.is_some() && own::result_failed(&tool_output(item)) {
+        return (true, true);
     }
     if let TurnItem::CommandExecution(v) = item {
         if let Some(code) = v.exit_code {
-            return code != 0;
+            let f = code != 0;
+            return (f, f);
         }
         if v.output_indicates_failure == Some(true) {
-            return true;
+            return (true, true);
         }
         if let Some(text) = v.output.as_deref()
             && output::output_indicates_failure(crate::text::utf16_prefix(text, 32_768))
         {
-            return true;
+            return (true, true);
         }
     }
     let detail = detail(item);
-    let mut text = Cow::Borrowed(detail.as_deref().unwrap_or_default());
-    if with_command && let Some(command) = command_of(item).filter(|c| !c.is_empty()) {
-        if text.is_empty() {
-            text = Cow::Borrowed(command);
-        } else {
-            text = Cow::Owned(format!("{text}\n{command}"));
-        }
+    let detail_text = detail.as_deref().unwrap_or_default();
+    if !detail_text.is_empty() && output::output_indicates_failure(detail_text) {
+        return (true, true);
     }
-    !text.is_empty() && output::output_indicates_failure(&text)
+    let command_failed = if let Some(command) = command_of(item).filter(|c| !c.is_empty()) {
+        if detail_text.is_empty() {
+            output::output_indicates_failure(command)
+        } else {
+            let mut combined = String::with_capacity(detail_text.len() + 1 + command.len());
+            combined.push_str(detail_text);
+            combined.push('\n');
+            combined.push_str(command);
+            output::output_indicates_failure(&combined)
+        }
+    } else {
+        false
+    };
+    (false, command_failed)
 }
 
 fn tool_status(item: &TurnItem) -> Option<ToolStatus> {
@@ -710,6 +729,7 @@ fn capitalized(text: &str) -> String {
 struct Facts<'a> {
     item: &'a TurnItem,
     raw_label: &'a str,
+    presentation: Option<&'a OwnTool>,
     status: Option<ToolStatus>,
     action: Action,
     display_failed: bool,
@@ -721,6 +741,7 @@ fn display_label(facts: &Facts<'_>, tone: Tone, paths: Paths<'_>) -> String {
     let Facts {
         item,
         raw_label,
+        presentation,
         status,
         action,
         display_failed,
@@ -739,8 +760,8 @@ fn display_label(facts: &Facts<'_>, tone: Tone, paths: Paths<'_>) -> String {
             thought
         };
     }
-    if let Some(presentation) = own_tool(item, raw_label, status) {
-        return presentation.name;
+    if let Some(presentation) = presentation {
+        return presentation.name.clone();
     }
     if let Some(label) = command_description(item, status, display_failed) {
         return label;
@@ -1107,15 +1128,15 @@ impl Work {
                 TurnItem::CommandExecution(_) | TurnItem::FileChange(_) | TurnItem::WebSearch(_)
             );
         let facts = tool_facts(item);
-        let presentation = own_tool(item, &raw, status);
+        let def = definition(item, &raw);
+        let presentation = own_tool_from(def, item, status);
         let viewed_field = matches!(
             item,
             TurnItem::DynamicTool(v)
                 if v.viewed_image_path.as_deref().and_then(image_preview).is_some()
         );
         let action = action_of(item, &raw, presentation.as_ref(), viewed_field, tool_like);
-        let display_failed = indicates_failure(item, &raw, tone, status, tool_like, false);
-        let failed = display_failed || indicates_failure(item, &raw, tone, status, tool_like, true);
+        let (display_failed, failed) = failure_flags(item, def, tone, status, tool_like);
         // The file may not exist until the call runs.
         let viewed = if matches!(status, Some(ToolStatus::Failed | ToolStatus::InProgress)) {
             None
@@ -1126,6 +1147,7 @@ impl Work {
             &Facts {
                 item,
                 raw_label: &raw,
+                presentation: presentation.as_ref(),
                 status,
                 action,
                 display_failed,
@@ -1146,10 +1168,16 @@ impl Work {
         }
         let expandable = question.is_some() || has_body(item, &label, viewed.as_deref());
         let link = pull_request_link(item, presentation.as_ref()).map(Text::from);
+        let raw_label: Text = raw.into();
+        let label_text: Text = if label == *raw_label {
+            Arc::clone(&raw_label)
+        } else {
+            label.into()
+        };
         let entry = WorkEntry {
             link,
             id: head.id.into(),
-            label: label.into(),
+            label: label_text,
             icon: entry_icon(item, tone, action, facts.surface, presentation.as_ref()),
             tool_icon: facts.icon,
             tone,
@@ -1164,7 +1192,7 @@ impl Work {
         };
         Self {
             entry: Arc::new(entry),
-            raw_label: raw.into(),
+            raw_label,
             action,
             failed,
         }

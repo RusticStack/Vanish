@@ -171,6 +171,14 @@ re!(
 );
 re!(EXIT_CODE, r"(?i)exit code\s*[:\s]\s*[1-9][0-9]*(?-u:\b)");
 
+fn contains_ascii_ci(haystack: &str, needle: &str) -> bool {
+    let n = needle.as_bytes();
+    haystack
+        .as_bytes()
+        .windows(n.len())
+        .any(|window| window.eq_ignore_ascii_case(n))
+}
+
 /// Some providers report completion even when the output describes a failure.
 pub(crate) fn output_indicates_failure(text: &str) -> bool {
     if !FAILURE_HINT.hits(text) {
@@ -179,9 +187,9 @@ pub(crate) fn output_indicates_failure(text: &str) -> bool {
     if FAILURE_PHRASE.hits(text) || EXIT_PHRASE.hits(text) {
         return true;
     }
-    let lower = text.to_ascii_lowercase();
-    lower.contains("cannot find path") && lower.contains("because it does not exist")
-        || lower.contains("is not recognized") && lower.contains("the term '")
+    (contains_ascii_ci(text, "cannot find path")
+        && contains_ascii_ci(text, "because it does not exist"))
+        || (contains_ascii_ci(text, "is not recognized") && contains_ascii_ci(text, "the term '"))
         || EXIT_LINE.hits(text)
         || EXIT_CODE.hits(text)
 }

@@ -1,6 +1,7 @@
 //! Vanish MCP tool names, row labels and group summaries.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
 
 use serde_json::{Map, Value};
 
@@ -41,10 +42,15 @@ pub(super) const fn def(
 }
 
 fn known(name: &str) -> Option<(&'static str, &'static Definition)> {
-    TOOLS
-        .iter()
-        .find(|(tool, _)| *tool == name)
-        .map(|(tool, definition)| (*tool, definition))
+    static INDEX: LazyLock<HashMap<&'static str, (&'static str, &'static Definition)>> =
+        LazyLock::new(|| {
+            let mut map = HashMap::with_capacity(TOOLS.len());
+            for (tool, definition) in TOOLS.iter().rev() {
+                map.insert(*tool, (*tool, definition));
+            }
+            map
+        });
+    INDEX.get(name).copied()
 }
 
 fn is_alias(server: &str) -> bool {
@@ -349,9 +355,55 @@ pub(crate) fn chat_of(
     ))
 }
 
+fn loose_failed(value: &Value, depth: usize) -> bool {
+    if depth > 4 {
+        return false;
+    }
+    match value {
+        Value::String(text) => {
+            if !text
+                .trim_start_matches(['\t', '\n', '\r', ' '])
+                .starts_with(['{', '[', '"'])
+            {
+                return false;
+            }
+            serde_json::from_str::<Value>(text).is_ok_and(|parsed| loose_failed(&parsed, depth + 1))
+        }
+        Value::Array(blocks) => blocks.iter().any(|block| {
+            let text = block
+                .get("text")
+                .filter(|t| !t.is_null())
+                .or_else(|| block.get("content").and_then(|c| c.get("text")));
+            let inner = text
+                .and_then(|t| t.get("text"))
+                .filter(|t| !t.is_null())
+                .or(text);
+            inner.is_some_and(|inner| loose_failed(inner, depth + 1))
+        }),
+        Value::Object(record) => {
+            let flag = |key: &str| record.get(key) == Some(&Value::Bool(true));
+            let failed = flag("isError")
+                || flag("is_error")
+                || record
+                    .get("_tag")
+                    .and_then(Value::as_str)
+                    .is_some_and(|t| t.ends_with("Error") || t.ends_with("Failure"))
+                || record.get("error").is_some_and(|e| !e.is_null());
+            if failed {
+                return true;
+            }
+            ["structuredContent", "content"]
+                .iter()
+                .find_map(|key| record.get(*key).filter(|v| !v.is_null()))
+                .is_some_and(|content| loose_failed(content, depth + 1))
+        }
+        _ => false,
+    }
+}
+
 /// MCP errors can come back as data from a call the provider reports complete.
 pub(crate) fn result_failed(output: &Value) -> bool {
-    loose(output, 0).failed
+    loose_failed(output, 0)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
