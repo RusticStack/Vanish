@@ -1,5 +1,5 @@
 // What floats over the rows: errors at the top, the way back to the end, and the strip of turns.
-import { computed, effect, linkedSignal, signal, Text, View, type Accessor } from "nsh";
+import { Canvas, computed, effect, linkedSignal, signal, Text, token, View, type Accessor } from "nsh";
 import type { ChatMark } from "vanish-native";
 import { Button, cx, focusRing, Icon, onPhone, phone, press } from "../../ui";
 import { TextButton } from "./parts";
@@ -168,20 +168,30 @@ export function Minimap(props: { view: ChatView; turns: Turns; room: number }) {
             }}
             onPress={() => go(pointed() ?? props.turns.current() ?? 0)}
           />
-          <Each of={Array.from({ length: strips() }, (_, at) => at)} key={(at) => at}>
-            {(at) => {
-              const near = () => (pointed() === null ? 9 : Math.abs(stripOf(pointed()!) - at()));
-              return (
-                <View
-                  class={cx(
-                    "pointer-events-none absolute left-0 h-0.5 w-6 origin-left rounded-full transition-[transform,background-color] duration-150 motion-reduce:transition-none",
-                    near() === 0 ? "bg-muted-foreground/60" : lit().has(at()) ? "bg-foreground/55" : "bg-muted-foreground/25",
-                  )}
-                  style={{ top: (at() / (strips() - 1)) * rail() - 1, transform: [{ scaleX: [1, 0.667, 0.417][near()] ?? 0.333 }] }}
-                />
-              );
+          <Canvas
+            class="pointer-events-none absolute left-0 -top-px w-6"
+            style={{ height: rail() + 2 }}
+            accessibilityElementsHidden
+            draw={(cx) => {
+              const total = strips();
+              const height = rail();
+              const active = pointed() === null ? null : stripOf(pointed()!);
+              const litSet = lit();
+              const fg = token("foreground");
+              const muted = token("muted-foreground");
+              const step = total > 1 ? height / (total - 1) : 0;
+              for (let at = 0; at < total; at++) {
+                const near = active === null ? 9 : Math.abs(active - at);
+                const scaleX = near === 0 ? 1 : near === 1 ? 0.667 : near === 2 ? 0.417 : 0.333;
+                const litAt = litSet.has(at);
+                cx.globalAlpha = near === 0 ? 0.6 : litAt ? 0.55 : 0.25;
+                cx.fillStyle = near === 0 ? muted : litAt ? fg : muted;
+                cx.beginPath();
+                cx.roundRect(0, at * step, 24 * scaleX, 2, 1);
+                cx.fill();
+              }
             }}
-          </Each>
+          />
           <If when={wide()}><Turn to="next" turn={props.turns.next()} shown={hovered()} class="-bottom-6.5" onPress={go} /></If>
           <If when={shown()}>
             {(mark) => (
