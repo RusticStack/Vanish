@@ -37,4 +37,29 @@ strip = "symbols"
 trim-paths = "object"
 
 [profile.release.package."*"]
+opt-level = "s"
+
+# Keep compute-hot database, search, compression, and media codecs optimized for speed.
+[profile.release.package.libsqlite3-sys]
+opt-level = 3
+
+[profile.release.package.neo_frizbee]
+opt-level = 3
+
+[profile.release.package.regex-automata]
+opt-level = 3
+
+[profile.release.package.memchr]
+opt-level = 3
+
+[profile.release.package.zlib-rs]
+opt-level = 3
+
+[profile.release.package.rusty_h264-decoder]
+opt-level = 3
+
+[profile.release.package.zune-jpeg]
+opt-level = 3
+
+[profile.release.package.jpeg-encoder]
 opt-level = 3
