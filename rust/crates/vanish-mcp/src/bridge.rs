@@ -44,6 +44,34 @@ impl Letterhead {
 
 type Failed = Box<dyn std::error::Error + Send + Sync>;
 
+/// Safe SWAR search for LF (`\n`).
+#[optimize(speed)]
+fn find_newline(bytes: &[u8]) -> Option<usize> {
+    const LO: u64 = 0x0101_0101_0101_0101;
+    const HI: u64 = 0x8080_8080_8080_8080;
+    const MASK: u64 = (b'\n' as u64) * LO;
+    let (chunks, tail) = bytes.as_chunks::<8>();
+    let mut offset = 0usize;
+    for chunk in chunks {
+        let word = u64::from_ne_bytes(*chunk);
+        let x = word ^ MASK;
+        if x.wrapping_sub(LO) & !x & HI != 0 {
+            for (i, &b) in chunk.iter().enumerate() {
+                if b == b'\n' {
+                    return Some(offset + i);
+                }
+            }
+        }
+        offset += 8;
+    }
+    for (i, &b) in tail.iter().enumerate() {
+        if b == b'\n' {
+            return Some(offset + i);
+        }
+    }
+    None
+}
+
 struct Output<W>(Mutex<W>);
 
 impl<W: AsyncWrite + Unpin> Output<W> {
@@ -61,17 +89,25 @@ impl<W: AsyncWrite + Unpin> Output<W> {
     ) -> Result<(), Failed> {
         let mut body = std::pin::pin!(body);
         let mut rest: Vec<u8> = Vec::new();
+        let mut searched = 0usize;
         while let Some(frame) = body.frame().await {
             let Ok(data) = frame?.into_data() else {
                 continue;
             };
             rest.extend_from_slice(&data);
-            while let Some(end) = rest.iter().position(|byte| *byte == b'\n') {
-                let line: Vec<u8> = rest.drain(..=end).collect();
-                if let Some(event) = line.strip_prefix(b"data:") {
+            let mut start = 0;
+            while let Some(rel) = rest.get(searched..).and_then(find_newline) {
+                let end = searched + rel;
+                if let Some(event) = rest[start..end].strip_prefix(b"data:") {
                     self.message(event.trim_ascii()).await?;
                 }
+                start = end + 1;
+                searched = start;
             }
+            if start > 0 {
+                rest.drain(..start);
+            }
+            searched = rest.len();
         }
         Ok(())
     }
