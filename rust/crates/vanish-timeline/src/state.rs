@@ -13,7 +13,7 @@ use crate::entry::{Entry, Kind};
 use crate::folds::LatestRun;
 use crate::input::{ChatContext, ClientState};
 use crate::item::{each, head, is_active};
-use crate::row::{Role, Source};
+use crate::row::Role;
 use crate::text::wire;
 use crate::timeline::RewindFiles;
 
@@ -73,7 +73,10 @@ fn latest_unheld(runs: &[OrchestrationV2Run]) -> Option<&OrchestrationV2Run> {
 }
 
 /// A run stopped by a usage limit stays the latest while later runs never ran.
-fn usage_limited<'a>(context: &'a ChatContext, items: &[Source]) -> Option<&'a OrchestrationV2Run> {
+fn usage_limited<'c, 'a, I>(context: &'c ChatContext, items: I) -> Option<&'c OrchestrationV2Run>
+where
+    I: IntoIterator<Item = &'a TurnItem>,
+{
     let end = |run: &OrchestrationV2Run| run.completed_at.map_or(i64::MAX, |at| at.epoch_millis());
     let executed = context
         .runs
@@ -87,8 +90,8 @@ fn usage_limited<'a>(context: &'a ChatContext, items: &[Source]) -> Option<&'a O
         return None;
     }
     let failure = items
-        .iter()
-        .filter_map(|source| match &source.item {
+        .into_iter()
+        .filter_map(|item| match item {
             TurnItem::Error(v)
                 if wire(&v.status) == "failed"
                     && v.run_id.as_ref() == Some(&executed.id)
@@ -155,15 +158,19 @@ fn runless_started_at(context: &ChatContext) -> Option<i64> {
     .flatten()
 }
 
-pub(crate) fn run_state(context: &ChatContext, client: &ClientState, items: &[Source]) -> RunState {
-    let presented = usage_limited(context, items).or_else(|| latest_unheld(&context.runs));
+pub(crate) fn run_state<'a, I>(context: &ChatContext, client: &ClientState, items: I) -> RunState
+where
+    I: IntoIterator<Item = &'a TurnItem> + Clone,
+{
+    let limited = usage_limited(context, items.clone());
+    let presented = limited.or_else(|| latest_unheld(&context.runs));
     let live = latest_by_ordinal(&context.runs, is_activity);
     let holds = holds_completion(&background_of(context, items, presented));
     let has_runtime = presented.is_some() || holds;
     let latest = live.or(presented);
     let phase = if !has_runtime {
         String::new()
-    } else if usage_limited(context, items).is_some() {
+    } else if limited.is_some() {
         "failed".to_owned()
     } else if holds && presented.is_none_or(|run| wire(&run.status) != "failed") {
         "idle".to_owned()
@@ -640,11 +647,14 @@ pub(crate) fn runs_as(task: &BackgroundTask, item: &TurnItem) -> bool {
             if task.kind == BackgroundKind::Subagent && v.subagent_id.as_str() == task.task_id)
 }
 
-fn background_of(
+fn background_of<'a, I>(
     context: &ChatContext,
-    items: &[Source],
+    items: I,
     latest: Option<&OrchestrationV2Run>,
-) -> Vec<BackgroundTask> {
+) -> Vec<BackgroundTask>
+where
+    I: IntoIterator<Item = &'a TurnItem>,
+{
     let active = context.runs.iter().any(|run| {
         matches!(
             wire(&run.status).as_str(),
@@ -712,8 +722,7 @@ fn background_of(
         .collect();
     // Remote children have no thread id of their own to dedupe by.
     let mut remote_keys: HashMap<String, String> = HashMap::new();
-    for source in items {
-        let item = &source.item;
+    for item in items {
         let head = head(item);
         let persistent = matches!(item, TurnItem::DynamicTool(v)
             if v.input.get("persistent") == Some(&Value::Bool(true)));
@@ -774,7 +783,10 @@ fn background_of(
     tasks
 }
 
-pub(crate) fn background_work(context: &ChatContext, items: &[Source]) -> Vec<BackgroundTask> {
-    let latest = usage_limited(context, items).or_else(|| latest_unheld(&context.runs));
+pub(crate) fn background_work<'a, I>(context: &ChatContext, items: I) -> Vec<BackgroundTask>
+where
+    I: IntoIterator<Item = &'a TurnItem> + Clone,
+{
+    let latest = usage_limited(context, items.clone()).or_else(|| latest_unheld(&context.runs));
     background_of(context, items, latest)
 }

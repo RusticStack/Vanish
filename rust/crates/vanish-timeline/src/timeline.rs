@@ -131,12 +131,14 @@ pub struct Timeline {
     segments: Vec<Segment>,
     rows: Vec<Arc<Row>>,
     pass: Pass,
+    /// Snapshot of `rows` before the first in-batch mutation, taken lazily.
+    batch_before: Option<Vec<Arc<Row>>>,
 }
 
-/// Several changes told as one: the rows before them.
+/// Several changes told as one.
 #[derive(Debug)]
 #[must_use]
-pub struct Batch(Vec<Arc<Row>>);
+pub struct Batch(());
 
 /// When a change walks the chat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -174,6 +176,7 @@ impl Timeline {
             segments: Vec::new(),
             rows: Vec::new(),
             pass: Pass::Now,
+            batch_before: None,
         })
     }
 
@@ -181,17 +184,34 @@ impl Timeline {
     /// The updates they return are empty and the rows may be behind.
     pub fn begin(&mut self) -> Batch {
         self.pass = Pass::Later;
-        Batch(self.rows.clone())
+        self.batch_before = None;
+        Batch(())
     }
 
     /// Brings the rows up to date and says what all changes since [`Timeline::begin`] did.
-    pub fn finish(&mut self, batch: Batch) -> Update {
-        if std::mem::replace(&mut self.pass, Pass::Now) == Pass::Due {
-            self.recompute();
+    pub fn finish(&mut self, _batch: Batch) -> Update {
+        let was = std::mem::replace(&mut self.pass, Pass::Now);
+        let before = self.batch_before.take();
+        if was == Pass::Due {
+            let next = self.build_rows();
+            let (rows, update) = diff(before.as_deref().unwrap_or(&self.rows), next);
+            self.rows = rows;
+            return update;
         }
-        let (rows, update) = diff(&batch.0, std::mem::take(&mut self.rows));
-        self.rows = rows;
-        update
+        match before {
+            Some(before) => {
+                let (rows, update) = diff(&before, std::mem::take(&mut self.rows));
+                self.rows = rows;
+                update
+            }
+            None => Update::default(),
+        }
+    }
+
+    fn snapshot_for_batch(&mut self) {
+        if self.pass != Pass::Now && self.batch_before.is_none() {
+            self.batch_before = Some(self.rows.clone());
+        }
     }
 
     /// What a change returns: inside a batch only the end of it tells.
@@ -469,7 +489,7 @@ impl Timeline {
                 // Tool output can affect the working state through background tasks,
                 // which background_of ignores while a run is active.
                 self.state.working.running_run_id.is_some()
-                    || state::run_state(&self.context, &self.client, &self.sources()) == self.state
+                    || state::run_state(&self.context, &self.client, self.item_refs()) == self.state
             }
             _ => false,
         }
@@ -540,6 +560,7 @@ impl Timeline {
             first_row + old_len
         };
         // One neighbor each side, whose joining may change.
+        self.snapshot_for_batch();
         let from = first_row.saturating_sub(1);
         let to = (old_end + 1).min(self.rows.len());
         let before = self.rows[from..to].to_vec();
@@ -575,11 +596,20 @@ impl Timeline {
                 continue;
             };
             let words = rows::newest_words(&self.entries[from..]);
-            if line.preview != words
-                && let RowKind::Thinking(line) = &mut Arc::make_mut(row).kind
-            {
-                line.preview = words;
-                update.changed.push(index);
+            if line.preview != words {
+                if self.pass != Pass::Now && self.batch_before.is_none() {
+                    let prev = self.rows.clone();
+                    self.batch_before = Some(prev);
+                    if let RowKind::Thinking(line) = &mut Arc::make_mut(&mut self.rows[index]).kind {
+                        line.preview = words;
+                        update.changed.push(index);
+                    }
+                    return;
+                }
+                if let RowKind::Thinking(line) = &mut Arc::make_mut(row).kind {
+                    line.preview = words;
+                    update.changed.push(index);
+                }
             }
             return;
         }
@@ -595,6 +625,7 @@ impl Timeline {
             .rev()
             .find(|e| e.source.source_item_id.as_str() == id)?;
         entry.source = Arc::clone(source);
+        self.snapshot_for_batch();
         let mut update = Update::default();
         for (index, row) in self.rows.iter_mut().enumerate().rev() {
             // By id: a row kept through an unchanged resend holds the earlier copy.
@@ -696,7 +727,7 @@ impl Timeline {
 
     #[must_use]
     pub fn background_work(&self) -> Vec<BackgroundTask> {
-        state::background_work(&self.context, &self.sources())
+        state::background_work(&self.context, self.item_refs())
     }
 
     #[must_use]
@@ -733,11 +764,8 @@ impl Timeline {
         }
     }
 
-    fn sources(&self) -> Vec<Source> {
-        self.slots
-            .iter()
-            .map(|slot| Arc::clone(&slot.source))
-            .collect()
+    fn item_refs(&self) -> impl Iterator<Item = &TurnItem> + Clone {
+        self.slots.iter().map(slot_item as fn(&Slot) -> &TurnItem)
     }
 
     fn reindex(&mut self) {
@@ -885,7 +913,14 @@ impl Timeline {
             self.pass = Pass::Due;
             return Update::default();
         }
-        self.state = state::run_state(&self.context, &self.client, &self.sources());
+        let next = self.build_rows();
+        let (rows, update) = diff(&self.rows, next);
+        self.rows = rows;
+        update
+    }
+
+    fn build_rows(&mut self) -> Vec<Arc<Row>> {
+        self.state = state::run_state(&self.context, &self.client, self.item_refs());
         let mut entries = self.collect_entries();
         let unsettled = crate::folds::unsettled_run(
             self.state.latest.as_ref(),
@@ -907,10 +942,7 @@ impl Timeline {
         self.entries = entries;
         self.steers = steers;
         self.build_segments(unsettled.as_deref());
-        let next = self.assemble(unsettled.as_deref());
-        let (rows, update) = diff(&self.rows, next);
-        self.rows = rows;
-        update
+        self.assemble(unsettled.as_deref())
     }
 
     /// Where the chat can be split: before a prompt that no run spans, and
@@ -1167,6 +1199,10 @@ impl Timeline {
     }
 }
 
+fn slot_item(slot: &Slot) -> &TurnItem {
+    &slot.source.item
+}
+
 fn set_revert_count(row: &mut Arc<Row>, counts: &HashMap<&str, u32>) {
     let RowKind::Message(message) = &row.kind else {
         return;
@@ -1208,6 +1244,22 @@ fn diff(old: &[Arc<Row>], mut next: Vec<Arc<Row>>) -> (Vec<Arc<Row>>, Update) {
     let mut update = Update::default();
     let old_end = old.len() - suffix;
     let new_end = next.len() - suffix;
+    // Keep advancing across aligned keys when an earlier row changed in place
+    // so unchanged rows in the middle skip the HashMap.
+    while prefix < old_end && prefix < new_end && old[prefix].key == next[prefix].key {
+        if !same(&old[prefix], &mut next[prefix]) {
+            update.changed.push(prefix);
+        }
+        prefix += 1;
+    }
+    if prefix == old_end {
+        update.inserted.extend(prefix..new_end);
+        return (next, update);
+    }
+    if prefix == new_end {
+        update.removed.extend(prefix..old_end);
+        return (next, update);
+    }
     let at: HashMap<&str, usize> = (prefix..old_end).map(|i| (&*old[i].key, i)).collect();
     let mut kept = vec![false; old_end - prefix];
     let mut after = prefix;
