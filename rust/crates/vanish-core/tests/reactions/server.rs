@@ -917,8 +917,8 @@ impl Server {
 
     /// The next turn the agent gets.
     pub async fn turn(&mut self) -> Turn {
-        if !self.came.is_empty() {
-            return self.came.remove(0);
+        if let Some(turn) = self.came.try_remove(0) {
+            return turn;
         }
         self.next_turn().await
     }
@@ -983,7 +983,7 @@ impl Server {
     /// Waits until nothing happens any more, and checks that no turn and no steer came.
     pub async fn stays_quiet(&mut self) {
         self.settled().await;
-        let came = (!self.came.is_empty()).then(|| self.came.remove(0));
+        let came = self.came.try_remove(0);
         if let Some(turn) = came.or_else(|| self.turns.try_recv().ok()) {
             panic!(
                 "a turn started: {:?} on {}\n{}",

@@ -30,22 +30,17 @@ pub fn letters(path: &str, query: &str) -> Vec<u32> {
             (at, lower(letter))
         })
         .collect();
-    let name = text
-        .iter()
-        .rposition(|(_, letter)| *letter == '/')
-        .map_or(0, |at| at + 1);
-    let together = |from: usize| {
-        let found = text[from..]
+    let together = |part: &[(u32, char)]| {
+        let found = part
             .windows(wanted.len())
-            .position(|part| part.iter().map(|(_, letter)| letter).eq(&wanted))?;
-        Some(
-            text[from + found..][..wanted.len()]
-                .iter()
-                .map(|(at, _)| *at)
-                .collect(),
-        )
+            .find(|window| window.iter().map(|(_, letter)| letter).eq(&wanted))?;
+        Some(found.iter().map(|(at, _)| *at).collect())
     };
-    if let Some(whole) = together(name).or_else(|| together(0)) {
+    if let Some(whole) = text
+        .rsplit_once(|(_, letter)| *letter == '/')
+        .and_then(|(_, name)| together(name))
+        .or_else(|| together(&text))
+    {
         return whole;
     }
     let mut hits = Vec::new();

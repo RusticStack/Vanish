@@ -165,9 +165,9 @@ fn floods_stay_bounded() {
         whole.append(&flood);
         assert_bounded(&whole);
         let mut pieces = TerminalScreen::default();
-        let characters: Vec<char> = flood.chars().collect();
-        for chunk in characters.chunks(4_096) {
-            pieces.append(&chunk.iter().collect::<String>());
+        let mut characters = flood.into_chars();
+        while !characters.as_str().is_empty() {
+            pieces.append(&characters.by_ref().take(4_096).collect::<String>());
         }
         assert_bounded(&pieces);
     }

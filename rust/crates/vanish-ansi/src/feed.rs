@@ -581,6 +581,7 @@ impl TerminalScreen {
     }
 
     /// Applies `input`; returns the unfinished escape left at its end.
+    #[optimize(speed)]
     pub(crate) fn feed(&mut self, input: &str) -> String {
         if self.pen == Pen::DEFAULT
             && self.saved.is_none()

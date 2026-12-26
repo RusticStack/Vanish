@@ -6,6 +6,8 @@ For Windows, Linux and Android, built with NSH 0.11.0 (`nsh` below; NSH changes 
 
 ## Before building
 
+Run builds inside the checkout so rustup uses the nightly pinned in `rust-toolchain.toml` for both NSH and `ext/vanish-native`. The repository's `.cargo/config.toml` sets the number of compiler frontend threads and links the Windows C runtime statically.
+
 Set a target folder outside the repository; the build of the binding is large and its first run takes a long time:
 
 ```sh

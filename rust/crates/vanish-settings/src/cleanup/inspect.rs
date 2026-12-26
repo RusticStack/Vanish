@@ -149,13 +149,14 @@ impl Checks<'_> {
                         if format!("{stream}") != "stdout" {
                             return;
                         }
-                        pending.extend_from_slice(chunk);
-                        let mut start = 0;
-                        while let Some(end) = pending[start..].iter().position(|&b| b == b'\n') {
-                            feed(&pending[start..start + end]);
-                            start += end + 1;
+                        let mut rest = chunk;
+                        while let Some((line, next)) = rest.split_once(|&b| b == b'\n') {
+                            pending.extend_from_slice(line);
+                            feed(&pending);
+                            pending.clear();
+                            rest = next;
                         }
-                        pending.drain(..start);
+                        pending.extend_from_slice(rest);
                     },
                     &stop,
                 )
