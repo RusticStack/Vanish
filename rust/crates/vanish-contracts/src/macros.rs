@@ -219,9 +219,19 @@ macro_rules! tagged_union {
                         serde::Deserialize::deserialize(deserializer)?;
                     let text = raw.get();
                     let check_wire = crate::macros::has_wire!($($wire)?);
-                    if (!check_wire || !crate::json::might_have_wire_keys(text))
-                        && let Some(scan) = crate::json::scan_top_level(text, Some($tag), false)
-                    {
+                    let expanded = if check_wire && crate::json::might_have_wire_keys(text) {
+                        if let Some(expanded) = crate::macros::expand_raw!(text; $($wire)?) {
+                            Some(expanded)
+                        } else {
+                            let value = serde_json::from_str::<serde_json::Value>(text)
+                                .map_err(D::Error::custom)?;
+                            return from_value(value);
+                        }
+                    } else {
+                        None
+                    };
+                    let text = expanded.as_deref().unwrap_or(text);
+                    if let Some(scan) = crate::json::scan_top_level(text, Some($tag), false) {
                         let tag = scan.tag;
                         let mut failure = None;
                         $(
@@ -376,6 +386,16 @@ macro_rules! text_newtype {
     };
 }
 
+/// Expands a compact wire object into a plain JSON string when supported.
+macro_rules! expand_raw {
+    ($text:expr;) => {
+        ::core::option::Option::<::std::string::String>::None
+    };
+    ($text:expr; $wire:path) => {
+        $wire.expand_raw.and_then(|expand| expand($text))
+    };
+}
+
 /// Whether a `tagged_union!` declares an open unknown-tag variant.
 macro_rules! has_open {
     () => {
@@ -439,6 +459,15 @@ macro_rules! wire_form {
                         )
                     {
                         let mut de = serde_json::Deserializer::from_str(text);
+                        let value =
+                            $name::deserialize(&mut de).map_err(serde::de::Error::custom)?;
+                        de.end().map_err(serde::de::Error::custom)?;
+                        return Ok(value);
+                    }
+                    if let Some(expand_raw) = $wire.expand_raw
+                        && let Some(expanded) = expand_raw(text)
+                    {
+                        let mut de = serde_json::Deserializer::from_str(&expanded);
                         let value =
                             $name::deserialize(&mut de).map_err(serde::de::Error::custom)?;
                         de.end().map_err(serde::de::Error::custom)?;
@@ -539,4 +568,6 @@ macro_rules! rpc_methods {
     };
 }
 
-pub(crate) use {has_open, has_wire, tagged_union_serialize, tagged_union_type, wire_serialize};
+pub(crate) use {
+    expand_raw, has_open, has_wire, tagged_union_serialize, tagged_union_type, wire_serialize,
+};

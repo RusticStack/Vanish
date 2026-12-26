@@ -115,3 +115,161 @@ pub(super) fn compact(mut value: Value, target: Target) -> Value {
     object.insert("ids".to_owned(), ids.into());
     value
 }
+
+fn push_resolved<'a>(out: &mut String, slot: &'a str, ids: &[&'a str]) {
+    if let Some(pos) = crate::json::parse_canonical_u64(slot) {
+        let resolved = usize::try_from(pos)
+            .ok()
+            .and_then(|pos| ids.get(pos).copied())
+            .unwrap_or("null");
+        out.push_str(resolved);
+    } else {
+        out.push_str(slot);
+    }
+}
+
+fn expand_record_raw<'a>(out: &mut String, raw: &'a str, ids: &[&'a str]) -> Option<()> {
+    out.push('{');
+    let mut first = true;
+    crate::json::for_each_field(raw, |key, val| {
+        if !first {
+            out.push(',');
+        }
+        first = false;
+        out.push('"');
+        out.push_str(key);
+        out.push_str("\":");
+        if is_id_key(key) {
+            push_resolved(out, val, ids);
+        } else if key.ends_with("Ids") && val.starts_with('[') {
+            out.push('[');
+            let mut first_item = true;
+            crate::json::for_each_element(val, |item| {
+                if !first_item {
+                    out.push(',');
+                }
+                first_item = false;
+                push_resolved(out, item, ids);
+                Some(())
+            })?;
+            out.push(']');
+        } else if key == "item" && val.starts_with('{') {
+            expand_record_raw(out, val, ids)?;
+        } else {
+            out.push_str(val);
+        }
+        Some(())
+    })?;
+    out.push('}');
+    Some(())
+}
+
+fn expand_container_raw<'a>(out: &mut String, raw: &'a str, ids: &[&'a str]) -> Option<()> {
+    out.push('{');
+    let mut first = true;
+    crate::json::for_each_field(raw, |key, val| {
+        if key == "ids" {
+            return Some(());
+        }
+        if !first {
+            out.push(',');
+        }
+        first = false;
+        out.push('"');
+        out.push_str(key);
+        out.push_str("\":");
+        if val.starts_with('[') {
+            out.push('[');
+            let mut first_item = true;
+            crate::json::for_each_element(val, |item| {
+                if !first_item {
+                    out.push(',');
+                }
+                first_item = false;
+                if item.starts_with('{') {
+                    expand_record_raw(out, item, ids)?;
+                } else {
+                    out.push_str(item);
+                }
+                Some(())
+            })?;
+            out.push(']');
+        } else if val.starts_with('{') {
+            expand_record_raw(out, val, ids)?;
+        } else {
+            out.push_str(val);
+        }
+        Some(())
+    })?;
+    out.push('}');
+    Some(())
+}
+
+pub(super) fn expand_raw(raw: &str, target_raw: fn(Option<&str>) -> Container) -> Option<String> {
+    let ids_raw = crate::json::top_field_raw(raw, "ids")??;
+    if !ids_raw.starts_with('[') {
+        return None;
+    }
+    let mut ids = Vec::new();
+    crate::json::for_each_element(ids_raw, |item| {
+        ids.push(item);
+        Some(())
+    })?;
+    let kind_raw = crate::json::top_field_raw(raw, "kind")?;
+    let kind_str = kind_raw.and_then(|v| {
+        v.strip_prefix('"')?
+            .strip_suffix('"')
+            .filter(|s| !s.contains('\\'))
+    });
+    if kind_raw.is_some() && kind_raw != Some("null") && kind_str.is_none() {
+        return None;
+    }
+    let container = target_raw(kind_str);
+    let mut out = String::with_capacity(raw.len() + raw.len() / 2);
+    match container {
+        Container::Whole => expand_container_raw(&mut out, raw, &ids)?,
+        Container::Field(field) => {
+            out.push('{');
+            let mut first = true;
+            crate::json::for_each_field(raw, |key, val| {
+                if key == "ids" {
+                    return Some(());
+                }
+                if !first {
+                    out.push(',');
+                }
+                first = false;
+                out.push('"');
+                out.push_str(key);
+                out.push_str("\":");
+                if key == field && val.starts_with('{') {
+                    expand_container_raw(&mut out, val, &ids)?;
+                } else {
+                    out.push_str(val);
+                }
+                Some(())
+            })?;
+            out.push('}');
+        }
+        Container::Absent => {
+            out.push('{');
+            let mut first = true;
+            crate::json::for_each_field(raw, |key, val| {
+                if key == "ids" {
+                    return Some(());
+                }
+                if !first {
+                    out.push(',');
+                }
+                first = false;
+                out.push('"');
+                out.push_str(key);
+                out.push_str("\":");
+                out.push_str(val);
+                Some(())
+            })?;
+            out.push('}');
+        }
+    }
+    Some(out)
+}

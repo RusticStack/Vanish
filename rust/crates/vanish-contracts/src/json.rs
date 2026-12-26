@@ -245,6 +245,90 @@ pub(crate) fn top_field_raw<'a>(raw: &'a str, wanted: &str) -> Option<Option<&'a
     }
 }
 
+/// Calls `visit(key, value_raw)` for each top-level field of a clean JSON object.
+pub(crate) fn for_each_field<'a>(
+    raw: &'a str,
+    mut visit: impl FnMut(&'a str, &'a str) -> Option<()>,
+) -> Option<()> {
+    let bytes = raw.as_bytes();
+    let mut i = skip_ws(bytes, 0);
+    if bytes.get(i) != Some(&b'{') {
+        return None;
+    }
+    i = skip_ws(bytes, i + 1);
+    if bytes.get(i) == Some(&b'}') {
+        return (skip_ws(bytes, i + 1) == bytes.len()).then_some(());
+    }
+    loop {
+        let (key_end, key_escaped) = skip_string(bytes, i)?;
+        if key_escaped {
+            return None;
+        }
+        let key = raw.get(i + 1..key_end - 1)?;
+        i = skip_ws(bytes, key_end);
+        if bytes.get(i) != Some(&b':') {
+            return None;
+        }
+        let val_start = skip_ws(bytes, i + 1);
+        let val_end = skip_value(bytes, val_start)?;
+        visit(key, raw.get(val_start..val_end)?)?;
+        i = skip_ws(bytes, val_end);
+        match bytes.get(i)? {
+            b',' => i = skip_ws(bytes, i + 1),
+            b'}' => return (skip_ws(bytes, i + 1) == bytes.len()).then_some(()),
+            _ => return None,
+        }
+    }
+}
+
+/// Calls `visit(element_raw)` for each element of a clean JSON array.
+pub(crate) fn for_each_element<'a>(
+    raw: &'a str,
+    mut visit: impl FnMut(&'a str) -> Option<()>,
+) -> Option<()> {
+    let bytes = raw.as_bytes();
+    let mut i = skip_ws(bytes, 0);
+    if bytes.get(i) != Some(&b'[') {
+        return None;
+    }
+    i = skip_ws(bytes, i + 1);
+    if bytes.get(i) == Some(&b']') {
+        return (skip_ws(bytes, i + 1) == bytes.len()).then_some(());
+    }
+    loop {
+        let elem_end = skip_value(bytes, i)?;
+        visit(raw.get(i..elem_end)?)?;
+        i = skip_ws(bytes, elem_end);
+        match bytes.get(i)? {
+            b',' => i = skip_ws(bytes, i + 1),
+            b']' => return (skip_ws(bytes, i + 1) == bytes.len()).then_some(()),
+            _ => return None,
+        }
+    }
+}
+
+/// Parses a canonical non-negative JSON integer (`0` or `[1-9][0-9]*`).
+pub(crate) fn parse_canonical_u64(raw: &str) -> Option<u64> {
+    let bytes = raw.as_bytes();
+    if bytes.is_empty() || (bytes.len() > 1 && bytes[0] == b'0') {
+        return None;
+    }
+    let mut value = 0_u64;
+    for &byte in bytes {
+        if !byte.is_ascii_digit() {
+            return None;
+        }
+        value = value.checked_mul(10)?.checked_add(u64::from(byte - b'0'))?;
+    }
+    Some(value)
+}
+
+pub(crate) fn is_json_number(raw: &str) -> bool {
+    raw.as_bytes()
+        .first()
+        .is_some_and(|b| *b == b'-' || b.is_ascii_digit())
+}
+
 fn escaped_unit(bytes: &[u8], at: usize) -> Option<u16> {
     let escape = bytes.get(at..at + 6)?;
     let hex = escape.strip_prefix(br"\u")?;

@@ -464,3 +464,590 @@ pub(super) fn compact(mut value: Value, target: TargetOf) -> Value {
     }
     value
 }
+
+impl Default {
+    fn json(self) -> &'static str {
+        match self {
+            Self::Null => "null",
+            Self::EmptyArray => "[]",
+            Self::Text("user") => "\"user\"",
+            Self::Text("web") => "\"web\"",
+            Self::Text("full-access") => "\"full-access\"",
+            Self::Text("default") => "\"default\"",
+            Self::Text("idle") => "\"idle\"",
+            Self::Text(_) => "\"\"",
+            Self::Flag(false) => "false",
+            Self::Flag(true) => "true",
+            Self::Zero => "0",
+        }
+    }
+}
+
+fn push_field(out: &mut String, first: &mut bool, key: &str, val: &str) {
+    if !*first {
+        out.push(',');
+    }
+    *first = false;
+    out.push('"');
+    out.push_str(key);
+    out.push_str("\":");
+    out.push_str(val);
+}
+
+fn resolve_id<'a>(slot: &'a str, ids: &[&'a str]) -> &'a str {
+    let Some(pos) = crate::json::parse_canonical_u64(slot) else {
+        return slot;
+    };
+    usize::try_from(pos)
+        .ok()
+        .and_then(|pos| ids.get(pos).copied())
+        .filter(|entry| entry.starts_with('"'))
+        .unwrap_or(slot)
+}
+
+fn is_json_string(raw: &str) -> bool {
+    raw.starts_with('"') && raw.ends_with('"')
+}
+
+fn push_model_selection<'a>(
+    out: &mut String,
+    first: &mut bool,
+    key: &str,
+    raw: &'a str,
+    ids: &[&'a str],
+) -> Option<Option<&'a str>> {
+    if !raw.starts_with('{') {
+        push_field(out, first, key, raw);
+        return Some(None);
+    }
+    if !*first {
+        out.push(',');
+    }
+    *first = false;
+    out.push('"');
+    out.push_str(key);
+    out.push_str("\":{");
+    let mut inner_first = true;
+    let mut instance_id = None;
+    crate::json::for_each_field(raw, |k, v| {
+        let resolved = if k == "instanceId" || k == "model" {
+            let r = resolve_id(v, ids);
+            if k == "instanceId" {
+                instance_id = is_json_string(r).then_some(r);
+            }
+            r
+        } else {
+            v
+        };
+        push_field(out, &mut inner_first, k, resolved);
+        Some(())
+    })?;
+    out.push('}');
+    Some(instance_id)
+}
+
+fn thread_default_index(key: &str) -> Option<usize> {
+    match key {
+        "createdBy" => Some(0),
+        "creationSource" => Some(1),
+        "runtimeMode" => Some(2),
+        "interactionMode" => Some(3),
+        "branch" => Some(4),
+        "worktreePath" => Some(5),
+        "forkedFrom" => Some(6),
+        "activeProviderThreadId" => Some(7),
+        "latestRunId" => Some(8),
+        "latestRunRequestedAt" => Some(9),
+        "latestRunStartedAt" => Some(10),
+        "latestRunCompletedAt" => Some(11),
+        "latestRunStopRequested" => Some(12),
+        "latestRunBackgroundWake" => Some(13),
+        "latestRunQuiet" => Some(14),
+        "activeRunId" => Some(15),
+        "activityRunStartedAt" => Some(16),
+        "activityRunStatus" => Some(17),
+        "blockedOnThreadWait" => Some(18),
+        "status" => Some(19),
+        "lastError" => Some(20),
+        "lastErrorClass" => Some(21),
+        "lastErrorCode" => Some(22),
+        "usageLimitResetAt" => Some(23),
+        "pendingRuntimeRequest" => Some(24),
+        "latestVisibleMessage" => Some(25),
+        "latestUserMessageAt" => Some(26),
+        "latestUserAuthoredMessageAt" => Some(27),
+        "hasActionableProposedPlan" => Some(28),
+        "pendingBackgroundTasks" => Some(29),
+        "providerInstanceHistory" => Some(30),
+        "goal" => Some(31),
+        "itemCount" => Some(32),
+        "archivedAt" => Some(33),
+        "settledOverride" => Some(34),
+        "settledAt" => Some(35),
+        "unsettledAt" => Some(36),
+        "snoozedUntil" => Some(37),
+        "snoozedAt" => Some(38),
+        "limitRecovery" => Some(39),
+        "pinnedAt" => Some(40),
+        "autoSettleDisabledAt" => Some(41),
+        "pinOrderKey" => Some(42),
+        "lastVisitedAt" => Some(43),
+        "opens" => Some(44),
+        "titleRegeneration" => Some(45),
+        "lastTitleRegeneration" => Some(46),
+        "deletedAt" => Some(47),
+        _ => None,
+    }
+}
+
+fn expand_thread_raw<'a>(
+    out: &mut String,
+    raw: &'a str,
+    ids: &[&'a str],
+    compact: bool,
+) -> Option<()> {
+    if !raw.starts_with('{') {
+        out.push_str(raw);
+        return Some(());
+    }
+    out.push('{');
+    let mut first = true;
+    let mut seen_defaults = 0_u64;
+    let mut seen_provider_instance = false;
+    let mut seen_visible_count = false;
+    let mut seen_updated_at = false;
+    let mut id_raw = None;
+    let mut instance_from_model = None;
+    let mut item_count_raw = None;
+    let mut settled_at_raw = None;
+    let mut created_at_raw = None;
+    let mut lineage_raw = None;
+    crate::json::for_each_field(raw, |key, val| {
+        if compact && let Some(index) = thread_default_index(key) {
+            let bit = 1_u64 << index;
+            if seen_defaults & bit != 0 {
+                return None;
+            }
+            seen_defaults |= bit;
+        }
+        match key {
+            "id" => {
+                let r = resolve_id(val, ids);
+                id_raw = is_json_string(r).then_some(r);
+                push_field(out, &mut first, key, r);
+            }
+            "projectId"
+            | "branch"
+            | "worktreePath"
+            | "activeProviderThreadId"
+            | "latestRunId"
+            | "activeRunId" => {
+                push_field(out, &mut first, key, resolve_id(val, ids));
+            }
+            "providerInstanceId" => {
+                seen_provider_instance = true;
+                push_field(out, &mut first, key, resolve_id(val, ids));
+            }
+            "modelSelection" => {
+                instance_from_model = push_model_selection(out, &mut first, key, val, ids)?;
+            }
+            "providerInstanceHistory" if val.starts_with('[') => {
+                if !first {
+                    out.push(',');
+                }
+                first = false;
+                out.push_str("\"providerInstanceHistory\":[");
+                let mut inner_first = true;
+                crate::json::for_each_element(val, |item| {
+                    if !inner_first {
+                        out.push(',');
+                    }
+                    inner_first = false;
+                    out.push_str(resolve_id(item, ids));
+                    Some(())
+                })?;
+                out.push(']');
+            }
+            "itemCount" => {
+                item_count_raw = Some(val);
+                push_field(out, &mut first, key, val);
+            }
+            "visibleItemCount" => {
+                seen_visible_count = true;
+                push_field(out, &mut first, key, val);
+            }
+            "settledAt" => {
+                settled_at_raw = is_json_string(val).then_some(val);
+                push_field(out, &mut first, key, val);
+            }
+            "createdAt" => {
+                created_at_raw = is_json_string(val).then_some(val);
+                push_field(out, &mut first, key, val);
+            }
+            "updatedAt" => {
+                seen_updated_at = true;
+                push_field(out, &mut first, key, val);
+            }
+            "lineage" if compact || val.starts_with('{') => {
+                if lineage_raw.is_some() {
+                    return None;
+                }
+                lineage_raw = Some(val);
+            }
+            _ => push_field(out, &mut first, key, val),
+        }
+        Some(())
+    })?;
+    if compact {
+        for (index, (key, default)) in THREAD_DEFAULTS.iter().enumerate() {
+            if seen_defaults & (1_u64 << index) == 0 {
+                push_field(out, &mut first, key, default.json());
+            }
+        }
+        if !seen_provider_instance && let Some(instance) = instance_from_model {
+            push_field(out, &mut first, "providerInstanceId", instance);
+        }
+        if !seen_visible_count {
+            let count = item_count_raw.unwrap_or("0");
+            if crate::json::is_json_number(count) {
+                push_field(out, &mut first, "visibleItemCount", count);
+            }
+        }
+        if !seen_updated_at && let Some(updated_at) = settled_at_raw.or(created_at_raw) {
+            push_field(out, &mut first, "updatedAt", updated_at);
+        }
+    }
+    match lineage_raw {
+        Some(raw_lineage) if raw_lineage.starts_with('{') => {
+            if !first {
+                out.push(',');
+            }
+            out.push_str("\"lineage\":{");
+            let mut inner_first = true;
+            let (mut saw_parent, mut saw_rel, mut saw_root) = (false, false, false);
+            crate::json::for_each_field(raw_lineage, |k, v| {
+                let resolved = match k {
+                    "parentThreadId" => {
+                        saw_parent = true;
+                        resolve_id(v, ids)
+                    }
+                    "relationshipToParent" => {
+                        saw_rel = true;
+                        v
+                    }
+                    "rootThreadId" => {
+                        saw_root = true;
+                        resolve_id(v, ids)
+                    }
+                    _ => v,
+                };
+                push_field(out, &mut inner_first, k, resolved);
+                Some(())
+            })?;
+            if compact {
+                if !saw_parent {
+                    push_field(out, &mut inner_first, "parentThreadId", "null");
+                }
+                if !saw_rel {
+                    push_field(out, &mut inner_first, "relationshipToParent", "null");
+                }
+                if !saw_root && let Some(id) = id_raw {
+                    push_field(out, &mut inner_first, "rootThreadId", id);
+                }
+            }
+            out.push('}');
+        }
+        Some(other) => push_field(out, &mut first, "lineage", other),
+        None if compact => {
+            if let Some(id) = id_raw {
+                if !first {
+                    out.push(',');
+                }
+                out.push_str("\"lineage\":{\"parentThreadId\":null,\"relationshipToParent\":null,\"rootThreadId\":");
+                out.push_str(id);
+                out.push('}');
+            }
+        }
+        None => {}
+    }
+    out.push('}');
+    Some(())
+}
+
+fn expand_project_raw(out: &mut String, raw: &str, ids: &[&str], compact: bool) -> Option<()> {
+    if !raw.starts_with('{') {
+        out.push_str(raw);
+        return Some(());
+    }
+    out.push('{');
+    let mut first = true;
+    let mut seen_default_model = false;
+    let mut seen_scripts = false;
+    let mut seen_updated_at = false;
+    let mut created_at_raw = None;
+    crate::json::for_each_field(raw, |key, val| {
+        match key {
+            "id" | "workspaceRoot" => push_field(out, &mut first, key, resolve_id(val, ids)),
+            "defaultModelSelection" => {
+                seen_default_model = true;
+                push_model_selection(out, &mut first, key, val, ids)?;
+            }
+            "scripts" => {
+                seen_scripts = true;
+                push_field(out, &mut first, key, val);
+            }
+            "createdAt" => {
+                created_at_raw = is_json_string(val).then_some(val);
+                push_field(out, &mut first, key, val);
+            }
+            "updatedAt" => {
+                seen_updated_at = true;
+                push_field(out, &mut first, key, val);
+            }
+            _ => push_field(out, &mut first, key, val),
+        }
+        Some(())
+    })?;
+    if compact {
+        if !seen_default_model {
+            push_field(out, &mut first, "defaultModelSelection", "null");
+        }
+        if !seen_scripts {
+            push_field(out, &mut first, "scripts", "[]");
+        }
+        if !seen_updated_at && let Some(created_at) = created_at_raw {
+            push_field(out, &mut first, "updatedAt", created_at);
+        }
+    }
+    out.push('}');
+    Some(())
+}
+
+fn expand_snapshot_raw(
+    out: &mut String,
+    raw: &str,
+    empty_arrays: &[&str],
+    ids: &[&str],
+    compact: bool,
+) -> Option<()> {
+    if !raw.starts_with('{') {
+        out.push_str(raw);
+        return Some(());
+    }
+    out.push('{');
+    let mut first = true;
+    let mut saw_projects = false;
+    let mut saw_threads = false;
+    let mut saw_archived = false;
+    crate::json::for_each_field(raw, |key, val| {
+        match key {
+            "ids" => return Some(()),
+            "compactShell" if compact => return Some(()),
+            "projects" if val.starts_with('[') => {
+                saw_projects = true;
+                if !first {
+                    out.push(',');
+                }
+                first = false;
+                out.push_str("\"projects\":[");
+                let mut inner_first = true;
+                crate::json::for_each_element(val, |item| {
+                    if !inner_first {
+                        out.push(',');
+                    }
+                    inner_first = false;
+                    expand_project_raw(out, item, ids, compact)
+                })?;
+                out.push(']');
+            }
+            "threads" | "archivedThreads" if val.starts_with('[') => {
+                if key == "threads" {
+                    saw_threads = true;
+                } else {
+                    saw_archived = true;
+                }
+                if !first {
+                    out.push(',');
+                }
+                first = false;
+                out.push('"');
+                out.push_str(key);
+                out.push_str("\":[");
+                let mut inner_first = true;
+                crate::json::for_each_element(val, |item| {
+                    if !inner_first {
+                        out.push(',');
+                    }
+                    inner_first = false;
+                    expand_thread_raw(out, item, ids, compact)
+                })?;
+                out.push(']');
+            }
+            _ => push_field(out, &mut first, key, val),
+        }
+        Some(())
+    })?;
+    if compact {
+        for name in empty_arrays {
+            let seen = match *name {
+                "projects" => saw_projects,
+                "threads" => saw_threads,
+                "archivedThreads" => saw_archived,
+                _ => true,
+            };
+            if !seen {
+                push_field(out, &mut first, name, "[]");
+            }
+        }
+    }
+    out.push('}');
+    Some(())
+}
+
+pub(super) fn expand_raw(
+    raw: &str,
+    target_raw: fn(Option<&str>) -> Option<Target>,
+) -> Option<String> {
+    let mut ids = Vec::new();
+    let mut has_ids = false;
+    let mut has_compact = false;
+    let mut kind_str = None;
+    let mut saw_kind = false;
+    crate::json::for_each_field(raw, |key, val| {
+        match key {
+            "ids" => {
+                if !val.starts_with('[') {
+                    return None;
+                }
+                has_ids = true;
+                crate::json::for_each_element(val, |item| {
+                    ids.push(item);
+                    Some(())
+                })?;
+            }
+            "compactShell" => {
+                if val == "true" {
+                    has_compact = true;
+                } else if val != "false" {
+                    return None;
+                }
+            }
+            "kind" => {
+                if saw_kind {
+                    return None;
+                }
+                saw_kind = true;
+                if val == "null" {
+                    kind_str = None;
+                } else {
+                    kind_str = Some(
+                        val.strip_prefix('"')?
+                            .strip_suffix('"')
+                            .filter(|s| !s.contains('\\'))?,
+                    );
+                }
+            }
+            _ => {}
+        }
+        Some(())
+    })?;
+    if !has_ids && !has_compact {
+        return None;
+    }
+    let target = target_raw(kind_str)?;
+    let mut out = String::with_capacity(raw.len() + raw.len() / 2 + 256);
+    match target {
+        Target::Snapshot {
+            key: None,
+            empty_arrays,
+        } => {
+            expand_snapshot_raw(&mut out, raw, empty_arrays, &ids, has_compact)?;
+        }
+        Target::Snapshot {
+            key: Some(snapshot_key),
+            empty_arrays,
+        } => {
+            out.push('{');
+            let mut first = true;
+            crate::json::for_each_field(raw, |key, val| {
+                if key == "ids" || (key == "compactShell" && has_compact) {
+                    return Some(());
+                }
+                if key == snapshot_key {
+                    if !first {
+                        out.push(',');
+                    }
+                    first = false;
+                    out.push('"');
+                    out.push_str(key);
+                    out.push_str("\":");
+                    expand_snapshot_raw(&mut out, val, empty_arrays, &ids, has_compact)?;
+                } else {
+                    push_field(&mut out, &mut first, key, val);
+                }
+                Some(())
+            })?;
+            out.push('}');
+        }
+        Target::Thread(thread_key) => {
+            out.push('{');
+            let mut first = true;
+            crate::json::for_each_field(raw, |key, val| {
+                if key == "ids" || (key == "compactShell" && has_compact) {
+                    return Some(());
+                }
+                if key == thread_key {
+                    if !first {
+                        out.push(',');
+                    }
+                    first = false;
+                    out.push('"');
+                    out.push_str(key);
+                    out.push_str("\":");
+                    expand_thread_raw(&mut out, val, &ids, has_compact)?;
+                } else {
+                    push_field(&mut out, &mut first, key, val);
+                }
+                Some(())
+            })?;
+            out.push('}');
+        }
+        Target::Project(project_key) => {
+            out.push('{');
+            let mut first = true;
+            crate::json::for_each_field(raw, |key, val| {
+                if key == "ids" || (key == "compactShell" && has_compact) {
+                    return Some(());
+                }
+                if key == project_key {
+                    if !first {
+                        out.push(',');
+                    }
+                    first = false;
+                    out.push('"');
+                    out.push_str(key);
+                    out.push_str("\":");
+                    expand_project_raw(&mut out, val, &ids, has_compact)?;
+                } else {
+                    push_field(&mut out, &mut first, key, val);
+                }
+                Some(())
+            })?;
+            out.push('}');
+        }
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn thread_default_indices_match_table() {
+        assert!(THREAD_DEFAULTS.len() <= 56);
+        for (index, (key, _)) in THREAD_DEFAULTS.iter().enumerate() {
+            assert_eq!(thread_default_index(key), Some(index), "{key}");
+        }
+    }
+}

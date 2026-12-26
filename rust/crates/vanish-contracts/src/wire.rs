@@ -14,6 +14,7 @@ use shell::Target;
 /// How one type is rewritten between its plain and its wire form.
 pub(crate) struct Wire {
     pub expand: fn(&mut Value),
+    pub expand_raw: Option<fn(&str) -> Option<String>>,
     pub compact: fn(Value) -> Value,
 }
 
@@ -64,44 +65,58 @@ fn kind(value: &Map<String, Value>) -> Option<&str> {
 }
 
 macro_rules! shell {
-    ($name:ident, $target:expr) => {
+    ($name:ident, $target:expr, $target_raw:expr) => {
         pub(crate) const $name: Wire = Wire {
             expand: |value| shell::expand(value, $target),
+            expand_raw: Some(|raw| shell::expand_raw(raw, $target_raw)),
             compact: |value| shell::compact(value, $target),
         };
     };
 }
 
 macro_rules! id_table {
-    ($name:ident, $container:expr) => {
+    ($name:ident, $container:expr, $container_raw:expr) => {
         pub(crate) const $name: Wire = Wire {
             expand: |value| id_table::expand(value, $container),
+            expand_raw: Some(|raw| id_table::expand_raw(raw, $container_raw)),
             compact: |value| id_table::compact(value, $container),
         };
     };
 }
 
-shell!(SHELL_STREAM_ITEM, |item| match kind(item)? {
-    "snapshot" => Some(Target::Snapshot {
-        key: Some("snapshot"),
-        empty_arrays: &["projects", "threads", "archivedThreads"],
+shell!(
+    SHELL_STREAM_ITEM,
+    |item| shell_target_of(kind(item)),
+    shell_target_of
+);
+
+shell!(
+    ARCHIVED_SHELL_SNAPSHOT,
+    |_| Some(Target::Snapshot {
+        key: None,
+        empty_arrays: &["projects", "threads"],
     }),
-    "thread.updated" => Some(Target::Thread("thread")),
-    "project.updated" => Some(Target::Project("project")),
-    _ => None,
+    |_| Some(Target::Snapshot {
+        key: None,
+        empty_arrays: &["projects", "threads"],
+    })
+);
+
+shell!(
+    THREAD_FAMILY,
+    |_| Some(Target::Snapshot {
+        key: None,
+        empty_arrays: &["threads"],
+    }),
+    |_| Some(Target::Snapshot {
+        key: None,
+        empty_arrays: &["threads"],
+    })
+);
+
+id_table!(THREAD_HISTORY_PAGE, |_| id_table::Container::Whole, |_| {
+    id_table::Container::Whole
 });
-
-shell!(ARCHIVED_SHELL_SNAPSHOT, |_| Some(Target::Snapshot {
-    key: None,
-    empty_arrays: &["projects", "threads"],
-}));
-
-shell!(THREAD_FAMILY, |_| Some(Target::Snapshot {
-    key: None,
-    empty_arrays: &["threads"],
-}));
-
-id_table!(THREAD_HISTORY_PAGE, |_| id_table::Container::Whole);
 
 id_table!(
     THREAD_STREAM_ITEM,
@@ -109,5 +124,22 @@ id_table!(
         id_table::Container::Field("projection")
     } else {
         id_table::Container::Absent
+    },
+    |item_kind| if item_kind == Some("snapshot") {
+        id_table::Container::Field("projection")
+    } else {
+        id_table::Container::Absent
     }
 );
+
+fn shell_target_of(kind: Option<&str>) -> Option<Target> {
+    match kind? {
+        "snapshot" => Some(Target::Snapshot {
+            key: Some("snapshot"),
+            empty_arrays: &["projects", "threads", "archivedThreads"],
+        }),
+        "thread.updated" => Some(Target::Thread("thread")),
+        "project.updated" => Some(Target::Project("project")),
+        _ => None,
+    }
+}
