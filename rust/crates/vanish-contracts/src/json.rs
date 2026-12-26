@@ -1,11 +1,36 @@
 //! Reading and writing JSON as JavaScript does, whose numbers and strings the wire has.
 
 use std::borrow::Cow;
+use std::cell::Cell;
 
 use serde::de::DeserializeOwned;
 use serde::{Serialize, Serializer};
 
 use crate::types::EffectOption;
+
+thread_local! {
+    /// True only while decoding directly from a `&str` via [`from_str`], so `&RawValue` is valid.
+    static ALLOW_RAW: Cell<bool> = const { Cell::new(false) };
+}
+
+pub(crate) struct RawGuard(bool);
+
+impl RawGuard {
+    pub(crate) fn set(allow: bool) -> Self {
+        Self(ALLOW_RAW.with(|flag| flag.replace(allow)))
+    }
+
+    #[must_use]
+    pub(crate) fn allowed() -> bool {
+        ALLOW_RAW.with(Cell::get)
+    }
+}
+
+impl Drop for RawGuard {
+    fn drop(&mut self) {
+        ALLOW_RAW.with(|flag| flag.set(self.0));
+    }
+}
 
 /// Parses JSON that JavaScript may have written.
 ///
@@ -15,12 +40,202 @@ use crate::types::EffectOption;
 /// # Errors
 /// Returns the parse or decode error of `serde_json`.
 pub fn from_str<T: DeserializeOwned>(text: &str) -> Result<T, serde_json::Error> {
-    match serde_json::from_str(text) {
+    let first = {
+        let _raw = RawGuard::set(true);
+        serde_json::from_str(text)
+    };
+    match first {
         Ok(value) => Ok(value),
         Err(error) => match replace_lone_surrogates(text) {
             Cow::Borrowed(_) => Err(error),
-            Cow::Owned(repaired) => serde_json::from_str(&repaired),
+            Cow::Owned(repaired) => {
+                let _raw = RawGuard::set(true);
+                serde_json::from_str(&repaired)
+            }
         },
+    }
+}
+
+pub(crate) struct TopScan<'a> {
+    pub(crate) tag: Option<&'a str>,
+    pub(crate) has_wire: bool,
+}
+
+fn skip_ws(bytes: &[u8], mut i: usize) -> usize {
+    while i < bytes.len() && matches!(bytes[i], b' ' | b'\t' | b'\r' | b'\n') {
+        i += 1;
+    }
+    i
+}
+
+/// Skips a JSON string starting at the opening `"`. Returns `(end, had_escape)`.
+fn skip_string(bytes: &[u8], start: usize) -> Option<(usize, bool)> {
+    if bytes.get(start) != Some(&b'"') {
+        return None;
+    }
+    let mut i = start + 1;
+    let mut escaped = false;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' => return Some((i + 1, escaped)),
+            b'\\' => {
+                escaped = true;
+                i += 2;
+            }
+            _ => i += 1,
+        }
+    }
+    None
+}
+
+/// Skips any JSON value starting at `start`. Returns the index just past it.
+fn skip_value(bytes: &[u8], start: usize) -> Option<usize> {
+    match *bytes.get(start)? {
+        b'"' => skip_string(bytes, start).map(|(end, _)| end),
+        b'{' | b'[' => {
+            let mut i = start + 1;
+            let mut depth = 1_usize;
+            while i < bytes.len() {
+                match bytes[i] {
+                    b'"' => i = skip_string(bytes, i)?.0,
+                    b'{' | b'[' => {
+                        depth += 1;
+                        i += 1;
+                    }
+                    b'}' | b']' => {
+                        depth -= 1;
+                        i += 1;
+                        if depth == 0 {
+                            return Some(i);
+                        }
+                    }
+                    _ => i += 1,
+                }
+            }
+            None
+        }
+        b't' | b'f' | b'n' | b'-' | b'0'..=b'9' => {
+            let mut i = start + 1;
+            while i < bytes.len()
+                && matches!(
+                    bytes[i],
+                    b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'.' | b'+' | b'-'
+                )
+            {
+                i += 1;
+            }
+            Some(i)
+        }
+        _ => None,
+    }
+}
+
+/// Scans top-level keys of a JSON object without allocating.
+/// Returns `None` if input is not a clean object or has escaped/duplicate keys or non-string tag.
+pub(crate) fn scan_top_level<'a>(
+    raw: &'a str,
+    tag_key: Option<&str>,
+    check_wire: bool,
+) -> Option<TopScan<'a>> {
+    let bytes = raw.as_bytes();
+    let mut i = skip_ws(bytes, 0);
+    if bytes.get(i) != Some(&b'{') {
+        return None;
+    }
+    i = skip_ws(bytes, i + 1);
+    let mut tag = None;
+    let mut saw_tag = false;
+    let mut has_wire = false;
+    if bytes.get(i) == Some(&b'}') {
+        return (skip_ws(bytes, i + 1) == bytes.len()).then_some(TopScan { tag, has_wire });
+    }
+    loop {
+        let (key_end, key_escaped) = skip_string(bytes, i)?;
+        if key_escaped {
+            return None;
+        }
+        let key = raw.get(i + 1..key_end - 1)?;
+        i = skip_ws(bytes, key_end);
+        if bytes.get(i) != Some(&b':') {
+            return None;
+        }
+        i = skip_ws(bytes, i + 1);
+        if check_wire && matches!(key, "compactShell" | "ids") {
+            has_wire = true;
+            return Some(TopScan { tag, has_wire });
+        }
+        if tag_key == Some(key) {
+            if saw_tag {
+                return None;
+            }
+            saw_tag = true;
+            match bytes.get(i)? {
+                b'"' => {
+                    let (end, escaped) = skip_string(bytes, i)?;
+                    if escaped {
+                        return None;
+                    }
+                    tag = Some(raw.get(i + 1..end - 1)?);
+                    i = end;
+                }
+                b'n' if bytes.get(i..i + 4) == Some(b"null") => {
+                    tag = None;
+                    i += 4;
+                }
+                _ => return None,
+            }
+        } else {
+            i = skip_value(bytes, i)?;
+        }
+        i = skip_ws(bytes, i);
+        match bytes.get(i)? {
+            b',' => i = skip_ws(bytes, i + 1),
+            b'}' => {
+                return (skip_ws(bytes, i + 1) == bytes.len()).then_some(TopScan { tag, has_wire });
+            }
+            _ => return None,
+        }
+    }
+}
+
+/// Returns the raw JSON slice of a single top-level field value, if present.
+pub(crate) fn top_field_raw<'a>(raw: &'a str, wanted: &str) -> Option<Option<&'a str>> {
+    let bytes = raw.as_bytes();
+    let mut i = skip_ws(bytes, 0);
+    if bytes.get(i) != Some(&b'{') {
+        return None;
+    }
+    i = skip_ws(bytes, i + 1);
+    if bytes.get(i) == Some(&b'}') {
+        return (skip_ws(bytes, i + 1) == bytes.len()).then_some(None);
+    }
+    let mut found = None;
+    loop {
+        let (key_end, key_escaped) = skip_string(bytes, i)?;
+        if key_escaped {
+            return None;
+        }
+        let key = raw.get(i + 1..key_end - 1)?;
+        i = skip_ws(bytes, key_end);
+        if bytes.get(i) != Some(&b':') {
+            return None;
+        }
+        let val_start = skip_ws(bytes, i + 1);
+        let val_end = skip_value(bytes, val_start)?;
+        if key == wanted {
+            if found.is_some() {
+                return None;
+            }
+            found = Some(raw.get(val_start..val_end)?);
+        }
+        i = skip_ws(bytes, val_end);
+        match bytes.get(i)? {
+            b',' => i = skip_ws(bytes, i + 1),
+            b'}' => {
+                return (skip_ws(bytes, i + 1) == bytes.len()).then_some(found);
+            }
+            _ => return None,
+        }
     }
 }
 

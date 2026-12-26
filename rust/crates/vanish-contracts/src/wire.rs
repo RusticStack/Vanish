@@ -17,6 +17,48 @@ pub(crate) struct Wire {
     pub compact: fn(Value) -> Value,
 }
 
+/// Whether a value requests compacting or an id table when serialized.
+pub(crate) trait UsesWire {
+    fn uses_wire(&self) -> bool;
+}
+
+impl UsesWire for crate::OrchestrationV2ShellStreamItem {
+    fn uses_wire(&self) -> bool {
+        matches!(
+            self,
+            Self::Snapshot(snapshot)
+                if snapshot.compact_shell.is_some() || snapshot.id_table.is_some()
+        )
+    }
+}
+
+impl UsesWire for crate::OrchestrationV2ArchivedShellSnapshot {
+    fn uses_wire(&self) -> bool {
+        self.compact_shell.is_some() || self.id_table.is_some()
+    }
+}
+
+impl UsesWire for crate::OrchestrationV2ThreadFamily {
+    fn uses_wire(&self) -> bool {
+        self.compact_shell.is_some() || self.id_table.is_some()
+    }
+}
+
+impl UsesWire for crate::OrchestrationV2ThreadHistoryPage {
+    fn uses_wire(&self) -> bool {
+        self.id_table.is_some()
+    }
+}
+
+impl UsesWire for crate::OrchestrationV2ThreadStreamItem {
+    fn uses_wire(&self) -> bool {
+        matches!(
+            self,
+            Self::Snapshot(snapshot) if snapshot.id_table.is_some()
+        )
+    }
+}
+
 fn kind(value: &Map<String, Value>) -> Option<&str> {
     value.get("kind").and_then(Value::as_str)
 }

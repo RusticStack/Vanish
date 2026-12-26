@@ -382,7 +382,10 @@ impl<'de, T: DeserializeOwned> Deserialize<'de> for JsonText<T> {
         let value = Value::deserialize(deserializer)?;
         match value {
             Value::String(text) => serde_json::from_str(js_trim(&text)),
-            value => T::deserialize(value),
+            value => {
+                let _raw = crate::json::RawGuard::set(false);
+                T::deserialize(value)
+            }
         }
         .map(Self)
         .map_err(D::Error::custom)

@@ -172,46 +172,103 @@ macro_rules! tagged_union {
                     $($check(&decoded).map_err(D::Error::custom)?;)?
                     Ok(decoded)
                 };
-                #[allow(unused_mut)]
-                let mut value = serde_json::Value::deserialize(deserializer)?;
-                $(($wire.expand)(&mut value);)?
-                let tag = crate::de::tag::<D::Error>(&value, $tag)?;
-                let mut failure = None;
-                $(
-                    #[allow(unreachable_patterns)]
-                    let matches = match tag {
-                        $($pattern)|+ => true,
-                        _ => false,
-                    };
-                    if matches {
-                        match <$ty>::deserialize(&value) {
-                            Ok(decoded) => return finish(Self::$variant(decoded)),
-                            Err(error) => failure = Some(error),
+                let from_value = |#[allow(unused_mut)] mut value: serde_json::Value| -> Result<Self, D::Error> {
+                    $(($wire.expand)(&mut value);)?
+                    let _raw = crate::json::RawGuard::set(false);
+                    let tag = crate::de::tag::<D::Error>(&value, $tag)?;
+                    let mut failure = None;
+                    $(
+                        #[allow(unreachable_patterns)]
+                        let matches = match tag {
+                            $($pattern)|+ => true,
+                            _ => false,
+                        };
+                        if matches {
+                            match <$ty>::deserialize(&value) {
+                                Ok(decoded) => return finish(Self::$variant(decoded)),
+                                Err(error) => failure = Some(error),
+                            }
+                        }
+                    )+
+                    if let Some(error) = failure {
+                        return Err(D::Error::custom(error));
+                    }
+                    $(
+                        if tag.is_some() {
+                            return <$other_ty>::deserialize(&value)
+                                .map(Self::$other)
+                                .map_err(D::Error::custom);
+                        }
+                    )?
+                    $(
+                        if let Some(tag) = tag {
+                            return Ok(Self::$open(crate::de::UnknownTag { tag: tag.into() }));
+                        }
+                    )?
+                    $(
+                        return $fallback(&value).map_err(D::Error::custom);
+                    )?
+                    #[allow(unreachable_code)]
+                    {
+                        Err(crate::de::unknown_tag($tag, tag))
+                    }
+                };
+                if crate::json::RawGuard::allowed() {
+                    let raw: &'de serde_json::value::RawValue =
+                        serde::Deserialize::deserialize(deserializer)?;
+                    let text = raw.get();
+                    let check_wire = crate::macros::has_wire!($($wire)?);
+                    if let Some(scan) = crate::json::scan_top_level(text, Some($tag), check_wire)
+                        && !scan.has_wire
+                    {
+                        let tag = scan.tag;
+                        let mut failure = None;
+                        $(
+                            #[allow(unreachable_patterns)]
+                            let matches = match tag {
+                                $($pattern)|+ => true,
+                                _ => false,
+                            };
+                            if matches {
+                                match serde_json::from_str::<$ty>(text) {
+                                    Ok(decoded) => return finish(Self::$variant(decoded)),
+                                    Err(error) => failure = Some(error),
+                                }
+                            }
+                        )+
+                        if let Some(error) = failure {
+                            return Err(D::Error::custom(error));
+                        }
+                        $(
+                            if tag.is_some() {
+                                return serde_json::from_str::<$other_ty>(text)
+                                    .map(Self::$other)
+                                    .map_err(D::Error::custom);
+                            }
+                        )?
+                        $(
+                            if let Some(tag) = tag {
+                                return Ok(Self::$open(crate::de::UnknownTag { tag: tag.into() }));
+                            }
+                        )?
+                        $(
+                            let _ = &text;
+                            let value = serde_json::from_str::<serde_json::Value>(text)
+                                .map_err(D::Error::custom)?;
+                            let _raw = crate::json::RawGuard::set(false);
+                            return $fallback(&value).map_err(D::Error::custom);
+                        )?
+                        #[allow(unreachable_code)]
+                        {
+                            return Err(crate::de::unknown_tag($tag, tag));
                         }
                     }
-                )+
-                if let Some(error) = failure {
-                    return Err(D::Error::custom(error));
+                    let value = serde_json::from_str::<serde_json::Value>(text)
+                        .map_err(D::Error::custom)?;
+                    return from_value(value);
                 }
-                $(
-                    if tag.is_some() {
-                        return <$other_ty>::deserialize(&value)
-                            .map(Self::$other)
-                            .map_err(D::Error::custom);
-                    }
-                )?
-                $(
-                    if let Some(tag) = tag {
-                        return Ok(Self::$open(crate::de::UnknownTag { tag: tag.into() }));
-                    }
-                )?
-                $(
-                    return $fallback(&value).map_err(D::Error::custom);
-                )?
-                #[allow(unreachable_code)]
-                {
-                    Err(crate::de::unknown_tag($tag, tag))
-                }
+                let value = serde_json::Value::deserialize(deserializer)?;
+                from_value(value)
             }
         }
     };
@@ -318,12 +375,25 @@ macro_rules! text_newtype {
     };
 }
 
-/// Serializes through the compact form when the type has one.
+/// Whether a `tagged_union!` declares a compact wire transform.
+macro_rules! has_wire {
+    () => {
+        false
+    };
+    ($wire:path) => {
+        true
+    };
+}
+
+/// Serializes through the compact form when the type requests one.
 macro_rules! wire_serialize {
     ($name:ident; $this:ident, $serializer:ident) => {
         $name::serialize_plain($this, $serializer)
     };
     ($name:ident $wire:path; $this:ident, $serializer:ident) => {{
+        if !crate::wire::UsesWire::uses_wire($this) {
+            return $name::serialize_plain($this, $serializer);
+        }
         let plain = $name::serialize_plain($this, serde_json::value::Serializer)
             .map_err(serde::ser::Error::custom)?;
         serde::Serialize::serialize(&($wire.compact)(plain), $serializer)
@@ -336,6 +406,9 @@ macro_rules! wire_form {
     ($name:ident, $wire:path) => {
         impl serde::Serialize for $name {
             fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                if !crate::wire::UsesWire::uses_wire(self) {
+                    return $name::serialize(self, serializer);
+                }
                 let plain = $name::serialize(self, serde_json::value::Serializer)
                     .map_err(serde::ser::Error::custom)?;
                 serde::Serialize::serialize(&($wire.compact)(plain), serializer)
@@ -344,9 +417,29 @@ macro_rules! wire_form {
 
         impl<'de> serde::Deserialize<'de> for $name {
             fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                if crate::json::RawGuard::allowed() {
+                    let raw: &'de serde_json::value::RawValue =
+                        serde::Deserialize::deserialize(deserializer)?;
+                    let text = raw.get();
+                    if let Some(scan) = crate::json::scan_top_level(text, None, true)
+                        && !scan.has_wire
+                    {
+                        let mut de = serde_json::Deserializer::from_str(text);
+                        let value =
+                            $name::deserialize(&mut de).map_err(serde::de::Error::custom)?;
+                        de.end().map_err(serde::de::Error::custom)?;
+                        return Ok(value);
+                    }
+                    let mut value: serde_json::Value =
+                        serde_json::from_str(text).map_err(serde::de::Error::custom)?;
+                    ($wire.expand)(&mut value);
+                    let _raw = crate::json::RawGuard::set(false);
+                    return $name::deserialize(value).map_err(serde::de::Error::custom);
+                }
                 let mut value =
                     <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
                 ($wire.expand)(&mut value);
+                let _raw = crate::json::RawGuard::set(false);
                 $name::deserialize(value).map_err(serde::de::Error::custom)
             }
         }
@@ -432,4 +525,4 @@ macro_rules! rpc_methods {
     };
 }
 
-pub(crate) use {tagged_union_serialize, tagged_union_type, wire_serialize};
+pub(crate) use {has_wire, tagged_union_serialize, tagged_union_type, wire_serialize};

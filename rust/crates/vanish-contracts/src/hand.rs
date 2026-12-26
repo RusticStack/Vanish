@@ -137,7 +137,10 @@ impl<'de> Deserialize<'de> for ProviderOptionSelections {
                     })
                     .collect(),
             )),
-            value => Vec::deserialize(value).map(Self).map_err(D::Error::custom),
+            value => {
+                let _raw = crate::json::RawGuard::set(false);
+                Vec::deserialize(value).map(Self).map_err(D::Error::custom)
+            }
         }
     }
 }
@@ -161,6 +164,7 @@ impl<'de> Deserialize<'de> for OrchestratorMcpTargetOptions {
                 .collect(),
             value => value,
         };
+        let _raw = crate::json::RawGuard::set(false);
         Vec::deserialize(value).map(Self).map_err(D::Error::custom)
     }
 }
@@ -273,6 +277,7 @@ impl<'de> Deserialize<'de> for ReceivedProjectIcon {
         if de::has_unknown_tag::<ProjectIconOverride>(&value) {
             return Ok(Self(None));
         }
+        let _raw = crate::json::RawGuard::set(false);
         ProjectIconOverride::deserialize(value)
             .map(|icon| Self(Some(icon)))
             .map_err(D::Error::custom)
@@ -297,6 +302,7 @@ impl<'de> Deserialize<'de> for OrchestrationV2NotificationSource {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let mut value = Value::deserialize(deserializer)?;
         let kind = de::tag::<D::Error>(&value, "kind")?.map(str::to_owned);
+        let _raw = crate::json::RawGuard::set(false);
         let decoded = match kind.as_deref() {
             Some("delegated_task") => {
                 DelegatedTaskNotificationSource::deserialize(value).map(Self::DelegatedTask)

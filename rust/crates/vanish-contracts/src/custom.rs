@@ -390,6 +390,7 @@ pub(crate) fn composer_context_records<'de, D: serde::Deserializer<'de>>(
             "expected at most 200 records and 16000000 serialized characters",
         ));
     }
+    let _raw = crate::json::RawGuard::set(false);
     <crate::de::Readable<ComposerContextRecord>>::deserialize(Value::Array(records))
         .map(|readable| readable.0)
         .map_err(D::Error::custom)
@@ -431,6 +432,7 @@ pub(crate) fn orchestration_v2_pending_background_task_fallback(
 ) -> Result<OrchestrationV2PendingBackgroundTask, serde_json::Error> {
     use serde::Deserialize as _;
 
+    let _raw = crate::json::RawGuard::set(false);
     // Every shared field must still be valid, even the ones that are then dropped.
     let task = OrchestrationV2PendingBackgroundTaskBackgroundTask::deserialize(&{
         let mut value = value.clone();
