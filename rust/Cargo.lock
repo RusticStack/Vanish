@@ -3930,7 +3930,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-acp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "dunce",
@@ -3948,7 +3948,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-ansi"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "flate2",
  "serde_json",
@@ -3957,7 +3957,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-assets"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -3982,7 +3982,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-claude"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "regex",
@@ -4000,7 +4000,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-client"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "alacritty_terminal",
  "bytes",
@@ -4043,7 +4043,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-codex"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "jiff",
  "junction",
@@ -4058,7 +4058,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-contracts"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "flate2",
  "indexmap",
@@ -4071,7 +4071,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-contracts-derive"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4080,7 +4080,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "flate2",
@@ -4118,7 +4118,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-db"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "tempfile",
@@ -4128,7 +4128,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-device"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -4154,7 +4154,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-device-wire"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -4163,7 +4163,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-git"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dunce",
  "encoding_rs",
@@ -4188,7 +4188,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-github"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "jiff",
  "percent-encoding",
@@ -4206,7 +4206,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-http"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -4229,7 +4229,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-launch"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rustix",
  "serde",
@@ -4242,7 +4242,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-machine"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "indexmap",
@@ -4261,7 +4261,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-machines"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bytes",
  "http-body-util",
@@ -4279,7 +4279,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-mcp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -4325,7 +4325,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-office"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "quick-xml 0.42.0",
  "tempfile",
@@ -4335,7 +4335,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-orca"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dunce",
  "rusqlite",
@@ -4353,7 +4353,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-peers"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bytes",
  "http",
@@ -4382,7 +4382,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-preview"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aho-corasick",
  "base64 0.23.1",
@@ -4409,7 +4409,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-preview-wire"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "regex",
  "serde",
@@ -4421,7 +4421,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-projects"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -4441,7 +4441,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-providers"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "getrandom 0.4.4",
  "indexmap",
@@ -4467,7 +4467,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-rpc"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -4483,7 +4483,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-server"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -4541,7 +4541,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-settings"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "file-id",
  "notify",
@@ -4562,7 +4562,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-setup"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "getrandom 0.4.4",
  "tempfile",
@@ -4577,7 +4577,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-ssh"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "semver",
  "serde",
@@ -4595,7 +4595,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-tailnet"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -4604,7 +4604,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-terminal"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.4",
@@ -4623,7 +4623,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-textgen"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "dunce",
@@ -4653,7 +4653,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-timeline"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "flate2",
  "jiff",
@@ -4666,7 +4666,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-usage"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "dunce",
@@ -4691,7 +4691,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-workflows"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "form_urlencoded",
@@ -4718,7 +4718,7 @@ dependencies = [
 
 [[package]]
 name = "vanish-workspace"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "dunce",
