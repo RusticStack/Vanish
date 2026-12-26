@@ -54,26 +54,41 @@ public final class KeepAliveService extends Service implements Application.Activ
     private static native void nativeScreenOn();
 
     private final Set<Network> networks = new HashSet<>();
+    private final Set<Network> vpns = new HashSet<>();
     /** Until a network that is not a tunnel was seen, what Android said at the start holds. */
     private boolean reported;
     private boolean assumed;
     private final Set<Activity> screens = new HashSet<>();
+    private ConnectivityManager connectivity;
 
     private final ConnectivityManager.NetworkCallback watcher = new ConnectivityManager.NetworkCallback() {
         @Override
         public void onAvailable(Network network) {
-            NetworkCapabilities has = getSystemService(ConnectivityManager.class).getNetworkCapabilities(network);
-            if (has != null && !has.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
-                networks.add(network);
+            ConnectivityManager manager = connectivity != null
+                    ? connectivity
+                    : getSystemService(ConnectivityManager.class);
+            NetworkCapabilities has = manager.getNetworkCapabilities(network);
+            if (has == null) {
+                report();
+            } else if (has.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                if (vpns.add(network)) {
+                    report();
+                }
+            } else {
+                boolean changed = networks.add(network) || !reported;
                 reported = true;
+                if (changed) {
+                    report();
+                }
             }
-            report();
         }
 
         @Override
         public void onLost(Network network) {
-            networks.remove(network);
-            report();
+            boolean changed = networks.remove(network) | vpns.remove(network);
+            if (changed || !reported) {
+                report();
+            }
         }
     };
 
@@ -99,15 +114,16 @@ public final class KeepAliveService extends Service implements Application.Activ
             startForeground(1, shown);
         }
         running = true;
-        ConnectivityManager connectivity = getSystemService(ConnectivityManager.class);
-        assumed = connectivity.getActiveNetwork() != null;
+        ConnectivityManager manager = getSystemService(ConnectivityManager.class);
+        connectivity = manager;
+        assumed = manager.getActiveNetwork() != null;
         // Only Rust words the notification from here on, so that an older state never overwrites a newer one.
         nativeStart(getApplicationContext(), assumed);
         if (!watching) {
             watching = true;
             // Tunnels too: Tailscale coming or going is what matters most.
             NetworkRequest all = new NetworkRequest.Builder().removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build();
-            connectivity.registerNetworkCallback(all, watcher);
+            manager.registerNetworkCallback(all, watcher);
             registerReceiver(screenOn, new IntentFilter(Intent.ACTION_SCREEN_ON));
             getApplication().registerActivityLifecycleCallbacks(this);
         }
@@ -118,10 +134,19 @@ public final class KeepAliveService extends Service implements Application.Activ
     public void onDestroy() {
         running = false;
         if (watching) {
-            getSystemService(ConnectivityManager.class).unregisterNetworkCallback(watcher);
+            ConnectivityManager manager = connectivity != null
+                    ? connectivity
+                    : getSystemService(ConnectivityManager.class);
+            manager.unregisterNetworkCallback(watcher);
             unregisterReceiver(screenOn);
             getApplication().unregisterActivityLifecycleCallbacks(this);
+            watching = false;
         }
+        networks.clear();
+        vpns.clear();
+        screens.clear();
+        reported = false;
+        connectivity = null;
     }
 
     @Override
@@ -131,14 +156,18 @@ public final class KeepAliveService extends Service implements Application.Activ
 
     @Override
     public void onActivityStarted(Activity activity) {
+        boolean wasEmpty = screens.isEmpty();
         screens.add(activity);
-        nativeVisible(true);
+        if (wasEmpty) {
+            nativeVisible(true);
+        }
     }
 
     @Override
     public void onActivityStopped(Activity activity) {
-        screens.remove(activity);
-        nativeVisible(!screens.isEmpty());
+        if (screens.remove(activity) && screens.isEmpty()) {
+            nativeVisible(false);
+        }
     }
 
     @Override
@@ -186,10 +215,13 @@ public final class KeepAliveService extends Service implements Application.Activ
         context.getSystemService(NotificationManager.class).cancel(tag, 2);
     }
 
+    private static final Set<String> createdChannels = new HashSet<>();
+    private static PendingIntent homeIntent;
+
     private static Notification ongoing(Context context, String text) {
         Notification.Builder kept = builder(context, "connection", "Connection", NotificationManager.IMPORTANCE_LOW)
                 .setContentTitle(text)
-                .setContentIntent(open(context, 0, "vanish://home"))
+                .setContentIntent(home(context))
                 .setOnlyAlertOnce(true)
                 .setGroup("connection");
         if (Build.VERSION.SDK_INT >= 31) {
@@ -200,9 +232,20 @@ public final class KeepAliveService extends Service implements Application.Activ
     }
 
     private static Notification.Builder builder(Context context, String channel, String name, int importance) {
-        context.getSystemService(NotificationManager.class)
-                .createNotificationChannel(new NotificationChannel(channel, name, importance));
+        synchronized (createdChannels) {
+            if (createdChannels.add(channel)) {
+                context.getSystemService(NotificationManager.class)
+                        .createNotificationChannel(new NotificationChannel(channel, name, importance));
+            }
+        }
         return new Notification.Builder(context, channel).setSmallIcon(mark()).setColor(0xffea6f47);
+    }
+
+    private static synchronized PendingIntent home(Context context) {
+        if (homeIntent == null) {
+            homeIntent = open(context.getApplicationContext(), 0, "vanish://home");
+        }
+        return homeIntent;
     }
 
     private static Icon mark;
