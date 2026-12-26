@@ -597,33 +597,55 @@ fn build(shared: &Shared, commits: Option<HashMap<Box<str>, u16>>) -> View {
     }
     let real_root = paths::real_path(root).unwrap_or_else(|_| root.to_owned());
     let in_repository = in_repository(&real_root);
-    let repository = in_repository
-        .then(|| gitfacts::repository(git, root))
-        .flatten();
-    let (walked, ignored, status, recency) = std::thread::scope(|scope| {
-        let ignored = scope.spawn(|| {
-            if in_repository {
-                git_ignored(root, git)
-            } else {
-                Some(HashSet::new())
-            }
+    let need_recency = in_repository && commits.is_none();
+    let (walked, (repository, head_info), ignored, status_raw, recency_inputs) =
+        std::thread::scope(|scope| {
+            let repo_head = scope.spawn(|| {
+                if in_repository {
+                    gitfacts::repository_and_head(git, root)
+                } else {
+                    (None, None)
+                }
+            });
+            let ignored = scope.spawn(|| {
+                if in_repository {
+                    git_ignored(root, git)
+                } else {
+                    Some(HashSet::new())
+                }
+            });
+            let status_raw = scope.spawn(|| {
+                in_repository
+                    .then(|| gitfacts::status_output(git, root, &[]))
+                    .flatten()
+            });
+            let recency_inputs =
+                scope.spawn(|| need_recency.then(|| gitfacts::recency_inputs(git, root)));
+            let walked = walk(Path::new(root), &real_root, in_repository);
+            (
+                walked,
+                repo_head.join().unwrap_or((None, None)),
+                ignored.join().ok().flatten(),
+                status_raw.join().ok().flatten(),
+                recency_inputs.join().ok().flatten(),
+            )
         });
-        let status = scope.spawn(|| {
-            repository
-                .as_ref()
-                .and_then(|repository| gitfacts::status(git, root, repository, &[]))
-        });
-        let recency = scope.spawn(|| {
-            commits.or_else(|| repository.as_ref().map(|_| gitfacts::recency(git, root)))
-        });
-        let walked = walk(Path::new(root), &real_root, in_repository);
-        (
-            walked,
-            ignored.join().ok().flatten(),
-            status.join().ok().flatten(),
-            recency.join().ok().flatten().unwrap_or_default(),
-        )
-    });
+    let status = repository
+        .as_ref()
+        .zip(status_raw)
+        .map(|(repository, out)| gitfacts::parse_status(&out, repository));
+    let recency = if let Some(commits) = commits {
+        commits
+    } else if repository.is_some()
+        && let Some(inputs) = recency_inputs
+    {
+        let head = head_info
+            .as_ref()
+            .map(|(head, branch)| (head.as_str(), branch.as_str()));
+        gitfacts::recency_with_inputs(git, root, head, inputs)
+    } else {
+        HashMap::new()
+    };
     let mut walked = walked;
     // Without the list, what is excluded would stand among the files.
     walked.truncated |= ignored.is_none();
