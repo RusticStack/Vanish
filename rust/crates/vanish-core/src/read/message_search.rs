@@ -10,15 +10,15 @@ use unicode_normalization::char::{decompose_canonical, is_combining_mark};
 use unicode_segmentation::UnicodeSegmentation as _;
 use vanish_contracts::{
     DateTimeUtc, MessageId, OrchestrationThreadSearchMatch as Match,
-    OrchestrationThreadSearchSource as Source, OrchestrationV2AppThread,
+    OrchestrationThreadSearchSource as Source, OrchestrationV2Actor,
     OrchestrationV2LatestVisibleMessageSummaryRole as Role,
-    OrchestrationV2SearchThreadsResult as SearchResult, ProjectId, ThreadId,
+    OrchestrationV2SearchThreadsResult as SearchResult, OrchestrationV2ThreadOpens, ProjectId,
+    ThreadId,
 };
 use vanish_db::rusqlite::{Connection, OptionalExtension as _, types::Value};
 
 use super::text::{fold_apostrophes, is_cjk_word, readable_text, without_webhook_token};
 use crate::model::Error;
-use crate::store::reads;
 
 /// Messages that may match which one search grades at most.
 const HIT_LIMIT: usize = 2000;
@@ -857,6 +857,7 @@ struct SnippetMessage<'a> {
 }
 
 struct Hit {
+    order: usize,
     rowid: i64,
     project_id: ProjectId,
     message_id: MessageId,
@@ -964,6 +965,10 @@ fn hits(
     };
     let mut values = vec![Value::Text(needle)];
     let scope = match projects {
+        Some([only]) => {
+            values.push(Value::Text(only.as_str().to_owned()));
+            "AND t.project_id = ?2"
+        }
         Some(projects) => {
             let names = serde_json::to_string(projects).map_err(|error| Error::StoredRecord {
                 table: "projects",
@@ -975,13 +980,24 @@ fn hits(
         None => "",
     };
     // Only threads that search reads are in the index; a scan has to ask again.
-    let sql = format!(
-        "SELECT m.body, m.thread_id, t.project_id, m.row FROM ({candidates}) h
-         CROSS JOIN messages m ON m.row = h.rowid
-         JOIN threads t ON t.id = m.thread_id
-         JOIN projects p ON p.id = t.project_id
-         WHERE p.deleted_at IS NULL {scope}"
-    );
+    let sql = if !indexed && pairs.is_empty() {
+        format!(
+            "SELECT m.body, m.thread_id, t.project_id, m.row FROM (
+               SELECT row, body, thread_id FROM messages WHERE ?1 = '' ORDER BY row DESC LIMIT {SCAN_LIMIT}
+             ) m
+             JOIN threads t ON t.id = m.thread_id
+             JOIN projects p ON p.id = t.project_id
+             WHERE p.deleted_at IS NULL {scope}"
+        )
+    } else {
+        format!(
+            "SELECT m.body, m.thread_id, t.project_id, m.row FROM ({candidates}) h
+             CROSS JOIN messages m ON m.row = h.rowid
+             JOIN threads t ON t.id = m.thread_id
+             JOIN projects p ON p.id = t.project_id
+             WHERE p.deleted_at IS NULL {scope}"
+        )
+    };
     let mut statement = conn.prepare_cached(&sql)?;
     let mut rows = statement.query(vanish_db::rusqlite::params_from_iter(values))?;
     // In the order the threads were first met: it decides between equals.
@@ -1033,7 +1049,7 @@ fn hits(
         graded += 1;
         let rowid: i64 = row.get(3)?;
         let user = message.role.as_str() == "user";
-        let make_hit = |hits| -> Result<Hit, Error> {
+        let make_hit = |order, hits| -> Result<Hit, Error> {
             let project_id = ProjectId::new(row.get::<_, String>(2)?).map_err(|error| {
                 Error::StoredRecord {
                     table: "threads",
@@ -1051,6 +1067,7 @@ fn hits(
                     cause: error.to_string(),
                 })?;
             Ok(Hit {
+                order,
                 rowid,
                 project_id,
                 quality,
@@ -1067,17 +1084,20 @@ fn hits(
             .and_then(|index| best.get_mut(*index))
         {
             None => {
-                let hit = make_hit(1)?;
-                of_thread.insert(thread_id.to_owned(), best.len());
+                let order = best.len();
+                let hit = make_hit(order, 1)?;
+                of_thread.insert(thread_id.to_owned(), order);
                 best.push(hit);
             }
-            Some(current) if quality > current.quality => *current = make_hit(1)?,
+            Some(current) if quality > current.quality => {
+                *current = make_hit(current.order, 1)?;
+            }
             Some(current) if quality >= current.quality => {
                 let count = current.hits + 1;
                 let better = (user && !current.user)
                     || (user == current.user && current.created_at < message.created_at);
                 if better {
-                    *current = make_hit(count)?;
+                    *current = make_hit(current.order, count)?;
                 } else {
                     current.hits = count;
                 }
@@ -1088,28 +1108,42 @@ fn hits(
     Ok(best)
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ThreadRank<'a> {
+    created_by: OrchestrationV2Actor,
+    created_at: DateTimeUtc,
+    #[serde(default)]
+    opens: Option<OrchestrationV2ThreadOpens>,
+    #[serde(default, borrow)]
+    settled_override: Option<Cow<'a, str>>,
+    #[serde(default)]
+    pinned_at: Option<serde::de::IgnoredAny>,
+}
+
+const RANK_SQL: &str = "SELECT t.body,
+       (SELECT json_extract(m.body, '$.updatedAt') FROM messages m
+        WHERE m.thread_id = t.id AND json_extract(m.body, '$.role') = 'user'
+          AND coalesce(json_extract(m.body, '$.createdBy'), 'user') = 'user'
+          AND json_extract(m.body, '$.scheduledTaskId') IS NULL
+        ORDER BY json_extract(m.body, '$.updatedAt') DESC, m.id DESC LIMIT 1)
+     FROM threads t WHERE t.id = ?1";
+
+const MAX_BOOST: f64 = 2.5;
+
 fn decay(age: f64) -> f64 {
     (-age.max(0.0) / HALF_LIFE).exp2()
 }
 
 /// What ranking adds for a thread the user uses much.
-fn usage(conn: &Connection, thread: &OrchestrationV2AppThread, now: f64) -> Result<f64, Error> {
-    let last_message: Option<String> = conn
-        .prepare_cached(
-            "SELECT json_extract(body, '$.updatedAt') FROM messages
-             WHERE thread_id = ?1 AND json_extract(body, '$.role') = 'user'
-               AND coalesce(json_extract(body, '$.createdBy'), 'user') = 'user'
-               AND json_extract(body, '$.scheduledTaskId') IS NULL
-             ORDER BY json_extract(body, '$.updatedAt') DESC, id DESC LIMIT 1",
-        )?
-        .query_row([thread.id.as_str()], |row| row.get(0))
-        .optional()?;
-    let millis = |text: &str| {
-        serde_json::from_value::<vanish_contracts::DateTimeUtc>(text.into())
-            .ok()
-            .map(|at| at.epoch_millis() as f64)
-    };
-    let opens = thread.opens.as_ref().and_then(Option::as_ref);
+fn usage(
+    conn: &Connection,
+    thread_id: &str,
+    thread: &ThreadRank<'_>,
+    last_message: Option<&str>,
+    now: f64,
+) -> Result<f64, Error> {
+    let opens = thread.opens.as_ref();
     let untouched = last_message.is_none() && opens.is_none() && {
         thread.created_by.as_str() != "user"
             || conn
@@ -1117,15 +1151,16 @@ fn usage(conn: &Connection, thread: &OrchestrationV2AppThread, now: f64) -> Resu
                     "SELECT EXISTS (SELECT 1 FROM messages
                      WHERE thread_id = ?1 AND json_extract(body, '$.role') = 'user')",
                 )?
-                .query_row([thread.id.as_str()], |row| row.get(0))?
+                .query_row([thread_id], |row| row.get(0))?
     };
     let boost = if untouched {
         0.65
     } else {
         let active = last_message
-            .as_deref()
-            .and_then(millis)
-            .unwrap_or(thread.created_at.epoch_millis() as f64);
+            .and_then(DateTimeUtc::parse)
+            .map_or(thread.created_at.epoch_millis() as f64, |at| {
+                at.epoch_millis() as f64
+            });
         let opened = opens.map_or(0.0, |opens| {
             opens.score * decay(now - opens.scored_at.unwrap_or(opens.opened_at))
         });
@@ -1134,15 +1169,35 @@ fn usage(conn: &Connection, thread: &OrchestrationV2AppThread, now: f64) -> Resu
         } else {
             0.0
         };
-        let settled = thread
-            .settled_override
-            .as_ref()
-            .is_some_and(|settled| settled.as_str() == "settled");
-        let pinned = thread.pinned_at.as_ref().and_then(Option::as_ref).is_some();
+        let settled = thread.settled_override.as_deref() == Some("settled");
+        let pinned = thread.pinned_at.is_some();
         let lifecycle = if pinned { 0.15 } else { 0.0 } - if settled { 0.15 } else { 0.0 };
         1.0 + decay(now - active) + opened + lifecycle
     };
-    Ok(boost.min(2.5))
+    Ok(boost.min(MAX_BOOST))
+}
+
+fn rank_order(a: &(u8, f64, Hit), b: &(u8, f64, Hit)) -> std::cmp::Ordering {
+    b.0.cmp(&a.0)
+        .then_with(|| b.2.quality.total_cmp(&a.2.quality))
+        .then_with(|| b.1.total_cmp(&a.1))
+        .then_with(|| b.2.created_at.cmp(&a.2.created_at))
+        .then_with(|| a.2.order.cmp(&b.2.order))
+}
+
+fn tier_of(quality: f64) -> u8 {
+    if quality >= 1.0 + PHRASE_BONUS {
+        2
+    } else {
+        u8::from(quality >= PREFIX)
+    }
+}
+
+fn upper_score(hit: &Hit) -> f64 {
+    let source = if hit.user { 1.35 } else { 1.0 };
+    #[allow(clippy::cast_precision_loss)]
+    let factor = 1.0 + (1.0 + hit.hits as f64).log2();
+    (factor * MAX_BOOST) * source
 }
 
 /// The best message of each matching thread, best threads first.
@@ -1157,34 +1212,75 @@ pub(super) fn search(
     let mut result = SearchResult {
         matches: Vec::new(),
     };
-    if query.long.is_empty() {
+    if query.long.is_empty() || limit == 0 {
         return Ok(result);
     }
+    let mut candidates = hits(conn, &query, projects)?;
+    candidates.sort_by(|a, b| {
+        tier_of(b.quality)
+            .cmp(&tier_of(a.quality))
+            .then_with(|| b.quality.total_cmp(&a.quality))
+            .then_with(|| upper_score(b).total_cmp(&upper_score(a)))
+            .then_with(|| b.created_at.cmp(&a.created_at))
+            .then_with(|| a.order.cmp(&b.order))
+    });
     let now = now as f64;
-    let mut ranked = Vec::new();
-    for hit in hits(conn, &query, projects)? {
-        let Some(thread) = reads::thread(conn, &hit.thread_id)? else {
+    let mut ranked: Vec<(u8, f64, Hit)> = Vec::with_capacity(limit.min(candidates.len()));
+    let mut rank_stmt = conn.prepare_cached(RANK_SQL)?;
+    for hit in candidates {
+        let tier = tier_of(hit.quality);
+        if ranked.len() == limit
+            && let Some(worst) = ranked.last()
+        {
+            match tier.cmp(&worst.0).then_with(|| hit.quality.total_cmp(&worst.2.quality)) {
+                std::cmp::Ordering::Less => break,
+                std::cmp::Ordering::Equal if upper_score(&hit) < worst.1 => break,
+                _ => {}
+            }
+        }
+        let mut found = rank_stmt.query([hit.thread_id.as_str()])?;
+        let Some(row) = found.next()? else {
             continue;
         };
-        let boost = usage(conn, &thread, now)?;
-        let tier = if hit.quality >= 1.0 + PHRASE_BONUS {
-            2
-        } else {
-            u8::from(hit.quality >= PREFIX)
+        let body = row
+            .get_ref(0)?
+            .as_str()
+            .map_err(vanish_db::rusqlite::Error::from)?;
+        let thread: ThreadRank<'_> = serde_json::from_str(body).map_err(|error| {
+            Error::StoredRecord {
+                table: "thread",
+                cause: error.to_string(),
+            }
+        })?;
+        let last_message = match row.get_ref(1)? {
+            vanish_db::rusqlite::types::ValueRef::Null => None,
+            value => Some(value.as_str().map_err(vanish_db::rusqlite::Error::from)?),
         };
+        let boost = usage(conn, hit.thread_id.as_str(), &thread, last_message, now)?;
         let source = if hit.user { 1.35 } else { 1.0 };
         #[allow(clippy::cast_precision_loss)]
         let score = (1.0 + (1.0 + hit.hits as f64).log2()) * boost * source;
-        ranked.push((tier, score, hit));
+        let entry = (tier, score, hit);
+        if ranked.len() < limit {
+            ranked.push(entry);
+            if ranked.len() == limit {
+                ranked.sort_by(rank_order);
+            }
+        } else if let Some(worst) = ranked.last()
+            && rank_order(&entry, worst) == std::cmp::Ordering::Less
+        {
+            ranked.pop();
+            let pos = ranked
+                .binary_search_by(|item| rank_order(item, &entry))
+                .unwrap_or_else(|pos| pos);
+            ranked.insert(pos, entry);
+        }
     }
-    ranked.sort_by(|a, b| {
-        b.0.cmp(&a.0)
-            .then_with(|| b.2.quality.total_cmp(&a.2.quality))
-            .then_with(|| b.1.total_cmp(&a.1))
-            .then_with(|| b.2.created_at.cmp(&a.2.created_at))
-    });
+    if ranked.len() < limit {
+        ranked.sort_by(rank_order);
+    }
     let mut snippet_stmt = conn.prepare_cached("SELECT body FROM messages WHERE row = ?1")?;
-    for (_, _, hit) in ranked.into_iter().take(limit) {
+    for (_, _, hit) in ranked {
         let mut snippet_rows = snippet_stmt.query([hit.rowid])?;
         let Some(row) = snippet_rows.next()? else {
             continue;
