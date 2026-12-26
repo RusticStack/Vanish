@@ -66,10 +66,41 @@ export function fixtureSidebar(): SidebarData {
       lastInGroup: false,
     };
   };
+  const cached = {
+    options: undefined as Options | null | undefined,
+    snoozed: undefined as ReadonlyMap<string, number> | undefined,
+    archived: undefined as ReadonlySet<string> | undefined,
+    projects: undefined as readonly ReturnType<ReturnType<typeof client>["projects"]>[number][] | undefined,
+    connections: undefined as readonly ReturnType<ReturnType<typeof client>["connections"]>[number][] | undefined,
+    threadKeys: [] as readonly string[],
+    threadRows: [] as readonly Thread[],
+    rows: new Map<string, Row>(),
+    keys: [] as string[],
+  };
+  const sameList = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((item, i) => item === b[i]);
   const rows = () => {
     const now = options();
+    const snoozedNow = snoozed();
+    const archivedNow = archived();
+    const projectsNow = client().projects();
+    const connectionsNow = client().connections();
+    const list = client().threads;
+    const threadKeys = list.keys();
+    const threadRows = threadKeys.flatMap((key) => list.row(key) ?? []);
+    if (
+      cached.options === now &&
+      cached.snoozed === snoozedNow &&
+      cached.archived === archivedNow &&
+      cached.projects === projectsNow &&
+      cached.connections === connectionsNow &&
+      sameList(cached.threadKeys, threadKeys) &&
+      sameList(cached.threadRows, threadRows)
+    ) {
+      return cached.rows;
+    }
     const made = new Map<string, Row>();
-    const shown = present()
+    const shown = threadRows
+      .filter((thread) => !archivedNow.has(keyOf(thread)))
       .filter((thread) => !now || now.scope.length === 0 || now.scope.includes(projectKey(thread) ?? ""))
       .sort((a, b) => b.updatedAt - a.updatedAt);
     const of = (section: Section) => shown.filter((thread) => sectionOf(thread) === section);
@@ -89,9 +120,21 @@ export function fixtureSidebar(): SidebarData {
       made.set(`shelf:${section}`, { kind: "shelf", shelf: { section, count: threads.length, open: open ?? true, first: ![...made.values()].some((row) => row.kind === "shelf") } });
       if (open ?? true) threads.forEach(add);
     }
+    cached.options = now;
+    cached.snoozed = snoozedNow;
+    cached.archived = archivedNow;
+    cached.projects = projectsNow;
+    cached.connections = connectionsNow;
+    cached.threadKeys = threadKeys;
+    cached.threadRows = threadRows;
+    cached.rows = made;
+    cached.keys = [...made.keys()];
     return made;
   };
-  const keys = () => [...rows().keys()];
+  const keys = () => {
+    rows();
+    return cached.keys;
+  };
   const find = (chat: ChatRef) => threads().find((thread) => keyOf(thread) === rowKey(chat));
   const projects = () =>
     client().projects().map((project) => ({
