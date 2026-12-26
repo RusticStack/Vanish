@@ -1,8 +1,8 @@
 // The state of a thread in the place of its time: icon, word and, while it works, how long.
-import { Image, Text, View } from "nsh";
+import { cleanup, effect, Image, signal, Text, View } from "nsh";
 import { cx, type IconName } from "../../ui";
 import { icons } from "../../ui/icons";
-import { lasting, useClock } from "./clock";
+import { lasting, MINUTE, useClock } from "./clock";
 import type { RowStatus } from "./data";
 
 interface Look {
@@ -36,9 +36,27 @@ const statusLooks: Record<Exclude<RowStatus, "none">, Look> = {
 
 const lasts = new Set<RowStatus>(["working", "goal", "waiting"]);
 
-function Lasting(props: { since: number }) {
+function LastingSeconds(props: { since: number }) {
   const now = useClock(1000);
   return <Text class="text-xs tabular-nums">{lasting(props.since, now())}</Text>;
+}
+
+/** Ticks every second only while seconds are shown; past a minute it shares the minute clock. */
+function Lasting(props: { since: number }) {
+  const minute = useClock(MINUTE);
+  const underMinute = signal(Date.now() - props.since < MINUTE);
+  effect(() => {
+    const left = MINUTE - Math.max(0, Date.now() - props.since);
+    if (left <= 0) return underMinute.set(false);
+    underMinute.set(true);
+    const timer = setTimeout(() => underMinute.set(false), left);
+    cleanup(() => clearTimeout(timer));
+  });
+  return (
+    <If when={underMinute()} else={<Text class="text-xs tabular-nums">{lasting(props.since, Math.max(minute(), props.since + MINUTE))}</Text>}>
+      <LastingSeconds since={props.since} />
+    </If>
+  );
 }
 
 /** Draws nothing for a thread without a state to tell. */
