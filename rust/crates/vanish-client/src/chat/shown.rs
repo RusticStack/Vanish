@@ -26,15 +26,51 @@ pub struct Shown<'a> {
 }
 
 /// A character that is not blank, as a copy of the shown text gives it.
+/// Offsets fit in `u32` for any message under 4 GiB; `NO_AT` marks no text span.
+const NO_AT: u32 = u32::MAX;
+
 struct Letter {
     c: char,
-    source: Range<usize>,
-    /// Its place in the text; none for the mark of a list and the like.
-    at: Option<Range<usize>>,
+    source_start: u32,
+    source_end: u32,
+    at_start: u32,
+    at_end: u32,
     /// Where it stands in a copy, in UTF-16 units: near enough to tell equal words apart.
-    copied: usize,
+    copied: u32,
     /// A copy may leave out the letters from this one to that: 0 for none.
-    skip: usize,
+    skip: u32,
+}
+
+fn to_u32(value: usize) -> u32 {
+    u32::try_from(value).unwrap_or(u32::MAX)
+}
+
+fn fmt_item_mark(number: u64, buf: &mut [u8; 21]) -> &str {
+    let mut value = number;
+    let mut at = 20;
+    loop {
+        at -= 1;
+        buf[at] = b'0' + (value % 10) as u8;
+        value /= 10;
+        if value == 0 {
+            break;
+        }
+    }
+    buf[20] = b'.';
+    std::str::from_utf8(&buf[at..]).unwrap_or(".")
+}
+
+fn fmt_u64(mut value: u64, buf: &mut [u8; 20]) -> &str {
+    let mut at = 20;
+    loop {
+        at -= 1;
+        buf[at] = b'0' + (value % 10) as u8;
+        value /= 10;
+        if value == 0 {
+            break;
+        }
+    }
+    std::str::from_utf8(&buf[at..]).unwrap_or("0")
 }
 
 /// A selection of a text: its first and last letter.
@@ -54,9 +90,8 @@ impl<'a> Shown<'a> {
             | Options::ENABLE_TASKLISTS
             | Options::ENABLE_GFM;
         options.set(Options::ENABLE_MATH, math);
-        let events: Vec<_> = Parser::new_ext(source, options)
-            .into_offset_iter()
-            .collect();
+        let mut events = Vec::with_capacity(source.len() / 8 + 16);
+        events.extend(Parser::new_ext(source, options).into_offset_iter());
         let mut ends: Vec<usize> = (0..events.len()).collect();
         let mut open = Vec::new();
         for (at, (event, _)) in events.iter().enumerate() {
@@ -74,12 +109,14 @@ impl<'a> Shown<'a> {
             source,
             chips,
             covered: 0,
-            text: String::new(),
-            letters: Vec::new(),
+            text: String::with_capacity(source.len()),
+            letters: Vec::with_capacity(source.len()),
             copied: 0,
             apart: false,
         };
-        reader.read(&events, &ends);
+        if source.len() < NO_AT as usize {
+            reader.read(&events, &ends);
+        }
         let Reader { text, letters, .. } = reader;
         Self {
             source,
@@ -95,17 +132,21 @@ impl<'a> Shown<'a> {
     #[must_use]
     pub fn find(&self, selected: &str, near: Option<usize>) -> Option<Selected> {
         let wanted: Vec<char> = selected.chars().filter(|c| !c.is_whitespace()).collect();
-        if wanted.is_empty() {
-            return None;
-        }
+        let first_wanted = *wanted.first()?;
         let mut steps = STEPS;
+        let mut others: Vec<(usize, usize)> = Vec::new();
         let mut best: Option<(usize, Selected)> = None;
+        let target = near.unwrap_or(0);
         for first in 0..self.letters.len() {
-            let Some(found) = self.matched(first, &wanted, &mut steps) else {
+            if !same(self.letters[first].c, first_wanted) {
+                steps = steps.checked_sub(1)?;
+                continue;
+            }
+            let Some(found) = self.matched(first, &wanted, &mut others, &mut steps) else {
                 break;
             };
             let Some(last) = found else { continue };
-            let off = self.letters[first].copied.abs_diff(near.unwrap_or(0));
+            let off = (self.letters[first].copied as usize).abs_diff(target);
             if best.is_none_or(|(before, _)| off < before) {
                 best = Some((off, Selected { first, last }));
             }
@@ -115,13 +156,19 @@ impl<'a> Shown<'a> {
 
     /// The last letter of the wanted ones when they begin at `first`. None when it takes too long.
     #[allow(clippy::option_option, reason = "found, not here, given up")]
-    fn matched(&self, first: usize, wanted: &[char], steps: &mut usize) -> Option<Option<usize>> {
-        let mut others: Vec<(usize, usize)> = Vec::new();
+    fn matched(
+        &self,
+        first: usize,
+        wanted: &[char],
+        others: &mut Vec<(usize, usize)>,
+        steps: &mut usize,
+    ) -> Option<Option<usize>> {
+        others.clear();
         let (mut at, mut found) = (first, 0);
         loop {
             *steps = steps.checked_sub(1)?;
             let letter = self.letters.get(at);
-            if let Some(skip) = letter.map(|letter| letter.skip)
+            if let Some(skip) = letter.map(|letter| letter.skip as usize)
                 && skip > 0
                 && at > first
             {
@@ -142,14 +189,16 @@ impl<'a> Shown<'a> {
     }
 
     pub(super) fn source_of(&self, selected: Selected) -> Range<usize> {
-        self.letters[selected.first].source.start..self.letters[selected.last].source.end
+        self.letters[selected.first].source_start as usize
+            ..self.letters[selected.last].source_end as usize
     }
 
     /// The words of a selection: where they stand in the text.
     pub(super) fn words_of(&self, selected: Selected) -> Option<Range<usize>> {
         let mut letters = self.letters[selected.first..=selected.last]
             .iter()
-            .filter_map(|letter| letter.at.clone());
+            .filter(|letter| letter.at_start != NO_AT)
+            .map(|letter| letter.at_start as usize..letter.at_end as usize);
         let first = letters.next()?;
         Some(first.start..letters.next_back().unwrap_or(first).end)
     }
@@ -194,14 +243,15 @@ impl<'a> Reader<'a, '_> {
                     match tag {
                         Tag::List(start) => lists.push(*start),
                         Tag::Item => {
+                            let mut buf = [0u8; 21];
                             let mark = match lists.last_mut() {
                                 Some(Some(number)) => {
                                     *number += 1;
-                                    format!("{}.", *number - 1)
+                                    fmt_item_mark(*number - 1, &mut buf)
                                 }
-                                _ => "•".to_owned(),
+                                _ => "•",
                             };
-                            self.extra(&mark, range.start..range.start + 1);
+                            self.extra(mark, range.start..range.start + 1);
                         }
                         Tag::BlockQuote(Some(kind)) => {
                             self.extra(title(*kind), range.start..range.start + 1);
@@ -274,7 +324,8 @@ impl<'a> Reader<'a, '_> {
                         notes.push(label);
                         notes.len() - 1
                     });
-                    self.extra(&(number + 1).to_string(), range.clone());
+                    let mut buf = [0u8; 20];
+                    self.extra(fmt_u64(number as u64 + 1, &mut buf), range.clone());
                 }
                 Event::SoftBreak => {
                     if !self.text.is_empty() {
@@ -370,11 +421,17 @@ impl<'a> Reader<'a, '_> {
 
     fn letter(&mut self, c: char, source: Range<usize>, at: Option<Range<usize>>) {
         if !c.is_whitespace() {
+            let (at_start, at_end) = match at {
+                Some(at) => (to_u32(at.start), to_u32(at.end)),
+                None => (NO_AT, NO_AT),
+            };
             self.letters.push(Letter {
                 c,
-                source,
-                at,
-                copied: self.copied,
+                source_start: to_u32(source.start),
+                source_end: to_u32(source.end),
+                at_start,
+                at_end,
+                copied: to_u32(self.copied),
                 skip: 0,
             });
         }
@@ -417,7 +474,7 @@ impl<'a> Reader<'a, '_> {
     }
 
     fn may_miss(&mut self, from: usize) {
-        let to = self.letters.len();
+        let to = to_u32(self.letters.len());
         if let Some(first) = self.letters.get_mut(from) {
             first.skip = to;
         }
