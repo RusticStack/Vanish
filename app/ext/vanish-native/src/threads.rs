@@ -1,5 +1,6 @@
 //! The threads of every server: the list the shell looks things up in, and the commands it has.
 
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use nsh_core::prelude::*;
@@ -140,9 +141,10 @@ struct Row {
 }
 
 thread_local! {
-    static ALL: LiveList<Row> = LiveList::new(
+    static ALL: LiveList<Row> = LiveList::new_with_patch(
         |changes| any_thread(changes) || changes.servers.values().any(|server| server.config),
         read,
+        patch_all,
     );
     static WAITING: LiveValue<u32> = LiveValue::new(any_thread, count_waiting);
     static WORKING: LiveValue<u32> = LiveValue::new(any_thread, count_working);
@@ -174,16 +176,82 @@ fn moved_to(servers: &[Arc<ServerSnapshot>], thread: &ThreadShell) -> Option<Str
     listed(there).then(|| format!("{}/{id}", server.key))
 }
 
+fn patch_all(rows: &mut Rows<Row>, client: &Client, changes: &Changes) -> Option<ListChange> {
+    if changes.server_list
+        || changes
+            .servers
+            .values()
+            .any(|server| server.chats_reset || server.config || !server.chats_removed.is_empty())
+    {
+        return None;
+    }
+    // Validate first so returning `None` never leaves `rows` partially mutated.
+    let mut key_buf = String::new();
+    for (server_key, server_changes) in &changes.servers {
+        if server_changes.chats.is_empty() {
+            continue;
+        }
+        let server = client.server(server_key)?;
+        for id in &server_changes.chats {
+            let thread = server.chats.threads.get(id)?;
+            if !listed(thread) || matches!(thread.handoff, Some(Handoff::Departed(_))) {
+                return None;
+            }
+            key_buf.clear();
+            let _ = write!(key_buf, "{server_key}/{id}");
+            if !rows.contains_key(key_buf.as_str()) {
+                return None;
+            }
+        }
+    }
+    let mut changed = Vec::new();
+    for (server_key, server_changes) in &changes.servers {
+        if server_changes.chats.is_empty() {
+            continue;
+        }
+        let server = client.server(server_key)?;
+        let config = server.config.clone().map(Same);
+        for id in &server_changes.chats {
+            let thread = server.chats.threads.get(id)?;
+            key_buf.clear();
+            let _ = write!(key_buf, "{server_key}/{id}");
+            if let Some(idx) = rows.get_index_of(key_buf.as_str())
+                && let Some((key, row)) = rows.get_index_mut(idx)
+            {
+                let next = Row {
+                    server: server.key.clone(),
+                    thread: Same(thread.clone()),
+                    config: config.clone(),
+                    moved_to: None,
+                };
+                if *row != next {
+                    let key = key.clone();
+                    *row = next;
+                    changed.push(key);
+                }
+            }
+        }
+    }
+    Some(ListChange {
+        splices: Vec::new(),
+        changed,
+    })
+}
+
 fn read(client: &Client) -> Rows<Row> {
     let mut rows = Rows::new();
     let servers = client.servers();
+    let mut key_buf = String::new();
     for server in &servers {
         rows.reserve(server.chats.threads.len());
         let config = server.config.clone().map(Same);
         for (id, thread) in server.chats.threads.iter() {
             if listed(thread) {
+                key_buf.clear();
+                let _ = write!(key_buf, "{}/{id}", server.key);
+                let key: Arc<str> = Arc::from(key_buf.as_str());
                 rows.insert(
-                    format!("{}/{id}", server.key).into(),
+                    key.into(),
                     Row {
                         server: server.key.clone(),
                         thread: Same(thread.clone()),

@@ -22,7 +22,7 @@ use crate::threads::Provider;
 use shape::{
     SidebarAction, SidebarChat, SidebarDetails, SidebarDrop, SidebarGroupVerb, SidebarHit,
     SidebarMenu, SidebarName, SidebarOptions, SidebarProject, SidebarRow, SidebarSnooze,
-    SidebarSummary, SidebarVerb, providers,
+    SidebarSummary, SidebarVerb,
 };
 pub use shape::{
     SidebarGrouping, SidebarGroupingRule, SidebarMark, driver, millis, project_grouping, whole,
@@ -35,12 +35,76 @@ const MESSAGES: u64 = 50;
 /// How many steps can be taken back. TSX offers them for a few seconds only.
 const STEPS: usize = 100;
 
+/// Inline storage for up to 3 providers (the sidebar emits at most 1 current + 2 earlier).
+#[derive(Debug, Clone, PartialEq)]
+enum Providers {
+    Inline { len: u8, items: [Provider; 3] },
+    Many(Vec<Provider>),
+}
+
+impl Providers {
+    const fn empty() -> Self {
+        Self::Inline {
+            len: 0,
+            items: [Provider::Claude; 3],
+        }
+    }
+
+    fn from_config(
+        config: Option<&vanish_client::ServerConfig>,
+        accounts: &[vanish_client::Id],
+    ) -> Self {
+        let Some(config) = config else {
+            return Self::empty();
+        };
+        let mut items = [Provider::Claude; 3];
+        let mut len = 0_usize;
+        let mut overflow: Option<Vec<Provider>> = None;
+        for account in accounts {
+            let Some(known) = config
+                .providers
+                .iter()
+                .find(|provider| provider.instance_id.as_str() == &**account)
+            else {
+                continue;
+            };
+            let Some(provider) = driver(known.driver.as_str()) else {
+                continue;
+            };
+            if let Some(vec) = &mut overflow {
+                vec.push(provider);
+            } else if len < items.len() {
+                items[len] = provider;
+                len += 1;
+            } else {
+                let mut vec = items.to_vec();
+                vec.push(provider);
+                overflow = Some(vec);
+            }
+        }
+        overflow.map_or(
+            Self::Inline {
+                len: u8::try_from(len).unwrap_or(u8::MAX),
+                items,
+            },
+            Self::Many,
+        )
+    }
+
+    fn to_vec(&self) -> Vec<Provider> {
+        match self {
+            Self::Inline { len, items } => items[..usize::from(*len)].to_vec(),
+            Self::Many(vec) => vec.clone(),
+        }
+    }
+}
+
 /// A row with what the list itself does not know of its server.
 #[derive(Debug, Clone, PartialEq)]
 struct Line {
     row: side::Row,
     label: SharedString,
-    providers: Vec<Provider>,
+    providers: Providers,
 }
 
 /// What the servers found in the messages for a query.
@@ -107,19 +171,23 @@ fn read(client: &Client) -> Rows<Line> {
         .map(|server| server.label.to_string().into())
         .collect();
     let mut rows = Rows::with_capacity(list.rows.len());
+    let single = (servers.len() == 1).then_some(0);
     for row in &list.rows {
         let mut line = Line {
             row: row.clone(),
             label: SharedString::default(),
-            providers: Vec::new(),
+            providers: Providers::empty(),
         };
         if let side::RowBody::Thread(thread) = &row.body
-            && let Some(at) = servers
-                .iter()
-                .position(|server| server.key == thread.chat.server)
+            && let Some(at) = single.or_else(|| {
+                servers
+                    .iter()
+                    .position(|server| server.key == thread.chat.server)
+            })
         {
             line.label = labels[at].clone();
-            line.providers = providers(servers[at].config.as_deref(), &thread.accounts);
+            line.providers =
+                Providers::from_config(servers[at].config.as_deref(), &thread.accounts);
         }
         rows.insert(row.key.clone().into(), line);
     }
@@ -314,7 +382,7 @@ impl Sidebar {
     /// One row, or null when it is not in the list.
     pub fn row(key: String) -> Option<SidebarRow> {
         ROWS.with(|rows| rows.row(&key))
-            .map(|line| SidebarRow::new(&line.row, line.label, line.providers))
+            .map(|line| SidebarRow::new(&line.row, line.label, line.providers.to_vec()))
     }
 
     /// Hears how the list changes.

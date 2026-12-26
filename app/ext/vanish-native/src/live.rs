@@ -332,6 +332,7 @@ impl<T: JsValue + Clone + 'static> Listeners<T> {
 
 type Touches = Box<dyn Fn(&Changes) -> bool>;
 type Read<T> = Box<dyn Fn(&Client) -> T>;
+type Patch<R> = Box<dyn Fn(&mut Rows<R>, &Client, &Changes) -> Option<ListChange>>;
 
 /// A small value of the client's state.
 ///
@@ -456,6 +457,7 @@ pub struct LiveList<R: 'static>(Rc<List<R>>);
 struct List<R: 'static> {
     touches: Touches,
     read: Read<Rows<R>>,
+    patch: Option<Patch<R>>,
     held: RefCell<Option<Rows<R>>>,
     stale: Cell<bool>,
     listeners: Listeners<ListChange>,
@@ -469,6 +471,24 @@ impl<R: Clone + PartialEq + 'static> LiveList<R> {
         Self(Rc::new(List {
             touches: Box::new(touches),
             read: Box::new(read),
+            patch: None,
+            held: RefCell::new(None),
+            stale: Cell::new(false),
+            listeners: Listeners::default(),
+        }))
+    }
+
+    /// Like [`Self::new`], but lets `patch` update existing rows in place for simple changes;
+    /// returning `None` falls back to calling `read` and diffing.
+    pub fn new_with_patch(
+        touches: impl Fn(&Changes) -> bool + 'static,
+        read: impl Fn(&Client) -> Rows<R> + 'static,
+        patch: impl Fn(&mut Rows<R>, &Client, &Changes) -> Option<ListChange> + 'static,
+    ) -> Self {
+        Self(Rc::new(List {
+            touches: Box::new(touches),
+            read: Box::new(read),
+            patch: Some(Box::new(patch)),
             held: RefCell::new(None),
             stale: Cell::new(false),
             listeners: Listeners::default(),
@@ -525,9 +545,25 @@ impl<R: Clone + PartialEq + 'static> LiveList<R> {
 
 impl<R: PartialEq + 'static> List<R> {
     fn reread(&self, client: &Client) {
+        self.reread_with(client, None);
+    }
+
+    fn reread_with(&self, client: &Client, changes: Option<&Changes>) {
         if self.listeners.is_empty() {
             self.stale.set(true);
             return;
+        }
+        if let (Some(patch), Some(changes)) = (&self.patch, changes) {
+            let patched = {
+                let mut held = self.held.borrow_mut();
+                held.as_mut().and_then(|rows| patch(rows, client, changes))
+            };
+            if let Some(change) = patched {
+                if change != ListChange::default() {
+                    self.listeners.post(&change);
+                }
+                return;
+            }
         }
         let rows = (self.read)(client);
         let change = self.held.borrow().as_ref().map_or_else(
@@ -545,7 +581,7 @@ impl<R: PartialEq + 'static> List<R> {
 impl<R: PartialEq + 'static> Part for List<R> {
     fn changed(&self, client: &Client, changes: &Changes) {
         if (self.touches)(changes) {
-            self.reread(client);
+            self.reread_with(client, Some(changes));
         }
     }
 }
