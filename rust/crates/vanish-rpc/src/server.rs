@@ -318,8 +318,8 @@ async fn write_loop<W: AsyncWrite + Unpin>(
                 Outbound::Message(text) => {
                     last_data = Instant::now();
                     if frame_parts {
-                        for part in parts::split(&text) {
-                            writer.push_text(&part, Compression::Deflate)?;
+                        for (prefix, part) in parts::split_parts(&text) {
+                            writer.push_text_parts(prefix, part, Compression::Deflate)?;
                             if writer.buffered() >= WRITE_BATCH {
                                 writer.flush().await?;
                             }

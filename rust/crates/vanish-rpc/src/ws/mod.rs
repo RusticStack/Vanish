@@ -401,34 +401,61 @@ pub struct Writer<W> {
 }
 
 impl<W: AsyncWrite + Unpin> Writer<W> {
-    fn push(&mut self, opcode: u8, compressed: bool, payload: &[u8]) -> std::io::Result<()> {
-        let mask = if self.role == Role::Client {
+    fn next_mask(&mut self) -> std::io::Result<Option<[u8; 4]>> {
+        if self.role == Role::Client {
             let rng = self
                 .mask_rng
                 .get_or_insert_with(|| Box::new(MaskRng::new()));
-            Some(rng.next()?)
+            rng.next().map(Some)
         } else {
-            None
-        };
+            Ok(None)
+        }
+    }
+
+    fn push(&mut self, opcode: u8, compressed: bool, payload: &[u8]) -> std::io::Result<()> {
+        let mask = self.next_mask()?;
         frame::write(&mut self.out, opcode, compressed, payload, mask);
         Ok(())
     }
 
     /// Buffers a text message. With `Compression::Off`, or without the extension, it goes as is.
     pub fn push_text(&mut self, text: &str, compression: Compression) -> std::io::Result<()> {
+        self.push_text_parts("", text, compression)
+    }
+
+    /// Buffers a text message consisting of `prefix` followed by `text`, avoiding concatenation.
+    pub(crate) fn push_text_parts(
+        &mut self,
+        prefix: &str,
+        text: &str,
+        compression: Compression,
+    ) -> std::io::Result<()> {
+        let empty = prefix.is_empty() && text.is_empty();
         match &mut self.compressor {
             // An empty message has no deflate form worth sending.
-            Some(compressor) if compression == Compression::Deflate && !text.is_empty() => {
+            Some(compressor) if compression == Compression::Deflate && !empty => {
                 let mut scratch = std::mem::take(&mut self.scratch);
                 scratch.clear();
-                compressor.compress(text.as_bytes(), &mut scratch)?;
-                self.push(frame::TEXT, true, &scratch)?;
+                compressor.compress_parts(prefix.as_bytes(), text.as_bytes(), &mut scratch)?;
+                let mask = self.next_mask()?;
+                frame::write(&mut self.out, frame::TEXT, true, &scratch, mask);
                 if scratch.capacity() <= KEPT_CAPACITY {
                     self.scratch = scratch;
                 }
                 Ok(())
             }
-            _ => self.push(frame::TEXT, false, text.as_bytes()),
+            _ => {
+                let mask = self.next_mask()?;
+                frame::write_parts(
+                    &mut self.out,
+                    frame::TEXT,
+                    false,
+                    prefix.as_bytes(),
+                    text.as_bytes(),
+                    mask,
+                );
+                Ok(())
+            }
         }
     }
 

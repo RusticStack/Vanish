@@ -10,22 +10,35 @@ pub const PART_BYTES: usize = 48 * 1024;
 /// No JSON message starts with a record separator. It marks every part but the last.
 const PREFIX: char = '\u{1e}';
 
-/// The messages `frame` is sent as: parts of at most [`PART_BYTES`], never cutting a character.
-pub fn split(frame: &str) -> impl Iterator<Item = Cow<'_, str>> {
+/// The parts `frame` is sent as: `(prefix, body)` pairs whose concatenation is at most
+/// [`PART_BYTES`], never cutting a character.
+pub(crate) fn split_parts(frame: &str) -> impl Iterator<Item = (&str, &str)> {
     const PAYLOAD: usize = PART_BYTES - PREFIX.len_utf8();
+    const MARK: &str = "\u{1e}";
     let mut rest = Some(frame);
     std::iter::from_fn(move || {
         let text = rest?;
         if text.len() <= PAYLOAD {
             rest = None;
-            return Some(Cow::Borrowed(text));
+            return Some(("", text));
         }
         let (head, tail) = text.split_at(text.floor_char_boundary(PAYLOAD));
         rest = Some(tail);
-        let mut part = String::with_capacity(PREFIX.len_utf8() + head.len());
-        part.push(PREFIX);
-        part.push_str(head);
-        Some(Cow::Owned(part))
+        Some((MARK, head))
+    })
+}
+
+/// The messages `frame` is sent as: parts of at most [`PART_BYTES`], never cutting a character.
+pub fn split(frame: &str) -> impl Iterator<Item = Cow<'_, str>> {
+    split_parts(frame).map(|(prefix, head)| {
+        if prefix.is_empty() {
+            Cow::Borrowed(head)
+        } else {
+            let mut part = String::with_capacity(prefix.len() + head.len());
+            part.push_str(prefix);
+            part.push_str(head);
+            Cow::Owned(part)
+        }
     })
 }
 

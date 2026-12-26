@@ -81,10 +81,23 @@ pub(super) fn write(
     payload: &[u8],
     mask: Option<[u8; 4]>,
 ) {
-    out.reserve(payload.len() + 14);
+    write_parts(out, opcode, compressed, &[], payload, mask);
+}
+
+/// Appends one unfragmented frame whose payload is `prefix` followed by `payload`.
+pub(super) fn write_parts(
+    out: &mut bytes::BytesMut,
+    opcode: u8,
+    compressed: bool,
+    prefix: &[u8],
+    payload: &[u8],
+    mask: Option<[u8; 4]>,
+) {
+    let total = prefix.len() + payload.len();
+    out.reserve(total + 14);
     out.extend_from_slice(&[0x80 | (u8::from(compressed) << 6) | opcode]);
     let masked = u8::from(mask.is_some()) << 7;
-    match u16::try_from(payload.len()) {
+    match u16::try_from(total) {
         Ok(len) if len < 126 => out.extend_from_slice(&[masked | len as u8]),
         Ok(len) => {
             out.extend_from_slice(&[masked | 126]);
@@ -92,15 +105,21 @@ pub(super) fn write(
         }
         Err(_) => {
             out.extend_from_slice(&[masked | 127]);
-            out.extend_from_slice(&(payload.len() as u64).to_be_bytes());
+            out.extend_from_slice(&(total as u64).to_be_bytes());
         }
     }
     if let Some(key) = mask {
         out.extend_from_slice(&key);
         let start = out.len();
+        if !prefix.is_empty() {
+            out.extend_from_slice(prefix);
+        }
         out.extend_from_slice(payload);
         apply_mask(&mut out[start..], key);
     } else {
+        if !prefix.is_empty() {
+            out.extend_from_slice(prefix);
+        }
         out.extend_from_slice(payload);
     }
 }

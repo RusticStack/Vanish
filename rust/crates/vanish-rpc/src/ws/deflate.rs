@@ -158,22 +158,44 @@ pub(super) struct Compressor {
 
 impl Compressor {
     /// Appends the compressed form of `data`, which must not be empty.
+    #[cfg(test)]
     pub(super) fn compress(&mut self, data: &[u8], out: &mut Vec<u8>) -> std::io::Result<()> {
+        self.compress_parts(&[], data, out)
+    }
+
+    /// Appends the compressed form of `prefix` followed by `data`, which must not both be empty.
+    pub(super) fn compress_parts(
+        &mut self,
+        prefix: &[u8],
+        data: &[u8],
+        out: &mut Vec<u8>,
+    ) -> std::io::Result<()> {
         let state = self.state.get_or_insert_with(|| {
             Compress::new_with_window_bits(Compression::default(), false, self.window_bits)
         });
         let start = out.len();
-        let mut consumed = 0;
-        loop {
-            out.reserve((data.len() - consumed) / 2 + 64);
-            let before = state.total_in();
-            state
-                .compress_vec(&data[consumed..], out, FlushCompress::Sync)
-                .map_err(std::io::Error::other)?;
-            consumed += (state.total_in() - before) as usize;
-            // Spare room left means the flush is complete.
-            if consumed == data.len() && out.len() < out.capacity() {
-                break;
+        let inputs = [(prefix, FlushCompress::None), (data, FlushCompress::Sync)];
+        for (input, flush) in inputs {
+            if input.is_empty() && flush == FlushCompress::None {
+                continue;
+            }
+            let mut consumed = 0;
+            loop {
+                out.reserve((input.len() - consumed) / 2 + 64);
+                let before = state.total_in();
+                state
+                    .compress_vec(&input[consumed..], out, flush)
+                    .map_err(std::io::Error::other)?;
+                consumed += (state.total_in() - before) as usize;
+                let done = if flush == FlushCompress::Sync {
+                    // Spare room left means the flush is complete.
+                    consumed == input.len() && out.len() < out.capacity()
+                } else {
+                    consumed == input.len()
+                };
+                if done {
+                    break;
+                }
             }
         }
         if !out[start..].ends_with(&TAIL) {
