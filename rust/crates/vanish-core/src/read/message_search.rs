@@ -7,9 +7,10 @@ use unicode_normalization::UnicodeNormalization as _;
 use unicode_normalization::char::{decompose_canonical, is_combining_mark};
 use unicode_segmentation::UnicodeSegmentation as _;
 use vanish_contracts::{
-    OrchestrationThreadSearchMatch as Match, OrchestrationThreadSearchSource as Source,
-    OrchestrationV2AppThread, OrchestrationV2ConversationMessage as Message,
-    OrchestrationV2SearchThreadsResult as SearchResult, ProjectId,
+    DateTimeUtc, MessageId, OrchestrationThreadSearchMatch as Match,
+    OrchestrationThreadSearchSource as Source, OrchestrationV2AppThread,
+    OrchestrationV2ConversationMessage as Message,
+    OrchestrationV2SearchThreadsResult as SearchResult, ProjectId, ThreadId,
 };
 use vanish_db::rusqlite::{Connection, OptionalExtension as _, types::Value};
 
@@ -91,19 +92,35 @@ fn straight(c: char) -> char {
 struct Text {
     chars: Vec<char>,
     plain: Vec<char>,
-    folded: Vec<char>,
-    ascii: bool,
+    folded: Option<Vec<char>>,
 }
 
 impl Text {
     fn new(text: &str) -> Self {
+        if text.is_ascii() {
+            return Self {
+                chars: text.bytes().map(char::from).collect(),
+                plain: text
+                    .bytes()
+                    .map(|b| char::from(b.to_ascii_lowercase()))
+                    .collect(),
+                folded: None,
+            };
+        }
         let chars: Vec<char> = text.chars().collect();
         Self {
             plain: chars.iter().map(|c| straight(lower(*c))).collect(),
-            folded: chars.iter().map(|c| straight(fold(*c))).collect(),
-            ascii: text.is_ascii(),
+            folded: Some(chars.iter().map(|c| straight(fold(*c))).collect()),
             chars,
         }
+    }
+
+    fn is_ascii(&self) -> bool {
+        self.folded.is_none()
+    }
+
+    fn folded(&self) -> &[char] {
+        self.folded.as_deref().unwrap_or(&self.plain)
     }
 
     fn at(&self, index: usize) -> char {
@@ -387,9 +404,9 @@ impl Query {
         }
         text.phrase(&text.plain, &self.words, self.exact)
             .or_else(|| {
-                let folds = !(self.ascii && text.ascii) && whole(&self.folded_words);
+                let folds = !(self.ascii && text.is_ascii()) && whole(&self.folded_words);
                 folds
-                    .then(|| text.phrase(&text.folded, &self.folded_words, self.exact))
+                    .then(|| text.phrase(text.folded(), &self.folded_words, self.exact))
                     .flatten()
             })
     }
@@ -404,8 +421,8 @@ impl Query {
             let mut found = text.find(&text.plain, &token.plain, false, single);
             if found.as_ref().is_none_or(|(quality, _)| *quality < 1.0)
                 && !token.folded.is_empty()
-                && !(token.ascii && text.ascii)
-                && let Some(folded) = text.find(&text.folded, &token.folded, true, single)
+                && !(token.ascii && text.is_ascii())
+                && let Some(folded) = text.find(text.folded(), &token.folded, true, single)
                 && found
                     .as_ref()
                     .is_none_or(|(quality, _)| folded.0 >= *quality)
@@ -563,7 +580,10 @@ fn snippet(text: &str, offset: usize) -> String {
 
 struct Hit {
     project_id: ProjectId,
-    message: Message,
+    message_id: MessageId,
+    thread_id: ThreadId,
+    created_at: DateTimeUtc,
+    user: bool,
     /// The message as it reads, links as their text.
     text: String,
     quality: f64,
@@ -732,29 +752,31 @@ fn hits(
                 table: "threads",
                 cause: error.to_string(),
             })?;
+        let user = message.role.as_str() == "user";
         let hit = |hits| Hit {
             project_id,
             text: readable.into_owned(),
             quality,
             offset,
             hits,
-            message: message.clone(),
+            message_id: message.id,
+            thread_id: message.thread_id,
+            created_at: message.created_at,
+            user,
         };
         match of_thread
             .get(&thread_id)
             .and_then(|index| best.get_mut(*index))
         {
             None => {
-                of_thread.insert(thread_id.clone(), best.len());
+                of_thread.insert(thread_id, best.len());
                 best.push(hit(1));
             }
             Some(current) if quality > current.quality => *current = hit(1),
             Some(current) if quality >= current.quality => {
                 let count = current.hits + 1;
-                let user = |message: &Message| message.role.as_str() == "user";
-                let better = (user(&message) && !user(&current.message))
-                    || (user(&message) == user(&current.message)
-                        && current.message.created_at < message.created_at);
+                let better = (user && !current.user)
+                    || (user == current.user && current.created_at < message.created_at);
                 if better {
                     *current = hit(count);
                 } else {
@@ -842,7 +864,7 @@ pub(super) fn search(
     let now = now as f64;
     let mut ranked = Vec::new();
     for hit in hits(conn, &query, projects)? {
-        let Some(thread) = reads::thread(conn, &hit.message.thread_id)? else {
+        let Some(thread) = reads::thread(conn, &hit.thread_id)? else {
             continue;
         };
         let boost = usage(conn, &thread, now)?;
@@ -851,11 +873,7 @@ pub(super) fn search(
         } else {
             u8::from(hit.quality >= PREFIX)
         };
-        let source = if hit.message.role.as_str() == "user" {
-            1.35
-        } else {
-            1.0
-        };
+        let source = if hit.user { 1.35 } else { 1.0 };
         #[allow(clippy::cast_precision_loss)]
         let score = (1.0 + (1.0 + hit.hits as f64).log2()) * boost * source;
         ranked.push((tier, score, hit));
@@ -864,14 +882,14 @@ pub(super) fn search(
         b.0.cmp(&a.0)
             .then_with(|| b.2.quality.total_cmp(&a.2.quality))
             .then_with(|| b.1.total_cmp(&a.1))
-            .then_with(|| b.2.message.created_at.cmp(&a.2.message.created_at))
+            .then_with(|| b.2.created_at.cmp(&a.2.created_at))
     });
     for (_, _, hit) in ranked.into_iter().take(limit) {
-        let created = serde_json::to_value(hit.message.created_at)
+        let created = serde_json::to_value(hit.created_at)
             .ok()
             .and_then(|value| value.as_str().map(str::to_owned));
         result.matches.push(Match {
-            source: if hit.message.role.as_str() == "user" {
+            source: if hit.user {
                 Source::User
             } else {
                 Source::Assistant
@@ -880,10 +898,23 @@ pub(super) fn search(
             message_created_at: created,
             quality: Some(hit.quality),
             hits: Some(hit.hits),
-            message_id: Some(hit.message.id),
-            thread_id: hit.message.thread_id,
+            message_id: Some(hit.message_id),
+            thread_id: hit.thread_id,
             project_id: hit.project_id,
         });
     }
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accented_queries_match_an_unaccented_phrase_at_the_same_position() {
+        let text = Text::new("Try Cafe Noir");
+        let expected = Some((1.0 + PHRASE_BONUS, 4));
+        assert_eq!(Query::new(r#""cafe noir""#).grade(&text), expected);
+        assert_eq!(Query::new(r#""café noir""#).grade(&text), expected);
+    }
 }

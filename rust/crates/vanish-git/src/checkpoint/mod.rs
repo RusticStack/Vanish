@@ -8,7 +8,7 @@
 mod capture;
 mod diff;
 mod index_cache;
-mod index_file;
+pub(crate) mod index_file;
 mod restore;
 
 use std::collections::HashMap;

@@ -14,6 +14,7 @@ use super::local::METADATA_MAX_OUTPUT_BYTES;
 use super::porcelain::parse_numstat;
 use super::types::BranchChanges;
 use super::{Bounded, CACHE_CAPACITY, Status, lock};
+use crate::checkpoint::index_file;
 use crate::error::GitCommandError;
 use crate::git::{WORKSPACE_HARDENED_CONFIG_ARGS, split_nul};
 use crate::paths;
@@ -115,9 +116,10 @@ fn scan_error(cwd: &Path, command: &str, detail: impl Into<String>) -> GitComman
 }
 
 /// Git trusts a racily clean entry against a newer index, so the copy keeps whole seconds.
-fn copy_index(from: &Path, to: &Path) -> std::io::Result<()> {
+/// Returns whether Git still needs to expand a possible split index.
+fn copy_index(from: &Path, to: &Path) -> std::io::Result<bool> {
     let modified = std::fs::metadata(from)?.modified()?;
-    std::fs::copy(from, to)?;
+    let size = std::fs::copy(from, to)?;
     let seconds = modified
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_secs());
@@ -126,7 +128,14 @@ fn copy_index(from: &Path, to: &Path) -> std::io::Result<()> {
         std::fs::FileTimes::new()
             .set_accessed(time)
             .set_modified(time),
-    )
+    )?;
+    // The flags reader only accepts complete, non-split indexes. Check the actual copy,
+    // since the real index can change between status and the copy.
+    Ok(size > index_file::MAX_DIFF_BYTES
+        || std::fs::read(to)
+            .ok()
+            .and_then(|bytes| index_file::has_flagged_entries(&bytes))
+            .is_none())
 }
 
 /// The paths that fit the budget, smallest first so it does not depend on how names sort, and
@@ -389,31 +398,34 @@ impl Status {
         let exists = tokio::fs::try_exists(&index)
             .await
             .map_err(|_| prepare_error())?;
-        if exists {
+        let expand = if exists {
             let (from, to) = (index.clone(), temporary.clone());
             tokio::task::spawn_blocking(move || copy_index(&from, &to))
                 .await
                 .map_err(|_| prepare_error())?
-                .map_err(|_| prepare_error())?;
+                .map_err(|_| prepare_error())?
         } else {
             let args = hardened.into_iter().chain(["read-tree", "--empty"]);
             Call::new("GitVcsDriver.review.emptyIndex", cwd, args)
                 .env("GIT_INDEX_FILE", &temporary)
                 .run(self.git(), cancel)
                 .await?;
+            true
+        };
+        if expand {
+            let args = config
+                .iter()
+                .copied()
+                .chain(["update-index", "--no-split-index"]);
+            Call::new(
+                "GitVcsDriver.readUnifiedWorkingTreeReviewDiff.expandSplitIndex",
+                cwd,
+                args,
+            )
+            .env("GIT_INDEX_FILE", &temporary)
+            .run(self.git(), cancel)
+            .await?;
         }
-        let args = config
-            .iter()
-            .copied()
-            .chain(["update-index", "--no-split-index"]);
-        Call::new(
-            "GitVcsDriver.readUnifiedWorkingTreeReviewDiff.expandSplitIndex",
-            cwd,
-            args,
-        )
-        .env("GIT_INDEX_FILE", &temporary)
-        .run(self.git(), cancel)
-        .await?;
         let sparse = self.git_at_least(cwd, 34, cancel).await;
         let mut args = config;
         args.extend(["-c", "core.preloadIndex=false"]);

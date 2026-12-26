@@ -214,6 +214,23 @@ async fn refuses_a_stream_that_ignores_the_window() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_batch_of_replies_is_checked_before_any_reply_takes_effect() {
+    let (client, mut server) = connect().await;
+    let call = spawn_call(&client);
+    server.text().await;
+    server.send(&format!("[{}, {{}}]", exit(0))).await;
+    assert!(matches!(
+        call.await.expect("task"),
+        Err(CallError::Protocol(_))
+    ));
+
+    let next = spawn_call(&client);
+    server.text().await;
+    server.send(&format!(" [{PONG}, {}] ", exit(1))).await;
+    assert_eq!(next.await.expect("task").expect("reply"), "1");
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_server_defect_fails_everything_pending() {
     let (client, mut server) = connect().await;
     let calls = [spawn_call(&client), spawn_call(&client)];
