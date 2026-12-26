@@ -113,6 +113,135 @@ struct SegmentKey {
     state: Option<RunState>,
 }
 
+struct AttemptKey {
+    id: Text,
+    root_node_id: Text,
+    run_id: Text,
+    superseded: bool,
+    completed_at: Option<i64>,
+}
+
+struct NodeKey {
+    id: Text,
+    root_node_id: Text,
+    parent_node_id: Option<Text>,
+}
+
+#[derive(Default)]
+struct AttemptIndex {
+    attempt_keys: Vec<AttemptKey>,
+    node_keys: Vec<NodeKey>,
+    node_pos: HashMap<Text, usize>,
+    by_root: HashMap<Text, Arc<Attempt>>,
+    initialized: bool,
+}
+
+impl AttemptIndex {
+    fn matches(
+        &self,
+        nodes: &[vanish_contracts::OrchestrationV2ExecutionNode],
+        attempts: &[vanish_contracts::OrchestrationV2RunAttempt],
+    ) -> bool {
+        self.initialized
+            && self.attempt_keys.len() == attempts.len()
+            && self.node_keys.len() == nodes.len()
+            && self.attempt_keys.iter().zip(attempts).all(|(k, a)| {
+                &*k.id == a.id.as_str()
+                    && &*k.root_node_id == a.root_node_id.as_str()
+                    && &*k.run_id == a.run_id.as_str()
+                    && k.superseded == (wire(&a.status) == "superseded")
+                    && k.completed_at == a.completed_at.map(|at| at.epoch_millis())
+            })
+            && self.node_keys.iter().zip(nodes).all(|(k, n)| {
+                &*k.id == n.id.as_str()
+                    && &*k.root_node_id == n.root_node_id.as_str()
+                    && k.parent_node_id.as_deref() == n.parent_node_id.as_ref().map(|p| p.as_str())
+            })
+    }
+
+    fn rebuild(
+        &mut self,
+        nodes: &[vanish_contracts::OrchestrationV2ExecutionNode],
+        attempts: &[vanish_contracts::OrchestrationV2RunAttempt],
+    ) {
+        self.attempt_keys.clear();
+        self.attempt_keys.reserve(attempts.len());
+        self.by_root.clear();
+        self.by_root.reserve(attempts.len());
+        for attempt in attempts {
+            let id: Text = attempt.id.as_str().into();
+            let root: Text = attempt.root_node_id.as_str().into();
+            let run_id: Text = attempt.run_id.as_str().into();
+            let superseded = wire(&attempt.status) == "superseded";
+            let completed_at = attempt.completed_at.map(|at| at.epoch_millis());
+            self.by_root.insert(
+                Arc::clone(&root),
+                Arc::new(Attempt {
+                    id: Arc::clone(&id),
+                    run_id: Arc::clone(&run_id),
+                    superseded,
+                    completed_at,
+                }),
+            );
+            self.attempt_keys.push(AttemptKey {
+                id,
+                root_node_id: root,
+                run_id,
+                superseded,
+                completed_at,
+            });
+        }
+        self.node_keys.clear();
+        self.node_keys.reserve(nodes.len());
+        self.node_pos.clear();
+        self.node_pos.reserve(nodes.len());
+        for (idx, node) in nodes.iter().enumerate() {
+            let id: Text = node.id.as_str().into();
+            let root: Text = node.root_node_id.as_str().into();
+            let parent: Option<Text> = node.parent_node_id.as_ref().map(|p| p.as_str().into());
+            self.node_pos.insert(Arc::clone(&id), idx);
+            self.node_keys.push(NodeKey {
+                id,
+                root_node_id: root,
+                parent_node_id: parent,
+            });
+        }
+        self.initialized = true;
+    }
+
+    fn attempt_of(
+        &self,
+        node_id: Option<&str>,
+        run_id: Option<&str>,
+        visited: &mut Vec<usize>,
+    ) -> Option<Arc<Attempt>> {
+        let (mut node_id, run_id) = (node_id?, run_id?);
+        let of_run = |root: &str| {
+            self.by_root
+                .get(root)
+                .filter(|attempt| &*attempt.run_id == run_id)
+                .cloned()
+        };
+        // Most items sit on their attempt's own node.
+        if let Some(found) = of_run(node_id) {
+            return Some(found);
+        }
+        visited.clear();
+        loop {
+            let &pos = self.node_pos.get(node_id)?;
+            if visited.contains(&pos) {
+                return None;
+            }
+            visited.push(pos);
+            let node = &self.node_keys[pos];
+            if let Some(found) = of_run(&node.root_node_id) {
+                return Some(found);
+            }
+            node_id = node.parent_node_id.as_deref()?;
+        }
+    }
+}
+
 pub struct Timeline {
     settings: Settings,
     zone: TimeZone,
@@ -133,6 +262,18 @@ pub struct Timeline {
     pass: Pass,
     /// Snapshot of `rows` before the first in-batch mutation, taken lazily.
     batch_before: Option<Vec<Arc<Row>>>,
+    attempts: AttemptIndex,
+    attempts_dirty: bool,
+    entries_dirty: bool,
+    /// Earliest entry index modified since `segments` was last built (`usize::MAX` if none).
+    tail_dirty_from: usize,
+    /// Entry index where the last segment begins.
+    tail_entry_start: usize,
+    has_folded_answers: bool,
+    last_unsettled: Option<Text>,
+    last_latest_id: Option<Text>,
+    last_runless_active: bool,
+    state_in_earlier_segment: bool,
 }
 
 /// Several changes told as one.
@@ -177,6 +318,16 @@ impl Timeline {
             rows: Vec::new(),
             pass: Pass::Now,
             batch_before: None,
+            attempts: AttemptIndex::default(),
+            attempts_dirty: true,
+            entries_dirty: true,
+            tail_dirty_from: usize::MAX,
+            tail_entry_start: 0,
+            has_folded_answers: false,
+            last_unsettled: None,
+            last_latest_id: None,
+            last_runless_active: false,
+            state_in_earlier_segment: false,
         })
     }
 
@@ -353,6 +504,9 @@ impl Timeline {
         if context_changed {
             self.apply_context(context);
         }
+        if any_changed || order_changed {
+            self.entries_dirty = true;
+        }
         if !any_changed && !order_changed && !context_changed {
             return Update::default();
         }
@@ -390,10 +544,13 @@ impl Timeline {
             {
                 return self.told(update);
             }
+            self.entries_dirty = true;
         } else {
+            let mut appended_tail = false;
             if let Some(&at) = self.slot_of.get(id) {
                 self.slots.remove(at);
                 self.reindex();
+                self.entries_dirty = true;
             }
             let own = head(&source.item);
             let own = (own.ordinal, own.id);
@@ -406,11 +563,56 @@ impl Timeline {
                 Some(at) => {
                     self.slots.insert(at, slot);
                     self.reindex();
+                    self.entries_dirty = true;
                 }
                 None => {
                     self.slot_of.insert(id.to_owned(), self.slots.len());
+                    if !self.entries_dirty
+                        && !self.attempts_dirty
+                        && self.client.optimistic_messages.is_empty()
+                        && (!self.has_folded_answers
+                            || !matches!(&slot.source.item, TurnItem::UserMessage(_)))
+                        && !matches!(
+                            &slot.source.item,
+                            TurnItem::UserInputRequest(v) if v.question_answer.is_some()
+                        )
+                    {
+                        if let Some(kind) = entry_kind(&slot.derived) {
+                            let h = head(&slot.source.item);
+                            let mut visited = Vec::new();
+                            let entry = Entry {
+                                id: Arc::clone(&slot.id),
+                                source: Arc::clone(&slot.source),
+                                created_at: h.created_at(),
+                                attempt: self.attempts.attempt_of(
+                                    h.node_id,
+                                    h.run_id,
+                                    &mut visited,
+                                ),
+                                optimistic: false,
+                                kind,
+                            };
+                            let waiting_steer = matches!(entry.kind, Kind::Message(_))
+                                && entry.is_steer()
+                                && wire(&h.status) == "pending"
+                                && h.run_id == self.last_unsettled.as_deref();
+                            if waiting_steer {
+                                self.entries_dirty = true;
+                            } else {
+                                let pos = self.entries.len();
+                                self.entries.push(entry);
+                                self.tail_dirty_from = self.tail_dirty_from.min(pos);
+                                appended_tail = true;
+                            }
+                        } else {
+                            appended_tail = true;
+                        }
+                    }
                     self.slots.push(slot);
                 }
+            }
+            if !appended_tail {
+                self.entries_dirty = true;
             }
         }
         self.recompute()
@@ -461,6 +663,7 @@ impl Timeline {
                 return self.told(update);
             }
         }
+        self.entries_dirty = true;
         self.recompute()
     }
 
@@ -619,12 +822,12 @@ impl Timeline {
     /// `None` when the answer is not in the list of entries yet.
     fn patch_answer(&mut self, source: &Source) -> Option<Update> {
         let id = source.source_item_id.as_str();
-        let entry = self
+        let entry_idx = self
             .entries
-            .iter_mut()
-            .rev()
-            .find(|e| e.source.source_item_id.as_str() == id)?;
-        entry.source = Arc::clone(source);
+            .iter()
+            .rposition(|e| e.source.source_item_id.as_str() == id)?;
+        self.entries[entry_idx].source = Arc::clone(source);
+        self.tail_dirty_from = self.tail_dirty_from.min(entry_idx);
         self.snapshot_for_batch();
         let mut update = Update::default();
         for (index, row) in self.rows.iter_mut().enumerate().rev() {
@@ -678,6 +881,9 @@ impl Timeline {
         if self.client.subagent_requests != client.subagent_requests {
             self.epoch += 1;
         }
+        if self.client.optimistic_messages != client.optimistic_messages {
+            self.entries_dirty = true;
+        }
         self.client = client;
         self.recompute()
     }
@@ -705,6 +911,7 @@ impl Timeline {
         for slot in &mut self.slots {
             slot.derived = entry::derive(&slot.source, paths);
         }
+        self.entries_dirty = true;
         Ok(self.recompute())
     }
 
@@ -783,104 +990,72 @@ impl Timeline {
             self.pending_approvals = pending;
             self.epoch += 1;
         }
+        self.attempts_dirty = true;
         self.context = context;
     }
 
     /// The items as entries, with their attempts, and the messages this client
     /// has sent that the server has not recorded.
-    fn collect_entries(&self) -> Vec<Entry> {
-        let nodes: HashMap<&str, _> = self
-            .context
-            .nodes
-            .iter()
-            .map(|node| (node.id.as_str(), node))
-            .collect();
-        let by_root: HashMap<&str, Arc<Attempt>> = self
-            .context
-            .attempts
-            .iter()
-            .map(|attempt| {
-                let found = Arc::new(Attempt {
-                    id: attempt.id.as_str().into(),
-                    run_id: attempt.run_id.as_str().into(),
-                    superseded: wire(&attempt.status) == "superseded",
-                    completed_at: attempt.completed_at.map(|at| at.epoch_millis()),
-                });
-                (attempt.root_node_id.as_str(), found)
-            })
-            .collect();
-        let attempt_of = |node_id: Option<&str>, run_id: Option<&str>| {
-            let (mut node_id, run_id) = (node_id?, run_id?);
-            let of_run = |root: &str| {
-                by_root
-                    .get(root)
-                    .filter(|attempt| &*attempt.run_id == run_id)
-                    .cloned()
-            };
-            // Most items sit on their attempt's own node.
-            if let Some(found) = of_run(node_id) {
-                return Some(found);
+    fn collect_entries(&mut self) -> Vec<Entry> {
+        if self.attempts_dirty {
+            if !self
+                .attempts
+                .matches(&self.context.nodes, &self.context.attempts)
+            {
+                self.attempts
+                    .rebuild(&self.context.nodes, &self.context.attempts);
             }
-            let mut visited = HashSet::new();
-            while visited.insert(node_id) {
-                if let Some(found) = of_run(node_id) {
-                    return Some(found);
-                }
-                let node = nodes.get(node_id)?;
-                if let Some(found) = of_run(node.root_node_id.as_str()) {
-                    return Some(found);
-                }
-                node_id = node.parent_node_id.as_ref()?.as_str();
-            }
-            None
-        };
+            self.attempts_dirty = false;
+        }
         // The answer to an asynchronous question is also sent as a message.
-        let folded_answers: HashMap<String, Option<&str>> = self
-            .slots
-            .iter()
-            .filter_map(|slot| match &slot.source.item {
-                TurnItem::UserInputRequest(v) if v.question_answer.is_some() => Some((
+        let mut folded_answers: HashMap<String, Option<&str>> = HashMap::new();
+        for slot in &self.slots {
+            if let TurnItem::UserInputRequest(v) = &slot.source.item
+                && v.question_answer.is_some()
+            {
+                folded_answers.insert(
                     format!("async-answer:{}", v.request_id.as_str()),
                     v.run_id.as_ref().map(|id| id.as_str()),
-                )),
-                _ => None,
-            })
-            .collect();
+                );
+            }
+        }
+        self.has_folded_answers = !folded_answers.is_empty();
+        let has_optimistic = !self.client.optimistic_messages.is_empty();
         let mut committed: HashSet<&str> = HashSet::new();
+        let mut visited: Vec<usize> = Vec::new();
         let mut entries = Vec::with_capacity(self.slots.len());
         for slot in &self.slots {
             let source = &slot.source;
             let item = &source.item;
             let head = head(item);
-            let message_id = match item {
-                TurnItem::UserMessage(v) => Some(v.message_id.as_str()),
-                TurnItem::AssistantMessage(v) => Some(v.message_id.as_str()),
-                _ => None,
-            };
-            if let TurnItem::UserMessage(v) = item
+            if !folded_answers.is_empty()
+                && let TurnItem::UserMessage(v) = item
                 && folded_answers
                     .get(v.message_id.as_str())
                     .is_some_and(|run| *run == head.run_id)
             {
                 continue;
             }
-            let kind = match &slot.derived {
-                Derived::Skip => continue,
-                Derived::Message(role) => Kind::Message(*role),
-                Derived::Work(work) => Kind::Work(Arc::clone(work)),
-                Derived::Plan => Kind::Plan,
-                Derived::HtmlRender(render) => Kind::HtmlRender(Arc::clone(render)),
-                Derived::Sent(text) => Kind::Sent(Arc::clone(text)),
-                Derived::Event => Kind::Event,
+            let Some(kind) = entry_kind(&slot.derived) else {
+                continue;
             };
-            if let Some(id) = message_id {
-                committed.insert(id);
+            if has_optimistic {
+                let message_id = match item {
+                    TurnItem::UserMessage(v) => Some(v.message_id.as_str()),
+                    TurnItem::AssistantMessage(v) => Some(v.message_id.as_str()),
+                    _ => None,
+                };
+                if let Some(id) = message_id {
+                    committed.insert(id);
+                }
             }
             entries.push(Entry {
                 id: Arc::clone(&slot.id),
                 source: Arc::clone(source),
                 created_at: head.created_at(),
-                attempt: attempt_of(head.node_id, head.run_id),
+                attempt: self
+                    .attempts
+                    .attempt_of(head.node_id, head.run_id, &mut visited),
                 optimistic: false,
                 kind,
             });
@@ -921,28 +1096,113 @@ impl Timeline {
 
     fn build_rows(&mut self) -> Vec<Arc<Row>> {
         self.state = state::run_state(&self.context, &self.client, self.item_refs());
-        let mut entries = self.collect_entries();
         let unsettled = crate::folds::unsettled_run(
             self.state.latest.as_ref(),
             self.state.working.running_run_id.as_deref(),
         )
         .map(str::to_owned);
-        let mut steers = Vec::new();
-        entries.retain(|entry| {
-            let waits = matches!(entry.kind, Kind::Message(_))
-                && entry.is_steer()
-                && (entry.optimistic
-                    || wire(&head(entry.item()).status) == "pending"
-                        && entry.run_id() == unsettled.as_deref());
-            if waits {
-                steers.push(entry.clone());
+        if self.attempts_dirty {
+            if !self
+                .attempts
+                .matches(&self.context.nodes, &self.context.attempts)
+            {
+                self.attempts
+                    .rebuild(&self.context.nodes, &self.context.attempts);
+                self.entries_dirty = true;
             }
-            !waits
-        });
-        self.entries = entries;
-        self.steers = steers;
-        self.build_segments(unsettled.as_deref());
+            self.attempts_dirty = false;
+        }
+        let unsettled_changed = self.last_unsettled.as_deref() != unsettled.as_deref();
+        let full_entries = self.entries_dirty || (unsettled_changed && !self.steers.is_empty());
+        if full_entries {
+            let mut entries = self.collect_entries();
+            let mut steers = Vec::new();
+            entries.retain(|entry| {
+                let waits = matches!(entry.kind, Kind::Message(_))
+                    && entry.is_steer()
+                    && (entry.optimistic
+                        || wire(&head(entry.item()).status) == "pending"
+                            && entry.run_id() == unsettled.as_deref());
+                if waits {
+                    steers.push(entry.clone());
+                }
+                !waits
+            });
+            self.entries = entries;
+            self.steers = steers;
+            self.entries_dirty = false;
+            self.tail_dirty_from = 0;
+        }
+        let setup_owns_slot = self.setup_state().is_some_and(|setup| setup.2);
+        let latest_same = self.last_latest_id.as_deref()
+            == self.state.latest.as_ref().map(|l| l.id.as_str());
+        let can_patch_tail = !full_entries
+            && !self.segments.is_empty()
+            && !self.state.runless_active
+            && !self.last_runless_active
+            && latest_same
+            && (!self.state_in_earlier_segment
+                || self
+                    .segments
+                    .last()
+                    .is_some_and(|seg| seg.key.state.as_ref() == Some(&self.state)))
+            && self.tail_entry_start < self.entries.len()
+            && self.tail_dirty_from >= self.tail_entry_start
+            && self
+                .segments
+                .last()
+                .is_some_and(|seg| seg.key.epoch == self.epoch)
+            && self.tail_entries_stay_in_segment();
+        if can_patch_tail {
+            let last = self.segments.len() - 1;
+            let key = SegmentKey {
+                epoch: self.epoch,
+                is_tail: true,
+                setup_owns_slot,
+                state: Some(self.state.clone()),
+            };
+            let tail_entries = &self.entries[self.tail_entry_start..];
+            let unchanged = self.tail_dirty_from == usize::MAX
+                && self.segments[last].key == key
+                && self.segments[last].entries.len() == tail_entries.len();
+            if !unchanged {
+                let chat = self.chat(true, setup_owns_slot);
+                let built = rows::build(tail_entries, &chat);
+                let entries_copy = tail_entries.to_vec();
+                let seg = &mut self.segments[last];
+                seg.built = built;
+                seg.entries = entries_copy;
+                seg.key = key;
+            }
+        } else {
+            self.build_segments(unsettled.as_deref());
+        }
+        self.tail_dirty_from = usize::MAX;
+        self.last_unsettled = unsettled.as_deref().map(Into::into);
+        if !latest_same {
+            self.last_latest_id = self.state.latest.as_ref().map(|l| l.id.as_str().into());
+        }
+        self.last_runless_active = self.state.runless_active;
         self.assemble(unsettled.as_deref())
+    }
+
+    fn tail_entries_stay_in_segment(&self) -> bool {
+        if self.tail_dirty_from == usize::MAX {
+            return true;
+        }
+        let Some(last_seg) = self.segments.last() else {
+            return false;
+        };
+        let from = self.tail_dirty_from.max(self.tail_entry_start);
+        self.entries[from..].iter().all(|entry| {
+            if entry.is_message(Role::User) && !entry.is_steer() && !entry.optimistic {
+                return false;
+            }
+            match entry.run_id() {
+                None => true,
+                Some(run) => last_seg.entries.iter().any(|old| old.run_id() == Some(run)),
+            }
+        })
     }
 
     /// Where the chat can be split: before a prompt that no run spans, and
@@ -1054,6 +1314,15 @@ impl Timeline {
                 key,
             });
         }
+        self.tail_entry_start = self
+            .entries
+            .len()
+            .saturating_sub(segments.last().map_or(0, |s| s.entries.len()));
+        self.state_in_earlier_segment = segments
+            .iter()
+            .rev()
+            .skip(1)
+            .any(|seg| seg.key.state.is_some());
         self.segments = segments;
     }
 
@@ -1201,6 +1470,18 @@ impl Timeline {
 
 fn slot_item(slot: &Slot) -> &TurnItem {
     &slot.source.item
+}
+
+fn entry_kind(derived: &Derived) -> Option<Kind> {
+    Some(match derived {
+        Derived::Skip => return None,
+        Derived::Message(role) => Kind::Message(*role),
+        Derived::Work(work) => Kind::Work(Arc::clone(work)),
+        Derived::Plan => Kind::Plan,
+        Derived::HtmlRender(render) => Kind::HtmlRender(Arc::clone(render)),
+        Derived::Sent(text) => Kind::Sent(Arc::clone(text)),
+        Derived::Event => Kind::Event,
+    })
 }
 
 fn set_revert_count(row: &mut Arc<Row>, counts: &HashMap<&str, u32>) {

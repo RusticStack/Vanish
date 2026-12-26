@@ -248,6 +248,14 @@ pub(crate) fn revert_checkpoint(
     turn: u64,
 ) -> Option<&OrchestrationV2Checkpoint> {
     let repositories = repository_scopes(context);
+    revert_checkpoint_in(context, &repositories, turn)
+}
+
+fn revert_checkpoint_in<'a>(
+    context: &'a ChatContext,
+    repositories: &HashSet<&str>,
+    turn: u64,
+) -> Option<&'a OrchestrationV2Checkpoint> {
     context.checkpoints.iter().rev().find(|checkpoint| {
         !repositories.contains(checkpoint.scope_id.as_str())
             && wire(&checkpoint.status) != "stale"
@@ -308,7 +316,10 @@ fn restores(context: &ChatContext, scope: &str, target: u64) -> bool {
 
 /// Which turn count a rewind after each run goes back to, for the runs the
 /// active provider thread can rewind to; `None` is the start of the thread.
-fn revert_turns(context: &ChatContext) -> HashMap<Option<&str>, u64> {
+fn revert_turns<'a>(
+    context: &'a ChatContext,
+    repositories: &HashSet<&str>,
+) -> HashMap<Option<&'a str>, u64> {
     let mut available = HashMap::new();
     let Some(thread) = &context.thread else {
         return available;
@@ -331,8 +342,12 @@ fn revert_turns(context: &ChatContext) -> HashMap<Option<&str>, u64> {
         .filter(|c| c.app_run_ordinal.is_some() && wire(&c.status) != "stale")
         .filter_map(|c| c.run_id.as_ref().map(|id| id.as_str()))
         .collect();
-    let mut turns = HashMap::new();
+    let mut turns: HashMap<&str, &vanish_contracts::OrchestrationV2ProviderTurn> =
+        HashMap::with_capacity(context.provider_turns.len());
+    let mut turn_by_id: HashMap<&str, &vanish_contracts::OrchestrationV2ProviderTurn> =
+        HashMap::with_capacity(context.provider_turns.len());
     for turn in &context.provider_turns {
+        turn_by_id.insert(turn.id.as_str(), turn);
         let Some(attempt) = &turn.run_attempt_id else {
             continue;
         };
@@ -341,6 +356,11 @@ fn revert_turns(context: &ChatContext) -> HashMap<Option<&str>, u64> {
             *latest = turn;
         }
     }
+    let attempt_turn: HashMap<&str, &str> = context
+        .attempts
+        .iter()
+        .filter_map(|a| Some((a.id.as_str(), a.provider_turn_id.as_ref()?.as_str())))
+        .collect();
     for run in &context.runs {
         let handed_off = provider.first_run_ordinal == Some(run.ordinal + 1)
             && wire(&run.status) == "failed"
@@ -361,7 +381,7 @@ fn revert_turns(context: &ChatContext) -> HashMap<Option<&str>, u64> {
                         .is_some_and(|delivery| wire(&delivery.status) == "inline")
             });
         if handed_off
-            && revert_checkpoint(context, run.ordinal)
+            && revert_checkpoint_in(context, repositories, run.ordinal)
                 .is_some_and(|c| c.conversation_only.is_some())
         {
             available.insert(Some(run.id.as_str()), run.ordinal);
@@ -373,13 +393,8 @@ fn revert_turns(context: &ChatContext) -> HashMap<Option<&str>, u64> {
             continue;
         }
         let turn = turns.get(attempt_id.as_str()).copied().or_else(|| {
-            let id = context
-                .attempts
-                .iter()
-                .find(|a| a.id == *attempt_id)?
-                .provider_turn_id
-                .as_ref()?;
-            context.provider_turns.iter().find(|t| t.id == *id)
+            let id = attempt_turn.get(attempt_id.as_str())?;
+            turn_by_id.get(id).copied()
         });
         if turn.is_some_and(|turn| turn.provider_thread_id == provider.id) {
             available.insert(Some(run.id.as_str()), run.ordinal);
@@ -399,11 +414,12 @@ pub(crate) fn revert_counts<'a>(
     if !client.can_rollback {
         return counts;
     }
-    let available = revert_turns(context);
+    let repositories = repository_scopes(context);
+    let available = revert_turns(context, &repositories);
     if available.is_empty() {
         return counts;
     }
-    let repositories_free_start = revert_checkpoint(context, 0).is_some()
+    let repositories_free_start = revert_checkpoint_in(context, &repositories, 0).is_some()
         && (!context.has_more_history
             || context.thread.as_ref().is_some_and(|thread| {
                 entries.iter().any(|entry| {

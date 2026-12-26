@@ -185,7 +185,11 @@ impl Entry {
     /// The same entry as far as rows can tell.
     pub(crate) fn same(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.source, &other.source)
-            && self.attempt == other.attempt
+            && match (&self.attempt, &other.attempt) {
+                (None, None) => true,
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b) || a == b,
+                _ => false,
+            }
             && self.optimistic == other.optimistic
             && match (&self.kind, &other.kind) {
                 (Kind::Message(a), Kind::Message(b)) => a == b,
