@@ -930,11 +930,20 @@ impl Timeline {
         if !entry_work_matches || !seg_work_matches {
             return None;
         }
-        if is_current
-            && let RowKind::WorkLive(live) = &self.rows[row_idx].kind
-            && new_work.live_label(live.active, self.paths()) != *live.label
-        {
-            return None;
+        if is_current {
+            let same_command = matches!(
+                (old_work.item(), new_work.item()),
+                (
+                    TurnItem::CommandExecution(old_cmd),
+                    TurnItem::CommandExecution(new_cmd),
+                ) if old_cmd.input == new_cmd.input && old_cmd.description == new_cmd.description
+            );
+            if !same_command
+                && let RowKind::WorkLive(live) = &self.rows[row_idx].kind
+                && new_work.live_label(live.active, self.paths()) != *live.label
+            {
+                return None;
+            }
         }
         let updated = Arc::clone(&self.slots[at].source);
         let new_work = Arc::clone(new_work);

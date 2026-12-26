@@ -2043,9 +2043,28 @@ fn windows_script_index(shell: &str, tokens: &[String]) -> Option<usize> {
     None
 }
 
+/// Whether `command` could possibly start with a shell wrapper name.
+fn may_be_shell_wrapper(command: &str) -> bool {
+    if !command.is_ascii() {
+        return true;
+    }
+    let bytes = command.as_bytes();
+    if bytes
+        .iter()
+        .any(|&b| matches!(b, b'\'' | b'"' | b'\\' | b'`'))
+    {
+        return true;
+    }
+    bytes.windows(2).any(|w| w.eq_ignore_ascii_case(b"sh"))
+        || bytes.windows(3).any(|w| w.eq_ignore_ascii_case(b"cmd"))
+}
+
 /// The script inside `bash -lc "..."`, `cmd /c ...` or `pwsh -Command ...`.
 fn without_shell_wrapper(command: &str) -> String {
     let trimmed = command.trim();
+    if !may_be_shell_wrapper(trimmed) {
+        return trimmed.to_owned();
+    }
     let rules = Rules::default();
     let split = split_first(rules, trimmed);
     if split.remaining.is_some() || split.separator.is_some() {
