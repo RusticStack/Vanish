@@ -232,13 +232,48 @@ fn error_response(id: Value, code: i64, message: String) -> Value {
     json!({ "id": id, "error": { "code": code, "message": message } })
 }
 
+/// Safe SWAR search for LF (`\n`), avoiding byte-by-byte scanning on large JSON-RPC lines.
+#[optimize(speed)]
+fn find_newline(bytes: &[u8]) -> Option<usize> {
+    const LO: u64 = 0x0101_0101_0101_0101;
+    const HI: u64 = 0x8080_8080_8080_8080;
+    const MASK: u64 = (b'\n' as u64) * LO;
+    let (chunks, tail) = bytes.as_chunks::<8>();
+    let mut offset = 0usize;
+    for chunk in chunks {
+        let word = u64::from_ne_bytes(*chunk);
+        let x = word ^ MASK;
+        if x.wrapping_sub(LO) & !x & HI != 0 {
+            for (i, &b) in chunk.iter().enumerate() {
+                if b == b'\n' {
+                    return Some(offset + i);
+                }
+            }
+        }
+        offset += 8;
+    }
+    for (i, &b) in tail.iter().enumerate() {
+        if b == b'\n' {
+            return Some(offset + i);
+        }
+    }
+    None
+}
+
 async fn write_lines<W: AsyncWrite + Unpin>(mut writer: W, mut lines: mpsc::Receiver<Value>) {
+    let mut line = Vec::with_capacity(4096);
     while let Some(message) = lines.recv().await {
-        let mut line = message.to_string();
-        line.push('\n');
-        // A failed write means the peer is gone; the reader reports why.
-        if writer.write_all(line.as_bytes()).await.is_err() || writer.flush().await.is_err() {
+        line.clear();
+        if serde_json::to_writer(&mut line, &message).is_err() {
             break;
+        }
+        line.push(b'\n');
+        // A failed write means the peer is gone; the reader reports why.
+        if writer.write_all(&line).await.is_err() || writer.flush().await.is_err() {
+            break;
+        }
+        if line.capacity() > 256 * 1024 {
+            line.shrink_to(64 * 1024);
         }
     }
 }
@@ -376,7 +411,7 @@ async fn read_line<R: AsyncBufRead + Unpin>(
         if available.is_empty() {
             return Ok(false);
         }
-        let end = available.iter().position(|&byte| byte == b'\n');
+        let end = find_newline(available);
         let take = end.map_or(available.len(), |end| end + 1);
         if line.len() + take > MAX_LINE_BYTES {
             return Err(Error::Protocol {
