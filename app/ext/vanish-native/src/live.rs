@@ -582,6 +582,19 @@ pub(crate) fn difference<R: PartialEq>(old: &Rows<R>, new: &Rows<R>) -> ListChan
     let inserted = new_end - start;
     let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
     let mut splices = Vec::new();
+    let mut changed = Vec::new();
+    let check_pair = |old_i: usize, new_i: usize, changed: &mut Vec<SharedString>| {
+        if let (Some((_, before)), Some((key, after))) =
+            (old.get_index(old_i), new.get_index(new_i))
+            && before != after
+        {
+            changed.push(key.clone());
+        }
+    };
+    // Common prefix: keys match at equal indices, so compare without hashing.
+    for i in 0..start {
+        check_pair(i, i, &mut changed);
+    }
     // One row that moved is two small splices, not every row it passed.
     let moved = removed == inserted && removed > 1;
     if moved && same(old_end - 1, start) && (start..old_end - 1).all(|i| same(i, i + 1)) {
@@ -595,6 +608,10 @@ pub(crate) fn difference<R: PartialEq>(old: &Rows<R>, new: &Rows<R>) -> ListChan
             removed: 0,
             keys: key(new, start).into_iter().collect(),
         });
+        check_pair(old_end - 1, start, &mut changed);
+        for i in start..old_end - 1 {
+            check_pair(i, i + 1, &mut changed);
+        }
     } else if moved && same(start, new_end - 1) && (start + 1..old_end).all(|i| same(i, i - 1)) {
         splices.push(Splice {
             at: count(start),
@@ -606,18 +623,31 @@ pub(crate) fn difference<R: PartialEq>(old: &Rows<R>, new: &Rows<R>) -> ListChan
             removed: 0,
             keys: key(new, new_end - 1).into_iter().collect(),
         });
-    } else if removed > 0 || inserted > 0 {
-        splices.push(Splice {
-            at: count(start),
-            removed: count(removed),
-            keys: (start..new_end).filter_map(|i| key(new, i)).collect(),
-        });
+        for i in start + 1..old_end {
+            check_pair(i, i - 1, &mut changed);
+        }
+        check_pair(start, new_end - 1, &mut changed);
+    } else {
+        if removed > 0 || inserted > 0 {
+            splices.push(Splice {
+                at: count(start),
+                removed: count(removed),
+                keys: (start..new_end).filter_map(|i| key(new, i)).collect(),
+            });
+        }
+        // Only the unmatched middle needs hash lookups into `old`.
+        for i in start..new_end {
+            if let Some((key, row)) = new.get_index(i)
+                && old.get(key).is_some_and(|before| before != row)
+            {
+                changed.push(key.clone());
+            }
+        }
     }
-    let changed = new
-        .iter()
-        .filter(|(key, row)| old.get(*key).is_some_and(|before| before != *row))
-        .map(|(key, _)| key.clone())
-        .collect();
+    // Common suffix: keys match at offset indices, so compare without hashing.
+    for k in 0..end {
+        check_pair(old_end + k, new_end + k, &mut changed);
+    }
     ListChange { splices, changed }
 }
 
