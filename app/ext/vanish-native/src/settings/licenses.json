@@ -300,7 +300,7 @@
 {"name":"proc-macro2","version":"1.0.107","license":"MIT OR Apache-2.0","url":"https://github.com/dtolnay/proc-macro2","parts":["app","server"],"text":12},
 {"name":"prost","version":"0.14.6","license":"Apache-2.0","url":"https://github.com/tokio-rs/prost","parts":["server"],"text":172},
 {"name":"prost-derive","version":"0.14.6","license":"Apache-2.0","url":"https://github.com/tokio-rs/prost","parts":["server"],"text":172},
-{"name":"pty-process","version":"0.5.4","license":"MIT","url":"https://git.tozt.net/pty-process","parts":["server"],"text":173},
+{"name":"pty-process","version":"0.5.4","license":"MIT","url":"https://git.tozt.net/pty-process","parts":["app","server"],"text":173},
 {"name":"pulldown-cmark","version":"0.13.6","license":"MIT","url":"https://github.com/raphlinus/pulldown-cmark","parts":["app","server"],"text":174},
 {"name":"pulldown-cmark-escape","version":"0.11.0","license":"MIT","url":"https://github.com/raphlinus/pulldown-cmark","parts":["app","server"],"text":174},
 {"name":"pxfm","version":"0.2.3","license":"BSD-3-Clause OR Apache-2.0","url":"https://github.com/awxkee/pxfm","parts":["app"],"text":148},
