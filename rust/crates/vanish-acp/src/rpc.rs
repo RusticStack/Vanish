@@ -49,6 +49,34 @@ impl From<RpcError> for Error {
     }
 }
 
+/// Safe SWAR search for LF (`\n`), avoiding byte-by-byte scanning on large JSON-RPC lines.
+#[optimize(speed)]
+fn find_newline(bytes: &[u8]) -> Option<usize> {
+    const LO: u64 = 0x0101_0101_0101_0101;
+    const HI: u64 = 0x8080_8080_8080_8080;
+    const MASK: u64 = (b'\n' as u64) * LO;
+    let (chunks, tail) = bytes.as_chunks::<8>();
+    let mut offset = 0usize;
+    for chunk in chunks {
+        let word = u64::from_ne_bytes(*chunk);
+        let x = word ^ MASK;
+        if x.wrapping_sub(LO) & !x & HI != 0 {
+            for (i, &b) in chunk.iter().enumerate() {
+                if b == b'\n' {
+                    return Some(offset + i);
+                }
+            }
+        }
+        offset += 8;
+    }
+    for (i, &b) in tail.iter().enumerate() {
+        if b == b'\n' {
+            return Some(offset + i);
+        }
+    }
+    None
+}
+
 /// Sends messages to the agent and numbers requests.
 #[derive(Debug)]
 pub(crate) struct Writer {
@@ -58,7 +86,8 @@ pub(crate) struct Writer {
 
 impl Writer {
     fn send(&self, message: &Value) -> Result<(), Error> {
-        let mut line = message.to_string().into_bytes();
+        let mut line = serde_json::to_vec(message)
+            .map_err(|error| Error::Transport(format!("could not encode message: {error}")))?;
         line.push(b'\n');
         self.lines
             .try_send(line)
@@ -147,7 +176,7 @@ async fn read_line(
         if available.is_empty() {
             return Ok(!line.is_empty());
         }
-        let newline = available.iter().position(|byte| *byte == b'\n');
+        let newline = find_newline(available);
         let take = newline.unwrap_or(available.len());
         if line.len() + take > limit {
             return Err(io::Error::new(
