@@ -1,22 +1,24 @@
 //! Search over the messages of all chats: the index finds candidates, the words of each are graded
 //! as written, one hit per thread, best threads first.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
+use serde::Deserialize;
 use unicode_normalization::UnicodeNormalization as _;
 use unicode_normalization::char::{decompose_canonical, is_combining_mark};
 use unicode_segmentation::UnicodeSegmentation as _;
 use vanish_contracts::{
     DateTimeUtc, MessageId, OrchestrationThreadSearchMatch as Match,
     OrchestrationThreadSearchSource as Source, OrchestrationV2AppThread,
-    OrchestrationV2ConversationMessage as Message,
+    OrchestrationV2LatestVisibleMessageSummaryRole as Role,
     OrchestrationV2SearchThreadsResult as SearchResult, ProjectId, ThreadId,
 };
 use vanish_db::rusqlite::{Connection, OptionalExtension as _, types::Value};
 
 use super::text::{fold_apostrophes, is_cjk_word, readable_text, without_webhook_token};
 use crate::model::Error;
-use crate::store::{decode, reads};
+use crate::store::reads;
 
 /// Messages that may match which one search grades at most.
 const HIT_LIMIT: usize = 2000;
@@ -88,39 +90,61 @@ fn straight(c: char) -> char {
     if matches!(c, '‘' | '’') { '\'' } else { c }
 }
 
-/// A message text as characters, and as matching reads them.
+/// A message text as characters, and as matching reads them. Buffers are reused across rows.
+#[derive(Default)]
 struct Text {
     chars: Vec<char>,
     plain: Vec<char>,
-    folded: Option<Vec<char>>,
+    folded: Vec<char>,
+    ascii_lower: String,
+    ascii: bool,
 }
 
 impl Text {
+    #[cfg(test)]
     fn new(text: &str) -> Self {
+        let mut out = Self::default();
+        out.load_unicode(text);
+        out
+    }
+
+    fn load_unicode(&mut self, text: &str) {
+        self.chars.clear();
+        self.plain.clear();
+        self.folded.clear();
+        self.chars.extend(text.chars());
         if text.is_ascii() {
-            return Self {
-                chars: text.bytes().map(char::from).collect(),
-                plain: text
-                    .bytes()
-                    .map(|b| char::from(b.to_ascii_lowercase()))
-                    .collect(),
-                folded: None,
-            };
+            self.ascii = true;
+            self.plain
+                .extend(self.chars.iter().map(char::to_ascii_lowercase));
+        } else {
+            self.ascii = false;
+            self.plain.extend(self.chars.iter().map(|c| straight(lower(*c))));
+            self.folded.extend(self.chars.iter().map(|c| straight(fold(*c))));
         }
-        let chars: Vec<char> = text.chars().collect();
-        Self {
-            plain: chars.iter().map(|c| straight(lower(*c))).collect(),
-            folded: Some(chars.iter().map(|c| straight(fold(*c))).collect()),
-            chars,
+    }
+
+    fn lower_ascii<'a>(&'a mut self, raw: &'a str) -> &'a str {
+        if raw.bytes().all(|b| !b.is_ascii_uppercase()) {
+            return raw;
         }
+        self.ascii_lower.clear();
+        self.ascii_lower.reserve(raw.len());
+        self.ascii_lower
+            .extend(raw.bytes().map(|b| char::from(b.to_ascii_lowercase())));
+        &self.ascii_lower
     }
 
     fn is_ascii(&self) -> bool {
-        self.folded.is_none()
+        self.ascii
     }
 
     fn folded(&self) -> &[char] {
-        self.folded.as_deref().unwrap_or(&self.plain)
+        if self.ascii {
+            &self.plain
+        } else {
+            &self.folded
+        }
     }
 
     fn at(&self, index: usize) -> char {
@@ -325,6 +349,131 @@ impl Text {
     }
 }
 
+fn is_ascii_word_start(before: u8, previous: u8, c: u8, next: u8) -> bool {
+    let after_apostrophe = previous == b'\'' && before.is_ascii_alphanumeric();
+    c.is_ascii_alphanumeric()
+        && !after_apostrophe
+        && (previous == 0
+            || !previous.is_ascii_alphanumeric()
+            || (previous.is_ascii_lowercase() && c.is_ascii_uppercase())
+            || (previous.is_ascii_uppercase()
+                && c.is_ascii_uppercase()
+                && next.is_ascii_lowercase())
+            || previous.is_ascii_digit() != c.is_ascii_digit())
+}
+
+fn ascii_starts_word(raw: &[u8], index: usize) -> bool {
+    let c = raw.get(index).copied().unwrap_or(0);
+    if !c.is_ascii_alphanumeric() {
+        return true;
+    }
+    let previous = index.checked_sub(1).and_then(|i| raw.get(i)).copied().unwrap_or(0);
+    let before = index.checked_sub(2).and_then(|i| raw.get(i)).copied().unwrap_or(0);
+    let next = raw.get(index + 1).copied().unwrap_or(0);
+    is_ascii_word_start(before, previous, c, next)
+}
+
+fn ascii_ends_word(raw: &[u8], end: usize) -> bool {
+    match raw.get(end) {
+        None => true,
+        Some(&next) => !next.is_ascii_alphanumeric() || ascii_starts_word(raw, end),
+    }
+}
+
+fn ascii_inside_hex(raw: &[u8], index: usize, end: usize) -> bool {
+    let mut start = index;
+    while start > 0 && raw[start - 1].is_ascii_alphanumeric() {
+        start -= 1;
+    }
+    let mut stop = end;
+    while stop < raw.len() && raw[stop].is_ascii_alphanumeric() {
+        stop += 1;
+    }
+    let run = &raw[start..stop];
+    start < index
+        && run.len() >= 7
+        && run.iter().all(u8::is_ascii_hexdigit)
+        && run.iter().any(u8::is_ascii_digit)
+}
+
+fn ascii_find(
+    raw: &[u8],
+    lower: &str,
+    needle: &str,
+    first: bool,
+) -> Option<(f64, Vec<usize>)> {
+    if needle.is_empty() {
+        return None;
+    }
+    let mut quality = 0.0;
+    let mut at = Vec::new();
+    let mut offset = 0;
+    while let Some(rel) = lower.get(offset..).and_then(|tail| tail.find(needle)) {
+        let index = offset + rel;
+        let end = index + needle.len();
+        offset = index + 1;
+        if ascii_inside_hex(raw, index, end) {
+            continue;
+        }
+        let found = if !ascii_starts_word(raw, index) {
+            MID_WORD
+        } else if ascii_ends_word(raw, end) {
+            1.0
+        } else {
+            PREFIX
+        };
+        if found > quality {
+            quality = found;
+            at.clear();
+            at.push(index);
+            if first && quality >= 1.0 {
+                break;
+            }
+        } else if !first && found >= quality {
+            at.push(index);
+        }
+    }
+    (!at.is_empty()).then_some((quality, at))
+}
+
+fn ascii_phrase(raw: &[u8], lower: &str, words: &[String], exact: bool) -> Option<usize> {
+    let first = words.first()?;
+    let rest = &words[1..];
+    let bytes = lower.as_bytes();
+    let mut offset = 0;
+    'start: while let Some(rel) = lower.get(offset..).and_then(|tail| tail.find(first.as_str())) {
+        let start = offset + rel;
+        offset = start + 1;
+        if !ascii_starts_word(raw, start) {
+            continue;
+        }
+        let mut at = start + first.len();
+        for word in rest {
+            let mut count = 0_usize;
+            let mut lines = 0_usize;
+            while let Some(&b) = bytes.get(at + count) {
+                if !b.is_ascii_whitespace() {
+                    break;
+                }
+                lines += usize::from(b == b'\n');
+                count += 1;
+            }
+            if count == 0 || lines > 1 || (exact && count > EXACT_PHRASE_GAP) {
+                continue 'start;
+            }
+            at += count;
+            if bytes.get(at..at + word.len()) != Some(word.as_bytes()) {
+                continue 'start;
+            }
+            at += word.len();
+        }
+        if ascii_ends_word(raw, at) {
+            return Some(start);
+        }
+    }
+    None
+}
+
 fn is_spaceless(c: char) -> bool {
     matches!(c, '\u{e00}'..='\u{eff}' | '\u{1000}'..='\u{109f}' | '\u{1780}'..='\u{17ff}')
 }
@@ -335,7 +484,9 @@ fn is_quote_or_space(c: char) -> bool {
 
 struct Token {
     plain: Vec<char>,
+    plain_ascii: Option<String>,
     folded: Vec<char>,
+    folded_ascii: Option<String>,
     ascii: bool,
     /// Long enough to search with: it grades the match.
     grades: bool,
@@ -347,9 +498,23 @@ struct Query {
     long: Vec<String>,
     /// Every word in the order typed, for finding them together.
     words: Vec<Vec<char>>,
+    words_ascii: Option<Vec<String>>,
     folded_words: Vec<Vec<char>>,
+    folded_words_ascii: Option<Vec<String>>,
     exact: bool,
     ascii: bool,
+}
+
+fn ascii_words(words: &[Vec<char>]) -> Option<Vec<String>> {
+    if words.len() <= 1 || words.iter().any(|w| w.is_empty() || w.iter().any(|c| !c.is_ascii())) {
+        return None;
+    }
+    Some(
+        words
+            .iter()
+            .map(|w| w.iter().collect::<String>())
+            .collect(),
+    )
 }
 
 impl Query {
@@ -372,14 +537,30 @@ impl Query {
                         .chars()
                         .any(|c| is_cjk(c) || matches!(c, '\u{ac00}'..='\u{d7af}')))
         };
-        let token = |word: &str, grades: bool| Token {
-            plain: word.chars().collect(),
-            folded: word.chars().map(fold).filter(|c| !is_accent(*c)).collect(),
-            ascii: word.is_ascii(),
-            grades,
+        let token = |word: &str, grades: bool| {
+            let plain: Vec<char> = word.chars().collect();
+            let folded: Vec<char> = word.chars().map(fold).filter(|c| !is_accent(*c)).collect();
+            let plain_ascii = word.is_ascii().then(|| word.to_owned());
+            let folded_ascii = (!folded.is_empty() && folded.iter().all(char::is_ascii))
+                .then(|| folded.iter().collect());
+            Token {
+                plain,
+                plain_ascii,
+                folded,
+                folded_ascii,
+                ascii: word.is_ascii(),
+                grades,
+            }
         };
         let long = words.iter().filter(|word| searchable(word));
         let short = words.iter().filter(|word| !searchable(word));
+        let word_chars: Vec<Vec<char>> = words.iter().map(|word| word.chars().collect()).collect();
+        let folded_chars: Vec<Vec<char>> = words
+            .iter()
+            .map(|word| word.chars().map(fold).filter(|c| !is_accent(*c)).collect())
+            .collect();
+        let words_ascii = ascii_words(&word_chars);
+        let folded_words_ascii = ascii_words(&folded_chars);
         Self {
             tokens: long
                 .clone()
@@ -387,11 +568,10 @@ impl Query {
                 .chain(short.map(|word| token(word, false)))
                 .collect(),
             long: long.map(|word| (*word).to_owned()).collect(),
-            words: words.iter().map(|word| word.chars().collect()).collect(),
-            folded_words: words
-                .iter()
-                .map(|word| word.chars().map(fold).filter(|c| !is_accent(*c)).collect())
-                .collect(),
+            words: word_chars,
+            words_ascii,
+            folded_words: folded_chars,
+            folded_words_ascii,
             exact,
             ascii: query.is_ascii(),
         }
@@ -409,6 +589,75 @@ impl Query {
                     .then(|| text.phrase(text.folded(), &self.folded_words, self.exact))
                     .flatten()
             })
+    }
+
+    fn together_ascii(&self, raw: &[u8], lower: &str) -> Option<usize> {
+        if let Some(words) = &self.words_ascii
+            && let Some(start) = ascii_phrase(raw, lower, words, self.exact)
+        {
+            return Some(start);
+        }
+        if !self.ascii
+            && let Some(words) = &self.folded_words_ascii
+        {
+            return ascii_phrase(raw, lower, words, self.exact);
+        }
+        None
+    }
+
+    fn grade_ascii(&self, raw: &str, text: &mut Text) -> Option<(f64, usize)> {
+        let raw_bytes = raw.as_bytes();
+        let lower = text.lower_ascii(raw);
+        let mut quality: f64 = 1.0;
+        let mut positions = Vec::with_capacity(self.tokens.len());
+        let single = self.tokens.len() == 1;
+        for token in &self.tokens {
+            let mut found = token
+                .plain_ascii
+                .as_deref()
+                .and_then(|needle| ascii_find(raw_bytes, lower, needle, single));
+            if found.as_ref().is_none_or(|(quality, _)| *quality < 1.0)
+                && !token.ascii
+                && let Some(needle) = token.folded_ascii.as_deref()
+                && let Some(folded) = ascii_find(raw_bytes, lower, needle, single)
+                && found
+                    .as_ref()
+                    .is_none_or(|(quality, _)| folded.0 >= *quality)
+            {
+                found = Some(folded);
+            }
+            let (found, at) = found?;
+            if found <= MID_WORD && token.plain.len() < WORD_START_LENGTH {
+                return None;
+            }
+            if token.grades {
+                quality = quality.min(found);
+            }
+            positions.push(at);
+        }
+        if let Some(start) = self.together_ascii(raw_bytes, lower) {
+            return Some((quality + PHRASE_BONUS, start));
+        }
+        if self.exact && (self.words.len() > 1 || quality < 1.0) {
+            return None;
+        }
+        let (start, length) = shortest_span(&positions);
+        let long = self.long.len();
+        let near = long > 1 && length <= NEAR_SPAN;
+        let start = if long < self.words.len() && long > 0 && length > NEAR_SPAN {
+            shortest_span(positions.get(..long).unwrap_or_default()).0
+        } else {
+            start
+        };
+        Some((if near { quality + NEAR_BONUS } else { quality }, start))
+    }
+
+    fn grade_text(&self, raw: &str, text: &mut Text) -> Option<(f64, usize)> {
+        if raw.is_ascii() {
+            return self.grade_ascii(raw, text);
+        }
+        text.load_unicode(raw);
+        self.grade(text)
     }
 
     /// The quality of a message and where its snippet should start, or `None` when a word is
@@ -578,14 +827,42 @@ fn snippet(text: &str, offset: usize) -> String {
     format!("{head}{cut}{tail}")
 }
 
+fn decode_borrowed<'a, T: Deserialize<'a>>(body: &'a str) -> Result<T, Error> {
+    serde_json::from_str(body).map_err(|error| Error::StoredRecord {
+        table: "message",
+        cause: error.to_string(),
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SearchMessage<'a> {
+    #[serde(borrow)]
+    id: Cow<'a, str>,
+    #[serde(borrow)]
+    thread_id: Cow<'a, str>,
+    #[serde(default, borrow)]
+    run_id: Option<Cow<'a, str>>,
+    role: Role,
+    #[serde(borrow)]
+    text: Cow<'a, str>,
+    streaming: bool,
+    created_at: DateTimeUtc,
+}
+
+#[derive(Deserialize)]
+struct SnippetMessage<'a> {
+    #[serde(borrow)]
+    text: Cow<'a, str>,
+}
+
 struct Hit {
+    rowid: i64,
     project_id: ProjectId,
     message_id: MessageId,
     thread_id: ThreadId,
     created_at: DateTimeUtc,
     user: bool,
-    /// The message as it reads, links as their text.
-    text: String,
     quality: f64,
     offset: usize,
     hits: i64,
@@ -595,16 +872,16 @@ struct Hit {
 /// turn that was rolled back or stopped before it ran.
 fn shown(
     conn: &Connection,
-    message: &Message,
+    message: &SearchMessage<'_>,
     runs: &mut HashMap<String, Option<(String, bool)>>,
 ) -> Result<bool, Error> {
-    if message.id.as_str().starts_with("async-answer:") {
+    if message.id.starts_with("async-answer:") {
         return Ok(false);
     }
-    let Some(run_id) = &message.run_id else {
+    let Some(run_id) = message.run_id.as_deref() else {
         return Ok(true);
     };
-    let run = match runs.get(run_id.as_str()) {
+    let run = match runs.get(run_id) {
         Some(run) => run.clone(),
         None => {
             let found = conn
@@ -613,9 +890,9 @@ fn shown(
                        json_extract(body, '$.startedAt') IS NOT NULL
                      FROM runs WHERE id = ?1",
                 )?
-                .query_row([run_id.as_str()], |row| Ok((row.get(0)?, row.get(1)?)))
+                .query_row([run_id], |row| Ok((row.get(0)?, row.get(1)?)))
                 .optional()?;
-            runs.insert(run_id.to_string(), found.clone());
+            runs.insert(run_id.to_owned(), found.clone());
             found
         }
     };
@@ -632,15 +909,9 @@ fn shown(
                AND type IN ('user_message', 'assistant_message') AND run_id = ?3
                AND (json_extract(body, '$.inputIntent') IS NOT 'queued_turn' OR ?4))",
         )?
-        .query_row(
-            (
-                message.thread_id.as_str(),
-                message.id.as_str(),
-                run_id.as_str(),
-                started,
-            ),
-            |row| row.get(0),
-        )?)
+        .query_row((message.thread_id.as_ref(), message.id.as_ref(), run_id, started), |row| {
+            row.get(0)
+        })?)
 }
 
 /// Grades the candidates the index finds, keeping the best message of each thread.
@@ -705,11 +976,11 @@ fn hits(
     };
     // Only threads that search reads are in the index; a scan has to ask again.
     let sql = format!(
-        "SELECT m.body, m.thread_id, t.project_id FROM ({candidates}) h
+        "SELECT m.body, m.thread_id, t.project_id, m.row FROM ({candidates}) h
          CROSS JOIN messages m ON m.row = h.rowid
          JOIN threads t ON t.id = m.thread_id
          JOIN projects p ON p.id = t.project_id
-         WHERE json_extract(p.body, '$.deletedAt') IS NULL {scope}"
+         WHERE p.deleted_at IS NULL {scope}"
     );
     let mut statement = conn.prepare_cached(&sql)?;
     let mut rows = statement.query(vanish_db::rusqlite::params_from_iter(values))?;
@@ -719,23 +990,36 @@ fn hits(
     let mut runs = HashMap::new();
     let mut graded = 0;
     let mut searchable: HashMap<String, bool> = HashMap::new();
+    let mut text_buf = Text::default();
     while graded < HIT_LIMIT
         && let Some(row) = rows.next()?
     {
-        let message: Message = decode("message", &row.get::<_, String>(0)?)?;
-        let thread_id: String = row.get(1)?;
+        let body = row
+            .get_ref(0)?
+            .as_str()
+            .map_err(vanish_db::rusqlite::Error::from)?;
+        let message: SearchMessage<'_> = decode_borrowed(body)?;
         let readable = readable_text(&message.text);
         let readable = without_webhook_token(&readable);
-        let chars = Text::new(&readable);
-        let Some((quality, offset)) = query.grade(&chars) else {
+        let Some((quality, offset)) = query.grade_text(&readable, &mut text_buf) else {
             continue;
         };
+        let thread_id = row
+            .get_ref(1)?
+            .as_str()
+            .map_err(vanish_db::rusqlite::Error::from)?;
         if !indexed && pairs.is_empty() {
-            let known = match searchable.get(&thread_id) {
+            let known = match searchable.get(thread_id) {
                 Some(known) => *known,
                 None => {
-                    let found = super::search::is_searchable(conn, &message.thread_id)?;
-                    searchable.insert(thread_id.clone(), found);
+                    let parsed_thread = ThreadId::new(message.thread_id.as_ref()).map_err(|e| {
+                        Error::StoredRecord {
+                            table: "message",
+                            cause: e.to_string(),
+                        }
+                    })?;
+                    let found = super::search::is_searchable(conn, &parsed_thread)?;
+                    searchable.insert(thread_id.to_owned(), found);
                     found
                 }
             };
@@ -747,38 +1031,53 @@ fn hits(
             continue;
         }
         graded += 1;
-        let project_id =
-            ProjectId::new(row.get::<_, String>(2)?).map_err(|error| Error::StoredRecord {
-                table: "threads",
-                cause: error.to_string(),
-            })?;
+        let rowid: i64 = row.get(3)?;
         let user = message.role.as_str() == "user";
-        let hit = |hits| Hit {
-            project_id,
-            text: readable.into_owned(),
-            quality,
-            offset,
-            hits,
-            message_id: message.id,
-            thread_id: message.thread_id,
-            created_at: message.created_at,
-            user,
+        let make_hit = |hits| -> Result<Hit, Error> {
+            let project_id = ProjectId::new(row.get::<_, String>(2)?).map_err(|error| {
+                Error::StoredRecord {
+                    table: "threads",
+                    cause: error.to_string(),
+                }
+            })?;
+            let message_id =
+                MessageId::new(message.id.as_ref()).map_err(|error| Error::StoredRecord {
+                    table: "message",
+                    cause: error.to_string(),
+                })?;
+            let parsed_thread =
+                ThreadId::new(message.thread_id.as_ref()).map_err(|error| Error::StoredRecord {
+                    table: "message",
+                    cause: error.to_string(),
+                })?;
+            Ok(Hit {
+                rowid,
+                project_id,
+                quality,
+                offset,
+                hits,
+                message_id,
+                thread_id: parsed_thread,
+                created_at: message.created_at,
+                user,
+            })
         };
         match of_thread
-            .get(&thread_id)
+            .get(thread_id)
             .and_then(|index| best.get_mut(*index))
         {
             None => {
-                of_thread.insert(thread_id, best.len());
-                best.push(hit(1));
+                let hit = make_hit(1)?;
+                of_thread.insert(thread_id.to_owned(), best.len());
+                best.push(hit);
             }
-            Some(current) if quality > current.quality => *current = hit(1),
+            Some(current) if quality > current.quality => *current = make_hit(1)?,
             Some(current) if quality >= current.quality => {
                 let count = current.hits + 1;
                 let better = (user && !current.user)
                     || (user == current.user && current.created_at < message.created_at);
                 if better {
-                    *current = hit(count);
+                    *current = make_hit(count)?;
                 } else {
                     current.hits = count;
                 }
@@ -884,18 +1183,27 @@ pub(super) fn search(
             .then_with(|| b.1.total_cmp(&a.1))
             .then_with(|| b.2.created_at.cmp(&a.2.created_at))
     });
+    let mut snippet_stmt = conn.prepare_cached("SELECT body FROM messages WHERE row = ?1")?;
     for (_, _, hit) in ranked.into_iter().take(limit) {
-        let created = serde_json::to_value(hit.created_at)
-            .ok()
-            .and_then(|value| value.as_str().map(str::to_owned));
+        let mut snippet_rows = snippet_stmt.query([hit.rowid])?;
+        let Some(row) = snippet_rows.next()? else {
+            continue;
+        };
+        let body = row
+            .get_ref(0)?
+            .as_str()
+            .map_err(vanish_db::rusqlite::Error::from)?;
+        let message: SnippetMessage<'_> = decode_borrowed(body)?;
+        let readable = readable_text(&message.text);
+        let readable = without_webhook_token(&readable);
         result.matches.push(Match {
             source: if hit.user {
                 Source::User
             } else {
                 Source::Assistant
             },
-            snippet: snippet(&hit.text, hit.offset),
-            message_created_at: created,
+            snippet: snippet(&readable, hit.offset),
+            message_created_at: Some(hit.created_at.to_string()),
             quality: Some(hit.quality),
             hits: Some(hit.hits),
             message_id: Some(hit.message_id),
@@ -916,5 +1224,14 @@ mod tests {
         let expected = Some((1.0 + PHRASE_BONUS, 4));
         assert_eq!(Query::new(r#""cafe noir""#).grade(&text), expected);
         assert_eq!(Query::new(r#""café noir""#).grade(&text), expected);
+        let mut buf = Text::default();
+        assert_eq!(
+            Query::new(r#""cafe noir""#).grade_text("Try Cafe Noir", &mut buf),
+            expected
+        );
+        assert_eq!(
+            Query::new(r#""café noir""#).grade_text("Try Cafe Noir", &mut buf),
+            expected
+        );
     }
 }
