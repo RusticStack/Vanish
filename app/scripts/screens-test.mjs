@@ -5,7 +5,7 @@
 // Files that take pictures run in the program of this system without a window; the pictures stay in the copy.
 // NSH is the program to use instead of the nsh on the PATH, SCREENS the folder of the copy.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,20 +18,33 @@ const slashes = (path) => path.replaceAll("\\", "/");
 // These reach what only the real module has; run them with VANISH_FIXTURES=1 nsh test <file>.
 const NEED_THE_MODULE = ["after an unclean end", "files and what was attached are chips"];
 
+const SKIP_NAMES = new Set([".nsh", "ext", "node_modules", "mirror", "nsh.lock"]);
 const written = new Set();
+const ensured = new Set();
 const put = (path, data) => {
-  const bytes = Buffer.from(data);
-  mkdirSync(dirname(path), { recursive: true });
-  if (!existsSync(path) || !readFileSync(path).equals(bytes)) writeFileSync(path, bytes);
+  const bytes = Buffer.isBuffer(data) ? data : Buffer.from(data);
+  const dir = dirname(path);
+  if (!ensured.has(dir)) {
+    mkdirSync(dir, { recursive: true });
+    ensured.add(dir);
+  }
+  let same = false;
+  try {
+    if (statSync(path).size === bytes.length) same = readFileSync(path).equals(bytes);
+  } catch {
+    // Missing destination will be written below.
+  }
+  if (!same) writeFileSync(path, bytes);
   written.add(slashes(path));
 };
 const tests = [];
 const take = (folder, to, isStub = false) => {
-  for (const name of readdirSync(folder)) {
-    if ([".nsh", "ext", "node_modules", "mirror", "nsh.lock"].includes(name)) continue;
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    const name = entry.name;
+    if (SKIP_NAMES.has(name)) continue;
     const path = join(folder, name);
     const place = join(to, name);
-    if (statSync(path).isDirectory()) take(path, place, isStub);
+    if (entry.isDirectory()) take(path, place, isStub);
     else if (!isStub && /\.tsx?$/.test(name)) {
       const stub = slashes(relative(dirname(place), join(copy, "stub/vanish-native")));
       let text = readFileSync(path, "utf8").replaceAll('from "vanish-native"', `from "${stub.startsWith(".") ? stub : `./${stub}`}"`);
@@ -46,10 +59,11 @@ take(join(app, "scripts/mirror/stub"), join(copy, "stub"), true);
 const { dependencies: _, ...config } = JSON.parse(readFileSync(join(app, "nsh.json"), "utf8"));
 put(join(copy, "nsh.json"), JSON.stringify(config, null, 2));
 const clean = (folder) => {
-  for (const name of readdirSync(folder)) {
-    const path = join(folder, name);
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    const name = entry.name;
     if (name === ".nsh" || name === "nsh.lock") continue;
-    if (statSync(path).isDirectory()) clean(path);
+    const path = join(folder, name);
+    if (entry.isDirectory()) clean(path);
     else if (!written.has(slashes(path))) rmSync(path);
   }
 };
