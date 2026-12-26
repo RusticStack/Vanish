@@ -1,6 +1,7 @@
 //! Turns a run of entries into rows. The same code builds the whole chat and each cached part of
 //! it.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -177,7 +178,17 @@ fn steer_answer_ids(entries: &[Entry]) -> HashSet<&str> {
 }
 
 /// Delegation calls whose subagent has its own row are not listed twice.
+fn has_delegation_row_to_drop(entries: &[Entry]) -> bool {
+    let has_subagent = entries.iter().any(|entry| {
+        matches!((&entry.kind, entry.item()), (Kind::Event, TurnItem::Subagent(v)) if wire(&v.origin) == "app_owned" && v.run_id.is_some())
+    });
+    has_subagent
+}
+
 fn without_delegation_rows(entries: Vec<Entry>) -> Vec<Entry> {
+    if !has_delegation_row_to_drop(&entries) {
+        return entries;
+    }
     let mut children: HashMap<String, HashSet<String>> = HashMap::new();
     for entry in &entries {
         if let (Kind::Event, TurnItem::Subagent(v)) = (&entry.kind, entry.item())
@@ -237,17 +248,42 @@ fn without_delegation_rows(entries: Vec<Entry>) -> Vec<Entry> {
 }
 
 /// The entries the settings show.
-fn row_entries(input: &[Entry], chat: &Chat<'_>) -> Vec<Entry> {
+fn row_entries<'a>(input: &'a [Entry], chat: &Chat<'_>) -> Cow<'a, [Entry]> {
     let blank = folds::superseded_blank_replies(input);
-    let entries: Vec<&Entry> = input
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| !blank.contains(index))
-        .map(|(_, entry)| entry)
-        .collect();
     let visibility = chat.settings.tool_call_visibility;
+    let last = input.len().saturating_sub(usize::from(chat.is_tail));
+    let any_running_reasoning = input[..last].iter().any(|entry| {
+        matches!(&entry.kind, Kind::Work(work)
+            if matches!(work.item(), TurnItem::Reasoning(_))
+                && work.status() == Some(ToolStatus::InProgress))
+    });
+    let any_hidden = match visibility {
+        ToolCallVisibility::ShowAll => false,
+        ToolCallVisibility::HideSuccessful | ToolCallVisibility::HideAll => input.iter().any(|e| {
+            e.work()
+                .is_some_and(|work| hidden_by_visibility(work, visibility))
+        }),
+        ToolCallVisibility::Zen => true,
+    };
+    if blank.is_empty()
+        && !any_hidden
+        && !any_running_reasoning
+        && !has_delegation_row_to_drop(input)
+    {
+        return Cow::Borrowed(input);
+    }
+    let entries: Vec<Entry> = if blank.is_empty() {
+        input.to_vec()
+    } else {
+        input
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !blank.contains(index))
+            .map(|(_, entry)| entry.clone())
+            .collect()
+    };
     let mut shown: Vec<Entry> = match visibility {
-        ToolCallVisibility::ShowAll => entries.into_iter().cloned().collect(),
+        ToolCallVisibility::ShowAll => entries,
         ToolCallVisibility::HideSuccessful | ToolCallVisibility::HideAll => entries
             .into_iter()
             .filter(|entry| {
@@ -255,9 +291,8 @@ fn row_entries(input: &[Entry], chat: &Chat<'_>) -> Vec<Entry> {
                     .work()
                     .is_none_or(|work| !hidden_by_visibility(work, visibility))
             })
-            .cloned()
             .collect(),
-        ToolCallVisibility::Zen => zen_entries(entries.into_iter().cloned().collect(), chat),
+        ToolCallVisibility::Zen => zen_entries(entries, chat),
     };
     // A thought the turn moved past is no longer running.
     let last = shown.len().saturating_sub(usize::from(chat.is_tail));
@@ -269,7 +304,7 @@ fn row_entries(input: &[Entry], chat: &Chat<'_>) -> Vec<Entry> {
             entry.kind = Kind::Work(Arc::new(work.settled()));
         }
     }
-    without_delegation_rows(shown)
+    Cow::Owned(without_delegation_rows(shown))
 }
 
 fn zen_entries(entries: Vec<Entry>, chat: &Chat<'_>) -> Vec<Entry> {
@@ -734,8 +769,9 @@ pub(crate) fn newest_words(entries: &[Entry]) -> Option<Text> {
 }
 
 pub(crate) fn build(input: &[Entry], chat: &Chat<'_>) -> Built {
-    let entries = row_entries(input, chat);
-    let entries = entries.as_slice();
+    let entries_cow = row_entries(input, chat);
+    let borrowed_input = matches!(entries_cow, Cow::Borrowed(_));
+    let entries = entries_cow.as_ref();
     let latest = chat.latest;
     let unsettled = chat.unsettled();
     let view = chat.view;
@@ -756,7 +792,11 @@ pub(crate) fn build(input: &[Entry], chat: &Chat<'_>) -> Built {
     let groups = (!zen).then(|| folds::group_by_turn(entries, false, &separate));
     let (turn_folds, standalone) = match &groups {
         Some(groups) => {
-            let mut kept = folds::fold_retained_ids(input, &separate);
+            let mut kept = if borrowed_input && !folds::has_keep_response_entries(entries) {
+                folds::fold_retained_ids_from(entries, groups)
+            } else {
+                folds::fold_retained_ids(input, &separate)
+            };
             kept.extend(retained.iter().copied());
             let scope = FoldScope {
                 latest,
@@ -1423,7 +1463,27 @@ pub(crate) fn build(input: &[Entry], chat: &Chat<'_>) -> Built {
 
 /// Subagents still running at the end of the unsettled run.
 fn waiting_on(input: &[Entry], run: &str) -> usize {
-    let entries = without_delegation_rows(input.to_vec());
+    let has_trailing_subagent = input.iter().rev().find_map(|entry| {
+        if let TurnItem::AssistantMessage(v) = entry.item()
+            && !v.streaming
+            && entry.run_id() == Some(run)
+        {
+            return None;
+        }
+        Some(
+            matches!(entry.kind, Kind::Event)
+                && matches!(entry.item(), TurnItem::Subagent(_))
+                && entry.run_id() == Some(run),
+        )
+    });
+    if has_trailing_subagent != Some(true) {
+        return 0;
+    }
+    let entries = if has_delegation_row_to_drop(input) {
+        Cow::Owned(without_delegation_rows(input.to_vec()))
+    } else {
+        Cow::Borrowed(input)
+    };
     let mut items = Vec::new();
     for entry in entries.iter().rev() {
         if let TurnItem::AssistantMessage(v) = entry.item()

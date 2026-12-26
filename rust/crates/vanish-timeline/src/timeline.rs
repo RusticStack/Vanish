@@ -743,16 +743,21 @@ impl Timeline {
 
         let old = &self.segments[number].built;
         let old_len = old.rows.len();
-        let counts: HashMap<&str, u32> = old
-            .rows
-            .iter()
-            .filter_map(|row| match &row.kind {
-                RowKind::Message(m) => Some((&*row.key, m.revert_turn_count?)),
-                _ => None,
-            })
-            .collect();
-        for row in &mut built.rows {
-            set_revert_count(row, &counts);
+        let any_revert = old.rows.iter().any(|row| {
+            matches!(&row.kind, RowKind::Message(m) if m.revert_turn_count.is_some())
+        });
+        if any_revert {
+            let counts: HashMap<&str, u32> = old
+                .rows
+                .iter()
+                .filter_map(|row| match &row.kind {
+                    RowKind::Message(m) => Some((&*row.key, m.revert_turn_count?)),
+                    _ => None,
+                })
+                .collect();
+            for row in &mut built.rows {
+                set_revert_count(row, &counts);
+            }
         }
         let mut part = built.rows.clone();
         let old_end = if is_tail {

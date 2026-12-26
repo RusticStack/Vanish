@@ -188,19 +188,38 @@ fn strip_bold(text: &str) -> String {
 }
 
 /// Removes link syntax, keeping the label, and list and heading markers.
-fn unlinked(markdown: &str) -> String {
-    let Some((link, marker)) = LINK.as_ref().zip(BLOCK_MARKER.as_ref()) else {
-        return markdown.to_owned();
-    };
-    let text = link.replace_all(markdown, |found: &regex::Captures<'_>| {
-        match found.get(2) {
-            Some(_) => found.get(1),
-            None => found.get(0),
-        }
-        .map(|m| m.as_str().to_owned())
-        .unwrap_or_default()
+fn unlinked(markdown: &str) -> std::borrow::Cow<'_, str> {
+    use std::borrow::Cow;
+    let has_link = markdown.contains('[');
+    let has_marker = markdown.split('\n').any(|line| {
+        let trimmed = line.trim_start_matches([' ', '\t']);
+        matches!(
+            trimmed.as_bytes().first(),
+            Some(b'#' | b'-' | b'*' | b'+' | b'0'..=b'9')
+        )
     });
-    marker.replace_all(&text, "").into_owned()
+    if !has_link && !has_marker {
+        return Cow::Borrowed(markdown);
+    }
+    let Some((link, marker)) = LINK.as_ref().zip(BLOCK_MARKER.as_ref()) else {
+        return Cow::Borrowed(markdown);
+    };
+    let text = if has_link {
+        link.replace_all(markdown, |found: &regex::Captures<'_>| {
+            match found.get(2) {
+                Some(_) => found.get(1),
+                None => found.get(0),
+            }
+            .map(|m| m.as_str().to_owned())
+            .unwrap_or_default()
+        })
+    } else {
+        Cow::Borrowed(markdown)
+    };
+    if !has_marker {
+        return text;
+    }
+    Cow::Owned(marker.replace_all(&text, "").into_owned())
 }
 
 fn word(c: Option<char>) -> bool {
@@ -208,7 +227,10 @@ fn word(c: Option<char>) -> bool {
 }
 
 /// `*italic*` without its markers.
-fn strip_star_italic(text: &str) -> String {
+fn strip_star_italic(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains('*') {
+        return std::borrow::Cow::Borrowed(text);
+    }
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
@@ -241,11 +263,14 @@ fn strip_star_italic(text: &str) -> String {
         out.push(c);
         at += 1;
     }
-    out
+    std::borrow::Cow::Owned(out)
 }
 
 /// `_italic_` without its markers; underscores inside words stay.
-fn strip_underscore_italic(text: &str) -> String {
+fn strip_underscore_italic(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains('_') {
+        return std::borrow::Cow::Borrowed(text);
+    }
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
@@ -288,12 +313,22 @@ fn strip_underscore_italic(text: &str) -> String {
         out.push(c);
         at += 1;
     }
-    out
+    std::borrow::Cow::Owned(out)
 }
 
 fn plain(unlinked: &str) -> String {
-    let text = strip_bold(unlinked).replace('`', "").replace("~~", "");
-    let text = strip_underscore_italic(&strip_star_italic(&text));
+    let bold_stripped = if unlinked.contains("**") {
+        std::borrow::Cow::Owned(strip_bold(unlinked))
+    } else {
+        std::borrow::Cow::Borrowed(unlinked)
+    };
+    let clean_marks = if bold_stripped.contains('`') || bold_stripped.contains("~~") {
+        std::borrow::Cow::Owned(bold_stripped.replace('`', "").replace("~~", ""))
+    } else {
+        bold_stripped
+    };
+    let star = strip_star_italic(&clean_marks);
+    let text = strip_underscore_italic(&star);
     let mut out = String::with_capacity(text.len());
     let mut space = false;
     for c in text.chars() {
@@ -373,7 +408,8 @@ fn latest_heading(markdown: &str) -> Option<&str> {
         let content = line
             .get(fence.map_or(0, |f| f.1).min(line.len())..)
             .unwrap_or(line);
-        if let Some(found) = fence_line.captures(content) {
+        let may_fence = content.contains('`') || content.contains('~');
+        if may_fence && let Some(found) = fence_line.captures(content) {
             let marker = found.get(2).map_or("", |m| m.as_str());
             let indent = found.get(1).map_or(0, |m| m.len());
             let info = &content[found.get(0).map_or(0, |m| m.end())..];
@@ -390,6 +426,7 @@ fn latest_heading(markdown: &str) -> Option<&str> {
                 }
             }
         } else if fence.is_none()
+            && line.contains("**")
             && let Some(found) = heading_line.captures(line).and_then(|c| c.get(1))
         {
             heading = found.as_str();
@@ -425,7 +462,7 @@ pub(crate) fn live_thought_line(detail: &str) -> String {
             }
             // Code spans only decide which `**` are kept.
             if text.contains("**") {
-                let mut outside = text.clone();
+                let mut outside = text.clone().into_owned();
                 for (start, end) in code_spans(&text).into_iter().rev() {
                     outside.replace_range(start..end, "");
                 }

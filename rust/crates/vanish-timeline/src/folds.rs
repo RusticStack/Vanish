@@ -61,6 +61,7 @@ pub(crate) fn unsettled_run<'a>(
 
 /// The last assistant message of each response.
 pub(crate) fn terminal_assistant_ids(entries: &[Entry]) -> HashSet<&str> {
+    let mut single: Option<((Option<&str>, usize), &str)> = None;
     let mut last: HashMap<(Option<&str>, usize), &str> = HashMap::new();
     let mut prompts = 0;
     for entry in entries {
@@ -72,10 +73,27 @@ pub(crate) fn terminal_assistant_ids(entries: &[Entry]) -> HashSet<&str> {
                 }
                 let run = entry.run_id();
                 let key = (run, if run.is_some() { 0 } else { prompts });
-                last.insert(key, &entry.id);
+                if last.is_empty() {
+                    match single {
+                        None => single = Some((key, &entry.id)),
+                        Some((prev_key, _)) if prev_key == key => single = Some((key, &entry.id)),
+                        Some((prev_key, prev_id)) => {
+                            last.insert(prev_key, prev_id);
+                            last.insert(key, &entry.id);
+                            single = None;
+                        }
+                    }
+                } else {
+                    last.insert(key, &entry.id);
+                }
             }
             _ => {}
         }
+    }
+    if let Some((_, id)) = single {
+        let mut set = HashSet::with_capacity(1);
+        set.insert(id);
+        return set;
     }
     last.into_values().collect()
 }
@@ -248,6 +266,15 @@ pub(crate) struct Groups<'a> {
     pub completed_wakes: Vec<usize>,
 }
 
+/// Entries that `group_by_turn` with `keep_response = true` adds beyond `keep_response = false`.
+pub(crate) fn has_keep_response_entries(entries: &[Entry]) -> bool {
+    entries.iter().any(|entry| {
+        !matches!(entry.kind, Kind::Work(_) | Kind::Message(_))
+            && !(matches!(entry.kind, Kind::Event)
+                && (is_persistent_card(entry) || is_subagent_event(entry)))
+    })
+}
+
 /// Groups entries by the turn they belong to. `keep_response` also groups what
 /// a turn does not fold under the response it follows.
 pub(crate) fn group_by_turn<'a>(
@@ -255,14 +282,33 @@ pub(crate) fn group_by_turn<'a>(
     keep_response: bool,
     separate_wakes: &HashSet<&str>,
 ) -> Groups<'a> {
+    let mut first_prompt: Option<(&str, usize)> = None;
     let mut prompt_index: HashMap<&str, usize> = HashMap::new();
     for (index, entry) in entries.iter().enumerate() {
         if entry.starts_response()
             && let Some(run) = entry.boundary_run_id()
         {
-            prompt_index.entry(run).or_insert(index);
+            if prompt_index.is_empty() {
+                match first_prompt {
+                    None => first_prompt = Some((run, index)),
+                    Some((prev_run, _)) if prev_run == run => {}
+                    Some((prev_run, prev_index)) => {
+                        prompt_index.insert(prev_run, prev_index);
+                        prompt_index.insert(run, index);
+                    }
+                }
+            } else {
+                prompt_index.entry(run).or_insert(index);
+            }
         }
     }
+    let prompt_at = |run: &str| {
+        if prompt_index.is_empty() {
+            first_prompt.filter(|&(r, _)| r == run).map(|(_, i)| i)
+        } else {
+            prompt_index.get(run).copied()
+        }
+    };
     let mut groups: Vec<Group<'a>> = Vec::new();
     let mut by_key: HashMap<Key<'a>, usize> = HashMap::new();
     let mut runless = None;
@@ -272,6 +318,13 @@ pub(crate) fn group_by_turn<'a>(
     let mut completed_wakes = Vec::new();
     let mut matcher = WakeMatcher::default();
     let mut previous: Option<Key<'a>> = None;
+    let find_group = |key: Key<'a>, groups: &[Group<'a>], by_key: &HashMap<Key<'a>, usize>| {
+        if by_key.is_empty() {
+            groups.iter().position(|g| g.key == key)
+        } else {
+            by_key.get(&key).copied()
+        }
+    };
     for (index, entry) in entries.iter().enumerate() {
         let wake = previous.filter(|&previous| {
             entry.is_notification()
@@ -297,11 +350,16 @@ pub(crate) fn group_by_turn<'a>(
             continue;
         }
         let target = |key: Key<'a>, wake_target: &HashMap<Key<'a>, Key<'a>>| {
-            wake_target.get(&key).copied().unwrap_or(key)
+            if wake_target.is_empty() {
+                key
+            } else {
+                wake_target.get(&key).copied().unwrap_or(key)
+            }
         };
         if matches!(entry.kind, Kind::Message(_)) && entry.is_steer() {
             let own = entry.run_id().map(Key::Run).or(response);
-            if let Some(&at) = own.and_then(|own| by_key.get(&target(own, &wake_target))) {
+            if let Some(at) = own.and_then(|own| find_group(target(own, &wake_target), &groups, &by_key))
+            {
                 let group = &mut groups[at];
                 let start = group.entries.len();
                 if group.steers.last().is_some_and(|steer| steer.0 == start) {
@@ -320,7 +378,7 @@ pub(crate) fn group_by_turn<'a>(
             continue;
         };
         let answers_later_prompt = matches!(own, Key::Run(run)
-            if prompt_index.get(run).is_some_and(|&at| at > index));
+            if prompt_at(run).is_some_and(|at| at > index));
         let resolved = match response {
             Some(response) if answers_later_prompt => response,
             _ => own,
@@ -330,21 +388,35 @@ pub(crate) fn group_by_turn<'a>(
             matcher.record(entry.item(), key);
         }
         previous = Some(key);
-        let at = *by_key.entry(key).or_insert_with(|| {
-            let (start_boundary, anchor) = match pending.take() {
-                Some((at, anchor)) => (Some(at), anchor),
-                None => (None, index),
-            };
-            groups.push(Group {
-                key,
-                entries: Vec::new(),
-                start_boundary,
-                anchor,
-                steers: Vec::new(),
-                wakes: Vec::new(),
-            });
-            groups.len() - 1
-        });
+        let at = match find_group(key, &groups, &by_key) {
+            Some(at) => at,
+            None => {
+                let (start_boundary, anchor) = match pending.take() {
+                    Some((at, anchor)) => (Some(at), anchor),
+                    None => (None, index),
+                };
+                let at = groups.len();
+                groups.push(Group {
+                    key,
+                    entries: Vec::new(),
+                    start_boundary,
+                    anchor,
+                    steers: Vec::new(),
+                    wakes: Vec::new(),
+                });
+                if groups.len() > 8 {
+                    if by_key.is_empty() {
+                        by_key.reserve(groups.len() * 2);
+                        for (pos, g) in groups.iter().enumerate() {
+                            by_key.insert(g.key, pos);
+                        }
+                    } else {
+                        by_key.insert(key, at);
+                    }
+                }
+                at
+            }
+        };
         let group = &mut groups[at];
         if resolved != key && group.wakes.last().is_none_or(|wake| wake.1 != resolved) {
             group.wakes.push((group.entries.len(), resolved));
@@ -443,6 +515,13 @@ pub(crate) fn fold_retained_ids<'a>(
     separate_wakes: &HashSet<&str>,
 ) -> HashSet<&'a str> {
     let groups = group_by_turn(entries, true, separate_wakes);
+    fold_retained_ids_from(entries, &groups)
+}
+
+pub(crate) fn fold_retained_ids_from<'a>(
+    entries: &'a [Entry],
+    groups: &Groups<'a>,
+) -> HashSet<&'a str> {
     let mut retained = HashSet::new();
     let mut replies = Vec::new();
     for group in &groups.groups {
@@ -472,15 +551,18 @@ pub(crate) fn fold_retained_ids<'a>(
 
 /// Wake runs that keep their own turn: the latest one while it has not
 /// completed, and the ones being answered.
-pub(crate) fn separate_wake_runs<'a>(
+pub(crate) fn separate_wake_runs<'a, 'b>(
     latest: Option<&'a LatestRun>,
-    unfolded: &HashSet<&'a str>,
-) -> HashSet<&'a str> {
-    let mut separate = unfolded.clone();
-    if let Some(latest) = latest.filter(|latest| latest.status != "completed") {
-        separate.insert(&latest.id);
+    unfolded: &'b HashSet<&'a str>,
+) -> Cow<'b, HashSet<&'a str>> {
+    match latest.filter(|latest| latest.status != "completed") {
+        Some(latest) if !unfolded.contains(latest.id.as_str()) => {
+            let mut separate = unfolded.clone();
+            separate.insert(&latest.id);
+            Cow::Owned(separate)
+        }
+        _ => Cow::Borrowed(unfolded),
     }
-    separate
 }
 
 /// Trailing work after the answer that is still running or failed, so it is
