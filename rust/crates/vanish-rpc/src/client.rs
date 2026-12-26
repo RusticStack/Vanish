@@ -12,7 +12,9 @@ use tokio::net::TcpStream;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
 use tokio::time::Instant;
 
-use crate::envelope::{self, Cause, Exit, Json, Outgoing, PING, RequestId, ServerMessage};
+use crate::envelope::{
+    self, Cause, DecodedServer, Exit, Json, Outgoing, PING, RequestId, ServerMessage,
+};
 use crate::parts::Joiner;
 use crate::window::MAX_ACK_WINDOW;
 use crate::ws::{
@@ -685,49 +687,51 @@ fn dispatch(frame: &str, shared: &Shared, frames: &mpsc::WeakUnboundedSender<Out
         Ok(messages) => messages,
         Err(reason) => return fail_all(shared, &CallError::Protocol(reason)),
     };
-    for message in messages {
-        match message {
-            ServerMessage::Chunk { id, values } => {
-                let Some(id) = id.as_u64() else { continue };
-                let mut requests = lock(&shared.requests);
-                let Some(Pending::Stream { chunks, .. }) = requests.pending.get(&id) else {
-                    continue;
-                };
-                if chunks.try_send(values).is_ok() {
-                    continue;
-                }
-                // Full: the server is not waiting for acks, and memory must stay bounded.
-                if let Some(pending) = requests.pending.remove(&id) {
-                    pending.fail(CallError::Protocol(
-                        "server ignored the ack window".to_owned(),
-                    ));
-                    if let Some(frames) = frames.upgrade() {
-                        let frame = Outgoing::Interrupt {
-                            request_id: &RequestId::number(id),
-                        }
-                        .encode();
-                        let _ = frames.send(Outbound::Control(frame));
+    let handle = |message| match message {
+        ServerMessage::Chunk { id, values } => {
+            let Some(id) = id.as_u64() else { return };
+            let mut requests = lock(&shared.requests);
+            let Some(Pending::Stream { chunks, .. }) = requests.pending.get(&id) else {
+                return;
+            };
+            if chunks.try_send(values).is_ok() {
+                return;
+            }
+            // Full: the server is not waiting for acks, and memory must stay bounded.
+            if let Some(pending) = requests.pending.remove(&id) {
+                pending.fail(CallError::Protocol(
+                    "server ignored the ack window".to_owned(),
+                ));
+                if let Some(frames) = frames.upgrade() {
+                    let frame = Outgoing::Interrupt {
+                        request_id: &RequestId::number(id),
                     }
+                    .encode();
+                    let _ = frames.send(Outbound::Control(frame));
                 }
             }
-            ServerMessage::Exit { id, exit } => {
-                let Some(pending) = id
-                    .as_u64()
-                    .and_then(|id| lock(&shared.requests).pending.remove(&id))
-                else {
-                    continue;
-                };
-                match (pending, exit) {
-                    (Pending::Call(result), Exit::Success { value }) => {
-                        drop(result.send(Ok(value)));
-                    }
-                    (Pending::Stream { end, .. }, Exit::Success { .. }) => drop(end.send(Ok(()))),
-                    (pending, Exit::Failure { cause }) => pending.fail(CallError::Failed(cause)),
-                }
-            }
-            ServerMessage::Defect(defect) => fail_all(shared, &CallError::Defect(defect)),
-            ServerMessage::Pong => {}
         }
+        ServerMessage::Exit { id, exit } => {
+            let Some(pending) = id
+                .as_u64()
+                .and_then(|id| lock(&shared.requests).pending.remove(&id))
+            else {
+                return;
+            };
+            match (pending, exit) {
+                (Pending::Call(result), Exit::Success { value }) => {
+                    drop(result.send(Ok(value)));
+                }
+                (Pending::Stream { end, .. }, Exit::Success { .. }) => drop(end.send(Ok(()))),
+                (pending, Exit::Failure { cause }) => pending.fail(CallError::Failed(cause)),
+            }
+        }
+        ServerMessage::Defect(defect) => fail_all(shared, &CallError::Defect(defect)),
+        ServerMessage::Pong => {}
+    };
+    match messages {
+        DecodedServer::One(message) => handle(message),
+        DecodedServer::Many(messages) => messages.into_iter().for_each(handle),
     }
 }
 

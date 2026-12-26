@@ -114,6 +114,7 @@ impl<S> WebSocket<S> {
                 role: self.role,
                 compressor,
                 scratch: Vec::new(),
+                mask_rng: None,
             },
         )
     }
@@ -199,41 +200,36 @@ impl<R: AsyncRead + Unpin> Reader<R> {
                     code: close_code::TOO_LONG,
                     reason: "message too long",
                 })?;
-            if self.buf.len() < head + len {
+            let end = head + len;
+            if self.buf.len() < end {
                 // Not the whole length at once: the peer only claims it so far.
-                let missing = head + len - self.buf.len();
+                let missing = end - self.buf.len();
                 self.buf.reserve(missing.min(MAX_READ_AHEAD));
                 return Ok(None);
             }
-            self.buf.advance(head);
-            let mut payload = self.buf.split_to(len);
             if let Some(key) = header.mask {
-                frame::apply_mask(&mut payload, key);
+                frame::apply_mask(&mut self.buf[head..end], key);
             }
-            let data = payload.to_vec();
-            drop(payload);
-            if len > KEPT_CAPACITY {
-                self.buf = BytesMut::from(&self.buf[..]);
-            }
-
-            let (opcode, compressed, data) = match header.opcode {
-                frame::PING => return Ok(Some(Message::Ping(data))),
-                frame::PONG => return Ok(Some(Message::Pong)),
-                frame::CLOSE => return parse_close(&data).map(Some),
+            let result = match header.opcode {
+                frame::PING => Ok(Some(Message::Ping(self.buf[head..end].to_vec()))),
+                frame::PONG => Ok(Some(Message::Pong)),
+                frame::CLOSE => parse_close(&self.buf[head..end]).map(Some),
                 frame::CONTINUATION => {
-                    let mut partial = self
-                        .partial
-                        .take()
-                        .ok_or_else(|| violation("nothing to continue"))?;
+                    let Some(mut partial) = self.partial.take() else {
+                        return Err(violation("nothing to continue"));
+                    };
                     if header.compressed {
                         return Err(violation("compressed continuation"));
                     }
-                    partial.data.extend_from_slice(&data);
+                    partial.data.extend_from_slice(&self.buf[head..end]);
+                    self.advance_frame(end, len);
                     if !header.fin {
                         self.partial = Some(partial);
                         continue;
                     }
-                    (partial.opcode, partial.compressed, partial.data)
+                    return self
+                        .complete_owned(partial.opcode, partial.compressed, partial.data)
+                        .map(Some);
                 }
                 opcode => {
                     if self.partial.is_some() {
@@ -243,6 +239,8 @@ impl<R: AsyncRead + Unpin> Reader<R> {
                         return Err(violation("compression was not negotiated"));
                     }
                     if !header.fin {
+                        let data = self.buf[head..end].to_vec();
+                        self.advance_frame(end, len);
                         self.partial = Some(Partial {
                             opcode,
                             compressed: header.compressed,
@@ -250,14 +248,33 @@ impl<R: AsyncRead + Unpin> Reader<R> {
                         });
                         continue;
                     }
-                    (opcode, header.compressed, data)
+                    complete_slice(
+                        &mut self.decompressor,
+                        self.max_message,
+                        opcode,
+                        header.compressed,
+                        &self.buf[head..end],
+                    )
+                    .map(Some)
                 }
             };
-            return self.complete(opcode, compressed, data).map(Some);
+            self.advance_frame(end, len);
+            return result;
         }
     }
 
-    fn complete(
+    fn advance_frame(&mut self, consumed: usize, len: usize) {
+        self.buf.advance(consumed);
+        if len > KEPT_CAPACITY {
+            self.buf = if self.buf.is_empty() {
+                BytesMut::new()
+            } else {
+                BytesMut::from(&self.buf[..])
+            };
+        }
+    }
+
+    fn complete_owned(
         &mut self,
         opcode: u8,
         compressed: bool,
@@ -266,28 +283,62 @@ impl<R: AsyncRead + Unpin> Reader<R> {
         let data = match &mut self.decompressor {
             Some(decompressor) if compressed => decompressor
                 .decompress(&data, self.max_message)
-                .map_err(|error| match error {
-                    InflateError::TooLong => ReadError::Protocol {
-                        code: close_code::TOO_LONG,
-                        reason: "message too long",
-                    },
-                    InflateError::Corrupt => ReadError::Protocol {
-                        code: close_code::INVALID_DATA,
-                        reason: "corrupt compressed data",
-                    },
-                })?,
+                .map_err(inflate_error)?,
             _ => data,
         };
-        if opcode == frame::BINARY {
-            return Ok(Message::Binary(data));
-        }
-        String::from_utf8(data)
-            .map(Message::Text)
-            .map_err(|_| ReadError::Protocol {
-                code: close_code::INVALID_DATA,
-                reason: "text is not UTF-8",
-            })
+        finish_message(opcode, data)
     }
+}
+
+fn inflate_error(error: InflateError) -> ReadError {
+    match error {
+        InflateError::TooLong => ReadError::Protocol {
+            code: close_code::TOO_LONG,
+            reason: "message too long",
+        },
+        InflateError::Corrupt => ReadError::Protocol {
+            code: close_code::INVALID_DATA,
+            reason: "corrupt compressed data",
+        },
+    }
+}
+
+fn finish_message(opcode: u8, data: Vec<u8>) -> Result<Message, ReadError> {
+    if opcode == frame::BINARY {
+        return Ok(Message::Binary(data));
+    }
+    String::from_utf8(data)
+        .map(Message::Text)
+        .map_err(|_| ReadError::Protocol {
+            code: close_code::INVALID_DATA,
+            reason: "text is not UTF-8",
+        })
+}
+
+fn complete_slice(
+    decompressor: &mut Option<Decompressor>,
+    max_message: usize,
+    opcode: u8,
+    compressed: bool,
+    payload: &[u8],
+) -> Result<Message, ReadError> {
+    if let Some(decompressor) = decompressor.as_mut()
+        && compressed
+    {
+        let data = decompressor
+            .decompress(payload, max_message)
+            .map_err(inflate_error)?;
+        return finish_message(opcode, data);
+    }
+    if opcode == frame::BINARY {
+        return Ok(Message::Binary(payload.to_vec()));
+    }
+    std::str::from_utf8(payload)
+        .map(|text| Message::Text(text.to_owned()))
+        .map_err(|_| ReadError::Protocol {
+            code: close_code::INVALID_DATA,
+            reason: "text is not UTF-8",
+        })
 }
 
 fn parse_close(data: &[u8]) -> Result<Message, ReadError> {
@@ -305,6 +356,38 @@ fn parse_close(data: &[u8]) -> Result<Message, ReadError> {
     Ok(Message::Close(Some((code, reason))))
 }
 
+const MASK_RNG_BYTES: usize = 256;
+
+struct MaskRng {
+    buf: [u8; MASK_RNG_BYTES],
+    pos: usize,
+}
+
+impl MaskRng {
+    fn new() -> Self {
+        Self {
+            buf: [0; MASK_RNG_BYTES],
+            pos: MASK_RNG_BYTES,
+        }
+    }
+
+    fn next(&mut self) -> std::io::Result<[u8; 4]> {
+        if self.pos + 4 > MASK_RNG_BYTES {
+            getrandom::fill(&mut self.buf)
+                .map_err(|error| std::io::Error::other(error.to_string()))?;
+            self.pos = 0;
+        }
+        let key = [
+            self.buf[self.pos],
+            self.buf[self.pos + 1],
+            self.buf[self.pos + 2],
+            self.buf[self.pos + 3],
+        ];
+        self.pos += 4;
+        Ok(key)
+    }
+}
+
 /// Buffers messages until [`Writer::flush`].
 pub struct Writer<W> {
     io: W,
@@ -313,14 +396,17 @@ pub struct Writer<W> {
     role: Role,
     compressor: Option<Compressor>,
     scratch: Vec<u8>,
+    /// Batched random masking keys, allocated only for client writers.
+    mask_rng: Option<Box<MaskRng>>,
 }
 
 impl<W: AsyncWrite + Unpin> Writer<W> {
     fn push(&mut self, opcode: u8, compressed: bool, payload: &[u8]) -> std::io::Result<()> {
         let mask = if self.role == Role::Client {
-            let mut key = [0u8; 4];
-            getrandom::fill(&mut key).map_err(|error| std::io::Error::other(error.to_string()))?;
-            Some(key)
+            let rng = self
+                .mask_rng
+                .get_or_insert_with(|| Box::new(MaskRng::new()));
+            Some(rng.next()?)
         } else {
             None
         };

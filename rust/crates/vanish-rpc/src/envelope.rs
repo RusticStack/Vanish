@@ -350,14 +350,19 @@ fn client_message(raw: &RawValue) -> ClientMessage {
     }
 }
 
+pub(crate) enum DecodedServer {
+    One(ServerMessage),
+    Many(Vec<ServerMessage>),
+}
+
 /// Fails on anything the server cannot have meant.
-pub(crate) fn decode_server(frame: &str) -> Result<Vec<ServerMessage>, String> {
+pub(crate) fn decode_server(frame: &str) -> Result<DecodedServer, String> {
     // A single reply can hold an entire chat. Read it once. On malformed input
     // keep the frame parser's error and location, as for a batch.
     if frame.trim_start().starts_with('{')
         && let Ok(incoming) = serde_json::from_str(frame)
     {
-        return server_message(incoming).map(|message| vec![message]);
+        return server_message(incoming).map(DecodedServer::One);
     }
     envelopes(frame)
         .map_err(|error| error.to_string())?
@@ -366,7 +371,8 @@ pub(crate) fn decode_server(frame: &str) -> Result<Vec<ServerMessage>, String> {
             let incoming = serde_json::from_str(raw.get()).map_err(|error| error.to_string())?;
             server_message(incoming)
         })
-        .collect()
+        .collect::<Result<Vec<_>, _>>()
+        .map(DecodedServer::Many)
 }
 
 fn server_message(incoming: Incoming<'_>) -> Result<ServerMessage, String> {
