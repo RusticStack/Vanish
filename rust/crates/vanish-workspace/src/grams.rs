@@ -226,7 +226,7 @@ struct Slot {
 /// A file's place, and whether it has to be read.
 #[derive(Clone, Copy)]
 pub(crate) struct Place {
-    slot: u32,
+    pub slot: u32,
     generation: u32,
     pub unread: bool,
 }
@@ -259,6 +259,16 @@ impl Grams {
             None => return None,
         };
         let file = &self.files[slot as usize];
+        Some(Place {
+            slot,
+            generation: file.generation,
+            unread: file.state == State::Unknown,
+        })
+    }
+
+    #[inline]
+    pub(crate) fn place_at(&self, slot: u32) -> Option<Place> {
+        let file = self.files.get(slot as usize)?;
         Some(Place {
             slot,
             generation: file.generation,
@@ -336,15 +346,34 @@ impl Grams {
         }
         let words = self.files.len().div_ceil(64);
         let mut any = vec![0; words];
+        let mut all = Vec::with_capacity(words);
         for alternative in required {
-            let mut all = vec![u64::MAX; words];
-            for &pair in alternative {
-                let column = self.columns.get(pair).map_or(&[][..], Vec::as_slice);
-                for (at, bits) in all.iter_mut().enumerate() {
-                    *bits &= column.get(at).copied().unwrap_or(0);
+            let shortest = alternative
+                .iter()
+                .copied()
+                .min_by_key(|&bucket| self.columns.get(bucket).map_or(0, Vec::len))?;
+            let first_col = self.columns.get(shortest).map_or(&[][..], Vec::as_slice);
+            if first_col.is_empty() {
+                continue;
+            }
+            all.clear();
+            all.extend_from_slice(first_col);
+            for &bucket in alternative {
+                if bucket == shortest {
+                    continue;
+                }
+                let column = self.columns.get(bucket).map_or(&[][..], Vec::as_slice);
+                if column.len() < all.len() {
+                    all.truncate(column.len());
+                }
+                if all.is_empty() {
+                    break;
+                }
+                for (bits, &held) in all.iter_mut().zip(column) {
+                    *bits &= held;
                 }
             }
-            for (bits, held) in any.iter_mut().zip(all) {
+            for (bits, &held) in any.iter_mut().zip(&all) {
                 *bits |= held;
             }
         }

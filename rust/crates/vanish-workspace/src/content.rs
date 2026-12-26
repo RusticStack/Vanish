@@ -571,19 +571,19 @@ fn learn(root: PathBuf, index: Arc<Index>, grams: Weak<Mutex<Grams>>) {
 }
 
 /// Positions of the files a search reads, newest first, from `after` on.
-fn order(index: &Index, after: Option<&ContentCursor>) -> Vec<usize> {
-    let mut files: Vec<(Reverse<u32>, &str, usize)> = index
-        .files
-        .iter()
-        .enumerate()
-        .filter(|(_, item)| !item.link)
-        .map(|(at, item)| (Reverse(item.modified()), &*item.path, at))
-        .filter(|(modified, path, _)| {
-            after.is_none_or(|after| (*modified, *path) > (Reverse(after.modified), &after.path))
-        })
-        .collect();
-    files.sort_unstable();
-    files.into_iter().map(|(_, _, at)| at).collect()
+fn ordered_after<'a>(view: &'a View, after: Option<&ContentCursor>) -> &'a [(u32, usize)] {
+    let ordered = view.by_modified();
+    let Some(after) = after else {
+        return ordered;
+    };
+    let key = (Reverse(after.modified), after.path.as_str());
+    let start = ordered.partition_point(|&(modified, file)| {
+        view.index
+            .files
+            .get(file)
+            .is_some_and(|item| (Reverse(modified), &*item.path) <= key)
+    });
+    &ordered[start..]
 }
 
 struct Search<'a> {
@@ -598,19 +598,35 @@ struct Search<'a> {
 impl Search<'_> {
     fn page(
         &self,
-        files: &[usize],
+        files: impl Iterator<Item = usize>,
         matcher: RegexMatcher,
         required: &grams::Required,
     ) -> (ContentMatches, Option<ContentCursor>) {
         let index = &self.view.index;
         let (targets, unread, learning) = {
             let mut grams = lock(self.grams);
+            let slots = self.view.gram_slots.get_or_init(|| {
+                index
+                    .files
+                    .iter()
+                    .map(|item| {
+                        if item.link {
+                            u32::MAX
+                        } else {
+                            grams.place(&item.path).map_or(u32::MAX, |place| place.slot)
+                        }
+                    })
+                    .collect()
+            });
             let candidates = grams.candidates(required);
             let mut unread = 0;
             let targets: Vec<Target> = files
-                .iter()
-                .filter_map(|&file| {
-                    let place = grams.place(&index.files.get(file)?.path);
+                .filter_map(|file| {
+                    let place = slots
+                        .get(file)
+                        .copied()
+                        .filter(|&slot| slot != u32::MAX)
+                        .and_then(|slot| grams.place_at(slot));
                     unread += usize::from(place.is_some_and(|place| place.unread));
                     place
                         .is_none_or(|place| grams.may_match(place, candidates.as_deref()))
@@ -727,19 +743,22 @@ pub(crate) fn search(
         after,
         cancel,
     };
-    let files = order(&view.index, after);
+    let files = ordered_after(view, after);
     let parser = QueryParser::new(GrepConfig);
     let filters = Filters::new(&parser.parse_constraints(&filter_words));
     let (mut result, mut next) = if filters.is_empty() {
-        search.page(&files, compiled, &grams::required(&text, literal))
+        search.page(
+            files.iter().map(|&(_, at)| at),
+            compiled,
+            &grams::required(&text, literal),
+        )
     } else {
         let accepts = filters.file_filter(&view.facts);
-        let narrowed: Vec<usize> = files
+        let narrowed = files
             .iter()
-            .copied()
-            .filter(|&at| view.index.files.get(at).is_some_and(&accepts))
-            .collect();
-        search.page(&narrowed, compiled, &grams::required(&text, literal))
+            .map(|&(_, at)| at)
+            .filter(|&at| view.index.files.get(at).is_some_and(&accepts));
+        search.page(narrowed, compiled, &grams::required(&text, literal))
     };
     // A word read as a filter may have been meant literally (`!==`): if the narrowed
     // search finds nothing, the whole query is searched as text.
@@ -751,7 +770,11 @@ pub(crate) fn search(
         && !cancel.is_cancelled()
         && let Ok(whole) = matcher(typed, query.case_sensitive, true)
     {
-        let fallback = search.page(&files, whole, &grams::required(typed, true));
+        let fallback = search.page(
+            files.iter().map(|&(_, at)| at),
+            whole,
+            &grams::required(typed, true),
+        );
         if !fallback.0.matches.is_empty() {
             (result, next) = fallback;
         }

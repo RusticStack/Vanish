@@ -124,6 +124,8 @@ impl Index {
     }
 }
 
+pub(crate) type ModifiedOrder = Box<[(u32, usize)]>;
+
 /// What a request reads: the files, and Git's view of them.
 #[derive(Clone, Default)]
 pub(crate) struct View {
@@ -131,6 +133,11 @@ pub(crate) struct View {
     pub facts: Arc<Facts>,
     /// The whole listing, made when first asked for.
     pub listing: Arc<OnceLock<Entries>>,
+    /// Non-link file indices with their `modified` snapshot, sorted newest-first, then by path.
+    pub by_modified: Arc<OnceLock<ModifiedOrder>>,
+    /// Stable `Grams` slot id for each entry in `index.files` (`u32::MAX` when unplaced).
+    /// Safe to keep across `update()` because `Shared` keeps one append-only `Grams`.
+    pub gram_slots: Arc<OnceLock<Box<[u32]>>>,
     /// Files have been added or removed since, and reading them took too long to wait.
     pub behind: bool,
 }
@@ -139,6 +146,24 @@ impl View {
     /// Whether files may be missing from it.
     pub(crate) fn partial(&self) -> bool {
         self.behind || self.index.truncated
+    }
+
+    pub(crate) fn by_modified(&self) -> &[(u32, usize)] {
+        self.by_modified.get_or_init(|| {
+            let mut files: Vec<(std::cmp::Reverse<u32>, &str, usize)> = self
+                .index
+                .files
+                .iter()
+                .enumerate()
+                .filter(|(_, item)| !item.link)
+                .map(|(at, item)| (std::cmp::Reverse(item.modified()), &*item.path, at))
+                .collect();
+            files.sort_unstable();
+            files
+                .into_iter()
+                .map(|(std::cmp::Reverse(modified), _, at)| (modified, at))
+                .collect()
+        })
     }
 }
 
@@ -661,6 +686,8 @@ fn build(shared: &Shared, commits: Option<HashMap<Box<str>, u16>>) -> View {
             status_unknown,
         }),
         listing: Arc::default(),
+        by_modified: Arc::default(),
+        gram_slots: Arc::default(),
         behind: false,
     }
 }
@@ -691,6 +718,7 @@ fn update(shared: &Shared, view: View, pending: Pending) -> View {
         facts.status_unknown = in_repository(root);
         return View {
             facts: Arc::new(facts),
+            by_modified: Arc::default(),
             ..view
         };
     };
@@ -718,6 +746,8 @@ fn update(shared: &Shared, view: View, pending: Pending) -> View {
         index: view.index,
         facts: Arc::new(facts),
         listing: Arc::default(),
+        by_modified: Arc::default(),
+        gram_slots: view.gram_slots,
         behind: false,
     }
 }
