@@ -445,16 +445,17 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     });
     let launch = launch.filter(|_| options.socket.is_none());
 
-    let db = blocking({
-        let path = paths.db_path.clone();
-        move || Database::open(path)
-    })
-    .await?;
-    db.update(TABLES).await?;
-    let store = Store::open(db.clone()).await?;
-
     let replay = whose == Accounts::Replay;
-    let (settings, keybindings, environment, stored, providers) = blocking({
+    let open_store = {
+        let path = paths.db_path.clone();
+        async move {
+            let db = blocking(move || Database::open(path)).await?;
+            db.update(TABLES).await?;
+            let store = Store::open(db.clone()).await?;
+            Ok::<_, StartError>((db, store))
+        }
+    };
+    let open_files = blocking({
         let (data, whose) = (paths.clone(), whose.clone());
         let paths = paths.clone();
         move || {
@@ -475,8 +476,9 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
                     .map_err(StartError::Identity)?;
             Ok::<_, StartError>((settings, keybindings, environment, stored, providers))
         }
-    })
-    .await?;
+    });
+    let ((db, store), (settings, keybindings, environment, stored, providers)) =
+        tokio::try_join!(open_store, open_files)?;
 
     let records = Records {
         store,
@@ -537,6 +539,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             restorer: Arc::clone(&disk.restorer),
         }),
     );
+    let mcp_secrets = stored.store.clone();
     let secrets = Arc::new(SecretRequests::new(
         stored.store,
         paths.secrets_dir.clone(),
@@ -555,23 +558,31 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         directory: OnceLock::new(),
     });
     let wake = Arc::new(Notify::new());
-    let scheduled = ScheduledTasks::open(
-        db.clone(),
-        Arc::clone(&host) as _,
-        Arc::new(SystemClock),
-        Arc::clone(&wake),
-    )
-    .await?;
-    let workflows = Workflows::open(
-        db.clone(),
-        Arc::clone(&host) as _,
-        Arc::new(SystemClock),
-        Arc::clone(&wake),
-        workflow::Config {
-            directory: paths.workflows_dir.clone(),
+    let (scheduled, workflows) = tokio::try_join!(
+        async {
+            ScheduledTasks::open(
+                db.clone(),
+                Arc::clone(&host) as _,
+                Arc::new(SystemClock),
+                Arc::clone(&wake),
+            )
+            .await
+            .map_err(StartError::Tasks)
         },
-    )
-    .await?;
+        async {
+            Workflows::open(
+                db.clone(),
+                Arc::clone(&host) as _,
+                Arc::new(SystemClock),
+                Arc::clone(&wake),
+                workflow::Config {
+                    directory: paths.workflows_dir.clone(),
+                },
+            )
+            .await
+            .map_err(StartError::Workflows)
+        },
+    )?;
     let clones = CloneTracker::new(source.control.clone());
     let assets = Assets::new(
         vanish_assets::Config {
@@ -983,7 +994,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         })
     });
     let mcp = match bridge.transpose() {
-        Ok(bridge) => agents_tools(&server, &descriptor, &address, bridge),
+        Ok(bridge) => agents_tools(&server, &descriptor, &address, bridge, mcp_secrets),
         Err(error) => Err(error.to_string()),
     };
     let mcp = mcp
@@ -1019,6 +1030,7 @@ fn agents_tools(
     descriptor: &Value,
     address: &str,
     bridge: Option<Bridge>,
+    secrets: SecretStore,
 ) -> Result<Arc<Mcp>, String> {
     let descriptor =
         serde_json::from_value(descriptor.clone()).map_err(|error| error.to_string())?;
@@ -1045,7 +1057,7 @@ fn agents_tools(
         workspaces: server.workspaces.clone(),
         assets: server.assets.clone(),
         settings: Arc::clone(&server.settings),
-        secrets: SecretStore::open(&server.paths.secrets_dir).map_err(|error| error.to_string())?,
+        secrets,
         sessions: Arc::clone(&server.core.sessions),
         source: server.source.control.clone(),
         clones: server.clones.clone(),

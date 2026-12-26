@@ -13,7 +13,7 @@ use crate::Error;
 
 /// The tables of one crate. Append steps; never change or remove one that has shipped: files that
 /// have it are refused then.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Schema {
     pub owner: &'static str,
     /// SQL batches, applied once each and in order, each in a transaction of its own.

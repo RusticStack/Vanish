@@ -88,6 +88,8 @@ struct Inner {
     writer: Arc<AsyncMutex<Option<Connection>>>,
     permits: Arc<Semaphore>,
     idle: Mutex<Vec<Connection>>,
+    /// Schemas already applied or confirmed present on this open database.
+    verified: Mutex<Vec<Schema>>,
 }
 
 impl Database {
@@ -101,6 +103,7 @@ impl Database {
                 writer: Arc::new(AsyncMutex::new(Some(writer))),
                 permits: Arc::new(Semaphore::new(READERS as usize)),
                 idle: Mutex::new(Vec::new()),
+                verified: Mutex::new(Vec::new()),
             }),
         })
     }
@@ -113,6 +116,9 @@ impl Database {
 
     /// Applies the steps of `schema` that the file lacks. Nothing to do after [`Self::update`].
     pub async fn migrate(&self, schema: Schema) -> Result<(), Error> {
+        if !self.inner.permits.is_closed() && lock(&self.inner.verified).contains(&schema) {
+            return Ok(());
+        }
         self.bring(vec![schema], false).await
     }
 
@@ -121,7 +127,14 @@ impl Database {
         let inner = Arc::clone(&self.inner);
         blocking(move || {
             let connection = writer.as_mut().ok_or(Error::Closed)?;
-            versions::update(connection, &inner.path, &schemas, all)
+            versions::update(connection, &inner.path, &schemas, all)?;
+            let mut verified = lock(&inner.verified);
+            for schema in schemas {
+                if !verified.contains(&schema) {
+                    verified.push(schema);
+                }
+            }
+            Ok(())
         })
         .await
     }
