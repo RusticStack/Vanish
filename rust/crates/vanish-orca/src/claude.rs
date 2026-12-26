@@ -1,13 +1,13 @@
 //! Claude Code's transcripts: `<config>/projects/<folder>/<session>.jsonl`.
 
+use std::borrow::Cow;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
-use serde_json::Value;
 
 use crate::files;
-use crate::transcript::{self, Message, Records, Role, Window};
+use crate::transcript::{self, Message, OptStr, Records, Role, Window};
 
 /// Claude Code's model name for its own local errors, such as "Invalid API key".
 const SYNTHETIC_MODEL: &str = "<synthetic>";
@@ -18,72 +18,93 @@ const TAIL_BYTES: u64 = 256 << 10;
 
 #[derive(Deserialize)]
 #[serde(untagged)]
-enum Content {
-    Text(String),
-    Blocks(Vec<Block>),
+enum Content<'a> {
+    Text(#[serde(borrow)] Cow<'a, str>),
+    Blocks(#[serde(borrow)] Vec<Block<'a>>),
 }
 
 #[derive(Deserialize)]
-struct Block {
-    #[serde(rename = "type")]
-    kind: Option<String>,
-    text: Option<String>,
+struct Block<'a> {
+    #[serde(rename = "type", borrow)]
+    kind: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    text: Option<Cow<'a, str>>,
 }
 
 #[derive(Deserialize)]
-struct Body {
-    content: Option<Content>,
-    model: Option<String>,
+struct Body<'a> {
+    #[serde(borrow)]
+    content: Option<Content<'a>>,
+    #[serde(borrow)]
+    model: Option<Cow<'a, str>>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Attachment {
-    #[serde(rename = "type")]
-    kind: Option<String>,
-    prompt: Option<Content>,
-    command_mode: Option<String>,
+struct Attachment<'a> {
+    #[serde(rename = "type", borrow)]
+    kind: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    prompt: Option<Content<'a>>,
+    #[serde(borrow)]
+    command_mode: Option<Cow<'a, str>>,
     is_meta: Option<bool>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Record {
-    #[serde(rename = "type")]
-    kind: Option<String>,
-    timestamp: Option<String>,
-    cwd: Option<String>,
-    session_id: Option<String>,
-    ai_title: Option<String>,
-    custom_title: Option<String>,
+struct Record<'a> {
+    #[serde(rename = "type", borrow)]
+    kind: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    timestamp: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    cwd: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    session_id: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    ai_title: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    custom_title: Option<Cow<'a, str>>,
     is_sidechain: Option<bool>,
     is_meta: Option<bool>,
     is_compact_summary: Option<bool>,
-    message: Option<Body>,
-    attachment: Option<Attachment>,
-    effort: Option<Value>,
+    #[serde(borrow)]
+    message: Option<Body<'a>>,
+    #[serde(borrow)]
+    attachment: Option<Attachment<'a>>,
+    #[serde(default, borrow)]
+    effort: OptStr<'a>,
 }
 
-fn text_of(content: Option<&Content>) -> String {
+fn text_of(content: Option<&Content<'_>>) -> String {
     match content {
         Some(Content::Text(text)) => transcript::trim_blank_lines(text).to_owned(),
-        Some(Content::Blocks(blocks)) => blocks
-            .iter()
-            .filter(|block| {
-                matches!(
+        Some(Content::Blocks(blocks)) => {
+            let mut out = String::new();
+            for block in blocks {
+                if !matches!(
                     block.kind.as_deref(),
                     Some("text" | "input_text" | "output_text")
-                )
-            })
-            .map(|block| transcript::trim_blank_lines(block.text.as_deref().unwrap_or_default()))
-            .filter(|text| !text.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n"),
+                ) {
+                    continue;
+                }
+                let text = transcript::trim_blank_lines(block.text.as_deref().unwrap_or_default());
+                if text.is_empty() {
+                    continue;
+                }
+                if !out.is_empty() {
+                    out.push('\n');
+                }
+                out.push_str(text);
+            }
+            out
+        }
         None => String::new(),
     }
 }
 
-impl Record {
+impl Record<'_> {
     fn hidden(&self) -> bool {
         self.is_sidechain == Some(true)
             || self.is_meta == Some(true)
@@ -105,7 +126,7 @@ impl Record {
         }
     }
 
-    /// The message this record shows, and the part of it that may name the conversation.
+    /// The message this record shows, and for user turns the part that may name the conversation.
     fn visible(&self) -> Option<(Role, String, String)> {
         let role = self.role().filter(|_| !self.hidden())?;
         let content = if self.kind.as_deref() == Some("attachment") {
@@ -116,7 +137,7 @@ impl Record {
         let text = text_of(content);
         let (text, title) = match role {
             Role::User => user_text(&text),
-            Role::Assistant => (text.clone(), text),
+            Role::Assistant => (text, String::new()),
         };
         (!text.is_empty()).then_some((role, text, title))
     }
@@ -261,7 +282,7 @@ pub(crate) struct Messages;
 
 impl Records for Messages {
     fn line(&mut self, line: &[u8], window: &mut Window) {
-        let Ok(record) = serde_json::from_slice::<Record>(line) else {
+        let Ok(record) = serde_json::from_slice::<Record<'_>>(line) else {
             return;
         };
         if !record.hidden()
@@ -269,17 +290,13 @@ impl Records for Messages {
             && model != SYNTHETIC_MODEL
         {
             window.model = Some(model.to_owned());
-            window.effort = record
-                .effort
-                .as_ref()
-                .and_then(Value::as_str)
-                .map(str::to_owned);
+            window.effort = record.effort.0.as_deref().map(str::to_owned);
         }
         if let Some((role, text, _)) = record.visible() {
             window.push(Message {
                 role,
                 text,
-                created_at: record.timestamp,
+                created_at: record.timestamp.map(Cow::into_owned),
             });
         }
     }
@@ -311,11 +328,15 @@ struct Head {
 
 impl Head {
     fn line(&mut self, line: &[u8]) {
-        let Ok(record) = serde_json::from_slice::<Record>(line) else {
+        let Ok(record) = serde_json::from_slice::<Record<'_>>(line) else {
             return;
         };
         if self.cwd.is_none() {
-            self.cwd = record.cwd.clone().filter(|cwd| !cwd.trim().is_empty());
+            self.cwd = record
+                .cwd
+                .as_deref()
+                .filter(|cwd| !cwd.trim().is_empty())
+                .map(str::to_owned);
         }
         if record.hidden() {
             return;
@@ -354,7 +375,7 @@ impl Head {
             }
         }
         if self.created_at.is_none() {
-            self.created_at = record.timestamp;
+            self.created_at = record.timestamp.map(Cow::into_owned);
         }
     }
 

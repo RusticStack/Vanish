@@ -2,6 +2,7 @@
 //! named and placed by `<app data>/conversation_summaries.db`. The record rules are those of Orca's
 //! `ai-vault/scanners/antigravity`.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -9,37 +10,49 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 use serde::Deserialize;
 
-use crate::transcript::{self, Message, Records, Role, Window};
+use crate::transcript::{self, Message, OptStr, Records, Role, Window};
 use crate::{files, orca};
 
 const HEAD_BYTES: u64 = 4 << 20;
 
 #[derive(Deserialize)]
-struct Record {
-    source: Option<String>,
-    #[serde(rename = "type")]
-    kind: Option<String>,
-    content: Option<String>,
-    created_at: Option<String>,
+struct Record<'a> {
+    #[serde(borrow)]
+    source: Option<Cow<'a, str>>,
+    #[serde(rename = "type", borrow)]
+    kind: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    content: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    created_at: Option<Cow<'a, str>>,
     step_index: Option<i64>,
-    model: Option<serde_json::Value>,
+    #[serde(default, borrow)]
+    model: OptStr<'a>,
 }
 
-impl Record {
+impl Record<'_> {
     fn message(self) -> Option<Message> {
         let content = self.content?;
         let (role, text) = match (self.source.as_deref()?, self.kind.as_deref()?) {
             ("USER_EXPLICIT" | "USER", "USER_INPUT" | "REQUEST") => {
                 (Role::User, user_request(&content))
             }
-            ("MODEL", "PLANNER_RESPONSE") => (Role::Assistant, content.as_str()),
+            ("MODEL", "PLANNER_RESPONSE") => (Role::Assistant, content.as_ref()),
             _ => return None,
         };
         let text = text.trim();
-        (!text.is_empty()).then(|| Message {
+        if text.is_empty() {
+            return None;
+        }
+        let text = if text.len() == content.len() {
+            content.into_owned()
+        } else {
+            text.to_owned()
+        };
+        Some(Message {
             role,
-            text: text.to_owned(),
-            created_at: self.created_at,
+            text,
+            created_at: self.created_at.map(Cow::into_owned),
         })
     }
 
@@ -68,8 +81,8 @@ pub(crate) struct Messages;
 
 impl Records for Messages {
     fn line(&mut self, line: &[u8], window: &mut Window) {
-        if let Ok(record) = serde_json::from_slice::<Record>(line) {
-            if let Some(model) = record.model.as_ref().and_then(|m| m.as_str()) {
+        if let Ok(record) = serde_json::from_slice::<Record<'_>>(line) {
+            if let Some(model) = record.model.0.as_deref() {
                 window.model = Some(model.to_owned());
             }
             if let Some(message) = record.message() {
@@ -169,7 +182,7 @@ pub(crate) fn summarize(path: &Path) -> io::Result<Option<Summary>> {
     let mut subagent = false;
     let mut reader = files::open(path, 0, HEAD_BYTES)?;
     files::each_line(&mut reader, transcript::MAX_RECORD_BYTES, |line| {
-        let Ok(record) = serde_json::from_slice::<Record>(line) else {
+        let Ok(record) = serde_json::from_slice::<Record<'_>>(line) else {
             return true;
         };
         if std::mem::take(&mut first) {

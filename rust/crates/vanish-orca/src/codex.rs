@@ -1,5 +1,6 @@
 //! Codex rollouts below a `CODEX_HOME`: `sessions/<year>/<month>/<day>/rollout-*.jsonl[.zst]`.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -8,80 +9,92 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::files;
-use crate::transcript::{self, Message, Records, Role, Window};
+use crate::transcript::{self, Message, OptStr, Records, Role, Window};
 
 /// `session_meta` carries the base instructions, and context messages precede the request.
 const HEAD_BYTES: u64 = 16 << 20;
 const INDEX_TAIL_BYTES: u64 = 4 << 20;
 
 #[derive(Deserialize)]
-struct Block {
-    #[serde(rename = "type")]
-    kind: Option<String>,
-    text: Option<String>,
+struct Block<'a> {
+    #[serde(rename = "type", borrow)]
+    kind: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    text: Option<Cow<'a, str>>,
 }
 
 #[derive(Deserialize)]
-struct Passthrough {
-    turn_id: Option<String>,
+struct Passthrough<'a> {
+    #[serde(borrow)]
+    turn_id: Option<Cow<'a, str>>,
 }
 
 #[derive(Deserialize)]
-struct Base {
-    thread_id: String,
+struct Base<'a> {
+    #[serde(borrow)]
+    thread_id: Cow<'a, str>,
     end_byte_offset: u64,
 }
 
 #[derive(Deserialize)]
-struct Payload {
-    id: Option<String>,
-    session_id: Option<String>,
-    #[serde(rename = "type")]
-    kind: Option<String>,
-    role: Option<String>,
-    message: Option<String>,
-    cwd: Option<String>,
-    content: Option<Vec<Block>>,
-    internal_chat_message_metadata_passthrough: Option<Passthrough>,
-    history_base: Option<Base>,
+struct Payload<'a> {
+    #[serde(borrow)]
+    id: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    session_id: Option<Cow<'a, str>>,
+    #[serde(rename = "type", borrow)]
+    kind: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    role: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    message: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    cwd: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    content: Option<Vec<Block<'a>>>,
+    #[serde(borrow)]
+    internal_chat_message_metadata_passthrough: Option<Passthrough<'a>>,
+    #[serde(borrow)]
+    history_base: Option<Base<'a>>,
     source: Option<Value>,
-    thread_source: Option<String>,
+    #[serde(borrow)]
+    thread_source: Option<Cow<'a, str>>,
+    // Only read on `turn_context`; other records may use these keys with non-string values.
+    #[serde(default, borrow)]
+    model: OptStr<'a>,
+    #[serde(default, borrow)]
+    effort: OptStr<'a>,
 }
 
 #[derive(Deserialize)]
-struct Record {
-    #[serde(rename = "type")]
-    kind: Option<String>,
-    timestamp: Option<String>,
-    payload: Option<Payload>,
+struct Record<'a> {
+    #[serde(rename = "type", borrow)]
+    kind: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    timestamp: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    payload: Option<Payload<'a>>,
 }
 
-/// What a turn runs with. Read apart, as these names mean other things in other records.
-#[derive(Deserialize)]
-struct TurnContext {
-    payload: Settings,
-}
-
-#[derive(Deserialize)]
-struct Settings {
-    model: Option<String>,
-    effort: Option<String>,
-}
-
-fn text_of(blocks: Option<&[Block]>) -> String {
-    blocks
-        .unwrap_or_default()
-        .iter()
-        .filter(|block| {
-            matches!(
-                block.kind.as_deref(),
-                Some("text" | "input_text" | "output_text")
-            )
-        })
-        .map(|block| transcript::trim_blank_lines(block.text.as_deref().unwrap_or_default()))
-        .filter(|text| !text.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n")
+fn text_of(blocks: Option<&[Block<'_>]>) -> String {
+    let mut out = String::new();
+    for block in blocks.unwrap_or_default() {
+        if !matches!(
+            block.kind.as_deref(),
+            Some("text" | "input_text" | "output_text")
+        ) {
+            continue;
+        }
+        let text = transcript::trim_blank_lines(block.text.as_deref().unwrap_or_default());
+        if text.is_empty() {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(text);
+    }
+    out
 }
 
 /// Codex writes a prompt both as a `response_item` and as a `user_message` event, and puts context
@@ -116,7 +129,7 @@ impl Messages {
 
 impl Records for Messages {
     fn line(&mut self, line: &[u8], window: &mut Window) {
-        let Ok(record) = serde_json::from_slice::<Record>(line) else {
+        let Ok(record) = serde_json::from_slice::<Record<'_>>(line) else {
             return;
         };
         let Some(payload) = record.payload else {
@@ -124,11 +137,9 @@ impl Records for Messages {
         };
         let kind = record.kind.as_deref();
         if kind == Some("turn_context") {
-            if let Ok(TurnContext { payload }) = serde_json::from_slice(line)
-                && payload.model.is_some()
-            {
-                window.model = payload.model;
-                window.effort = payload.effort;
+            if let Some(model) = payload.model.0 {
+                window.model = Some(model.into_owned());
+                window.effort = payload.effort.0.map(Cow::into_owned);
             }
             return;
         }
@@ -149,8 +160,8 @@ impl Records for Messages {
                 None,
                 Message {
                     role: Role::User,
-                    text,
-                    created_at: record.timestamp,
+                    text: text.into_owned(),
+                    created_at: record.timestamp.map(Cow::into_owned),
                 },
             ));
             return;
@@ -170,7 +181,7 @@ impl Records for Messages {
                 window.push(Message {
                     role,
                     text,
-                    created_at: record.timestamp,
+                    created_at: record.timestamp.map(Cow::into_owned),
                 });
             }
             return;
@@ -181,7 +192,8 @@ impl Records for Messages {
         let turn = payload
             .internal_chat_message_metadata_passthrough
             .and_then(|p| p.turn_id)
-            .filter(|turn| !turn.trim().is_empty());
+            .filter(|turn| !turn.trim().is_empty())
+            .map(Cow::into_owned);
         if let Some(turn) = &turn {
             self.responses.push((turn.clone(), text.trim().to_owned()));
         }
@@ -195,7 +207,7 @@ impl Records for Messages {
                 Message {
                     role,
                     text,
-                    created_at: record.timestamp,
+                    created_at: record.timestamp.map(Cow::into_owned),
                 },
             ));
         }
@@ -323,14 +335,15 @@ fn home_of(rollout: &Path) -> Option<&Path> {
         .parent()
 }
 
-fn base_of(path: &Path) -> io::Result<Option<Base>> {
+fn base_of(path: &Path) -> io::Result<Option<(String, u64)>> {
     let mut base = None;
     let mut reader = files::open(path, 0, HEAD_BYTES)?;
     files::each_line(&mut reader, transcript::MAX_RECORD_BYTES, |line| {
-        base = serde_json::from_slice::<Record>(line)
+        base = serde_json::from_slice::<Record<'_>>(line)
             .ok()
             .filter(|record| record.kind.as_deref() == Some("session_meta"))
-            .and_then(|record| record.payload?.history_base);
+            .and_then(|record| record.payload?.history_base)
+            .map(|b| (b.thread_id.into_owned(), b.end_byte_offset));
         false
     })?;
     Ok(base)
@@ -340,7 +353,7 @@ fn base_of(path: &Path) -> io::Result<Option<Base>> {
 /// Empty when it inherits nothing or a link of the chain is gone.
 pub(crate) fn history_base(path: &Path) -> io::Result<Vec<(PathBuf, u64)>> {
     let mut chain = Vec::new();
-    let Some(mut base) = base_of(path)? else {
+    let Some((mut thread_id, mut end_byte_offset)) = base_of(path)? else {
         return Ok(chain);
     };
     let Some(home) = home_of(path) else {
@@ -351,13 +364,16 @@ pub(crate) fn history_base(path: &Path) -> io::Result<Vec<(PathBuf, u64)>> {
     loop {
         let found = all
             .iter()
-            .find(|p| rollout_ids(p).is_some_and(|(_, id)| id == base.thread_id));
-        let Some(found) = found.filter(|_| seen.insert(base.thread_id.clone())) else {
+            .find(|p| rollout_ids(p).is_some_and(|(_, id)| id == thread_id));
+        let Some(found) = found.filter(|_| seen.insert(thread_id.clone())) else {
             return Ok(Vec::new());
         };
-        chain.insert(0, (found.clone(), base.end_byte_offset));
+        chain.insert(0, (found.clone(), end_byte_offset));
         match base_of(found)? {
-            Some(next) => base = next,
+            Some((next_id, next_offset)) => {
+                thread_id = next_id;
+                end_byte_offset = next_offset;
+            }
             None => return Ok(chain),
         }
     }
@@ -380,7 +396,7 @@ pub(crate) enum Scanned {
 }
 
 /// Whether Codex started this thread for itself, not the user.
-fn internal(payload: &Payload) -> bool {
+fn internal(payload: &Payload<'_>) -> bool {
     match payload.thread_source.as_deref().map(str::to_lowercase) {
         Some(source) if source == "user" => false,
         Some(source)
@@ -411,7 +427,7 @@ pub(crate) fn summarize(path: &Path) -> io::Result<Scanned> {
     let mut asked = false;
     let mut reader = files::open(path, 0, HEAD_BYTES)?;
     files::each_line(&mut reader, transcript::MAX_RECORD_BYTES, |line| {
-        let Ok(record) = serde_json::from_slice::<Record>(line) else {
+        let Ok(record) = serde_json::from_slice::<Record<'_>>(line) else {
             return true;
         };
         let Some(payload) = record.payload else {
@@ -423,15 +439,18 @@ pub(crate) fn summarize(path: &Path) -> io::Result<Scanned> {
                 session_id = payload
                     .id
                     .or(payload.session_id)
-                    .filter(|id| !id.is_empty());
-                cwd = payload.cwd;
+                    .filter(|id| !id.is_empty())
+                    .map(Cow::into_owned);
+                cwd = payload.cwd.map(Cow::into_owned);
                 // A rewound thread inherits its request from the rollout it replaced.
                 asked |= payload.history_base.is_some();
             }
             return !skip;
         }
         let text = match (record.kind.as_deref(), payload.kind.as_deref()) {
-            (Some("event_msg"), Some("user_message")) => payload.message.unwrap_or_default(),
+            (Some("event_msg"), Some("user_message")) => {
+                payload.message.map(Cow::into_owned).unwrap_or_default()
+            }
             (Some("response_item"), Some("message")) if payload.role.as_deref() == Some("user") => {
                 text_of(payload.content.as_deref())
             }
@@ -441,7 +460,9 @@ pub(crate) fn summarize(path: &Path) -> io::Result<Scanned> {
             return true;
         }
         asked = true;
-        created_at = created_at.take().or(record.timestamp);
+        created_at = created_at
+            .take()
+            .or_else(|| record.timestamp.map(Cow::into_owned));
         title = title_from(&text);
         title.is_none()
     })?;
