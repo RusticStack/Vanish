@@ -1,5 +1,5 @@
 // Settings of this device, kept in the app's own storage. Server settings are not here.
-import { signal, Storage, untracked } from "nsh";
+import { batch, signal, Storage, untracked, type Signal } from "nsh";
 import { onPhone } from "../ui/form";
 import type { BrowserAppearance, BrowserProfileRow, BrowserSearch, BrowserSize, SidebarGroupingRule } from "vanish-native";
 
@@ -180,9 +180,22 @@ export const deviceDefaults: DeviceSettings = {
 };
 
 const KEY = "vanish.settings";
-const values = signal<DeviceSettings>(deviceDefaults);
+const keys = Object.keys(deviceDefaults) as (keyof DeviceSettings)[];
+const signals = Object.fromEntries(keys.map((key) => [key, signal<unknown>(deviceDefaults[key])])) as Record<keyof DeviceSettings, Signal<unknown>>;
 const loaded = signal(false);
 let pending: number | null = null;
+
+function snapshot(): DeviceSettings {
+  const out: Record<string, unknown> = {};
+  for (const key of keys) out[key] = untracked(signals[key]);
+  return out as unknown as DeviceSettings;
+}
+
+function same(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && JSON.stringify(a) === JSON.stringify(b);
+  return false;
+}
 
 /** The stored values that have the type of their default; anything else is ignored. */
 function accept(stored: unknown): Partial<DeviceSettings> {
@@ -198,26 +211,35 @@ function accept(stored: unknown): Partial<DeviceSettings> {
 export async function loadSettings() {
   try {
     const text = await Storage.getItem(KEY);
-    if (text) values.set({ ...deviceDefaults, ...accept(JSON.parse(text)) });
+    batch(() => {
+      if (text) {
+        const next = { ...deviceDefaults, ...accept(JSON.parse(text)) };
+        for (const key of keys) {
+          const value = next[key];
+          if (!same(untracked(signals[key]), value)) signals[key].set(value);
+        }
+      }
+      loaded.set(true);
+    });
   } catch (error) {
     console.warn("settings could not be read, using the defaults", error);
+    loaded.set(true);
   }
-  loaded.set(true);
 }
 
 export const settingsLoaded = loaded;
 
 export function setting<K extends keyof DeviceSettings>(key: K): DeviceSettings[K] {
-  return values()[key];
+  return signals[key]() as DeviceSettings[K];
 }
 
 export function setSetting<K extends keyof DeviceSettings>(key: K, value: DeviceSettings[K]) {
-  if (untracked(values)[key] === value) return;
-  values.update((all) => ({ ...all, [key]: value }));
+  if (same(untracked(signals[key]), value)) return;
+  signals[key].set(value);
   // One write after a burst of changes, such as a drag of a pane edge.
   if (pending !== null) return;
   pending = setTimeout(() => {
     pending = null;
-    void Storage.setItem(KEY, JSON.stringify(untracked(values))).catch((error) => console.warn("settings could not be saved", error));
+    void Storage.setItem(KEY, JSON.stringify(snapshot())).catch((error) => console.warn("settings could not be saved", error));
   }, 200);
 }
