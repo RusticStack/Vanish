@@ -14,7 +14,6 @@ use std::collections::VecDeque;
 use feed::LIVE_LINES;
 use line::Line;
 use tail::Settled;
-use width::utf16_len;
 
 pub use pen::{Color, Pen};
 pub use spans::{DARK_PALETTE, MAX_SPANS, Palette, Span, Style, plain_text, spans};
@@ -58,6 +57,8 @@ pub struct TerminalScreen {
     saved: Option<Saved>,
     /// Output was discarded on purpose during the current append.
     dropped: bool,
+    /// A live line was trimmed, erased or deleted and may hold excess capacity.
+    needs_shrink: bool,
     /// A scrolled-out line's buffers, for the next new line.
     spare: Option<Line>,
     /// Scratch for CSI parameters.
@@ -84,6 +85,7 @@ impl TerminalScreen {
             pen: Pen::default(),
             saved: None,
             dropped: false,
+            needs_shrink: false,
             spare: None,
             params: Vec::new(),
         }
@@ -140,8 +142,11 @@ impl TerminalScreen {
         if !self.truncated {
             self.truncated = self.formatted_exceeds(max);
         }
-        for line in &mut self.lines {
-            line.shrink();
+        if self.needs_shrink {
+            for line in &mut self.lines {
+                line.shrink();
+            }
+            self.needs_shrink = false;
         }
     }
 
@@ -152,37 +157,39 @@ impl TerminalScreen {
         if fixed + bound <= max {
             return false;
         }
-        fixed + utf16_len(&self.window()) - self.lines.len().saturating_sub(1) > max
+        self.settled.units() + self.window().1 > max
     }
 
-    /// The live lines as text.
-    fn window(&self) -> String {
+    /// The live lines as text and their exact UTF-16 length.
+    fn window(&self) -> (String, usize) {
         let mut out = String::new();
+        let mut units = 0usize;
         for (row, line) in self.lines.iter().enumerate() {
             if row > 0 {
                 out.push('\n');
+                units += 1;
             }
-            line.serialize(&mut out);
+            units += line.units() + line.serialize(&mut out);
         }
-        out
+        (out, units)
     }
 
     /// The bounded tail of everything printed so far.
     pub fn format(&self) -> Output {
         let max = self.max_chars;
-        let window = self.window();
+        let (window, window_units) = self.window();
         let settled = self.settled.as_str();
-        let total = self.settled.units() + utf16_len(&window);
+        let total = self.settled.units() + window_units;
         let over = total.saturating_sub(max);
         let text = if over == 0 {
             [settled, &window].concat()
         } else if over < self.settled.units() {
-            let (prefix, start) = tail::cut(settled, over, max);
+            let (prefix, start, _) = tail::cut(settled, over, max);
             [prefix, settled.get(start..).unwrap_or(""), &window].concat()
         } else if over == self.settled.units() {
             window
         } else {
-            let (prefix, start) = tail::cut(&window, over - self.settled.units(), max);
+            let (prefix, start, _) = tail::cut(&window, over - self.settled.units(), max);
             [prefix, window.get(start..).unwrap_or("")].concat()
         };
         Output {
@@ -203,7 +210,7 @@ impl TerminalScreen {
             out.extend(std::iter::repeat_n('\n', LIVE_LINES - 1));
             out.push_str("\x1b[2J");
         }
-        out.push_str(&self.window());
+        out.push_str(&self.window().0);
 
         let go_to = |out: &mut String, row: usize, col: usize| {
             let up = last.saturating_sub(row);

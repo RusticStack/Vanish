@@ -205,6 +205,7 @@ impl TerminalScreen {
         }
         let removed = line.trim_start(line.units() - max);
         self.dropped = true;
+        self.needs_shrink = true;
         self.col = self.col.saturating_sub(removed);
         if let Some(saved) = self.saved.as_mut().filter(|s| s.row == self.row) {
             saved.col = saved.col.saturating_sub(removed);
@@ -225,19 +226,19 @@ impl TerminalScreen {
         let Some(mut line) = self.lines.pop_front() else {
             return 0;
         };
-        self.settle(|out| line.serialize(out));
+        let units = line.units();
+        self.settle(|out| units + line.serialize(out));
         self.row = self.row.saturating_sub(1);
         if let Some(saved) = self.saved.as_mut() {
             saved.row = saved.row.saturating_sub(1);
         }
-        let units = line.units();
         line.clear();
         line.shrink();
         self.spare = Some(line);
         units
     }
 
-    fn settle(&mut self, write: impl FnOnce(&mut String)) {
+    fn settle(&mut self, write: impl FnOnce(&mut String) -> usize) {
         self.settled.push_line(write);
         if self.settled.units() > self.max_chars.saturating_mul(2) {
             self.settled.cut(self.max_chars);
@@ -337,6 +338,7 @@ impl TerminalScreen {
                         2 => line.clear(),
                         _ => {}
                     }
+                    self.needs_shrink = true;
                 }
             }
             'J' => self.erase_display(first.unwrap_or(0)),
@@ -427,6 +429,7 @@ impl TerminalScreen {
                     line.erase_end(col);
                 }
                 self.lines.truncate(row + 1);
+                self.needs_shrink = true;
             }
             1 => {
                 for line in self.lines.iter_mut().take(row) {
@@ -435,6 +438,7 @@ impl TerminalScreen {
                 if let Some(line) = self.line_mut() {
                     line.erase_start(col);
                 }
+                self.needs_shrink = true;
             }
             2 => {
                 self.lines.clear();
@@ -563,7 +567,14 @@ impl TerminalScreen {
         for i in 1..total - 1 {
             let text = expand_tabs(lines.next().unwrap_or(""));
             if i + LIVE_LINES < total {
-                self.settle(|out| out.push_str(&text));
+                self.settle(|out| {
+                    out.push_str(&text);
+                    if text.is_ascii() {
+                        text.len()
+                    } else {
+                        utf16_len(&text)
+                    }
+                });
             } else {
                 let mut line = self.blank_line();
                 if !text.is_empty() {
@@ -676,6 +687,7 @@ impl TerminalScreen {
                 if let Some(line) = self.line_mut() {
                     line.delete(column, count);
                 }
+                self.needs_shrink = true;
                 printable = end;
             } else {
                 self.csi(params, last);

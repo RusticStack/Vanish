@@ -54,8 +54,8 @@ fn style_at(text: &str, index: usize) -> (usize, &str) {
 }
 
 /// Where `text` starts once its first `drop` units are gone, preferring a fresh line within a tail
-/// of `max`, and the escape that must precede it.
-pub(crate) fn cut(text: &str, drop: usize, max: usize) -> (&str, usize) {
+/// of `max`, the escape that must precede it, and the UTF-16 units dropped.
+pub(crate) fn cut(text: &str, drop: usize, max: usize) -> (&str, usize, usize) {
     // Bytes are units over ASCII, which most output is.
     let ascii = text.as_bytes().get(..drop).is_some_and(<[u8]>::is_ascii);
     let (mut start, mut passed) = if ascii { (drop, drop) } else { (0, 0) };
@@ -70,24 +70,34 @@ pub(crate) fn cut(text: &str, drop: usize, max: usize) -> (&str, usize) {
     let straddles = passed > drop;
     let head = text.get(..start).unwrap_or("");
     if !straddles && head.ends_with('\n') {
-        return ("", start);
+        return ("", start, passed);
     }
     let rest = text.get(start..).unwrap_or("");
     // Drop the partial first line unless that would discard most of the tail.
     if let Some(newline) = rest.find('\n') {
-        let distance = passed - drop + utf16_len(rest.get(..newline).unwrap_or(""));
+        let skipped = utf16_len(rest.get(..newline).unwrap_or(""));
+        let distance = passed - drop + skipped;
         if distance.saturating_mul(4) < max {
-            return ("", start + newline + 1);
+            return ("", start + newline + 1, passed + skipped + 1);
         }
     }
     // Cutting inside a line: never split an escape, keep the color in force, and skip detached
     // marks and modifiers.
+    let orig_start = start;
     let (mut start, mut prefix) = style_at(text, start);
+    if start != orig_start {
+        passed += utf16_len(text.get(orig_start..start).unwrap_or(""));
+    }
     while let Some(rest) = text.get(start..).filter(|rest| !rest.is_empty()) {
         if rest.starts_with("\x1b[") {
             let Some(end) = rest.find('m') else { break };
             let sequence = rest.get(..=end).unwrap_or("");
             prefix = if sequence == RESET { "" } else { sequence };
+            passed += if sequence.is_ascii() {
+                sequence.len()
+            } else {
+                utf16_len(sequence)
+            };
             start += end + 1;
             continue;
         }
@@ -95,9 +105,10 @@ pub(crate) fn cut(text: &str, drop: usize, max: usize) -> (&str, usize) {
         if !is_detached(ch, before(text, start)) {
             break;
         }
+        passed += ch.len_utf16();
         start += ch.len_utf8();
     }
-    (if start < text.len() { prefix } else { "" }, start)
+    (if start < text.len() { prefix } else { "" }, start, passed)
 }
 
 /// Scrolled-out lines, each ending in a newline. A cut moves `start` instead of copying, so that
@@ -122,12 +133,10 @@ impl Settled {
         *self = Settled::default();
     }
 
-    /// Appends one line; `write` adds its text without the newline.
-    pub(crate) fn push_line(&mut self, write: impl FnOnce(&mut String)) {
-        let from = self.buffer.len();
-        write(&mut self.buffer);
+    /// Appends one line; `write` adds its text without the newline and returns its UTF-16 units.
+    pub(crate) fn push_line(&mut self, write: impl FnOnce(&mut String) -> usize) {
+        self.units += write(&mut self.buffer) + 1;
         self.buffer.push('\n');
-        self.units += utf16_len(self.buffer.get(from..).unwrap_or(""));
     }
 
     /// Keeps the last `max` units; true when something was dropped.
@@ -135,10 +144,10 @@ impl Settled {
         if self.units <= max {
             return false;
         }
-        let (prefix, from) = cut(self.as_str(), self.units - max, max);
+        let (prefix, from, dropped_units) = cut(self.as_str(), self.units - max, max);
         let prefix = prefix.to_owned();
         let from = self.start + from;
-        self.units -= utf16_len(self.buffer.get(self.start..from).unwrap_or(""));
+        self.units -= dropped_units;
         self.start = from;
         if !prefix.is_empty() {
             // Written over dropped text, so that nothing kept has to move. The padding up to a

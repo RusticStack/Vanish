@@ -256,11 +256,13 @@ impl FlatLine {
         }
     }
 
-    fn serialize(&self, out: &mut String) {
+    /// Returns the number of SGR escape bytes written (all ASCII, so bytes == UTF-16 units).
+    fn serialize(&self, out: &mut String) -> usize {
         if self.is_plain() {
             out.push_str(&self.text[self.start..]);
-            return;
+            return 0;
         }
+        let start = out.len();
         out.reserve(self.units);
         let mut current = Pen::DEFAULT;
         let mut pos = self.start;
@@ -275,6 +277,7 @@ impl FlatLine {
         if current != Pen::DEFAULT {
             out.push_str(RESET);
         }
+        (out.len() - start) - (self.text.len() - self.start)
     }
 
     fn to_cell_line(&self) -> CellLine {
@@ -727,12 +730,16 @@ impl CellLine {
         self.seam = if joined { start } else { 0 };
     }
 
-    /// Appends the text with an SGR escape at each change of pen and a reset after the last.
-    fn serialize(&self, out: &mut String) {
+    /// Appends the text with an SGR escape at each change of pen and a reset after the last;
+    /// returns the escape bytes written (all ASCII, so bytes == UTF-16 units).
+    fn serialize(&self, out: &mut String) -> usize {
         let mut current = Pen::default();
+        let mut esc_bytes = 0usize;
         let mut put = |ch: char, pen: Pen, out: &mut String| {
             if pen != current {
+                let before = out.len();
                 pen.write_sgr(out);
+                esc_bytes += out.len() - before;
                 current = pen;
             }
             out.push(ch);
@@ -745,6 +752,7 @@ impl CellLine {
                     .map(|c| c.ch)
                     .filter(|&c| c != CONTINUATION),
             );
+            return 0;
         } else if self.marks.is_empty() {
             for cell in &self.cells {
                 if cell.ch != CONTINUATION {
@@ -766,7 +774,9 @@ impl CellLine {
         }
         if current != Pen::default() {
             out.push_str(RESET);
+            esc_bytes += RESET.len();
         }
+        esc_bytes
     }
 }
 
@@ -935,8 +945,9 @@ impl Line {
         }
     }
 
-    /// Appends the text with an SGR escape at each change of pen and a reset after the last.
-    pub(crate) fn serialize(&self, out: &mut String) {
+    /// Appends the text with an SGR escape at each change of pen and a reset after the last;
+    /// returns the escape bytes written (all ASCII, so bytes == UTF-16 units).
+    pub(crate) fn serialize(&self, out: &mut String) -> usize {
         match &self.0 {
             Repr::Flat(f) => f.serialize(out),
             Repr::Cells(c) => c.serialize(out),
