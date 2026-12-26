@@ -151,23 +151,46 @@ impl Settled {
             return false;
         }
         let (prefix, from, dropped_units) = cut(self.as_str(), self.units - max, max);
-        let prefix = prefix.to_owned();
+        let prefix_len = prefix.len();
+        let mut prefix_buf = [0u8; 64];
+        let prefix_overflow = if prefix_len <= prefix_buf.len() {
+            prefix_buf[..prefix_len].copy_from_slice(prefix.as_bytes());
+            None
+        } else {
+            Some(prefix.to_owned())
+        };
         let from = self.start + from;
         self.units -= dropped_units;
         self.start = from;
-        if !prefix.is_empty() {
+        if prefix_len > 0 {
             // Written over dropped text, so that nothing kept has to move. The padding up to a
             // character boundary stays before `start`.
-            let mut at = from.saturating_sub(prefix.len());
+            let mut at = from.saturating_sub(prefix_len);
             while !self.buffer.is_char_boundary(at) {
                 at -= 1;
             }
-            let padding = (from - at).saturating_sub(prefix.len());
-            let fill = " ".repeat(padding) + &prefix;
-            self.buffer.replace_range(at..from, &fill);
+            let padding = (from - at).saturating_sub(prefix_len);
+            let total_fill = padding + prefix_len;
+            if let Some(owned) = prefix_overflow {
+                let fill = " ".repeat(padding) + &owned;
+                self.buffer.replace_range(at..from, &fill);
+            } else if total_fill <= 64 {
+                let mut fill_buf = [b' '; 64];
+                fill_buf[padding..total_fill].copy_from_slice(&prefix_buf[..prefix_len]);
+                if let Ok(fill) = std::str::from_utf8(&fill_buf[..total_fill]) {
+                    self.buffer.replace_range(at..from, fill);
+                }
+            } else {
+                let mut fill = String::with_capacity(total_fill);
+                fill.extend(std::iter::repeat_n(' ', padding));
+                if let Ok(p) = std::str::from_utf8(&prefix_buf[..prefix_len]) {
+                    fill.push_str(p);
+                }
+                self.buffer.replace_range(at..from, &fill);
+            }
             self.start = at + padding;
             // Escapes are ASCII: their bytes are their units.
-            self.units += prefix.len();
+            self.units += prefix_len;
         }
         if self.start > 4096 && self.start > self.buffer.len() / 2 {
             self.buffer.drain(..self.start);

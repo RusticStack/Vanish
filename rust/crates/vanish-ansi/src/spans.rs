@@ -14,10 +14,54 @@ pub struct Span<'a> {
     pub text: Cow<'a, str>,
 }
 
+/// Parses semicolon-separated SGR numbers into `stack` without allocating; falls back to
+/// `scratch` for more than 16 parameters.
+fn parse_sgr_params(params: &str, pen: &mut Pen, scratch: &mut Vec<u64>) {
+    let mut stack = [0u64; 16];
+    let mut count = 0usize;
+    let mut value = 0u64;
+    let mut valid = true;
+    for byte in params.bytes() {
+        match byte {
+            b'0'..=b'9' if valid => {
+                value = value
+                    .saturating_mul(10)
+                    .saturating_add(u64::from(byte - b'0'));
+            }
+            b';' => {
+                let stored = if valid { value } else { 0 };
+                if let Some(slot) = stack.get_mut(count) {
+                    *slot = stored;
+                    count += 1;
+                    value = 0;
+                    valid = true;
+                } else {
+                    scratch.clear();
+                    scratch.extend(params.split(';').map(number));
+                    pen.apply(scratch);
+                    return;
+                }
+            }
+            _ => valid = false,
+        }
+    }
+    let stored = if valid { value } else { 0 };
+    if let Some(slot) = stack.get_mut(count) {
+        *slot = stored;
+        count += 1;
+        pen.apply(&stack[..count]);
+    } else {
+        scratch.clear();
+        scratch.extend(params.split(';').map(number));
+        pen.apply(scratch);
+    }
+}
+
 /// Splits formatted text at its SGR escapes. Past `max_spans` the rest is one plain span.
 pub fn spans(text: &str, max_spans: usize) -> Vec<Span<'_>> {
     let mut out = Vec::new();
     let mut pen = Pen::default();
+    let mut scratch = Vec::new();
     let mut rest = text;
     while out.len() < max_spans {
         let Some((before, escape)) = rest.split_once("\x1b[") else {
@@ -34,8 +78,7 @@ pub fn spans(text: &str, max_spans: usize) -> Vec<Span<'_>> {
         }
         pen = Pen::default();
         if !params.is_empty() {
-            let numbers: Vec<u64> = params.split(';').map(number).collect();
-            pen.apply(&numbers);
+            parse_sgr_params(params, &mut pen, &mut scratch);
         }
         rest = after;
     }
