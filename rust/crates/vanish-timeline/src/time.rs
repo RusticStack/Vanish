@@ -1,9 +1,12 @@
 //! English durations and clock times.
 
+use std::fmt::Write as _;
+
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
 use crate::TimestampFormat;
+use crate::text::Word;
 
 /// `850ms`, `4.2s`, `2m 5s`, `1h 3m`.
 #[must_use]
@@ -35,14 +38,16 @@ pub fn format_duration(millis: i64) -> String {
     }
 }
 
-pub(crate) fn clock(millis: i64, zone: &TimeZone, format: TimestampFormat) -> String {
+pub(crate) fn clock_word(millis: i64, zone: &TimeZone, format: TimestampFormat) -> Word {
+    let mut out = Word::default();
     let Ok(timestamp) = Timestamp::from_millisecond(millis) else {
-        return String::new();
+        return out;
     };
-    let time = timestamp.to_zoned_datetime(zone.clone());
+    let time = zone.to_datetime(timestamp);
     let (hour, minute) = (time.hour(), time.minute());
     if format == TimestampFormat::TwentyFourHour {
-        return format!("{hour:02}:{minute:02}");
+        let _ = write!(out, "{hour:02}:{minute:02}");
+        return out;
     }
     let half = if hour < 12 { "AM" } else { "PM" };
     let hour = match hour % 12 {
@@ -50,7 +55,12 @@ pub(crate) fn clock(millis: i64, zone: &TimeZone, format: TimestampFormat) -> St
         other => other,
     };
     // The space is a narrow no-break one, as CLDR 48 puts there.
-    format!("{hour}:{minute:02} {half}")
+    let _ = write!(out, "{hour}:{minute:02} {half}");
+    out
+}
+
+pub(crate) fn clock(millis: i64, zone: &TimeZone, format: TimestampFormat) -> String {
+    clock_word(millis, zone, format).into()
 }
 
 /// The time for today, `yesterday at` it, or the date before it.
@@ -66,19 +76,25 @@ pub(crate) fn day_aware(
     ) else {
         return String::new();
     };
-    let then = then.to_zoned_datetime(zone.clone()).date();
-    let today = now.to_zoned_datetime(zone.clone()).date();
-    let time = clock(millis, zone, format);
+    let then = zone.to_datetime(then).date();
+    let today = zone.to_datetime(now).date();
+    let time = clock_word(millis, zone, format);
     if then >= today {
-        return time;
+        return time.into();
     }
     if today.yesterday().is_ok_and(|yesterday| yesterday == then) {
-        return format!("yesterday at {time}");
+        return format!("yesterday at {}", time.as_str());
     }
     if then.year() == today.year() {
-        format!("{}/{} {time}", then.month(), then.day())
+        format!("{}/{} {}", then.month(), then.day(), time.as_str())
     } else {
-        format!("{}/{}/{} {time}", then.month(), then.day(), then.year())
+        format!(
+            "{}/{}/{} {}",
+            then.month(),
+            then.day(),
+            then.year(),
+            time.as_str()
+        )
     }
 }
 
@@ -87,7 +103,7 @@ pub(crate) fn clock_with_date(millis: i64, zone: &TimeZone, format: TimestampFor
     let Ok(timestamp) = Timestamp::from_millisecond(millis) else {
         return String::new();
     };
-    let date = timestamp.to_zoned_datetime(zone.clone());
+    let date = zone.to_datetime(timestamp);
     let day = date.day();
     let suffix = match (day % 100, day % 10) {
         (11..=13, _) => "th",

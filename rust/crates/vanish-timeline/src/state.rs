@@ -344,10 +344,7 @@ fn revert_turns<'a>(
         .collect();
     let mut turns: HashMap<&str, &vanish_contracts::OrchestrationV2ProviderTurn> =
         HashMap::with_capacity(context.provider_turns.len());
-    let mut turn_by_id: HashMap<&str, &vanish_contracts::OrchestrationV2ProviderTurn> =
-        HashMap::with_capacity(context.provider_turns.len());
     for turn in &context.provider_turns {
-        turn_by_id.insert(turn.id.as_str(), turn);
         let Some(attempt) = &turn.run_attempt_id else {
             continue;
         };
@@ -356,11 +353,10 @@ fn revert_turns<'a>(
             *latest = turn;
         }
     }
-    let attempt_turn: HashMap<&str, &str> = context
-        .attempts
-        .iter()
-        .filter_map(|a| Some((a.id.as_str(), a.provider_turn_id.as_ref()?.as_str())))
-        .collect();
+    let mut fallback: Option<(
+        HashMap<&str, &str>,
+        HashMap<&str, &vanish_contracts::OrchestrationV2ProviderTurn>,
+    )> = None;
     for run in &context.runs {
         let handed_off = provider.first_run_ordinal == Some(run.ordinal + 1)
             && wire(&run.status) == "failed"
@@ -393,6 +389,19 @@ fn revert_turns<'a>(
             continue;
         }
         let turn = turns.get(attempt_id.as_str()).copied().or_else(|| {
+            let (attempt_turn, turn_by_id) = fallback.get_or_insert_with(|| {
+                let by_attempt = context
+                    .attempts
+                    .iter()
+                    .filter_map(|a| Some((a.id.as_str(), a.provider_turn_id.as_ref()?.as_str())))
+                    .collect();
+                let by_id = context
+                    .provider_turns
+                    .iter()
+                    .map(|turn| (turn.id.as_str(), turn))
+                    .collect();
+                (by_attempt, by_id)
+            });
             let id = attempt_turn.get(attempt_id.as_str())?;
             turn_by_id.get(id).copied()
         });
@@ -403,71 +412,99 @@ fn revert_turns<'a>(
     available
 }
 
-/// The turn count a rewind to before each user message goes back to.
-pub(crate) fn revert_counts<'a>(
-    entries: &'a [Entry],
-    context: &ChatContext,
-    client: &ClientState,
-    unsettled: Option<&str>,
-) -> HashMap<&'a str, u32> {
-    let mut counts = HashMap::new();
-    if !client.can_rollback {
-        return counts;
-    }
-    let repositories = repository_scopes(context);
-    let available = revert_turns(context, &repositories);
-    if available.is_empty() {
-        return counts;
-    }
-    let repositories_free_start = revert_checkpoint_in(context, &repositories, 0).is_some()
-        && (!context.has_more_history
-            || context.thread.as_ref().is_some_and(|thread| {
-                entries.iter().any(|entry| {
+/// Cached rewind counts reused whenever neither the context nor revert-relevant
+/// entries changed since the last build.
+#[derive(Default)]
+pub(crate) struct RevertCache {
+    valid: bool,
+    can_rollback: bool,
+    unsettled: Option<crate::row::Text>,
+    has_more_history: bool,
+    pub(crate) counts: HashMap<crate::row::Text, u32>,
+}
+
+impl RevertCache {
+    pub(crate) fn update(
+        &mut self,
+        entries: &[Entry],
+        context: &ChatContext,
+        client: &ClientState,
+        unsettled: Option<&str>,
+        context_dirty: bool,
+        entries_dirty: bool,
+    ) {
+        if self.valid
+            && !context_dirty
+            && !entries_dirty
+            && self.can_rollback == client.can_rollback
+            && self.unsettled.as_deref() == unsettled
+            && self.has_more_history == context.has_more_history
+        {
+            return;
+        }
+        self.can_rollback = client.can_rollback;
+        self.unsettled = unsettled.map(Into::into);
+        self.has_more_history = context.has_more_history;
+        self.counts.clear();
+        self.valid = true;
+        if !client.can_rollback {
+            return;
+        }
+        let repositories = repository_scopes(context);
+        let available = revert_turns(context, &repositories);
+        if available.is_empty() {
+            return;
+        }
+        let free_start_base = revert_checkpoint_in(context, &repositories, 0).is_some();
+        let has_synthetic_fork = context.thread.as_ref().is_some_and(|thread| {
+            entries.iter().any(|entry| {
                 wire(&entry.source.visibility) == "synthetic"
                     && matches!(entry.item(), TurnItem::Fork(v) if v.target_thread_id == thread.id)
             })
-            }));
-    let mut targets: HashMap<&str, Option<u64>> = HashMap::new();
-    let mut previous: Option<&str> = None;
-    for entry in entries {
-        if !matches!(entry.kind, Kind::Message(_) | Kind::Work(_))
-            || wire(&entry.source.visibility) == "inherited"
-        {
-            continue;
-        }
-        let run = match entry.kind {
-            Kind::Message(_) => entry.run_id(),
-            _ if entry.is_notification() => entry.run_id(),
-            _ => None,
-        };
-        let Some(run) = run else {
-            continue;
-        };
-        let target = *targets.entry(run).or_insert_with(|| {
-            let target = match previous {
-                None => repositories_free_start.then_some(0),
-                Some(previous) => available.get(&Some(previous)).copied(),
-            };
-            previous = Some(run);
-            target
         });
-        if !matches!(entry.kind, Kind::Message(Role::User)) || Some(run) == unsettled {
-            continue;
-        }
-        let TurnItem::UserMessage(item) = entry.item() else {
-            continue;
-        };
-        if !matches!(
-            wire(&item.input_intent).as_str(),
-            "turn_start" | "queued_turn"
-        ) {
-            continue;
-        }
-        if let Some(target) = target.and_then(|t| u32::try_from(t).ok()) {
-            counts.insert(&*entry.id, target);
+        let repositories_free_start =
+            free_start_base && (!context.has_more_history || has_synthetic_fork);
+        let mut targets: HashMap<&str, Option<u64>> = HashMap::new();
+        let mut previous: Option<&str> = None;
+        for entry in entries {
+            if !matches!(entry.kind, Kind::Message(_) | Kind::Work(_))
+                || wire(&entry.source.visibility) == "inherited"
+            {
+                continue;
+            }
+            let run = match entry.kind {
+                Kind::Message(_) => entry.run_id(),
+                _ if entry.is_notification() => entry.run_id(),
+                _ => None,
+            };
+            let Some(run) = run else {
+                continue;
+            };
+            let target = *targets.entry(run).or_insert_with(|| {
+                let target = match previous {
+                    None => repositories_free_start.then_some(0),
+                    Some(previous) => available.get(&Some(previous)).copied(),
+                };
+                previous = Some(run);
+                target
+            });
+            if !matches!(entry.kind, Kind::Message(Role::User)) || Some(run) == unsettled {
+                continue;
+            }
+            let TurnItem::UserMessage(item) = entry.item() else {
+                continue;
+            };
+            if !matches!(
+                wire(&item.input_intent).as_str(),
+                "turn_start" | "queued_turn"
+            ) {
+                continue;
+            }
+            if let Some(target) = target.and_then(|t| u32::try_from(t).ok()) {
+                self.counts.insert(std::sync::Arc::clone(&entry.id), target);
+            }
         }
     }
-    counts
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

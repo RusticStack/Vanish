@@ -277,6 +277,9 @@ pub struct Timeline {
     /// Reusable empty item used to temporarily release internal `Arc` clones
     /// when appending to a uniquely owned streaming answer.
     placeholder: Option<Source>,
+    revert_cache: state::RevertCache,
+    revert_ctx_dirty: bool,
+    revert_entries_dirty: bool,
 }
 
 /// Several changes told as one.
@@ -332,6 +335,9 @@ impl Timeline {
             last_runless_active: false,
             state_in_earlier_segment: false,
             placeholder: None,
+            revert_cache: state::RevertCache::default(),
+            revert_ctx_dirty: true,
+            revert_entries_dirty: true,
         })
     }
 
@@ -603,6 +609,15 @@ impl Timeline {
                             if waiting_steer {
                                 self.entries_dirty = true;
                             } else {
+                                let affects_revert = matches!(
+                                    entry.kind,
+                                    Kind::Message(_)
+                                ) || entry.is_notification()
+                                    || (wire(&entry.source.visibility) == "synthetic"
+                                        && matches!(entry.item(), TurnItem::Fork(_)));
+                                if affects_revert {
+                                    self.revert_entries_dirty = true;
+                                }
                                 let pos = self.entries.len();
                                 self.entries.push(entry);
                                 self.tail_dirty_from = self.tail_dirty_from.min(pos);
@@ -1105,6 +1120,7 @@ impl Timeline {
             self.epoch += 1;
         }
         self.attempts_dirty = true;
+        self.revert_ctx_dirty = true;
         self.context = context;
     }
 
@@ -1245,6 +1261,7 @@ impl Timeline {
             self.entries = entries;
             self.steers = steers;
             self.entries_dirty = false;
+            self.revert_entries_dirty = true;
             self.tail_dirty_from = 0;
         }
         let setup_owns_slot = self.setup_state().is_some_and(|setup| setup.2);
@@ -1441,10 +1458,20 @@ impl Timeline {
     }
 
     fn assemble(&mut self, unsettled: Option<&str>) -> Vec<Arc<Row>> {
-        let counts = state::revert_counts(&self.entries, &self.context, &self.client, unsettled);
+        self.revert_cache.update(
+            &self.entries,
+            &self.context,
+            &self.client,
+            unsettled,
+            self.revert_ctx_dirty,
+            self.revert_entries_dirty,
+        );
+        self.revert_ctx_dirty = false;
+        self.revert_entries_dirty = false;
+        let counts = &self.revert_cache.counts;
         for segment in &mut self.segments {
             for row in &mut segment.built.rows {
-                set_revert_count(row, &counts);
+                set_revert_count_text(row, counts);
             }
         }
         let total = self
@@ -1471,7 +1498,7 @@ impl Timeline {
         let chat = self.chat(true, false);
         for steer in &self.steers {
             let mut row = rows::pending_steer_row(&chat, steer);
-            set_revert_count(&mut row, &counts);
+            set_revert_count_text(&mut row, &self.revert_cache.counts);
             rows.push(row);
         }
         if inserted_setup {
@@ -1606,6 +1633,22 @@ fn set_revert_count(row: &mut Arc<Row>, counts: &HashMap<&str, u32>) {
         return;
     }
     let wanted = counts.get(&*row.key).copied();
+    if message.revert_turn_count == wanted {
+        return;
+    }
+    if let RowKind::Message(message) = &mut Arc::make_mut(row).kind {
+        message.revert_turn_count = wanted;
+    }
+}
+
+fn set_revert_count_text(row: &mut Arc<Row>, counts: &HashMap<Text, u32>) {
+    let RowKind::Message(message) = &row.kind else {
+        return;
+    };
+    if message.role != Role::User {
+        return;
+    }
+    let wanted = counts.get(&row.key).copied();
     if message.revert_turn_count == wanted {
         return;
     }

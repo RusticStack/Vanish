@@ -60,7 +60,9 @@ impl<'a> Chat<'a> {
     }
 
     fn time(&self, millis: i64) -> Text {
-        time::clock(millis, self.zone, self.settings.timestamp_format).into()
+        time::clock_word(millis, self.zone, self.settings.timestamp_format)
+            .as_str()
+            .into()
     }
 }
 
