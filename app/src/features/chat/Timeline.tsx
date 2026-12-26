@@ -77,6 +77,7 @@ export function Timeline(props: { view: ChatView; onReady: (position: Position |
   let back = start && startAt >= 0 ? { ...start, seen: 0 } : null;
   const hidden = signal(back !== null);
   let asked = false;
+  // Let initialScrollIndex land first. Two scrolls before the first measurement look like user input.
   const goBack = (node: ListRef) => {
     if (!back) return;
     asked = true;
@@ -175,7 +176,8 @@ export function Timeline(props: { view: ChatView; onReady: (position: Position |
     }
     stay();
     held.set({ height: 0 });
-    list?.scrollToOffset({ offset: 0, animated: !reduceMotion() });
+    // An absolute offset drifts as earlier rows are measured. Leave room for the header above row 0.
+    list?.scrollToIndex({ index: 0, viewOffset: shown, animated: !reduceMotion() });
     climbing.set(false);
   });
   view.hold = () => held.set({ height: content });
@@ -211,7 +213,6 @@ export function Timeline(props: { view: ChatView; onReady: (position: Position |
       keyboardShouldPersistTaps="handled"
       ref={(node: ListRef) => {
         list = node;
-        goBack(node);
       }}
       each={view.rows.keys()}
       keyExtractor={(key) => key}

@@ -136,8 +136,7 @@ impl Field {
         let (mut before, mut previous) = (None, None);
         let mut rest = source.chars();
         while let Some(c) = rest.next() {
-            let next = rest.clone().find(|c| !is_accent_char(*c));
-            starts.push(starts_word(before, previous, c, next));
+            starts.push(starts_word(before, previous, c, rest.as_str()));
             text.extend_from_slice(fold(c).encode_utf16(&mut [0; 2]));
             starts.resize(text.len(), false);
             let is_accent = is_accent_char(c);
@@ -298,7 +297,7 @@ fn composes(letter: u16, mark: u16) -> bool {
 }
 
 /// Whether a word starts at a character: also inside `camelCase`, `HTTPServer` and `v12`.
-fn starts_word(before: Option<char>, previous: Option<char>, c: char, next: Option<char>) -> bool {
+fn starts_word(before: Option<char>, previous: Option<char>, c: char, rest: &str) -> bool {
     if !is_alnum_char(c) && !is_symbol(c) {
         return false;
     }
@@ -313,7 +312,12 @@ fn starts_word(before: Option<char>, previous: Option<char>, c: char, next: Opti
         || (is_letter_mark(previous) && is_alnum_char(c) && !is_spaceless(c));
     !continues
         || (previous.is_lowercase() && c.is_uppercase())
-        || (previous.is_uppercase() && c.is_uppercase() && next.is_some_and(char::is_lowercase))
+        || (previous.is_uppercase()
+            && c.is_uppercase()
+            && rest
+                .chars()
+                .find(|c| !is_accent_char(*c))
+                .is_some_and(char::is_lowercase))
         || previous.is_numeric() != c.is_numeric()
         || is_cjk(c)
 }
@@ -343,6 +347,7 @@ mod tests {
     fn words_start_where_a_reader_sees_one() {
         assert_eq!(words("fixLoginFlow"), ["fix", "login", "flow"]);
         assert_eq!(words("HTTPServer v12"), ["http", "server ", "v", "12"]);
+        assert_eq!(words("HTTPE\u{301}ditor"), ["http", "e\u{301}ditor"]);
         assert_eq!(words("don't stop"), ["don't ", "stop"]);
         assert_eq!(words("🚀 ship"), ["🚀 ", "ship"]);
         assert_eq!(words("登录"), ["登", "录"]);

@@ -132,7 +132,19 @@ impl<'a> Filters<'a> {
         self.rest.iter().any(Filter::reads_status)
     }
 
-    pub(crate) fn accepts(&self, path: &str, name: &str, status: u8) -> bool {
+    pub(crate) fn file_filter(&self, facts: &Facts) -> impl Fn(&Item) -> bool {
+        let reads_status = self.reads_status();
+        move |item| {
+            let status = if reads_status {
+                facts.status_of(&item.path)
+            } else {
+                0
+            };
+            self.accepts(&item.path, item.file_name(), status)
+        }
+    }
+
+    fn accepts(&self, path: &str, name: &str, status: u8) -> bool {
         (self.extensions.is_empty()
             || self
                 .extensions
@@ -231,13 +243,14 @@ fn is_entry_point(name: &str) -> bool {
     )
 }
 
-fn score_files<'a>(items: &[&'a Item], query: &FFFQuery<'_>, facts: &Facts) -> Vec<Scored<'a>> {
+fn score_files<'a>(
+    items: impl Iterator<Item = &'a Item>,
+    query: &FFFQuery<'_>,
+    facts: &Facts,
+) -> Vec<Scored<'a>> {
     let filters = Filters::new(&query.constraints);
-    let items: Vec<&Item> = items
-        .iter()
-        .copied()
-        .filter(|item| filters.accepts(&item.path, item.file_name(), facts.status_of(&item.path)))
-        .collect();
+    let accepts = filters.file_filter(facts);
+    let items: Vec<&Item> = items.filter(|item| accepts(item)).collect();
     let parts = parts(query);
     if parts.is_empty() {
         // fff matches no file when each of several words is a single letter.
@@ -331,11 +344,10 @@ fn score_files<'a>(items: &[&'a Item], query: &FFFQuery<'_>, facts: &Facts) -> V
         .collect()
 }
 
-fn score_dirs<'a>(items: &[&'a Item], query: &FFFQuery<'_>) -> Vec<Scored<'a>> {
+fn score_dirs<'a>(items: &'a [Item], query: &FFFQuery<'_>) -> Vec<Scored<'a>> {
     let filters = Filters::new(&query.constraints);
     let items: Vec<&Item> = items
         .iter()
-        .copied()
         .filter(|item| filters.accepts(&item.path, item.file_name(), 0))
         .collect();
     let parts = parts(query);
@@ -407,16 +419,12 @@ fn search_once(
     image_only: bool,
 ) -> Entries {
     let (index, facts) = (&*view.index, &*view.facts);
-    let files = || -> Vec<&Item> {
-        index
-            .files
-            .iter()
-            .filter(|item| !image_only || is_project_icon_path(&item.path))
-            .collect()
-    };
-    let dirs = || -> Vec<&Item> { index.dirs.iter().collect() };
+    let files = index
+        .files
+        .iter()
+        .filter(|item| !image_only || is_project_icon_path(&item.path));
     if kind == Some(EntryKind::File) || image_only {
-        let mut scored = score_files(&files(), &parse(query, FileSearchConfig), facts);
+        let mut scored = score_files(files, &parse(query, FileSearchConfig), facts);
         let matched = best(&mut scored, limit);
         return Entries {
             truncated: matched > limit,
@@ -427,7 +435,7 @@ fn search_once(
         };
     }
     if kind == Some(EntryKind::Directory) {
-        let mut scored = score_dirs(&dirs(), &parse(query, DirSearchConfig));
+        let mut scored = score_dirs(&index.dirs, &parse(query, DirSearchConfig));
         let matched = best(&mut scored, limit);
         return Entries {
             truncated: matched > limit,
@@ -439,14 +447,14 @@ fn search_once(
     }
     let parsed = parse(query, FileSearchConfig);
     let mut found_dirs = if query.ends_with('/') {
-        score_dirs(&dirs(), &parse(query, DirSearchConfig))
+        score_dirs(&index.dirs, &parse(query, DirSearchConfig))
     } else {
-        score_dirs(&dirs(), &parsed)
+        score_dirs(&index.dirs, &parsed)
     };
     let mut found_files = if query.ends_with('/') {
         Vec::new()
     } else {
-        score_files(&files(), &parsed, facts)
+        score_files(files, &parsed, facts)
     };
     let matched = best(&mut found_files, limit) + best(&mut found_dirs, limit);
     let mut merged: Vec<(i64, ProjectEntry)> = found_files

@@ -428,7 +428,10 @@ impl Timeline {
             | TurnItem::FileChange(_)
             | TurnItem::FileSearch(_)
             | TurnItem::WebSearch(_) => {
-                state::run_state(&self.context, &self.client, &self.sources()) == self.state
+                // Tool output can affect the working state through background tasks,
+                // which background_of ignores while a run is active.
+                self.state.working.running_run_id.is_some()
+                    || state::run_state(&self.context, &self.client, &self.sources()) == self.state
             }
             _ => false,
         }

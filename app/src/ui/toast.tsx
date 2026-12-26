@@ -34,8 +34,9 @@ const LIMIT = 20;
 function tick() {
   const advance = manager.advance(paused);
   for (const entry of advance.removed) details.delete(entry.id);
-  if (advance.changed) version.update((n) => n + 1);
-  if (manager.isEmpty() && timer !== null) {
+  if (!advance.changed) return;
+  version.update((n) => n + 1);
+  if (timer !== null && manager.entries().every(({ id, status }) => status === "present" && details.get(id)?.timeout === 0)) {
     clearInterval(timer);
     timer = null;
   }
@@ -44,8 +45,8 @@ function tick() {
 /** Shows a short notice in the corner; returns its id. */
 export function toast(options: ToastOptions): string {
   const id = options.id ?? `toast-${++serial}`;
-  details.set(id, { ...options, window: windowInFront() });
   const timeout = options.timeout ?? (options.type === "error" ? 0 : 5000);
+  details.set(id, { ...options, timeout, window: windowInFront() });
   manager.push(id, null, { timeout: timeout === 0 ? null : timeout });
   const entries = manager.entries();
   if (entries.length > LIMIT) manager.dismiss(entries[0]!.id);
@@ -55,7 +56,9 @@ export function toast(options: ToastOptions): string {
 }
 
 export function dismissToast(id: string) {
-  if (manager.dismiss(id)) version.update((n) => n + 1);
+  if (!manager.dismiss(id)) return;
+  version.update((n) => n + 1);
+  timer ??= setInterval(tick, 100);
 }
 
 function dismissedByUser(id: string) {

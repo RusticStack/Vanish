@@ -620,18 +620,11 @@ pub(crate) fn search(
     let files = order(&view.index, after);
     let parser = QueryParser::new(GrepConfig);
     let filters = Filters::new(&parser.parse_constraints(&filter_words));
+    let accepts = filters.file_filter(&view.facts);
     let narrowed: Vec<usize> = files
         .iter()
         .copied()
-        .filter(|&at| {
-            view.index.files.get(at).is_some_and(|item| {
-                filters.accepts(
-                    &item.path,
-                    item.file_name(),
-                    view.facts.status_of(&item.path),
-                )
-            })
-        })
+        .filter(|&at| view.index.files.get(at).is_some_and(&accepts))
         .collect();
     let (mut result, mut next) = search.page(&narrowed, compiled, &grams::required(&text, literal));
     // A word read as a filter may have been meant literally (`!==`): if the narrowed
