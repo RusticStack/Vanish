@@ -153,6 +153,20 @@ pub(crate) fn has_flagged_entries(bytes: &[u8]) -> Option<bool> {
     Some(cursor.flagged)
 }
 
+/// `Some(true)` only when a verified, non-split v2/v3 index holds no `.gitattributes` entry.
+pub(crate) fn has_no_gitattributes(bytes: &[u8]) -> Option<bool> {
+    let mut cursor = Cursor::open(bytes)?;
+    while cursor.index < cursor.count {
+        cursor.advance(false)?;
+        let name = cursor.name();
+        if name == b".gitattributes" || name.ends_with(b"/.gitattributes") {
+            return Some(false);
+        }
+    }
+    cursor.extensions_are_safe()?;
+    Some(true)
+}
+
 #[derive(Default)]
 pub(crate) struct Comparison<'a> {
     /// Only paths under this prefix count.

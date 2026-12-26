@@ -554,6 +554,8 @@ impl Status {
 
         // Each reader re-hashes every stat-stale file itself, so the refresh saves the hashes
         // first. diff-index does not read status output, so both spawn together.
+        // When `pin_head` is set, also start `ls-files --others` as soon as `status` returns so
+        // it overlaps the tail of `diff-index`.
         let working_tree = async {
             let skipped_refresh = match &index_path {
                 Some(index_path) if !on_drive => {
@@ -586,16 +588,54 @@ impl Status {
             if !divergence {
                 args.push("--no-ahead-behind");
             }
-            let status = reads.call("GitVcsDriver.statusDetails.status", &config, &args);
-            let argument_count = status.args.len();
+            let status_call = reads.call("GitVcsDriver.statusDetails.status", &config, &args);
+            let argument_count = status_call.args.len();
             let started = Instant::now();
-            let (status, numstat) = tokio::join!(status.run(self.git(), cancel), async {
-                if !numstat {
-                    return Ok(String::new());
-                }
-                self.numstat(&reads, pinned.unwrap_or("HEAD"), &config, cancel)
-                    .await
-            });
+            let status_and_untracked = async {
+                let status = status_call.run(self.git(), cancel).await;
+                let (spec_listed, spec_branch_exists) = match &status {
+                    Ok(output) if pin_head && output.exit_code == 0 => {
+                        let parsed = parse_status(&output.stdout);
+                        let totals_dir = worktree_root.as_deref().unwrap_or(cwd);
+                        let key = parsed.untracked.join("\0");
+                        let need_list = !parsed.untracked.is_empty()
+                            && !self.totals_backing_off(totals_dir, &key);
+                        let check_branch = parsed
+                            .head_name
+                            .filter(|name| !matches!(*name, "(detached)" | "(unknown)"));
+                        let (listed, exists) = tokio::join!(
+                            async {
+                                if need_list {
+                                    Some(
+                                        self.list_untracked(totals_dir, &parsed.untracked, cancel)
+                                            .await,
+                                    )
+                                } else {
+                                    None
+                                }
+                            },
+                            async {
+                                let name = check_branch?;
+                                self.branch_exists(totals_dir, name, cancel)
+                                    .await
+                                    .ok()
+                                    .map(|exists| (name.to_owned(), exists))
+                            },
+                        );
+                        (listed, exists)
+                    }
+                    _ => (None, None),
+                };
+                (status, spec_listed, spec_branch_exists)
+            };
+            let ((status, spec_listed, spec_branch_exists), numstat) =
+                tokio::join!(status_and_untracked, async {
+                    if !numstat {
+                        return Ok(String::new());
+                    }
+                    self.numstat(&reads, pinned.unwrap_or("HEAD"), &config, cancel)
+                        .await
+                });
             // A timed-out read is slow too; the next poll must refresh instead.
             let slow = if on_drive {
                 DRIVE_INDEX_REFRESH_SLOW_READ
@@ -605,7 +645,14 @@ impl Status {
             if skipped_refresh && started.elapsed() >= slow && !relax_stat {
                 self.forget_refresh(index_path.as_deref());
             }
-            (status, numstat, skipped_refresh, argument_count)
+            (
+                status,
+                numstat,
+                skipped_refresh,
+                argument_count,
+                spec_listed,
+                spec_branch_exists,
+            )
         };
         let remote = async {
             let has_remote = match &common_dir {
@@ -648,59 +695,101 @@ impl Status {
             };
             Some((base.comparison_ref.as_str(), count))
         };
-        let spec_merge_base = async {
-            let (Some(base), Some(head)) = (&spec_merge_base_ref, pinned) else {
-                return None;
+        let spec_merge_base_and_deleted = async {
+            let (mb_pair, deleted) = tokio::join!(
+                async {
+                    let (Some(base), Some(head)) = (&spec_merge_base_ref, pinned) else {
+                        return None;
+                    };
+                    let result = Call::new(
+                        "GitVcsDriver.resolveReviewMergeBase",
+                        cwd,
+                        ["merge-base", "--end-of-options", &base.comparison_ref, head],
+                    )
+                    .allow_failure()
+                    .run(self.git(), cancel)
+                    .await
+                    .ok()?;
+                    let oid = result.stdout.trim();
+                    (result.exit_code == 0 && !oid.is_empty())
+                        .then(|| (base.comparison_ref.as_str(), oid.to_owned()))
+                },
+                async {
+                    let head = pinned?;
+                    let args = WORKSPACE_HARDENED_CONFIG_ARGS.into_iter().chain([
+                        "diff",
+                        "--cached",
+                        "--no-renames",
+                        "--name-only",
+                        "--diff-filter=D",
+                        "-z",
+                        head,
+                        "--",
+                    ]);
+                    Call::new(
+                        "GitVcsDriver.readUnifiedWorkingTreeReviewDiff.stagedDeletions",
+                        cwd,
+                        args,
+                    )
+                    .allow_failure()
+                    .max_output(METADATA_MAX_OUTPUT_BYTES)
+                    .run(self.git(), cancel)
+                    .await
+                    .ok()
+                    .map(|output| output.stdout)
+                },
+            );
+            // Only speculate `diff-index <merge_base>` when there are no staged deletions
+            // (which would force the fallback intent-to-add path anyway).
+            let tracked = if let (Some((comparison, mb)), Some(head)) = (&mb_pair, pinned)
+                && deleted.as_deref().is_some_and(str::is_empty)
+                && mb != head
+                && known_config.is_some_and(super::totals::config_allows_direct_untracked)
+                && !relax_stat
+            {
+                let args = WORKSPACE_HARDENED_CONFIG_ARGS.into_iter().chain([
+                    "diff-index",
+                    "-M",
+                    "--raw",
+                    "--numstat",
+                    "-z",
+                    mb,
+                    "--",
+                ]);
+                let diff_cwd = worktree_root.as_deref().unwrap_or(cwd);
+                let mut call = Call::new("GitVcsDriver.readBranchChangeTotals", diff_cwd, args)
+                    .allow_failure()
+                    .max_output(METADATA_MAX_OUTPUT_BYTES);
+                if let Some(lfs) = lfs_path {
+                    call = call.config("lfs.storage", lfs);
+                }
+                call.run(self.git(), cancel)
+                    .await
+                    .ok()
+                    .filter(|out| out.exit_code == 0)
+                    .map(|out| (mb.clone(), *comparison, out.stdout))
+            } else {
+                None
             };
-            let result = Call::new(
-                "GitVcsDriver.resolveReviewMergeBase",
-                cwd,
-                ["merge-base", "--end-of-options", &base.comparison_ref, head],
-            )
-            .allow_failure()
-            .run(self.git(), cancel)
-            .await
-            .ok()?;
-            let oid = result.stdout.trim();
-            (result.exit_code == 0 && !oid.is_empty())
-                .then(|| (base.comparison_ref.as_str(), oid.to_owned()))
-        };
-        let spec_deleted = async {
-            let head = pinned?;
-            let args = WORKSPACE_HARDENED_CONFIG_ARGS.into_iter().chain([
-                "diff",
-                "--cached",
-                "--no-renames",
-                "--name-only",
-                "--diff-filter=D",
-                "-z",
-                head,
-                "--",
-            ]);
-            Call::new(
-                "GitVcsDriver.readUnifiedWorkingTreeReviewDiff.stagedDeletions",
-                cwd,
-                args,
-            )
-            .allow_failure()
-            .max_output(METADATA_MAX_OUTPUT_BYTES)
-            .run(self.git(), cancel)
-            .await
-            .ok()
-            .map(|output| output.stdout)
+            (mb_pair, tracked, deleted)
         };
         let (
-            (status, numstat_result, skipped_refresh, argument_count),
+            (
+                status,
+                numstat_result,
+                skipped_refresh,
+                argument_count,
+                spec_listed,
+                spec_branch_exists,
+            ),
             (has_remote, default_branch),
             spec_ahead,
-            spec_merge_base,
-            spec_deleted,
+            (spec_merge_base, spec_tracked_diff, spec_deleted),
         ) = tokio::join!(
             working_tree,
             remote,
             spec_ahead,
-            spec_merge_base,
-            spec_deleted
+            spec_merge_base_and_deleted,
         );
 
         let status = match status {
@@ -854,16 +943,26 @@ impl Status {
                         working_tree: (at_root && pinned.is_some() && pinned == porcelain.head)
                             .then_some((insertions, deletions)),
                         index: combined.map(|(index, ..)| Path::new(index)),
+                        common_dir: common_dir.as_deref(),
                         lfs: lfs_path,
                         relax_stat,
                         known_inputs: known_inputs.as_deref(),
+                        known_config,
                         spec_merge_base: spec_merge_base
                             .as_ref()
                             .filter(|_| head_matches_pinned)
                             .map(|(comparison, oid)| (*comparison, oid.as_str())),
+                        spec_tracked_diff: spec_tracked_diff
+                            .as_ref()
+                            .filter(|_| head_matches_pinned)
+                            .map(|(mb, comparison, out)| (mb.as_str(), *comparison, out.as_str())),
                         known_deleted: spec_deleted
                             .as_deref()
                             .filter(|_| at_root && pinned.is_some() && pinned == porcelain.head),
+                        spec_listed,
+                        spec_branch_exists: spec_branch_exists
+                            .filter(|(name, _)| branch.as_deref() == Some(name.as_str()))
+                            .map(|(_, exists)| exists),
                     },
                     cancel,
                 )
