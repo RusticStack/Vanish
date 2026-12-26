@@ -2,8 +2,11 @@
 //! (`*.rs`, `src/`, `!test/`) narrow the files; the rest is searched as typed. Files go
 //! newest first, a page at a time, and only those that can hold the text are opened.
 
+use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
+use std::fs::OpenOptions;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
@@ -16,7 +19,7 @@ use grep_regex::{RegexMatcher, RegexMatcherBuilder};
 use grep_searcher::{Searcher, SearcherBuilder, Sink, SinkMatch};
 use regex::Regex;
 
-use crate::grams::{self, Grams, Place};
+use crate::grams::{self, Grams, Place, SigKind};
 use crate::index::{Index, View};
 use crate::rank::Filters;
 use crate::types::{Cancel, ContentCursor, ContentMatch, ContentMatches, ContentQuery, MatchRange};
@@ -24,6 +27,9 @@ use crate::types::{Cancel, ContentCursor, ContentMatch, ContentMatches, ContentQ
 const PER_FILE: usize = 100;
 const LINE_BYTES: usize = 512;
 const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
+const KEEP_READ_BUFFER_BYTES: usize = 256 * 1024;
+const SHRUNK_READ_BUFFER_BYTES: usize = 64 * 1024;
+const LEARN_BATCH: usize = 32;
 /// A page's time, once it has found something.
 const PAGE_BUDGET: Duration = Duration::from_millis(250);
 /// The time of a page while the files are not yet known, and the most any page takes,
@@ -189,6 +195,9 @@ fn cut_at(bytes: &[u8]) -> usize {
 }
 
 fn utf16_length(bytes: &[u8]) -> usize {
+    if bytes.is_ascii() {
+        return bytes.len();
+    }
     String::from_utf8_lossy(bytes).encode_utf16().count()
 }
 
@@ -200,14 +209,14 @@ struct Lines<'a> {
 }
 
 impl Lines<'_> {
-    fn ranges(&self, line: &[u8]) -> Vec<(usize, usize)> {
+    fn ranges<'b>(&self, line: &'b [u8]) -> (Vec<(usize, usize)>, Option<Cow<'b, str>>) {
         let mut ranges = Vec::new();
         if !self.whole_word {
             let _ = self.matcher.find_iter(line, |found| {
                 ranges.push((found.start(), found.end()));
                 found.start() < LINE_BYTES
             });
-            return ranges;
+            return (ranges, None);
         }
         // Whole words are judged on the line as text, then searched on past a rejection.
         let text = String::from_utf8_lossy(line);
@@ -230,7 +239,7 @@ impl Lines<'_> {
                 break;
             }
         }
-        ranges
+        (ranges, Some(text))
     }
 }
 
@@ -239,13 +248,12 @@ impl Sink for Lines<'_> {
 
     fn matched(&mut self, _: &Searcher, line: &SinkMatch<'_>) -> Result<bool, Self::Error> {
         let bytes = line.bytes().trim_suffix(b"\n").trim_suffix(b"\r");
-        let ranges = self.ranges(bytes);
+        let (ranges, lossy) = self.ranges(bytes);
         if self.whole_word && ranges.is_empty() {
             return Ok(true);
         }
         let content = &bytes[..cut_at(bytes)];
         // Whole-word offsets index the lossy text, which equals the line when it is UTF-8.
-        let lossy = self.whole_word.then(|| String::from_utf8_lossy(bytes));
         let source = lossy.as_deref().map_or(bytes, str::as_bytes);
         let length = utf16_length(content);
         let match_ranges = ranges
@@ -271,16 +279,54 @@ fn lock(grams: &Mutex<Grams>) -> std::sync::MutexGuard<'_, Grams> {
     grams.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The bytes of a file the search takes; links are not followed.
-fn read(path: &Path) -> Option<Vec<u8>> {
-    if !std::fs::symlink_metadata(path)
-        .is_ok_and(|info| info.is_file() && info.len() <= MAX_FILE_BYTES)
+/// Opens `path` without following symlinks and reads it into `buf`.
+fn read_into(path: &Path, buf: &mut Vec<u8>) -> bool {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
     {
-        return None;
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
-    std::fs::read(path)
-        .inspect_err(|error| tracing::debug!(%error, path = %path.display(), "skipped a file"))
-        .ok()
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let file = match options.open(path) {
+        Ok(file) => file,
+        Err(error) => {
+            tracing::debug!(%error, path = %path.display(), "skipped a file");
+            return false;
+        }
+    };
+    let Ok(info) = file.metadata() else {
+        return false;
+    };
+    if !info.is_file() || info.file_type().is_symlink() || info.len() > MAX_FILE_BYTES {
+        return false;
+    }
+    buf.clear();
+    let expected = usize::try_from(info.len()).unwrap_or(0);
+    if buf.capacity() < expected {
+        buf.reserve(expected - buf.capacity());
+    }
+    match file.take(MAX_FILE_BYTES + 1).read_to_end(buf) {
+        Ok(_) if buf.len() as u64 <= MAX_FILE_BYTES => true,
+        Ok(_) => false,
+        Err(error) => {
+            tracing::debug!(%error, path = %path.display(), "skipped a file");
+            false
+        }
+    }
+}
+
+fn trim_buffer(buf: &mut Vec<u8>) {
+    if buf.capacity() > KEEP_READ_BUFFER_BYTES {
+        buf.clear();
+        buf.shrink_to(SHRUNK_READ_BUFFER_BYTES);
+    }
 }
 
 fn matching_lines(
@@ -328,12 +374,30 @@ struct Job {
     cancel: Cancel,
 }
 
+struct PendingSig {
+    place: Place,
+    kind: SigKind,
+    bits: Option<Box<[u64; grams::WORDS]>>,
+}
+
 impl Job {
     fn read_targets(&self, found: &SyncSender<(usize, Vec<ContentMatch>)>) {
         let mut searcher = SearcherBuilder::new()
             .line_number(true)
             .line_terminator(LineTerminator::crlf())
             .build();
+        let mut buf = Vec::new();
+        let mut sig = Box::new([0_u64; grams::WORDS]);
+        let mut pending: Vec<PendingSig> = Vec::new();
+        let flush = |pending: &mut Vec<PendingSig>| {
+            if pending.is_empty() {
+                return;
+            }
+            let mut grams = lock(&self.grams);
+            for entry in pending.drain(..) {
+                grams.store_bits(entry.place, entry.kind, entry.bits.as_deref());
+            }
+        };
         while !self.stop.load(Ordering::Relaxed) && !self.cancel.is_cancelled() {
             let at = self.next.fetch_add(1, Ordering::Relaxed);
             let Some(target) = self.targets.get(at) else {
@@ -342,26 +406,35 @@ impl Job {
             let Some(item) = self.index.files.get(target.file) else {
                 break;
             };
-            let bytes = read(&self.root.join(&*item.path));
-            if let (Some(bytes), Some(place)) = (&bytes, target.place)
-                && place.unread
-            {
-                let signature = grams::signature(bytes);
-                lock(&self.grams).store(place, signature);
-            }
-            let lines = bytes.map_or_else(Vec::new, |bytes| {
-                matching_lines(
+            let ok = read_into(&self.root.join(&*item.path), &mut buf);
+            let lines = if ok {
+                if let Some(place) = target.place
+                    && place.unread
+                {
+                    let kind = grams::signature_into(&buf, &mut sig);
+                    let bits = (kind == SigKind::Listed).then(|| sig.clone());
+                    pending.push(PendingSig { place, kind, bits });
+                    if pending.len() >= 16 {
+                        flush(&mut pending);
+                    }
+                }
+                let lines = matching_lines(
                     &mut searcher,
-                    &bytes,
+                    &buf,
                     &item.path,
                     &self.matcher,
                     self.whole_word,
-                )
-            });
+                );
+                trim_buffer(&mut buf);
+                lines
+            } else {
+                Vec::new()
+            };
             if found.send((at, lines)).is_err() {
                 break;
             }
         }
+        flush(&mut pending);
     }
 }
 
@@ -433,21 +506,60 @@ fn learn(root: PathBuf, index: Arc<Index>, grams: Weak<Mutex<Grams>>) {
     let next = AtomicUsize::new(0);
     std::thread::scope(|scope| {
         for _ in 0..LEARNERS {
-            scope.spawn(|| {
-                while let Some(item) = index.files.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    // Gone when the workspace has been dropped.
-                    let Some(grams) = grams.upgrade() else {
+            let root = &root;
+            let index = &index;
+            let grams = &grams;
+            let next = &next;
+            scope.spawn(move || {
+                let mut buf = Vec::new();
+                let mut sig = Box::new([0_u64; grams::WORDS]);
+                let mut to_read: Vec<(usize, Place)> = Vec::with_capacity(LEARN_BATCH);
+                let mut learned: Vec<PendingSig> = Vec::with_capacity(LEARN_BATCH);
+                loop {
+                    let start = next.fetch_add(LEARN_BATCH, Ordering::Relaxed);
+                    if start >= index.files.len() {
                         break;
-                    };
-                    let Some(place) = lock(&grams).place(&item.path) else {
-                        break;
-                    };
-                    if item.link || !place.unread {
-                        continue;
                     }
-                    if let Some(bytes) = read(&root.join(&*item.path)) {
-                        let signature = grams::signature(&bytes);
-                        lock(&grams).store(place, signature);
+                    let end = (start + LEARN_BATCH).min(index.files.len());
+                    // Gone when the workspace has been dropped.
+                    let Some(grams_arc) = grams.upgrade() else {
+                        break;
+                    };
+                    to_read.clear();
+                    let mut full = false;
+                    {
+                        let mut held = lock(&grams_arc);
+                        for (at, item) in index.files[start..end].iter().enumerate() {
+                            if item.link {
+                                continue;
+                            }
+                            let Some(place) = held.place(&item.path) else {
+                                full = true;
+                                break;
+                            };
+                            if place.unread {
+                                to_read.push((start + at, place));
+                            }
+                        }
+                    }
+                    learned.clear();
+                    for &(at, place) in &to_read {
+                        let item = &index.files[at];
+                        if read_into(&root.join(&*item.path), &mut buf) {
+                            let kind = grams::signature_into(&buf, &mut sig);
+                            let bits = (kind == SigKind::Listed).then(|| sig.clone());
+                            learned.push(PendingSig { place, kind, bits });
+                            trim_buffer(&mut buf);
+                        }
+                    }
+                    if !learned.is_empty() {
+                        let mut held = lock(&grams_arc);
+                        for entry in learned.drain(..) {
+                            held.store_bits(entry.place, entry.kind, entry.bits.as_deref());
+                        }
+                    }
+                    if full {
+                        break;
                     }
                 }
             });
@@ -618,13 +730,17 @@ pub(crate) fn search(
     let files = order(&view.index, after);
     let parser = QueryParser::new(GrepConfig);
     let filters = Filters::new(&parser.parse_constraints(&filter_words));
-    let accepts = filters.file_filter(&view.facts);
-    let narrowed: Vec<usize> = files
-        .iter()
-        .copied()
-        .filter(|&at| view.index.files.get(at).is_some_and(&accepts))
-        .collect();
-    let (mut result, mut next) = search.page(&narrowed, compiled, &grams::required(&text, literal));
+    let (mut result, mut next) = if filters.is_empty() {
+        search.page(&files, compiled, &grams::required(&text, literal))
+    } else {
+        let accepts = filters.file_filter(&view.facts);
+        let narrowed: Vec<usize> = files
+            .iter()
+            .copied()
+            .filter(|&at| view.index.files.get(at).is_some_and(&accepts))
+            .collect();
+        search.page(&narrowed, compiled, &grams::required(&text, literal))
+    };
     // A word read as a filter may have been meant literally (`!==`): if the narrowed
     // search finds nothing, the whole query is searched as text.
     let typed = query.query.trim();
