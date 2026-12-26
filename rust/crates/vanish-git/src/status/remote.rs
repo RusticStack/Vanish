@@ -102,9 +102,20 @@ impl Status {
         .allow_failure();
         let mut lookup_failed = lookup.error("Git branch lookup failed.");
         let git_config_unset = self.git().environment(&[], "GIT_CONFIG").is_none();
+        let cached_layout = self.inner.layouts.peek(&super::cache_path(cwd)).flatten();
+        let cached_default = cached_layout
+            .as_ref()
+            .and_then(|l| self.inner.default_branches.peek(&l.common_dir));
         let (result, origin_default_res, config_res, has_remote_res) = tokio::join!(
             lookup.run(self.git(), cancel),
-            self.resolve_default_branch(cwd, "origin", &[], cancel),
+            async {
+                if cached_default.is_some() {
+                    Ok(None)
+                } else {
+                    self.resolve_default_branch(cwd, "origin", &[], cancel)
+                        .await
+                }
+            },
             async {
                 if !git_config_unset || (!include_of_default && !require) {
                     return None;
@@ -123,14 +134,8 @@ impl Status {
                 .map(|c| c.stdout)
             },
             async {
-                let key = super::cache_path(cwd);
-                let common = self
-                    .inner
-                    .layouts
-                    .peek(&key)
-                    .flatten()
-                    .map(|l| l.common_dir.clone())?;
-                self.cached_remote_exists(&common, cancel).await.ok()
+                let common = cached_layout.as_ref().map(|l| &l.common_dir)?;
+                self.cached_remote_exists(common, cancel).await.ok()
             },
         );
         let result = match result {
@@ -305,11 +310,13 @@ impl Status {
             Some(has_remote) => has_remote,
             None => self.has_any_remote(cwd, cancel).await?,
         };
-        let default_branch = if has_remote {
+        let default_branch = if !has_remote {
+            None
+        } else if let Some(cached) = cached_default {
+            cached
+        } else {
             self.primary_default_branch(cwd, &[], origin_default, cancel)
                 .await?
-        } else {
-            None
         };
         let is_default = is_default_name(branch.as_deref(), default_branch.as_deref());
         let ahead_of_default = match &branch {
@@ -317,12 +324,17 @@ impl Status {
                 if upstream.is_none() {
                     ahead
                 } else {
+                    let head = if status_branch.is_some() {
+                        head_ref.as_str()
+                    } else {
+                        "HEAD"
+                    };
                     self.ahead_of_base_with(
                         cwd,
                         branch,
-                        "HEAD",
+                        head,
                         known_inputs.as_deref(),
-                        None,
+                        spec_ahead,
                         cancel,
                     )
                     .await
