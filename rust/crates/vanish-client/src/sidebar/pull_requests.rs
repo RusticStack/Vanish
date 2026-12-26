@@ -128,7 +128,19 @@ pub(crate) fn is_about(shell: &ThreadShell, key: &Key) -> bool {
 
 /// What a row shows of its thread's pull requests.
 pub(crate) fn of_thread(shell: &ThreadShell) -> PullRequests {
-    let links: Vec<&Link> = visible(shell).collect();
+    let raw = shell.pull_requests.as_deref().unwrap_or_default();
+    if raw.is_empty() {
+        return of_branch(shell).map_or_else(PullRequests::default, |branch| PullRequests {
+            shown: Some(PullRequest {
+                number: branch.number,
+                url: branch.url.clone(),
+            }),
+            count: 1,
+            state: state_of(branch.snapshot.as_ref()),
+            checks: checks_of(branch.snapshot.as_ref()),
+        });
+    }
+    let links: Vec<&Link> = raw.iter().filter(|link| is_visible(link)).collect();
     let Some(current) = current(&links) else {
         return of_branch(shell).map_or_else(PullRequests::default, |branch| PullRequests {
             shown: Some(PullRequest {

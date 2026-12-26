@@ -1,6 +1,7 @@
 //! The sidebar's rows.
 
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use crate::contracts::{
@@ -40,7 +41,9 @@ pub fn build(servers: &[ServerSnapshot], options: &ListOptions) -> List {
             .as_ref()
             .and_then(|open| world.row_of(open, &options.hidden_servers)),
         icons: None,
-        rows: Vec::new(),
+        account_ids: HashMap::new(),
+        key_buf: String::new(),
+        rows: Vec::with_capacity(sections.pinned.len() + sections.active.len() + 8),
         jumps: 0,
         changes_at: sections.changes_at,
     };
@@ -110,6 +113,10 @@ struct Builder<'a> {
     /// The icon of each group. Its threads carry it, and the first that has one speaks for all,
     /// also from a closed section.
     icons: Option<HashMap<&'a str, &'a ProjectIconOverride>>,
+    /// Interns account ids within a single build so shared accounts allocate one `Arc<str>`.
+    account_ids: HashMap<&'a str, Id>,
+    /// Reusable buffer for formatting row keys directly into `Arc<str>`.
+    key_buf: String,
     rows: Vec<Row>,
     jumps: u8,
     changes_at: Option<Millis>,
@@ -125,6 +132,71 @@ struct Folder {
 }
 
 impl<'a> Builder<'a> {
+    fn intern_account(&mut self, account: &'a str) -> Id {
+        if let Some(id) = self.account_ids.get(account) {
+            return id.clone();
+        }
+        let id: Id = Arc::from(account);
+        self.account_ids.insert(account, id.clone());
+        id
+    }
+
+    fn key_from_buf(&mut self) -> Arc<str> {
+        Arc::from(self.key_buf.as_str())
+    }
+
+    fn draft_row_key(&mut self, draft_key: &str) -> Arc<str> {
+        self.key_buf.clear();
+        let _ = write!(self.key_buf, "draft:{draft_key}");
+        self.key_from_buf()
+    }
+
+    fn folder_row_key(&mut self, project_key: &str, more: bool) -> Arc<str> {
+        self.key_buf.clear();
+        if more {
+            let _ = write!(self.key_buf, "folder:{project_key}:more");
+        } else {
+            let _ = write!(self.key_buf, "folder:{project_key}");
+        }
+        self.key_from_buf()
+    }
+
+    fn shelf_row_key(&mut self, section: &str) -> Arc<str> {
+        self.key_buf.clear();
+        let _ = write!(self.key_buf, "shelf:{section}");
+        self.key_from_buf()
+    }
+
+    fn group_row_key(&mut self, section: &str, id: &str) -> Arc<str> {
+        self.key_buf.clear();
+        let _ = write!(self.key_buf, "group:{section}:{id}");
+        self.key_from_buf()
+    }
+
+    fn thread_row_key(&mut self, chat: &crate::ChatKey) -> Arc<str> {
+        self.key_buf.clear();
+        let _ = write!(self.key_buf, "{}:{}", chat.server, chat.thread);
+        self.key_from_buf()
+    }
+
+    fn accounts(&mut self, thread: &Thread<'a>) -> Vec<Id> {
+        let current = account(thread);
+        let mut ids = Vec::with_capacity(1);
+        ids.push(self.intern_account(current));
+        for earlier in thread
+            .shell
+            .provider_instance_history
+            .iter()
+            .rev()
+            .map(|account| account.as_str())
+            .filter(|account| *account != current)
+            .take(EARLIER_ACCOUNTS)
+        {
+            ids.push(self.intern_account(earlier));
+        }
+        ids
+    }
+
     fn push(&mut self, key: impl Into<Arc<str>>, body: RowBody) {
         const LAST_JUMP: u8 = 9;
         let has_jump = matches!(body, RowBody::Draft(_) | RowBody::Thread(_));
@@ -163,8 +235,9 @@ impl<'a> Builder<'a> {
         drafts.sort_by_key(|(draft, _)| std::cmp::Reverse(draft.created_at));
         for (draft, group) in &drafts {
             let project = group.map(|group| &self.directory.groups[group]);
+            let key = self.draft_row_key(&draft.key);
             self.push(
-                format!("draft:{}", draft.key),
+                key,
                 RowBody::Draft(DraftRow {
                     draft: draft.key.clone(),
                     server: draft.server.clone(),
@@ -255,8 +328,9 @@ impl<'a> Builder<'a> {
             .hidden
             .iter()
             .map(|&index| &self.world.threads[index]);
+        let key = self.folder_row_key(&group.key, false);
         self.push(
-            format!("folder:{}", group.key),
+            key,
             RowBody::Folder(FolderRow {
                 project: group.key.clone(),
                 title: group.title.clone(),
@@ -275,8 +349,9 @@ impl<'a> Builder<'a> {
             self.thread(index, Section::Active, look, None);
         }
         if folder.can_show_less || (!folder.collapsed && hidden > 0) {
+            let key = self.folder_row_key(&group.key, true);
             self.push(
-                format!("folder:{}:more", group.key),
+                key,
                 RowBody::More(MoreRow {
                     project: Some(group.key.clone()),
                     count: hidden,
@@ -299,8 +374,9 @@ impl<'a> Builder<'a> {
                 continue;
             }
             let name = name(section);
+            let key = self.shelf_row_key(name);
             self.push(
-                format!("shelf:{name}"),
+                key,
                 RowBody::Shelf(ShelfRow {
                     section,
                     count: count(threads.len()),
@@ -345,6 +421,15 @@ impl<'a> Builder<'a> {
         };
         let world = self.world;
         let group_of = |index: Index| world.threads[index].group.filter(|_| with_groups);
+        let group_counts = (all.len() > list.len()).then(|| {
+            let mut counts: HashMap<&'a str, usize> = HashMap::new();
+            for &index in all {
+                if let Some(group) = world.threads[index].group {
+                    *counts.entry(group.id.as_str()).or_insert(0) += 1;
+                }
+            }
+            counts
+        });
         for run in list.chunk_by(|left, right| {
             matches!(
                 (group_of(*left), group_of(*right)),
@@ -353,13 +438,9 @@ impl<'a> Builder<'a> {
         }) {
             match group_of(run[0]) {
                 Some(group) => {
-                    let is_partial = all.len() > list.len()
-                        && all
-                            .iter()
-                            .filter_map(|&index| world.threads[index].group)
-                            .filter(|other| other.id == group.id)
-                            .count()
-                            > run.len();
+                    let is_partial = group_counts.as_ref().is_some_and(|counts| {
+                        counts.get(group.id.as_str()).copied().unwrap_or(0) > run.len()
+                    });
                     self.group(section, group, run, is_partial);
                 }
                 None => self.thread(run[0], section, look, None),
@@ -391,8 +472,9 @@ impl<'a> Builder<'a> {
             section == Section::Snoozed && threads().all(|thread| thread.snoozed_until() == wake)
         });
         let icon = self.icon(&group.id).or(group.icon.as_ref()).cloned();
+        let key = self.group_row_key(name(section), &id);
         self.push(
-            format!("group:{}:{id}", name(section)),
+            key,
             RowBody::Group(GroupRow {
                 group: id.clone(),
                 collapse_key,
@@ -460,8 +542,10 @@ impl<'a> Builder<'a> {
         let chat = world.key(index);
         let shares_wake = member.as_ref().is_some_and(|member| member.shares_wake);
         let last_in_group = member.as_ref().is_some_and(|member| member.is_last);
+        let key = self.thread_row_key(&chat);
+        let accounts = self.accounts(thread);
         self.push(
-            row_key(&chat),
+            key,
             RowBody::Thread(Arc::new(ThreadRow {
                 look,
                 section,
@@ -474,7 +558,7 @@ impl<'a> Builder<'a> {
                     .cloned(),
                 this_machine: world.servers[thread.server].this_machine,
                 in_worktree: shell.worktree_path.is_some(),
-                accounts: accounts(thread),
+                accounts,
                 status: display.status,
                 status_since: display
                     .since
@@ -508,6 +592,7 @@ struct Member {
     shares_wake: bool,
 }
 
+#[cfg(test)]
 pub(crate) fn row_key(chat: &crate::ChatKey) -> String {
     format!("{}:{}", chat.server, chat.thread)
 }
@@ -532,23 +617,6 @@ pub(crate) fn account<'a>(thread: &Thread<'a>) -> &'a str {
     } else {
         thread.shell.model_selection.instance_id.as_str()
     }
-}
-
-/// The account, then those the thread was handed off from, newest first.
-pub(crate) fn accounts(thread: &Thread) -> Vec<Id> {
-    let current = account(thread);
-    let earlier = thread
-        .shell
-        .provider_instance_history
-        .iter()
-        .rev()
-        .map(|account| account.as_str())
-        .filter(|account| *account != current)
-        .take(EARLIER_ACCOUNTS);
-    std::iter::once(current)
-        .chain(earlier)
-        .map(Id::from)
-        .collect()
 }
 
 fn subagents(thread: &Thread) -> u32 {

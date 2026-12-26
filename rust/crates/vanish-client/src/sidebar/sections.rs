@@ -53,11 +53,16 @@ impl Sections {
         options: &ListOptions,
     ) -> Self {
         let now = options.now;
-        let hidden: Vec<bool> = world
-            .servers
-            .iter()
-            .map(|server| options.hidden_servers.contains(&server.key))
-            .collect();
+        let has_hidden = !options.hidden_servers.is_empty();
+        let hidden: Vec<bool> = if has_hidden {
+            world
+                .servers
+                .iter()
+                .map(|server| options.hidden_servers.contains(&server.key))
+                .collect()
+        } else {
+            Vec::new()
+        };
         let has_shelf = has_working_shelf(options);
         let mut sections = Self::default();
         let is_in_scope = |thread: &Thread| {
@@ -65,7 +70,7 @@ impl Sections {
                 let group = directory.group_of(thread);
                 group.is_some_and(|group| scope.contains(&group))
             };
-            !hidden[thread.server] && scope.is_none_or(is_in)
+            (!has_hidden || !hidden[thread.server]) && scope.is_none_or(is_in)
         };
         for (index, thread) in world.listed(is_in_scope) {
             if thread.group.is_some() {

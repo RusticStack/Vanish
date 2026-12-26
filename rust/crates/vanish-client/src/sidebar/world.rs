@@ -253,39 +253,30 @@ impl<'a> World<'a> {
     }
 
     fn mark_listed(&mut self) {
-        let mut visible = vec![true; self.threads.len()];
-        let mut moved_to = vec![None; self.threads.len()];
-        for (index, thread) in self.threads.iter().enumerate() {
-            let Some(Handoff::Departed(moved)) = &thread.shell.handoff else {
+        for index in 0..self.threads.len() {
+            self.threads[index].visible = true;
+            let Some(Handoff::Departed(moved)) = &self.threads[index].shell.handoff else {
                 continue;
             };
             let Some(server) = self.server_of(moved.environment_id.as_str()) else {
                 continue;
             };
             match self.on(server, moved.thread_id.as_str()) {
-                Some(copy) => moved_to[index] = Some(copy),
+                Some(copy) => self.threads[index].moved_to = Some(copy),
                 // Gone there, so what is left here has nothing to say either.
                 None if self.servers[server].chats.status == SyncStatus::Live => {
-                    visible[index] = false;
+                    self.threads[index].visible = false;
                 }
                 None => {}
             }
         }
-        let listed: Vec<bool> = self
-            .threads
-            .iter()
-            .zip(&visible)
-            .map(|(thread, visible)| {
-                *visible
-                    && thread.shell.archived_at.is_none()
-                    && thread.has_own_row()
-                    && !self.is_under_delegator(thread)
-            })
-            .collect();
-        for (index, thread) in self.threads.iter_mut().enumerate() {
-            thread.listed = listed[index];
-            thread.visible = visible[index];
-            thread.moved_to = moved_to[index];
+        for index in 0..self.threads.len() {
+            let visible = self.threads[index].visible;
+            let listed = visible
+                && self.threads[index].shell.archived_at.is_none()
+                && self.threads[index].has_own_row()
+                && !self.is_under_delegator(&self.threads[index]);
+            self.threads[index].listed = listed;
         }
     }
 

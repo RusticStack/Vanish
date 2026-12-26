@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use crate::contracts::{DateTimeUtc, ProjectIconOverride, RepositoryIdentity};
@@ -127,12 +128,18 @@ impl<'a> Directory<'a> {
         let mut drafts: Vec<Draft> = Vec::new();
         let mut group_of: HashMap<ProjectKey, usize> = HashMap::new();
         let mut group_of_folder = Vec::with_capacity(folders.len());
+        let mut key_buf = String::new();
         for folder in &folders {
-            let member = Checkout::new(folder, servers, &scratch_roots, grouping);
-            let group = *group_of.entry(member.group.clone()).or_insert_with(|| {
-                drafts.push(Draft::default());
-                drafts.len() - 1
-            });
+            let member = Checkout::new(folder, servers, &scratch_roots, grouping, &mut key_buf);
+            let group = match group_of.get(&member.group) {
+                Some(&group) => group,
+                None => {
+                    let group = drafts.len();
+                    drafts.push(Draft::default());
+                    group_of.insert(member.group.clone(), group);
+                    group
+                }
+            };
             drafts[group].checkouts.push(member);
             group_of_folder.push(group);
         }
@@ -310,6 +317,7 @@ impl<'a> Checkout<'a> {
         servers: &[ServerSnapshot],
         scratch_roots: &[Option<String>],
         grouping: &ProjectGrouping,
+        key_buf: &mut String,
     ) -> Self {
         let newest = |projects: &[(Place, &'a ProjectShell)]| match projects {
             [only] => Some(*only),
@@ -330,8 +338,9 @@ impl<'a> Checkout<'a> {
         } else {
             project
         };
-        let override_key: Arc<str> =
-            format!("{}:{}", servers[folder.server].key, folder.path).into();
+        key_buf.clear();
+        let _ = write!(key_buf, "{}:{}", servers[folder.server].key, folder.path);
+        let override_key: Arc<str> = Arc::from(key_buf.as_str());
         let scratch = scratch_roots[folder.server].as_ref() == Some(&folder.path);
         let identity = identity(source);
         let group = if scratch {
@@ -367,7 +376,25 @@ struct Draft<'a> {
 
 impl<'a> Draft<'a> {
     fn finish(self, this_machine: Option<usize>) -> Group<'a> {
-        let checkouts = self.checkouts;
+        let checkouts = match <[Checkout<'a>; 1]>::try_from(self.checkouts) {
+            Ok([only]) => {
+                let title: Arc<str> = if only.scratch {
+                    NO_PROJECT_TITLE.into()
+                } else {
+                    only.project.title.as_str().into()
+                };
+                return Group {
+                    key: only.group,
+                    title,
+                    lead: only.project,
+                    pinned: is_set(&only.project.pinned_at),
+                    archived: is_set(&only.project.archived_at),
+                    scratch: only.scratch,
+                    members: vec![(only.place, only.project, only.override_key)],
+                };
+            }
+            Err(checkouts) => checkouts,
+        };
         let archived = checkouts
             .iter()
             .all(|checkout| is_set(&checkout.project.archived_at));
@@ -590,7 +617,17 @@ pub(crate) fn normalize_path(path: &str) -> String {
         }
     }
     if is_windows_path(&trimmed) {
-        trimmed.replace('/', r"\").to_lowercase()
+        let mut out = String::with_capacity(trimmed.len());
+        for c in trimmed.chars() {
+            if c == '/' {
+                out.push('\\');
+            } else if c.is_ascii() {
+                out.push(c.to_ascii_lowercase());
+            } else {
+                out.extend(c.to_lowercase());
+            }
+        }
+        out
     } else {
         trimmed.into_owned()
     }
