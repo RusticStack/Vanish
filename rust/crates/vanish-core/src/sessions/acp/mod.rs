@@ -1,10 +1,10 @@
 //! The Antigravity bridge: Google's own `agy acp` behind [`crate::model::ProviderAdapter`]. Records
 //! are built with [`super::bridge`].
 //!
-//! Every session has its own program with one native session. A task owns the program, the turn
-//! and the update stream ([`process`]); it wakes for messages and deadlines only. `agy` ends each
-//! reply with a `usage_update`, takes a second prompt as steering and goes on by itself after
-//! background work; [`turns`], [`steer`] and [`late`] turn that into runs.
+//! Every session has its own program with one native session. A single task owns the program,
+//! the turn and the update stream. It wakes only for messages and deadlines. `agy` ends each
+//! reply with a `usage_update`, takes a second prompt as steering and can resume on its own
+//! after background work. The bridge records those later replies as continuation runs.
 //!
 //! What needs which `agy`: everything here 1.5.0 (`agy acp`, steering by a second prompt), replies
 //! after a turn 1.5.10, copies of a chat 1.5.23 (announced as `session/fork`, see

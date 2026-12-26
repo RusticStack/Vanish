@@ -149,7 +149,7 @@ pub fn node_status(status: OrchestrationV2TurnItemStatus) -> OrchestrationV2Exec
     }
 }
 
-/// The fields every turn item has. Build an item from one with [`turn_item!`].
+/// Fields shared by all turn items. The bridge adds variant-specific fields with `turn_item!`.
 #[derive(Debug, Clone)]
 pub struct ItemBase {
     pub id: TurnItemId,

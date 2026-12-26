@@ -1,7 +1,7 @@
 //! `message.dispatch` and notification acceptance.
 //!
-//! A message steers or restarts the running turn ([`steer`]), waits in the queue ([`queued`]) or
-//! starts a run ([`start`]). This file decides which.
+//! Dispatch decides whether a message steers or restarts the running turn, waits in the queue
+//! or starts a new run.
 
 mod continuations;
 mod join;
@@ -64,11 +64,10 @@ pub(super) const WORKSPACE_PREPARATION_INPUT: &str = "Preparing workspace";
 const QUEUED_TURN_STEER_WINDOW_MS: i64 = 5 * 60_000;
 const COMMAND: &str = "message.dispatch";
 
-/// What [`super::handoff::start_run_with_context`] gets from `message.dispatch` when the new run
-/// carries context (a pending fork or merge-back transfer, or a provider switch). Validation,
-/// thread changes (read watermark, unsettle, title, selection of the model) and the held queue
-/// release are planned already; the run, its attempt, root node, message and turn item, the
-/// handoffs, transfers, session detaches and the start effect are planned there.
+/// What `message.dispatch` passes to `handoff::start_run_with_context` for a pending fork,
+/// a merge-back transfer or a provider switch. Dispatch has already validated the message
+/// and planned the thread changes and held queue release. The handoff plans the run, its
+/// attempt, root node, message and turn item, transfers, session detaches and start effect.
 pub struct ContextStart<'c> {
     pub command: &'c MessageDispatch,
     pub model_selection: ModelSelection,

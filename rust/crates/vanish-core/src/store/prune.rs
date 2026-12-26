@@ -143,11 +143,12 @@ const WITH_SOURCES: &str = "WITH RECURSIVE chain (thread_id) AS (
   SELECT thread_id FROM chain WHERE thread_id IS NOT NULL";
 
 impl Store {
-    /// Removes what a deleted thread said, keeping what says that it was deleted, and does the
-    /// same for deleted sources only it still showed. Works in batches that commit one by one;
-    /// safe to run again. Nothing happens to a thread that is not deleted or that something
-    /// still reads ([`reads::unpurged_thread_ids`] finds those later). Returns how many rows
-    /// went.
+    /// Removes the contents of a deleted thread and any deleted sources only it still showed.
+    /// Keeps the deletion records. Each batch commits separately, so a purge can safely resume.
+    ///
+    /// Skips live threads and threads still in use. At startup the server uses
+    /// [`unpurged_thread_ids`](crate::store::reads::unpurged_thread_ids) to retry deferred purges.
+    /// Returns the number of rows removed.
     pub async fn purge_deleted_thread(&self, thread_id: &ThreadId) -> Result<usize, Error> {
         let start = thread_id.clone();
         let chain = self

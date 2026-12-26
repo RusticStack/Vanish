@@ -107,8 +107,8 @@ enum Step {
     Send(HashMap<String, RunAttemptId>),
 }
 
-/// The `/goal` command of a message. Codex cannot edit a goal: setting "edit <text>" would
-/// replace the current one, so it shows it.
+/// Codex cannot edit a goal. Treat `/goal edit <text>` as a request to show the current
+/// goal so that `edit <text>` never replaces it.
 fn goal_command(message: &TurnMessage) -> Option<(GoalCommand, String)> {
     let command = parse_goal_command(&message.text, &message.attachments)?;
     let argument = message

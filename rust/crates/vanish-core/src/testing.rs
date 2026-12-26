@@ -55,7 +55,8 @@ pub struct DecisionCase {
     pub state: Records,
     pub facts: Facts,
     pub ids: RecordedIds,
-    /// [`DecideContext::restore_shares_workspace`], which the dispatcher reads from disk.
+    /// Recorded value of [`crate::model::DecideContext::restore_shares_workspace`],
+    /// which the dispatcher normally reads from disk.
     pub restore_shares_workspace: bool,
     /// What the caller handed the dispatcher along with the command.
     pub options: DispatchOptions,
