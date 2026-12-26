@@ -1,9 +1,9 @@
 // The lines between threads: drafts, group and project headings, shelves, "show more".
-import { signal, Text, View } from "nsh";
+import { computed, signal, Text, View, type JSX } from "nsh";
 import { setting } from "../../shell/api";
 import { Button, ContextMenu, cx, focusRing, Icon, markBackground, phone, ProjectIcon } from "../../ui";
 import { discardDraft, openDraft } from "./actions";
-import { sidebarData, type DraftRow, type FolderRow, type GroupRow, type MoreRow, type ShelfRow } from "./data";
+import { sidebarData, type DraftRow, type FolderRow, type GroupRow, type MoreRow, type Row, type ShelfRow } from "./data";
 import { DropLine, folderDrag, rowDrag, takes } from "./drag";
 import { filesOver, rowTakesFiles } from "./file-drop";
 import { findEntry, folderEntries, groupEntries, projectEntries, threadIn } from "./menus";
@@ -159,20 +159,55 @@ function Draft(props: { id: string; row: DraftRow }) {
   );
 }
 
+function rowField<K extends "thread" | "group" | "folder" | "shelf" | "more" | "draft">(row: () => Row, key: K) {
+  let last: NonNullable<Row[K]>;
+  return computed(() => {
+    const value = row()[key];
+    if (value != null) last = value;
+    return last;
+  });
+}
+
 /** One line of the list, whatever it is. */
 export function RowView(props: { id: string }) {
-  const row = () => sidebarData().row(props.id);
-  return (
-    <>
-      <If when={row().thread}>{(thread) => <ThreadLine id={props.id} row={thread()} jump={row().jump ?? null} />}</If>
-      <If when={row().group}>{(group) => <Group id={props.id} row={group()} />}</If>
-      <If when={row().folder}>{(folder) => <Folder id={props.id} row={folder()} />}</If>
-      <If when={row().shelf}>{(shelf) => <Shelf id={props.id} row={shelf()} />}</If>
-      <If when={row().more}>{(more) => <More id={props.id} row={more()} />}</If>
-      <If when={row().draft}>{(draft) => <Draft id={props.id} row={draft()} />}</If>
-      <If when={row().kind === "divider"}>
-        <View class={cx("mx-2.5 my-2 h-px bg-sidebar-border", phone("mx-4"))} />
-      </If>
-    </>
-  );
+  const row = computed(() => sidebarData().row(props.id));
+  const shape = computed<Row["kind"] | null>(() => {
+    const now = row();
+    if (now.kind === "divider") return "divider";
+    return now[now.kind] != null ? now.kind : null;
+  });
+  const body = (): JSX.Element => {
+    const kind = shape();
+    switch (kind) {
+      case "thread": {
+        const thread = rowField(row, "thread");
+        return <ThreadLine id={props.id} row={thread()} jump={row().jump ?? null} />;
+      }
+      case "group": {
+        const group = rowField(row, "group");
+        return <Group id={props.id} row={group()} />;
+      }
+      case "folder": {
+        const folder = rowField(row, "folder");
+        return <Folder id={props.id} row={folder()} />;
+      }
+      case "shelf": {
+        const shelf = rowField(row, "shelf");
+        return <Shelf id={props.id} row={shelf()} />;
+      }
+      case "more": {
+        const more = rowField(row, "more");
+        return <More id={props.id} row={more()} />;
+      }
+      case "draft": {
+        const draft = rowField(row, "draft");
+        return <Draft id={props.id} row={draft()} />;
+      }
+      case "divider":
+        return <View class={cx("mx-2.5 my-2 h-px bg-sidebar-border", phone("mx-4"))} />;
+      default:
+        return null;
+    }
+  };
+  return <>{body()}</>;
 }
