@@ -181,10 +181,9 @@ fn steer_answer_ids(entries: &[Entry]) -> HashSet<&str> {
 
 /// Delegation calls whose subagent has its own row are not listed twice.
 fn has_delegation_row_to_drop(entries: &[Entry]) -> bool {
-    let has_subagent = entries.iter().any(|entry| {
+    entries.iter().any(|entry| {
         matches!((&entry.kind, entry.item()), (Kind::Event, TurnItem::Subagent(v)) if wire(&v.origin) == "app_owned" && v.run_id.is_some())
-    });
-    has_subagent
+    })
 }
 
 fn without_delegation_rows(entries: Vec<Entry>) -> Vec<Entry> {

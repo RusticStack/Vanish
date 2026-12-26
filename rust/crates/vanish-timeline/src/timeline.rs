@@ -611,10 +611,8 @@ impl Timeline {
                             if waiting_steer {
                                 self.entries_dirty = true;
                             } else {
-                                let affects_revert = matches!(
-                                    entry.kind,
-                                    Kind::Message(_)
-                                ) || entry.is_notification()
+                                let affects_revert = matches!(entry.kind, Kind::Message(_))
+                                    || entry.is_notification()
                                     || (wire(&entry.source.visibility) == "synthetic"
                                         && matches!(entry.item(), TurnItem::Fork(_)));
                                 if affects_revert {
@@ -776,9 +774,10 @@ impl Timeline {
 
         let old = &self.segments[number].built;
         let old_len = old.rows.len();
-        let any_revert = old.rows.iter().any(|row| {
-            matches!(&row.kind, RowKind::Message(m) if m.revert_turn_count.is_some())
-        });
+        let any_revert = old
+            .rows
+            .iter()
+            .any(|row| matches!(&row.kind, RowKind::Message(m) if m.revert_turn_count.is_some()));
         if any_revert {
             let counts: HashMap<&str, u32> = old
                 .rows
@@ -841,7 +840,8 @@ impl Timeline {
                 if self.pass != Pass::Now && self.batch_before.is_none() {
                     let prev = self.rows.clone();
                     self.batch_before = Some(prev);
-                    if let RowKind::Thinking(line) = &mut Arc::make_mut(&mut self.rows[index]).kind {
+                    if let RowKind::Thinking(line) = &mut Arc::make_mut(&mut self.rows[index]).kind
+                    {
                         line.preview = words;
                         update.changed.push(index);
                     }
@@ -1187,8 +1187,7 @@ impl Timeline {
                 _ => {}
             }
         }
-        let expected =
-            2 + usize::from(msg_row_idx.is_some()) + usize::from(meta_row_idx.is_some());
+        let expected = 2 + usize::from(msg_row_idx.is_some()) + usize::from(meta_row_idx.is_some());
         if Arc::strong_count(&self.slots[at].source) != expected {
             return None;
         }
@@ -1566,8 +1565,8 @@ impl Timeline {
             self.tail_dirty_from = 0;
         }
         let setup_owns_slot = self.setup_state().is_some_and(|setup| setup.2);
-        let latest_same = self.last_latest_id.as_deref()
-            == self.state.latest.as_ref().map(|l| l.id.as_str());
+        let latest_same =
+            self.last_latest_id.as_deref() == self.state.latest.as_ref().map(|l| l.id.as_str());
         let can_patch_tail = !full_entries
             && !self.segments.is_empty()
             && !self.state.runless_active

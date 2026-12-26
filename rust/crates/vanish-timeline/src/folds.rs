@@ -358,7 +358,8 @@ pub(crate) fn group_by_turn<'a>(
         };
         if matches!(entry.kind, Kind::Message(_)) && entry.is_steer() {
             let own = entry.run_id().map(Key::Run).or(response);
-            if let Some(at) = own.and_then(|own| find_group(target(own, &wake_target), &groups, &by_key))
+            if let Some(at) =
+                own.and_then(|own| find_group(target(own, &wake_target), &groups, &by_key))
             {
                 let group = &mut groups[at];
                 let start = group.entries.len();

@@ -353,10 +353,11 @@ fn revert_turns<'a>(
             *latest = turn;
         }
     }
-    let mut fallback: Option<(
-        HashMap<&str, &str>,
-        HashMap<&str, &vanish_contracts::OrchestrationV2ProviderTurn>,
-    )> = None;
+    type TurnFallback<'a> = (
+        HashMap<&'a str, &'a str>,
+        HashMap<&'a str, &'a vanish_contracts::OrchestrationV2ProviderTurn>,
+    );
+    let mut fallback: Option<TurnFallback<'_>> = None;
     for run in &context.runs {
         let handed_off = provider.first_run_ordinal == Some(run.ordinal + 1)
             && wire(&run.status) == "failed"
