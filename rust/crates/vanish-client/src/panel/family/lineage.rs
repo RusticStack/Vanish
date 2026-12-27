@@ -15,8 +15,9 @@ use super::elsewhere::{self, elsewhere};
 use super::progress::{
     Kept, Progress, chat_word, is_active, is_agent_chat, label, latest_by_chat, tone,
 };
+use super::started;
 use super::stop::stop_alone;
-use super::text::{agent_title, card_preview, prompt_title};
+use super::text::{agent_title, card_preview, prompt_title, used};
 use super::workflow::{Below, Member, Workflow};
 use super::{
     Card, Kind, MergeBack, Missing, PREVIOUS, Related, Relation, Row, Stop, Toggled, Unlisted,
@@ -54,12 +55,13 @@ impl Relative<'_> {
 
     fn relation(&self) -> Relation {
         match (self.bond.tie, self.bond.is_parent()) {
-            (Tie::Agent, true) => Relation::ParentAgent,
+            (Tie::Agent | Tie::Started, true) => Relation::ParentAgent,
             (_, true) => Relation::Parent,
             _ if self.is_side_chat() => Relation::SideChat,
             (Tie::Agent, _) => Relation::Agent,
             (Tie::Fork, _) => Relation::Fork,
             (Tie::Transfer, _) => Relation::Transfer,
+            (Tie::Started, _) => Relation::Started,
         }
     }
 
@@ -283,6 +285,8 @@ impl<'a> Rows<'a, '_> {
             detail: progress.and_then(|progress| {
                 card_preview(progress.status, progress.result, progress.doing)
             }),
+            role: agent.and_then(|agent| agent.agent_type.clone()),
+            usage: agent.and_then(used),
             card: agent
                 .map(|agent| self.card(agent, chat))
                 .unwrap_or_default(),
@@ -365,10 +369,11 @@ pub fn related(
             if read.is_none() {
                 missing.titles.push(relative.id.into());
             }
-            // A transfer can outlive its chats, so its row waits for the answer.
+            // A transfer and what an agent started can outlive the other chat, so the row waits
+            // for the answer.
             let is_shown = match (relative.bond.tie, read) {
                 (Tie::Agent, _) | (Tie::Fork, None) => true,
-                (Tie::Transfer, None) => false,
+                (Tie::Transfer | Tie::Started, None) => false,
                 (_, Some(title)) => title.is_some(),
             };
             if !is_shown {
@@ -390,7 +395,10 @@ pub fn related(
             missing.family |= relative.is_omitted();
             &mut related.active
         };
-        rows.show(relative, section);
+        match (relative.relation(), relative.listed) {
+            (Relation::Started, Some(chat)) => section.push(started::row(chat, &rows.around)),
+            _ => rows.show(relative, section),
+        }
     }
     for agent in elsewhere(chat) {
         let Some(row) = elsewhere::row(agent, &rows.around) else {

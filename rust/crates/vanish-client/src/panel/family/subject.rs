@@ -9,7 +9,7 @@ use vanish_contracts::{
 use super::card::Around;
 use super::progress::{Progress, Turns, chat_word, label, latest_by_chat, tone};
 use super::stop::stop;
-use super::text::agent_title;
+use super::text::{agent_title, used};
 use super::{Kind, Relation, Row, Subject};
 use crate::ServerSnapshot;
 use crate::chat::ChatData;
@@ -95,6 +95,8 @@ pub fn subject(
             status: label(progress.status.as_str()),
             tone: tone(progress.status.as_str()),
             timing: progress.timing(),
+            role: agent.and_then(|agent| agent.agent_type.clone()),
+            usage: agent.and_then(used),
             card: around.chat_card(about.selection, chat.and_then(reported)),
             stop: stop(agent, (!is_native).then_some(thread), progress.status),
             ..Row::new(key, 0, kind, agent_title(about.title))

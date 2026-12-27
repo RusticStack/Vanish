@@ -56,14 +56,23 @@ fn defaults_and_compiled_rules_match_the_recording() {
         list.iter_mut().for_each(without_mac);
         rules
     };
+    // The list of subagents at work came after the recording, with its shortcut.
+    let ours = |mut rules: Value| {
+        let list = rules.as_array_mut().unwrap();
+        let before = list.len();
+        let new = ["thread.goToAgents"];
+        list.retain(|rule| !new.contains(&rule["command"].as_str().unwrap()));
+        assert_eq!(list.len() + new.len(), before);
+        rules
+    };
     assert_eq!(
-        serde_json::to_value(&*DEFAULT_RULES).unwrap(),
+        ours(serde_json::to_value(&*DEFAULT_RULES).unwrap()),
         recorded("defaults", |rule| rule["when"]
             .as_str()
             .is_some_and(|when| when.ends_with("&& isMac")))
     );
     assert_eq!(
-        serde_json::to_value(&*DEFAULT_RESOLVED).unwrap(),
+        ours(serde_json::to_value(&*DEFAULT_RESOLVED).unwrap()),
         recorded("resolvedDefaults", |rule| rule["whenAst"]["right"]["name"]
             == "isMac")
     );

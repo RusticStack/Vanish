@@ -14,6 +14,7 @@ const icons: Record<FamilyKind, IconName> = {
   transfer: "git-fork",
   sideChat: "messages-square",
   agent: "bot",
+  started: "message-square",
   workflow: "bot",
   phase: "bot",
   member: "bot",
@@ -102,6 +103,7 @@ export function AgentCard(props: { row: FamilyRow }) {
           <Text class="min-w-0 flex-1 truncate text-xs text-foreground">{runs()}</Text>
         </View>
       </If>
+      <If when={props.row.role}>{(role) => <Fact icon="bot" label="Kind" text={role()} />}</If>
       <View class="flex-row items-center gap-2">
         <Icon name={marks[props.row.tone]} size="sm" tone={tints[props.row.tone]} />
         <Text class={cx("flex-1 text-xs font-medium", inks[props.row.tone])}>{props.row.attention ?? props.row.status}</Text>
@@ -111,6 +113,7 @@ export function AgentCard(props: { row: FamilyRow }) {
         {(place) => <Fact icon={placeIcons[place().label] ?? "folder"} label={place().label} text={place().value} />}
       </Each>
       <If when={props.row.detail}>{(detail) => <Fact icon="square-terminal" text={detail()} />}</If>
+      <If when={props.row.usage}>{(usage) => <Fact icon="wrench" label="Used" text={usage()} />}</If>
     </View>
   );
 }
@@ -130,12 +133,12 @@ export function openRow(server: string, row: FamilyRow, place: Place) {
   openSideThread(chat, row.title, opensHere(row) ? "main" : place);
 }
 
-export const stopLabel = (row: FamilyRow) => (row.stops === "workflow" ? "Stop entire workflow" : "Stop subagent");
-export const stopRow = (row: FamilyRow, stop: (key: string) => Promise<void>) =>
-  attempt(row.stops === "workflow" ? "Could not stop the workflow" : "Could not stop the subagent", stop(row.key));
+const stopped = (row: FamilyRow) => (row.stops === "workflow" ? "workflow" : row.kind === "started" ? "thread" : "subagent");
+export const stopLabel = (row: FamilyRow) => (row.stops === "workflow" ? "Stop entire workflow" : `Stop ${stopped(row)}`);
+export const stopRow = (row: FamilyRow, stop: (key: string) => Promise<void>) => attempt(`Could not stop the ${stopped(row)}`, stop(row.key));
 
 /** A row's menu and the card beside it; it takes the room left on its line. */
-export function RowExtras(props: { server: string; row: FamilyRow; stop: (key: string) => Promise<void>; trigger: JSX.Element }) {
+export function RowExtras(props: { server: string; row: FamilyRow; stop: (key: string) => Promise<void>; trigger: JSX.Element; card?: "left" | "top" }) {
   const items = (): MenuEntry[] => [
     props.row.thread != null && !opensHere(props.row) && { label: "Open in side panel", icon: "panel-right", onSelect: () => openRow(props.server, props.row, "panel") },
     props.row.thread != null && { label: "Open in main view", icon: "arrow-up-right", onSelect: () => openRow(props.server, props.row, "main") },
@@ -147,8 +150,8 @@ export function RowExtras(props: { server: string; row: FamilyRow; stop: (key: s
       class="min-w-0 flex-1"
       items={items()}
       trigger={
-        <HoverCard placement="left" trigger={props.trigger}>
-          <If when={isAgent(props.row)} else={
+        <HoverCard placement={props.card ?? "left"} trigger={props.trigger}>
+          <If when={isAgent(props.row) || props.row.kind === "started"} else={
             <View class="w-60 gap-1">
               <Text class="text-sm font-medium text-foreground">{props.row.title}</Text>
               <Text class="text-xs text-muted-foreground">{hints[props.row.kind] ?? ""}</Text>

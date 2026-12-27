@@ -10,6 +10,7 @@ use vanish_contracts::{
 
 use super::card::Around;
 use super::progress::{Progress, is_active, is_settled, label, timing, tone};
+use super::text::usage;
 use super::{Card, Kind, Row, Timing, Toggled, Tone};
 use crate::chat::Subagent;
 
@@ -244,6 +245,7 @@ impl Below<'_, '_> {
             timing: timing.filter(|_| !cached),
             cached,
             detail: (self.detail)(member),
+            usage: usage(agent.tool_calls, agent.total_tokens),
             card: self.member_card(agent),
             ..Row::new(key, self.depth, Kind::Member, agent.label.clone())
         }

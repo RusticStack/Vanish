@@ -25,10 +25,11 @@ test("work in the background unfolds and stops", async () => {
   const app = await shown("background");
   await app.waitFor("Waiting on 1 subagent and 1 command");
   await app.press("role:button[Show background work]");
-  await app.waitFor("Open approval");
   await app.waitFor("text:/Listening on 3000/");
+  // An agent that works stands above the message field.
+  expect(app.shows("Open approval")).toBe(false);
   await app.press("role:button[Hide background work]");
-  await app.waitFor("Open approval", { state: "gone" });
+  await app.waitFor("text:/Listening on 3000/", { state: "gone" });
   await app.press("role:button[Stop]");
   await app.waitFor("Waiting on 1 subagent and 1 command", { state: "gone" });
 });

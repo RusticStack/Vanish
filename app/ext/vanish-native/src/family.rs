@@ -33,6 +33,8 @@ pub enum FamilyKind {
     /// Context went from one to the other.
     Transfer,
     Agent,
+    /// A chat of its own that this one's agent started.
+    Started,
     /// Several agents that follow a plan.
     Workflow,
     /// A step of the workflow above.
@@ -99,6 +101,10 @@ pub struct FamilyRow {
     /// The end of its work or its result, on one line.
     pub detail: Option<String>,
     pub branch: Option<String>,
+    /// Which of the agents its program knows it is, such as "Explore".
+    pub role: Option<String>,
+    /// "3 tools · 45k tokens", as far as its program says so.
+    pub usage: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
     pub places: Vec<FamilyPlace>,
@@ -172,6 +178,7 @@ impl FamilyRow {
                     Relation::SideChat => FamilyKind::SideChat,
                     Relation::Transfer => FamilyKind::Transfer,
                     Relation::Agent => FamilyKind::Agent,
+                    Relation::Started => FamilyKind::Started,
                 };
                 (kind, None, 0, 0)
             }
@@ -214,6 +221,8 @@ impl FamilyRow {
             children: count(row.children),
             detail: row.detail.clone(),
             branch: row.branch.clone(),
+            role: row.role.clone(),
+            usage: row.usage.clone(),
             model: row.card.model.clone(),
             effort: row.card.effort.clone(),
             places: row
@@ -353,6 +362,18 @@ impl Source {
             .map(|row| (row.key.clone().into(), row))
             .collect();
         (rows, summary)
+    }
+
+    fn at_work(&self, client: &Client) -> AgentsAtWork {
+        let found = self.work(client, family::working);
+        self.held.borrow_mut().stops = stops(found.rows.iter());
+        let own = &self.chat.server;
+        AgentsAtWork {
+            known: found.is_known,
+            rows: (found.rows.iter())
+                .map(|row| FamilyRow::new(row, own))
+                .collect(),
+        }
     }
 
     /// Asks the server for what the last look missed. True when something new is here.
@@ -739,6 +760,55 @@ impl AgentsFeed {
     fn refresh(&self) {
         self.rows.refresh();
         self.summary.refresh();
+    }
+
+    /// Stops the agent or the workflow of a row.
+    pub async fn stop(this: Instance<Self>, key: String) -> Result<(), String> {
+        this.with(|feed| feed.source.clone()).stop(key).await
+    }
+}
+
+/// The agents of a chat that work right now, those of agents and of workflows included.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct AgentsAtWork {
+    /// The chat is read, so an agent that is not in `rows` does not work.
+    pub known: bool,
+    pub rows: Vec<FamilyRow>,
+}
+
+/// Follows who works for a chat, for the strip above its message field.
+#[class]
+pub struct AgentsAtWorkFeed {
+    source: Source,
+    state: Rc<LiveValue<AgentsAtWork>>,
+    /// Keeps the chat's own data coming.
+    _open: Listening,
+}
+
+#[class]
+impl AgentsAtWorkFeed {
+    /// Follows a chat of a server.
+    pub fn new(server: String, thread: String) -> Self {
+        let source = Source::new(server, thread);
+        let (chat, read) = (source.chat.clone(), source.clone());
+        Self {
+            state: Rc::new(LiveValue::new(
+                move |changes| touched(&chat, changes),
+                move |client| read.at_work(client),
+            )),
+            _open: live::open_chat(source.chat.clone(), |_, _| {}),
+            source,
+        }
+    }
+
+    /// Who works.
+    pub fn now(&self) -> AgentsAtWork {
+        self.state.now()
+    }
+
+    /// Hears every later state.
+    pub fn on_change(&self, #[args(state)] listener: Callback<AgentsAtWork>) -> Stop {
+        self.state.on_change(listener)
     }
 
     /// Stops the agent or the workflow of a row.

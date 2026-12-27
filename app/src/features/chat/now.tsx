@@ -218,6 +218,9 @@ const sections = [
 // An agent is given this long to end its work before Stop can be pressed again.
 const STOPS_WITHIN = 10_000;
 
+// These stand above the message field, with what each does right now.
+const atWork = (task: ChatTask) => task.kind === "subagent" && ["queued", "running", "waiting"].includes(task.agent?.state ?? "");
+
 /** Ends all background work. That the server took the request does not end it yet. */
 function StopWork(props: { view: ChatView }) {
   const { view } = props;
@@ -247,11 +250,12 @@ function StopWork(props: { view: ChatView }) {
 /** Commands, monitors and subagents that go on after the turn ended. */
 function Background(props: { view: ChatView; waiting: ChatWaiting; /** One Stop ends all of it, so it stands on one line only. */ stop: boolean }) {
   const open = props.view.kept(props.waiting.yours ? "yours" : "background", false);
+  const listed = computed(() => props.waiting.tasks.filter((task) => !atWork(task)));
   // One task without output or a chat of its own says no more than the line.
-  const more = computed(() => props.waiting.tasks.length > 1 || props.waiting.tasks.some((task) => task.command != null || task.thread != null || task.link != null));
+  const more = computed(() => listed().length > 1 || listed().some((task) => task.command != null || task.thread != null || task.link != null));
   const parts = computed(() =>
     sections.flatMap(({ title, has }) => {
-      const tasks = props.waiting.tasks.filter(has);
+      const tasks = listed().filter(has);
       return tasks.length === 0 ? [] : [{ title: title === "Tasks" && tasks.every((task) => task.kind === "command") ? "Commands" : title, tasks }];
     }),
   );

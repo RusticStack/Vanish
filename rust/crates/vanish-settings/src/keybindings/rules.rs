@@ -22,6 +22,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("mod+alt+b", "rightPanel.toggle", ""),
     ("mod+alt+e", "rightPanel.toggleMaximized", ""),
     ("mod+shift+b", "threadPanel.toggle", "!terminalFocus"),
+    ("alt+a", "thread.goToAgents", "!terminalFocus"),
     (
         "mod+t",
         "rightPanel.new",

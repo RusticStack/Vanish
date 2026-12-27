@@ -246,6 +246,145 @@ fn a_workflow_lists_its_phases_and_who_works_in_them() {
 }
 
 #[test]
+fn the_strip_has_only_who_works_with_what_they_used() {
+    let native = |id: &str, parent: &str, status: &str| {
+        agent(id, id).merge(json!({
+            "origin": "provider_native",
+            "parentNodeId": parent,
+            "status": status,
+            "completedAt": (status == "completed").then(|| minutes(-1)),
+        }))
+    };
+    let flow = workflow(&json!({
+        "name": "Audit",
+        "phases": [{ "index": 0, "title": "Read" }, { "index": 1, "title": "Write" }],
+        "agents": [
+            { "index": 0, "label": "one", "state": "completed", "phaseIndex": 0, "startedAt": 1_000 },
+            { "index": 1, "label": "two", "state": "running", "phaseIndex": 1, "startedAt": 9_000, "toolCalls": 1, "totalTokens": 900 },
+            { "index": 2, "label": "three", "state": "queued", "phaseIndex": 1 },
+        ],
+    }));
+    let explorer = native("explorer", "node", "running").merge(json!({
+        "agentType": "Explore", "progress": "Running ls", "toolCalls": 12, "totalTokens": 45_214,
+    }));
+    let server = Home::new()
+        .chat("me", json!({}))
+        .chat("explorer", subagent("me").by_provider())
+        .chat("nested", subagent("me").by_provider())
+        .chat("parent", subagent("me").by_provider())
+        .chat("left", subagent("me").by_provider())
+        .chat("flow", subagent("me").by_provider())
+        .server();
+    let shown = |subagents: serde_json::Value| {
+        let chat = open("me", json!({}), json!({ "subagents": subagents }));
+        family::working(
+            &server,
+            "me",
+            Some(&chat),
+            &Unlisted::default(),
+            &Toggled::new(),
+        )
+        .0
+    };
+    let working = shown(json!([
+        flow,
+        explorer,
+        native("nested", "explorer", "running"),
+        native("parent", "node", "completed"),
+        native("left", "parent", "running"),
+    ]));
+    let mut rows: Vec<(&str, usize)> = (working.rows.iter())
+        .map(|row| (row.title.as_str(), row.depth))
+        .collect();
+    let below = |title: &str| rows.iter().position(|row| row.0 == title).unwrap();
+    assert_eq!(below("nested"), below("explorer") + 1);
+    assert_eq!(below("two"), below("Audit") + 1);
+    rows.sort_unstable();
+    let all = [
+        ("Audit", 0),
+        ("explorer", 0),
+        ("left", 0),
+        ("nested", 1),
+        ("two", 1),
+    ];
+    assert_eq!(rows, all, "no phase, nobody who is done or has not begun");
+    let find = |title: &str| working.rows.iter().find(|row| row.title == title).unwrap();
+    assert_eq!(find("explorer").role.as_deref(), Some("Explore"));
+    assert_eq!(find("explorer").detail.as_deref(), Some("Running ls"));
+    let usage = |title: &str| find(title).usage.as_deref();
+    assert_eq!(usage("explorer"), Some("12 tools · 45k tokens"));
+    assert_eq!(usage("two"), Some("1 tool · 900 tokens"));
+    assert_eq!(usage("nested"), None);
+
+    let resting = shown(json!([native("parent", "node", "completed")]));
+    assert!(resting.is_known && resting.rows.is_empty());
+}
+
+#[test]
+fn a_chat_the_agent_started_stands_with_its_state() {
+    let by = |thread: &str| json!({ "launchedFrom": { "threadId": thread } });
+    let works = json!({ "activityRunStatus": "running", "activityRunStartedAt": minutes(-3) });
+    let elsewhere = json!({ "threadId": "me", "environmentId": "environment:other" });
+    let server = Home::new()
+        .chat("boss", json!({}))
+        .chat("me", by("boss"))
+        .chat("busy", by("me").merge(works))
+        .chat("over", by("me").merge(json!({ "status": "completed" })))
+        .chat("far", json!({ "launchedFrom": elsewhere }))
+        .chat("other", json!({}))
+        .server();
+    let chat = open("me", json!({}), json!({}));
+    let related = related(&server, &chat);
+    let mut chats: Vec<_> = (related.chats.iter())
+        .map(|row| (row.title.as_str(), row.status, &row.kind))
+        .collect();
+    chats.sort_unstable_by_key(|(title, ..)| *title);
+    let started = Kind::Chat(Relation::Started);
+    let boss = Kind::Chat(Relation::ParentAgent);
+    assert_eq!(
+        chats,
+        [
+            ("boss", "Done", &boss),
+            ("busy", "Running", &started),
+            ("over", "Done", &started)
+        ]
+    );
+
+    let (working, _) = family::working(
+        &server,
+        "me",
+        Some(&chat),
+        &Unlisted::default(),
+        &Toggled::new(),
+    );
+    assert_eq!(
+        titles(&working.rows),
+        ["busy"],
+        "in the strip while it works"
+    );
+    let row = &working.rows[0];
+    let stop = Stop::Chat {
+        thread: "busy".into(),
+    };
+    assert_eq!(row.stop, Some(stop));
+    assert!(row.timing.is_some_and(|timing| timing.ended.is_none()));
+
+    let listed = |id: &str| Changes {
+        servers: [(
+            sample::key("me").server,
+            ServerChanges {
+                chats: [id.into()].into(),
+                ..ServerChanges::default()
+            },
+        )]
+        .into(),
+        ..Changes::default()
+    };
+    let touches = |id| family::touches_family(&listed(id), &server, &sample::key("me"));
+    assert!(touches("busy") && touches("boss") && !touches("other"));
+}
+
+#[test]
 fn a_fork_merges_back_after_a_complete_turn() {
     let server = Home::new()
         .chat("origin", json!({}))

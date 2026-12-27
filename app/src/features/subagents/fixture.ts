@@ -1,9 +1,10 @@
 // Invented relatives of the fixture's chat "Refactor the event queue": a fork, agents that work and
 // that are done, a workflow and a side chat. Every other chat has none.
-import { computed, signal, untracked } from "nsh";
-import type { AgentsSummary, ChatFamily, FamilyRow, SideThread } from "vanish-native";
-import type { ChatRef } from "../../shell/api";
-import type { Agents, Family } from "./data";
+import { computed, host, signal, untracked } from "nsh";
+import type { AgentsAtWork, AgentsSummary, ChatFamily, FamilyRow, SideThread } from "vanish-native";
+import type { FixtureClient } from "../../fixtures";
+import { client, type ChatRef, type Thread } from "../../shell/api";
+import type { Agents, AtWork, Family } from "./data";
 
 const MINUTE = 60_000;
 const start = Date.now();
@@ -14,7 +15,7 @@ const row = (key: string, title: string, rest: Partial<FamilyRow> = {}): FamilyR
 const busy = (minutes: number): Partial<FamilyRow> => ({ status: "Running", tone: "busy", started: start - minutes * MINUTE, stops: "agent" });
 const done = (minutes: number, since: number): Partial<FamilyRow> => ({ started: start - (since + minutes) * MINUTE, ended: start - since * MINUTE, updated: start - since * MINUTE });
 
-const reader = row("agent-reader", "Read the queue's callers", { ...busy(4), model: "Haiku 5.5", effort: "High", detail: "Reading src/queue/worker.ts" });
+const reader = row("agent-reader", "Read the queue's callers", { ...busy(4), role: "Explore", model: "Haiku 5.5", effort: "High", usage: "12 tools · 45k tokens", detail: "Reading src/queue/worker.ts" });
 const tester = row("agent-tester", "Write tests for retries", {
   ...busy(1), provider: "codex", model: "GPT-5.5", branch: "queue-retries", children: 1, detail: "Running 14 tests",
   places: [{ label: "Branch", value: "queue-retries" }],
@@ -26,6 +27,7 @@ const broken = row("agent-broken", "Measure the old queue", {
   server: "tower", computer: "Tower", places: [{ label: "Computer", value: "Tower" }],
 });
 
+const started = row("release-notes", "Write the release notes", { ...busy(2), kind: "started", model: "Sonnet 5.6", effort: "Medium" });
 const whyRing = row("why-ring", "Why a ring buffer?", { kind: "sideChat", provider: null, status: "Done" });
 
 const steps = (open: ReadonlyMap<string, boolean>): FamilyRow[] => {
@@ -39,7 +41,7 @@ const steps = (open: ReadonlyMap<string, boolean>): FamilyRow[] => {
           row("flow/1", "Check", { ...busy(3), kind: "phase", depth: 1, thread: null, open: checks, settled: 1, members: 2, stops: null }),
           ...(checks
             ? [
-                row("flow/1/a", "Ring buffer", { ...busy(3), kind: "member", depth: 1, stops: null, detail: "Counting copies" }),
+                row("flow/1/a", "Ring buffer", { ...busy(3), kind: "member", depth: 1, thread: null, stops: null, usage: "7 tools · 31k tokens", detail: "Counting copies" }),
                 row("flow/1/b", "Linked list", { ...done(2, 1), kind: "member", depth: 1, detail: "Slower by a third." }),
               ]
             : []),
@@ -69,7 +71,7 @@ export function fixtureFamily(chat: ChatRef): Family {
     state: computed(() =>
       has(chat)
         ? {
-            chats: [row("deploy", "Deploy script for the staging server", { kind: "fork", thread: "deploy", provider: null, status: "Idle", tone: "quiet" })],
+            chats: halt([started, row("deploy", "Deploy script for the staging server", { kind: "fork", thread: "deploy", provider: null, status: "Idle", tone: "quiet" })]),
             active: halt([reader, tester, ...steps(open())]),
             previous: [review, broken],
             sideChats: [whyRing],
@@ -88,11 +90,27 @@ export function fixtureFamily(chat: ChatRef): Family {
   };
 }
 
+/** What a test can do to a chat while the app runs: `app.host.send("agents", change)`. */
+export interface AgentsChange {
+  thread: string;
+  /** The names of all agents that work for it now. */
+  working?: readonly string[];
+  status?: Thread["status"];
+}
+
+const sent = signal<ReadonlyMap<string, readonly string[]>>(new Map());
+host.on("agents", (data) => {
+  const { thread, working, status } = data as unknown as AgentsChange;
+  if (working) sent.update((all) => new Map(all).set(thread, working));
+  if (status) void (client() as FixtureClient).change({ server: "local", thread }, { status });
+});
+const sentTo = (chat: ChatRef) => (sent().get(chat.thread) ?? []).map((name) => row(name, name, { ...busy(0), detail: "Looking around" }));
+
 export function fixtureAgents(chat: ChatRef): Agents {
   const { open, halt, toggle, stop } = folds();
-  const all = computed(() => (has(chat) ? halt([tester, asks, reader, ...steps(open()), review, broken]) : []));
+  const all = computed(() => halt(has(chat) ? [tester, asks, reader, ...steps(open()), review, broken] : sentTo(chat)));
   const find = (key: string) => all().find((item) => item.key === key);
-  const summary = computed<AgentsSummary>(() => (has(chat) ? { text: "4 working · 3 done · 1 failed", total: 8, incomplete: false } : { text: "", total: 0, incomplete: false }));
+  const summary = computed<AgentsSummary>(() => (has(chat) ? { text: "4 working · 3 done · 1 failed", total: 8, incomplete: false } : { text: `${all().length} working`, total: all().length, incomplete: false }));
   return {
     rows: { keys: () => all().map((item) => item.key), row: (key) => find(key)!, find },
     summary,
@@ -101,6 +119,13 @@ export function fixtureAgents(chat: ChatRef): Agents {
     toggle,
     stop,
   };
+}
+
+export function fixtureAtWork(chat: ChatRef): AtWork {
+  const { open, halt, stop } = folds();
+  const all = () => (has(chat) ? [tester, asks, reader, ...steps(open()), started] : sentTo(chat));
+  const rows = computed(() => halt(all()).filter((item) => item.tone === "busy" && item.kind !== "phase"));
+  return { state: computed<AgentsAtWork>(() => ({ known: true, rows: rows() })), stop };
 }
 
 /** The fixture has no chats for them, but their tabs open. */

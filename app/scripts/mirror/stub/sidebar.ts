@@ -590,7 +590,7 @@ export const Sidebar: SidebarModule = {
   search: () => [], recent: () => [], latest: () => null, searchProjects: () => [], rank: () => [], moveToProject: done, places: async () => [], moveAway: done, becomeProject: done, searchesMessages: () => false, searchMessages: async () => true, setProjectPinned: done,
 };
 
-export type FamilyKind = "parent" | "parentAgent" | "fork" | "sideChat" | "transfer" | "agent" | "workflow" | "phase" | "member";
+export type FamilyKind = "parent" | "parentAgent" | "fork" | "sideChat" | "transfer" | "agent" | "started" | "workflow" | "phase" | "member";
 
 export type FamilyTone = "busy" | "failed" | "done" | "quiet";
 
@@ -620,6 +620,8 @@ export interface FamilyRow {
   children: number;
   detail?: string | null;
   branch?: string | null;
+  role?: string | null;
+  usage?: string | null;
   model?: string | null;
   effort?: string | null;
   places: FamilyPlace[];
@@ -652,6 +654,11 @@ export interface AgentsSummary {
   text: string;
   total: number;
   incomplete: boolean;
+}
+
+export interface AgentsAtWork {
+  known: boolean;
+  rows: FamilyRow[];
 }
 
 export interface SideThread {
@@ -802,6 +809,14 @@ export class AgentsFeed {
   onSummary(_listener: (summary: AgentsSummary) => void): () => void { return () => {}; }
   complete(): Promise<void> { return no(); }
   toggle(_key: string, _open: boolean) {}
+  stop(_key: string): Promise<void> { return no(); }
+  dispose() {}
+}
+
+export class AgentsAtWorkFeed {
+  constructor(_server: string, _thread: string) {}
+  now(): AgentsAtWork { return { known: false, rows: [] }; }
+  onChange(_listener: (state: AgentsAtWork) => void): () => void { return () => {}; }
   stop(_key: string): Promise<void> { return no(); }
   dispose() {}
 }

@@ -405,7 +405,7 @@ test("the first message makes the chat, opens it and carries where it works", as
 });
 
 test("the page keys scroll the chat, and in a long text the text first", async () => {
-  const app = await start({ height: 520 });
+  const app = await start({ height: 680 });
   await openChat(app, "Refactor the event queue");
   const place = () => app.layout("id:chat-rows >> Add clamp next to sum and run the tests.")?.y ?? -Infinity;
   await app.wait(300);

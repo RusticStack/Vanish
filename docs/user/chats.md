@@ -74,9 +74,11 @@ If you want Vanish to take the files back too, turn on **Settings â†’ Threads â†
 
 A side chat knows what the chat is about but does not disturb it. Select text in an answer and choose **Ask in side chat**, or type `/side`. **Add to chat** brings the result back.
 
-Agents can start helpers of their own. The **Subagents** panel shows what each one does.
+Agents can start helpers of their own, called subagents. While they work, a list above the message field shows each one: its name, kind and model, what it does right now, how many tools and tokens it has used as far as its program says so, and for how long. Press one to watch it beside the chat, or press the square to stop it. On a phone the list is one line until you tap it.
 
-An agent can also start whole chats when you ask it to. They stand in the chat list like any other, and on a card in the answer that shows how they are doing.
+`Alt+A` goes to that list. `Up` and `Down` move, `Enter` opens, `X` stops, and `Esc` goes back to the message field.
+
+An agent can also start whole chats when you ask it to. They stand in the chat list like any other, on a card in the answer that shows how they are doing, and in the list above the message field while they work.
 
 ## Another model or account
 

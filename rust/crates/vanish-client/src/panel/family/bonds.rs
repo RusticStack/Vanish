@@ -18,6 +18,8 @@ pub(super) enum Tie {
     Fork,
     Agent,
     Transfer,
+    /// An agent started it as a chat of its own.
+    Started,
 }
 
 impl Tie {
@@ -79,6 +81,17 @@ pub(super) fn origin<'a>(
     parent.map(|id| id.as_str())
 }
 
+/// The chat whose agent started this one as a chat of its own. One on another computer does not
+/// count: it has no row here.
+pub(super) fn starter<'a>(server: &ServerSnapshot, chat: &'a ThreadShell) -> Option<&'a str> {
+    let from = chat.launched_from.as_ref()?;
+    let is_here = from.environment_id.as_ref().is_none_or(|there| {
+        let config = server.config.as_ref();
+        config.is_some_and(|config| config.environment.environment_id == *there)
+    });
+    is_here.then(|| from.thread_id.as_str())
+}
+
 /// What an agent does, as its own chat knows it when that has had a turn.
 fn agent_word(agent: &Subagent, chat: Option<&ThreadShell>) -> &'static str {
     match chat {
@@ -107,19 +120,22 @@ pub(super) fn bonds<'a>(
             listed.push(id);
         }
         let forked_from = other.forked_from.as_ref().and_then(Option::as_ref);
-        let Some(origin) = origin(forked_from, &other.lineage).filter(|origin| *origin != id)
-        else {
-            continue;
-        };
-        let bond = Bond {
-            tie: Tie::new(&other.lineage),
-            is_source: id == thread,
-            status: Some(chat_word(other)),
-        };
-        if id == thread {
-            bonds.add(origin, bond);
-        } else if origin == thread {
-            bonds.add(id, bond);
+        let origin =
+            origin(forked_from, &other.lineage).map(|origin| (origin, Tie::new(&other.lineage)));
+        let starter = starter(server, other).map(|starter| (starter, Tie::Started));
+        for (source, tie) in origin.into_iter().chain(starter) {
+            let bond = Bond {
+                tie,
+                is_source: id == thread,
+                status: Some(chat_word(other)),
+            };
+            if source == id {
+                continue;
+            } else if id == thread {
+                bonds.add(source, bond);
+            } else if source == thread {
+                bonds.add(id, bond);
+            }
         }
     }
     let Some(chat) = chat else {

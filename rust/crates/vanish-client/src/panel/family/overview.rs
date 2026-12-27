@@ -12,17 +12,20 @@ use vanish_contracts::{
 
 use super::card::{Around, Asked};
 use super::elsewhere::{self, elsewhere};
-use super::progress::{Kept, is_active, is_settled, is_streaming, label, tone, touched};
+use super::progress::{
+    Kept, chat_status, is_active, is_agent_chat, is_settled, is_streaming, label, tone, touched,
+};
+use super::started;
 use super::stop::{own_chat, stop};
-use super::text::{agent_title, card_detail, compact, detail_preview, prompt_title};
+use super::text::{agent_title, card_detail, compact, detail_preview, prompt_title, used};
 use super::tree::{Chats, Node, Tree, focused_run, sort};
 use super::workflow::{Below, Member, Workflow};
-use super::{Agents, Kind, Missing, Relation, Row, Toggled, Unlisted};
+use super::{Agents, Kind, Missing, Relation, Row, Toggled, Tone, Unlisted, Working};
 use crate::chat::ChatData;
 use crate::{ServerSnapshot, ThreadShell};
 
 /// What an agent asks the user. The agent program's own agents ask in the chat above.
-fn request(chat: &ThreadShell) -> Option<&'static str> {
+pub(super) fn request(chat: &ThreadShell) -> Option<&'static str> {
     if chat.creation_source == CreationSource::Provider {
         return None;
     }
@@ -171,6 +174,8 @@ impl<'a> Rows<'a, '_> {
             branch: shell
                 .and_then(|chat| self.around.other_branch(chat))
                 .map(str::to_owned),
+            role: agent.and_then(|agent| agent.agent_type.clone()),
+            usage: agent.and_then(used),
             card,
             stop: stop(*agent, shell.and_then(own_chat), progress.status),
             ..Row::new(node.key.clone(), depth, kind, String::new())
@@ -291,4 +296,53 @@ pub fn agents(
         total: statuses.len(),
     };
     (agents, missing)
+}
+
+/// The agents of a chat that work right now, those of agents and of workflows included, and the
+/// chats its agent started.
+#[must_use]
+pub fn working(
+    server: &ServerSnapshot,
+    thread: &str,
+    chat: Option<&ChatData>,
+    unlisted: &Unlisted,
+    toggled: &Toggled,
+) -> (Working, Missing) {
+    let Some(data) = chat else {
+        return Default::default();
+    };
+    let root = data.thread.lineage.root_thread_id.as_str();
+    // Most of the time nothing works, and the rows of a long chat need not be made to say so.
+    let is_any = data.subagents.values().any(|agent| is_active(agent.status))
+        || server.chats.threads.values().any(|other| {
+            other.lineage.root_thread_id.as_str() == root
+                && is_agent_chat(other)
+                && is_active(chat_status(other))
+        });
+    let mut rows = Vec::new();
+    if is_any {
+        let (agents, _) = agents(server, thread, chat, unlisted, toggled);
+        rows = agents.rows;
+        // A member that waits for its turn does nothing yet.
+        rows.retain(|row| match row.kind {
+            Kind::Phase { .. } => false,
+            Kind::Member => row.tone == Tone::Busy && row.timing.is_some(),
+            _ => row.tone == Tone::Busy,
+        });
+        // An agent whose parent is done moves up to its place.
+        let mut most = 0;
+        for row in &mut rows {
+            row.depth = row.depth.min(most);
+            most = row.depth + 1;
+        }
+    }
+    let around = Around::new(server, thread, chat);
+    let started = started::working(server, thread);
+    rows.extend(started.into_iter().map(|chat| started::row(chat, &around)));
+    let working = Working {
+        is_known: true,
+        rows,
+    };
+    // An agent that works is in the list or in the chat, so nothing has to be read.
+    (working, Missing::default())
 }

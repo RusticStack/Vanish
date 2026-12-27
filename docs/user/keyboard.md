@@ -30,6 +30,7 @@ These are the shortcuts Vanish starts with. The command palette, `Ctrl+K`, finds
 | --- | --- |
 | `Ctrl+N` or `Ctrl+Shift+O` | New chat |
 | `Ctrl+Alt+N` | New chat without a project |
+| `Alt+A` | Go to the subagents that work now |
 | `Ctrl+Tab` or `Ctrl+Shift+]` | Next chat |
 | `Ctrl+Shift+Tab` or `Ctrl+Shift+[` | Previous chat |
 | `Ctrl+1` to `Ctrl+9` | Go to that chat in the list |

@@ -23,6 +23,7 @@ export const DEFAULT_KEYBINDINGS: readonly KeyRule[] = [
   { keys: "mod+alt+b", command: "rightPanel.toggle" },
   { keys: "mod+alt+e", command: "rightPanel.toggleMaximized" },
   { keys: "mod+shift+b", command: "threadPanel.toggle", when: "!terminalFocus" },
+  { keys: "alt+a", command: "thread.goToAgents", when: "!terminalFocus" },
   { keys: "mod+t", command: "rightPanel.new", when: "rightPanelOpen && !terminalFocus" },
   { keys: "mod+d", command: "terminal.split", when: "terminalFocus" },
   { keys: "mod+shift+d", command: "terminal.splitVertical", when: "terminalFocus" },

@@ -46,6 +46,7 @@ pub use files::{
 };
 pub(crate) use folder::{Folders, keep as keep_folders};
 pub use folder::{ShownFolder, folder_read_at};
+pub(crate) use goal::token_text;
 pub use goal::{Goal, goal};
 pub use history::written_before;
 pub use kept::{Kept, Unsent, read_kept, write_kept};

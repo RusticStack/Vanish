@@ -7,6 +7,7 @@ mod elsewhere;
 mod lineage;
 mod overview;
 mod progress;
+mod started;
 mod stop;
 mod subject;
 mod text;
@@ -20,7 +21,7 @@ use vanish_contracts::OrchestrationV2ThreadShell as ThreadShell;
 use crate::{Changes, ChatKey, Id, ServerSnapshot};
 
 pub use lineage::related;
-pub use overview::agents;
+pub use overview::{agents, working};
 pub use subject::subject;
 
 /// The key in [`Toggled`] that says whether the user sees the agents that are done. Their chats are
@@ -42,6 +43,8 @@ pub enum Relation {
     /// Context went from one to the other.
     Transfer,
     Agent,
+    /// A chat of its own that the agent of this one started.
+    Started,
 }
 
 /// What a row of the family is.
@@ -143,6 +146,10 @@ pub struct Row {
     /// The last lines of its work or its result, on one line.
     pub detail: Option<String>,
     pub branch: Option<String>,
+    /// Which of the agents its program knows it is, such as `Explore`.
+    pub role: Option<String>,
+    /// "3 tools · 45k tokens", as far as its program says so.
+    pub usage: Option<String>,
     pub card: Card,
     pub stop: Option<Stop>,
 }
@@ -160,7 +167,7 @@ pub struct MergeBack {
 /// The sections Lineage and Side chats of the thread panel.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Related {
-    /// The chat it came from and its forks.
+    /// The chat it came from, its forks, and the chats its agent started.
     pub chats: Vec<Row>,
     /// Agents that work, wait or can go on.
     pub active: Vec<Row>,
@@ -184,6 +191,17 @@ pub struct Agents {
     /// "2 working · 5 done".
     pub summary: String,
     pub total: usize,
+}
+
+/// The agents of a chat that work right now and the chats they started, for the strip above its
+/// message field.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Working {
+    /// The chat is read, so what is not in `rows` does not work.
+    pub is_known: bool,
+    /// As in the tab, without the phases of workflows and without who is done. Started chats that
+    /// work are last.
+    pub rows: Vec<Row>,
 }
 
 /// Chats the server leaves out of the list, read on demand.
@@ -240,6 +258,8 @@ impl Row {
             children: 0,
             detail: None,
             branch: None,
+            role: None,
+            usage: None,
             card: Card::default(),
             stop: None,
         }
@@ -267,12 +287,15 @@ pub fn touches_family(changes: &Changes, server: &ServerSnapshot, chat: &ChatKey
     let threads = &server.chats.threads;
     let own = threads.get(&*chat.thread);
     let root = own.map_or(&*chat.thread, |own| own.lineage.root_thread_id.as_str());
+    let starter = own.and_then(|own| bonds::starter(server, own));
     let is_related = |id: &Id| {
         *id != chat.thread
             && threads.get(id).is_none_or(|other| {
                 let parent = other.lineage.parent_thread_id.as_ref();
                 other.lineage.root_thread_id.as_str() == root
                     || parent.is_some_and(|parent| parent.as_str() == &*chat.thread)
+                    || bonds::starter(server, other) == Some(&*chat.thread)
+                    || starter == Some(&**id)
             })
     };
     list.chats.iter().any(is_related)

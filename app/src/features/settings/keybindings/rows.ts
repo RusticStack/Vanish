@@ -48,6 +48,7 @@ const names: Record<string, string> = {
   "usage.period.quarter": "Usage: 90 Days",
   "thread.toggleRead": "Thread: Toggle Read/Unread",
   "thread.popout": "Thread: Pop Out into Window",
+  "thread.goToAgents": "Thread: Go to Running Subagents",
 };
 
 const words = (text: string) =>

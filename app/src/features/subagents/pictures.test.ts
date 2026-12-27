@@ -6,6 +6,37 @@ const SHOTS = ".nsh/test";
 const settled = { "vanish.settings": JSON.stringify({ introSeen: true }) };
 const start = (options: OpenOptions = {}) => open("../../../App.tsx", { platform: "windows", width: 1280, height: 1000, storage: settled, ...options });
 
+test("at work above the message field", async () => {
+  const app = await start({ width: 1500 });
+  await app.press("role:button[Refactor the event queue]");
+  await app.waitFor("4 subagents and 1 thread working");
+  await app.wait(400);
+  await app.screenshot(`${SHOTS}/strip.png`);
+  await app.hover("role:button[Watch subagent: Read the queue's callers]");
+  await app.wait(700);
+  await app.screenshot(`${SHOTS}/strip-card.png`);
+  await app.keyboard.press("alt+a");
+  await app.keyboard.press("down");
+  await app.wait(200);
+  await app.screenshot(`${SHOTS}/strip-focus.png`);
+  const narrow = await start({ width: 760 });
+  await narrow.press("role:button[Refactor the event queue]");
+  await narrow.waitFor("4 subagents and 1 thread working");
+  await narrow.wait(400);
+  await narrow.screenshot(`${SHOTS}/strip-narrow.png`);
+}, SLOW);
+
+test("at work on a phone", async () => {
+  const app = await open("../../shell/phone/chat-app.tsx", { platform: "windows", width: 412, height: 915, safeArea: { top: 32, bottom: 24, left: 0, right: 0 }, storage: settled });
+  await app.press("role:button[Refactor the event queue]");
+  await app.waitFor("role:button[4 subagents and 1 thread working]");
+  await app.wait(400);
+  await app.screenshot(`${SHOTS}/strip-phone.png`);
+  await app.press("role:button[4 subagents and 1 thread working]");
+  await app.wait(400);
+  await app.screenshot(`${SHOTS}/strip-phone-open.png`);
+}, SLOW);
+
 test("beside the chat", async () => {
   const app = await start();
   await app.press("role:button[Refactor the event queue]");

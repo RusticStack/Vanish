@@ -8,6 +8,8 @@ use unicode_segmentation::UnicodeSegmentation;
 use vanish_contracts::OrchestrationV2TurnItemStatus as Status;
 
 use super::progress::is_settled;
+use crate::chat::Subagent;
+use crate::composer::token_text;
 
 /// UTF-16 units of a preview, as the server counts text.
 const PREVIEW_UNITS: usize = 280;
@@ -93,6 +95,25 @@ fn without_emphasis(text: &str) -> String {
     }
     let text = replaced(&STRONG, &text, "$2");
     replaced(&EMPHASIS, &text, "$2").into_owned()
+}
+
+/// What an agent used so far, a workflow with all its members.
+pub(super) fn used(agent: &Subagent) -> Option<String> {
+    let workflow = agent.workflow.as_ref();
+    let tools = workflow.and_then(|workflow| workflow.tool_calls);
+    let tokens = workflow.and_then(|workflow| workflow.total_tokens);
+    usage(tools.or(agent.tool_calls), tokens.or(agent.total_tokens))
+}
+
+pub(super) fn usage(tools: Option<u64>, tokens: Option<u64>) -> Option<String> {
+    let tools = tools.filter(|tools| *tools > 0).map(|tools| {
+        let word = if tools == 1 { "tool" } else { "tools" };
+        format!("{tools} {word}")
+    });
+    let tokens = tokens.filter(|tokens| *tokens > 0);
+    let tokens = tokens.map(|tokens| format!("{} tokens", token_text(tokens)));
+    let parts: Vec<String> = tools.into_iter().chain(tokens).collect();
+    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 /// The last place up to `end` that does not split a visible character.

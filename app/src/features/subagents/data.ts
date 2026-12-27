@@ -1,12 +1,12 @@
 // The chats and agents that belong to a chat. Rust works them out; tests and pictures bring
 // invented ones.
 import { computed, effect, signal, untracked, type Accessor } from "nsh";
-import { AgentsFeed, FamilyFeed, Live, type AgentsSummary, type ChatFamily, type FamilyRow } from "vanish-native";
+import { AgentsAtWorkFeed, AgentsFeed, FamilyFeed, Live, type AgentsAtWork, type AgentsSummary, type ChatFamily, type FamilyRow } from "vanish-native";
 import { liveList, type ChatRef, type LiveList } from "../../shell/api";
 import { followInstance } from "../../shell/instance";
-import { fixtureAgents, fixtureFamily } from "./fixture";
+import { fixtureAgents, fixtureAtWork, fixtureFamily } from "./fixture";
 
-export type { ChatFamily, FamilyKind, FamilyRow, FamilyTone } from "vanish-native";
+export type { AgentsAtWork, ChatFamily, FamilyKind, FamilyRow, FamilyTone } from "vanish-native";
 
 interface Rows {
   /** Opens or closes what is below a workflow or a phase. */
@@ -29,6 +29,12 @@ export interface Agents extends Rows {
   /** The server did not say everything it knows. */
   failed: Accessor<boolean>;
   retry(): void;
+}
+
+/** Who works for one chat right now, for the strip above its message field. */
+export interface AtWork {
+  state: Accessor<AgentsAtWork>;
+  stop(key: string): Promise<void>;
 }
 
 /** Asks for the rest whenever the rows lack something the server knows. */
@@ -82,4 +88,11 @@ export function openAgents(chat: ChatRef): Agents {
     toggle: (key, open) => feed.toggle(key, open),
     stop: (key) => feed.stop(key),
   };
+}
+
+/** Follows who works for a chat while the caller lives. */
+export function openAtWork(chat: ChatRef): AtWork {
+  if (Live.fixtures()) return fixtureAtWork(chat);
+  const feed = new AgentsAtWorkFeed(chat.server, chat.thread);
+  return { state: followInstance(feed), stop: (key) => feed.stop(key) };
 }

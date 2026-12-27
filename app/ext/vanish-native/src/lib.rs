@@ -95,6 +95,7 @@ fn native(registry: &mut Registry) {
         .module::<machine_load::MachineWarnings>()
         .class::<family::FamilyFeed>()
         .class::<family::AgentsFeed>()
+        .class::<family::AgentsAtWorkFeed>()
         .class::<family::SideThreadFeed>()
         .module::<server::LocalServer>()
         .module::<updates::Updates>()
