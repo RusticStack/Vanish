@@ -15,6 +15,8 @@ const BUCKETS: usize = TRIGRAM_BUCKETS + BIGRAM_BUCKETS;
 const WORDS: usize = BUCKETS / 64;
 /// Files past this many are not remembered and are always read.
 const MAX_FILES: usize = 200_000;
+/// Fewer unused posting ids than this are not worth a pass over the index.
+const MIN_UNUSED: usize = 1024;
 /// A query is judged by at most this many alternatives.
 const MAX_ALTERNATIVES: usize = 16;
 const NO_LETTER: u8 = u8::MAX;
@@ -269,6 +271,14 @@ struct Posting {
     data: Vec<u8>,
 }
 
+impl Posting {
+    #[inline]
+    fn push(&mut self, id: u32) {
+        push_varint(&mut self.data, id - self.last);
+        self.last = id;
+    }
+}
+
 #[inline]
 fn push_varint(data: &mut Vec<u8>, mut value: u32) {
     while value >= 0x80 {
@@ -359,6 +369,8 @@ pub(crate) struct Grams {
     id_to_slot: Vec<u32>,
     /// Sparse delta-varint posting lists indexed by bucket (`0..BUCKETS`).
     columns: Vec<Posting>,
+    /// With this many posting ids it is time to look for ones no file uses any more.
+    compact_at: usize,
     /// A background reader is at work.
     pub reading: bool,
 }
@@ -427,9 +439,8 @@ impl Grams {
                 file.state = State::Always;
             }
             (SigKind::Listed, Some(buckets)) => {
-                if self.id_to_slot.len() >= u32::MAX as usize - 1 {
-                    self.clear();
-                    return;
+                if self.id_to_slot.len() >= self.compact_at {
+                    self.compact();
                 }
                 let id = (self.id_to_slot.len() + 1) as u32;
                 self.id_to_slot.push(place.slot);
@@ -440,14 +451,46 @@ impl Grams {
                     self.columns.resize_with(BUCKETS, Posting::default);
                 }
                 for &bucket in buckets {
-                    let column = &mut self.columns[usize::from(bucket)];
-                    push_varint(&mut column.data, id - column.last);
-                    column.last = id;
+                    self.columns[usize::from(bucket)].push(id);
                 }
             }
             (SigKind::Listed, None) => {
                 file.post_id = 0;
                 file.state = State::Always;
+            }
+        }
+    }
+
+    /// Every read of a changed file adds a posting id and leaves its old one behind. Once those
+    /// outnumber the used ones they are dropped, so the index stays as large as its files.
+    fn compact(&mut self) {
+        let used = |file: &&Slot| file.state == State::Listed && file.post_id != 0;
+        let used = self.files.iter().filter(used).count();
+        self.compact_at = 2 * used + MIN_UNUSED;
+        if self.id_to_slot.len() < self.compact_at {
+            return;
+        }
+        let mut id_to_slot = Vec::with_capacity(used + 1);
+        // The new id of each old one, 0 for those that go.
+        let mut renumbered = vec![0_u32; self.id_to_slot.len()];
+        for (index, &slot) in self.id_to_slot.iter().enumerate() {
+            let file = &mut self.files[slot as usize];
+            if file.state == State::Listed && file.post_id as usize == index + 1 {
+                id_to_slot.push(slot);
+                file.post_id = id_to_slot.len() as u32;
+                renumbered[index] = file.post_id;
+            }
+        }
+        self.id_to_slot = id_to_slot;
+        let mut ids = Vec::new();
+        for column in &mut self.columns {
+            decode_posting(&column.data, &mut ids);
+            *column = Posting::default();
+            for &id in &ids {
+                let id = renumbered[id as usize - 1];
+                if id != 0 {
+                    column.push(id);
+                }
             }
         }
     }
@@ -469,6 +512,7 @@ impl Grams {
         }
         self.id_to_slot.clear();
         self.columns.clear();
+        self.compact_at = 0;
     }
 
     /// The listed slots that hold what `required` asks; `None` when it asks nothing.
@@ -591,5 +635,34 @@ mod tests {
         grams.store(place, signature(b"old"));
         let candidates = grams.candidates(&required("new", true));
         assert!(grams.may_match(place, candidates.as_deref()));
+    }
+
+    #[test]
+    fn files_that_change_all_the_time_do_not_grow_the_index() {
+        let mut grams = Grams::default();
+        let store = |grams: &mut Grams, path: &str, text: &str| {
+            grams.forget(path);
+            let place = grams.place(path).unwrap();
+            grams.store(place, signature(text.as_bytes()));
+        };
+        store(&mut grams, "still", "harbor");
+        store(&mut grams, "gone", "lantern");
+        grams.forget("gone");
+        for round in 0..20 * MIN_UNUSED {
+            let word = if round % 2 == 0 { "orchard" } else { "meadow" };
+            store(&mut grams, "busy", word);
+        }
+        assert!(grams.id_to_slot.len() <= 2 * MIN_UNUSED);
+        let bytes: usize = grams.columns.iter().map(|column| column.data.len()).sum();
+        assert!(bytes <= 32 * MIN_UNUSED, "{bytes}");
+        let mut finds = |path: &str, word: &str| {
+            let place = grams.place(path).unwrap();
+            let candidates = grams.candidates(&required(word, true));
+            grams.may_match(place, candidates.as_deref())
+        };
+        assert!(finds("still", "harbor") && !finds("still", "meadow"));
+        assert!(finds("busy", "meadow") && !finds("busy", "orchard"));
+        // Not read again yet, so it may hold anything.
+        assert!(finds("gone", "meadow"));
     }
 }
