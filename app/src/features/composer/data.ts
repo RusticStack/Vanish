@@ -451,8 +451,11 @@ export interface Composing extends Files {
   resume(): Promise<void>;
 
   sendQueued(runId: string): Promise<void>;
-  /** Its files are in `slot` from then on. Null when it no longer waits. */
+  /** Its files are in `slot` from then on, and it is not sent before it is saved or closed. Null
+   *  when it no longer waits. */
   openQueued(runId: string, slot: string): QueuedEdit | null;
+  /** It is no longer edited, and goes out as it was. */
+  closeQueued(runId: string): void;
   editQueued(runId: string, slot: string, edit: QueuedEdit): Promise<void>;
   /** In front of another one, or null for the end. */
   moveQueued(runId: string, before: string | null): Promise<void>;

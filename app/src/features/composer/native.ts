@@ -114,6 +114,7 @@ export function nativeComposing(target: Target): Composing {
       const opened = rust.openQueued(runId, slot) as Sent<ComposerQueuedEdit> | null;
       return opened && { ...opened, contexts: opened.contexts as unknown as DraftContext[] };
     },
+    closeQueued: (runId) => rust.closeQueued(runId),
     editQueued: (runId, slot, { text, contexts, selection, modes }) => rust.editQueued(runId, slot, { text, contexts, selection: selection && { ...selection, options: [...selection.options] }, modes }),
     moveQueued: (runId, before) => rust.moveQueued(runId, before),
     removeQueued: (runId) => rust.removeQueued(runId),

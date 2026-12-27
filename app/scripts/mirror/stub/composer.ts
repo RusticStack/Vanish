@@ -453,6 +453,7 @@ export class Composer {
   resume: () => Promise<void> = idle;
   sendQueued: (runId: string) => Promise<void> = idle;
   openQueued: (runId: string, slot: string) => ComposerQueuedEdit | null = () => null;
+  closeQueued: (runId: string) => void = () => {};
   editQueued: (runId: string, slot: string, edit: ComposerQueuedEdit) => Promise<void> = idle;
   moveQueued: (runId: string, before: string | null) => Promise<void> = idle;
   removeQueued: (runId: string) => Promise<void> = idle;

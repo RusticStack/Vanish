@@ -1,6 +1,6 @@
 //! What a decision is given from outside the database: the clock, new ids, and [`Facts`].
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -187,6 +187,8 @@ pub struct DecideContext {
     pub worktree_setup_held: bool,
     /// The queued run that starts once a rewind of the thread is done. New sends queue behind it.
     pub deferred_start: Option<RunId>,
+    /// The queued runs whose message somebody edits, when the queue is asked for its next one.
+    pub edited: HashSet<RunId>,
     /// For `queued-message.promote-to-steer`: the agent of the target turn takes this message only
     /// as a turn of its own (a skill, on Claude Code).
     pub needs_own_turn: bool,

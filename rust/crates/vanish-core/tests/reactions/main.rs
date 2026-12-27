@@ -4,6 +4,7 @@
 
 mod continuation;
 mod delegated;
+mod edits;
 mod idle;
 mod limits;
 mod modes;

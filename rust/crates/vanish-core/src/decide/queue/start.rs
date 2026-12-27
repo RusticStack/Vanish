@@ -184,6 +184,10 @@ pub(crate) fn step(
     let Some(stored_run) = next else {
         return nothing();
     };
+    // Its old text must not go out, nor may what was written after it overtake it.
+    if start.queued_run_id.is_none() && decision.context.edited.contains(&stored_run.id) {
+        return nothing();
+    }
     if pull_requests::wake_is_stale(&thread, &watch_messages, queue.message_of(stored_run)) {
         let mut plan = PlanBuilder::new(decision);
         cancel_queued_run(&mut plan, thread_id, &stored_run.id)?;

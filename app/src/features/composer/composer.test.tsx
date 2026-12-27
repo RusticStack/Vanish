@@ -251,6 +251,25 @@ test("a waiting message put aside leaves the queue", async () => {
   await app.waitUntil(() => sentOf(app, "removeQueued").length === 1);
   expect(sentOf(app, "stash")).toEqual(["Then run the whole suite twice"]);
   await app.waitUntil(() => text(app) === "draft");
+  // Before that it would go out as it was.
+  await app.waitUntil(() => sentOf(app, "closeQueued").length === 1);
+  const commands = sent(app).map(({ command }) => command);
+  expect(commands.indexOf("closeQueued")).toBeGreaterThan(commands.indexOf("removeQueued"));
+});
+
+test("a waiting message may go out once its edit is given up or came too late", async () => {
+  const app = await start();
+  await openChat(app, "Fix the flaky upload test");
+  await app.press("id:queue >> label:Edit >> nth=0");
+  await app.waitFor("Editing a waiting message");
+  expect(sentOf(app, "closeQueued")).toEqual([]);
+  await app.press("Cancel");
+  await app.waitUntil(() => sentOf(app, "closeQueued").length === 1);
+  await app.press("id:queue >> label:Edit >> nth=0");
+  await app.waitFor("Editing a waiting message");
+  await change(app, { thread: "flaky", set: { queue: [] } });
+  await app.waitFor("The message is no longer waiting");
+  await app.waitUntil(() => sentOf(app, "closeQueued").length === 2);
 });
 
 test("Escape stops the agent only when nothing is typed", async () => {

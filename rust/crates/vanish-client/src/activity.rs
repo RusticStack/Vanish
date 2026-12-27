@@ -1,8 +1,9 @@
 //! Tells every server whether somebody looks. Only for a window that is looked at does a server
 //! fetch from Git's remotes, pull the default branch and follow pull requests closely. While a
-//! window on a computer is in front and used, the phone stays quiet.
+//! window on a computer is in front and used, the phone stays quiet. Servers also hear which waiting
+//! messages are edited here: they do not send them meanwhile.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::pending;
 use std::rc::Rc;
 use std::time::Duration;
@@ -12,12 +13,12 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 use vanish_contracts::{
     BackgroundBooleanState as Known, BackgroundScope, BackgroundScopeVcsStatus,
-    ClientActivityLeaseAppState as AppState, ClientActivityReportInput, ClientKind, Method, Rpc,
-    lit, methods,
+    ClientActivityLeaseAppState as AppState, ClientActivityReportInput, ClientKind, EditedMessage,
+    Method, Rpc, RunId, ThreadId, lit, methods,
 };
 
 use crate::core::{Core, Session};
-use crate::{ServerKey, time};
+use crate::{ChatKey, Id, ServerKey, time};
 
 /// How often a visible window says so again.
 const AGAIN: Duration = Duration::from_secs(45);
@@ -38,6 +39,8 @@ pub(crate) struct Looking {
     used: Instant,
     /// The folders whose Git status is followed as far as the remote, with the number of feeds.
     folders: BTreeMap<(ServerKey, String), usize>,
+    /// The waiting messages that are edited: the chat and the run.
+    edits: BTreeSet<(ChatKey, Id)>,
 }
 
 impl Default for Looking {
@@ -47,6 +50,7 @@ impl Default for Looking {
             left: None,
             used: Instant::now(),
             folders: BTreeMap::new(),
+            edits: BTreeSet::new(),
         }
     }
 }
@@ -58,6 +62,7 @@ struct Report {
     recently: bool,
     in_use: bool,
     folders: Vec<String>,
+    edits: Vec<EditedMessage>,
 }
 
 impl Looking {
@@ -73,10 +78,23 @@ impl Looking {
     }
 
     fn report(&self, key: &ServerKey, visible: bool) -> Report {
+        let edits = (self.edits.iter())
+            .filter(|(chat, _)| chat.server == *key)
+            .filter_map(|(chat, run)| {
+                Some(EditedMessage {
+                    thread_id: ThreadId::new(&*chat.thread).ok()?,
+                    run_id: RunId::new(&**run).ok()?,
+                })
+            })
+            .collect();
         if !visible {
-            return Report::default();
+            return Report {
+                edits,
+                ..Report::default()
+            };
         }
         Report {
+            edits,
             visible,
             focused: self.focused,
             recently: self.focused || self.left.is_some_and(|left| left.elapsed() < BELIEVED),
@@ -115,6 +133,17 @@ pub(crate) fn note_use(core: &Core) {
         return;
     }
     core.looking.send_if_modified(Looking::note_use);
+}
+
+pub(crate) fn set_editing(core: &Core, chat: ChatKey, run: Id, editing: bool) {
+    core.looking.send_if_modified(|looking| {
+        let edit = (chat, run);
+        if editing {
+            looking.edits.insert(edit)
+        } else {
+            looking.edits.remove(&edit)
+        }
+    });
 }
 
 /// Held by a feed for as long as it follows the Git status of a folder.
@@ -247,6 +276,7 @@ async fn tell(core: &Core, session: &Session, report: &Report) {
             .collect(),
         ttl_ms: Some(BELIEVED.as_secs_f64() * 1000.0),
         observed_at: time::now(),
+        edited_messages: report.edits.clone(),
     };
     let method = methods::ServerReportClientActivity::METHOD.name();
     let answer = tokio::time::timeout(PATIENCE, session.client.call(method, &input)).await;

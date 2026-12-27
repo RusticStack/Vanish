@@ -607,6 +607,7 @@ function create(target: Target): FixtureComposing {
         modes: { runtimeMode: message.runtimeMode ?? untracked(runtimeMode), interactionMode: message.interactionMode ?? untracked(interactionMode) },
       };
     },
+    closeQueued: (runId) => void command("closeQueued", runId),
     editQueued: async (runId, slot, edit) => {
       const attachments = untracked(slotOf(slot));
       await command("editQueued", { runId, ...edit, files: namesIn(slot) });

@@ -3,6 +3,7 @@
 
 mod command;
 mod context;
+mod edits;
 pub mod launch;
 mod limits;
 mod locks;
@@ -63,6 +64,7 @@ struct State {
     projects: tokio::sync::Mutex<()>,
     rewinds: Mutex<HashMap<ThreadId, Rewind>>,
     rewind_tokens: AtomicU64,
+    edits: edits::Edits,
     host: OnceLock<Arc<dyn PolicyHost>>,
     /// The workspaces being set up, once launches exist.
     setups: OnceLock<WorktreeSetups>,

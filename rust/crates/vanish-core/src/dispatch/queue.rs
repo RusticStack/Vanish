@@ -101,6 +101,7 @@ impl Dispatcher {
             .get(thread_id)
             .filter(|rewind| rewind.selected)
             .map(|rewind| rewind.run_id.clone());
+        let edited = self.state.edits.runs();
         let id = thread_id.clone();
         let waiting = self
             .env
@@ -110,6 +111,7 @@ impl Dispatcher {
                 let mut second_pass = false;
                 let context = DecideContext {
                     deferred_start,
+                    edited,
                     ..DecideContext::default()
                 };
                 for _ in 0..MAX_STEPS {

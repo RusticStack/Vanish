@@ -29,6 +29,7 @@ pub(crate) struct Connection {
 impl Drop for Connection {
     fn drop(&mut self) {
         self.server.background.forget(&self.id);
+        self.server.core.dispatcher.window_gone(&self.id);
         self.server.connected.fetch_sub(1, Ordering::Relaxed);
     }
 }

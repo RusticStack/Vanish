@@ -1117,11 +1117,14 @@ impl Composer {
 
     /// A waiting message to edit: its text, what stands beside it, the model and the modes it waits
     /// with.
-    /// Its files are those of the text `slot` from now on. Null when it no longer waits.
+    /// Its files are those of the text `slot` from now on, and it is not sent before it was saved or
+    /// [closed](Self::close_queued). Null when it no longer waits.
     pub fn open_queued(&self, run_id: String, slot: String) -> Option<ComposerQueuedEdit> {
         let client = live::client()?;
-        let chat = client.chat(&self.shared.chat()?)?;
+        let key = self.shared.chat()?;
+        let chat = client.chat(&key)?;
         let written = logic::waiting(chat.data.as_deref()?, &run_id)?;
+        client.set_editing(key, run_id.as_str().into(), true);
         Shared::at(self.shared.target.clone(), Some(slot)).start_with(written.attachments);
         Some(ComposerQueuedEdit {
             text: written.text,
@@ -1133,6 +1136,13 @@ impl Composer {
                 .filter(|config| config.environment.capabilities.message_modes)
                 .map(|_| written.modes.into()),
         })
+    }
+
+    /// The user no longer edits a waiting message: it goes out as it was.
+    pub fn close_queued(&self, run_id: String) {
+        if let (Some(client), Some(chat)) = (live::client(), self.shared.chat()) {
+            client.set_editing(chat, run_id.as_str().into(), false);
+        }
     }
 
     /// Changes a waiting message, with the files of the text `slot`.
@@ -1164,6 +1174,7 @@ impl Composer {
             Ok::<_, String>(keep_running(async move {
                 let outcome = reply.await;
                 if outcome.is_ok() {
+                    client.set_editing(chat, run_id.as_str().into(), false);
                     shared.release(files, true);
                 } else {
                     shared.give_back(files);

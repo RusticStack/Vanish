@@ -340,6 +340,10 @@ impl Reactors {
             return Ok(());
         };
         for queued_id in queued {
+            // It becomes the next turn instead.
+            if self.dispatcher.is_edited(&queued_id) {
+                continue;
+            }
             let command = json!({
                 "type": "queued-message.promote-to-steer",
                 "commandId": format!(

@@ -369,6 +369,12 @@ impl Client {
         self.run(|core| activity::note_use(core));
     }
 
+    /// Whether the waiting message of `run` is being edited. Until it no longer is, or this client
+    /// is gone, its server does not send it.
+    pub fn set_editing(&self, chat: ChatKey, run: Id, editing: bool) {
+        self.run(move |core| activity::set_editing(core, chat, run, editing));
+    }
+
     /// Opens a chat: its snapshot appears, cached first, then live. Each open needs a close.
     pub fn open_chat(&self, key: ChatKey) {
         self.run(move |core| open_chat(core, key));

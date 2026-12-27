@@ -141,6 +141,17 @@ pub struct ClientActivityReportInput {
     )]
     pub ttl_ms: Option<f64>,
     pub observed_at: DateTimeUtc,
+    /// The waiting messages that are edited in this window. They do not start until it leaves them
+    /// out, or for a while after its connection is gone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edited_messages: Vec<EditedMessage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Read)]
+#[serde(rename_all = "camelCase")]
+pub struct EditedMessage {
+    pub thread_id: ThreadId,
+    pub run_id: RunId,
 }
 
 fn check_string(v: &mut String) -> check::Checked {

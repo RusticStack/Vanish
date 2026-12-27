@@ -152,9 +152,10 @@ fn refresh(server: &Arc<Server>, cwd: String) {
 
 pub(super) async fn report_activity(
     connection: Arc<Connection>,
-    input: ClientActivityReportInput,
+    mut input: ClientActivityReportInput,
 ) -> Result<(), Never> {
     let server = &connection.server;
+    let edited = std::mem::take(&mut input.edited_messages);
     server.background.report(&connection.id, input);
     if server
         .background
@@ -162,6 +163,8 @@ pub(super) async fn report_activity(
     {
         server.core.pulls.somebody_looks();
     }
+    let dispatcher = &server.core.dispatcher;
+    dispatcher.edited_messages(&connection.id, edited).await;
     Ok(())
 }
 

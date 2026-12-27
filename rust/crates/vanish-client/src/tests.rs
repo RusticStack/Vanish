@@ -528,17 +528,26 @@ fn servers_hear_who_looks_at_what() {
     );
     drop(seen);
     says("no folder", &json!({ "scopes": [] }));
+    let edits = |editing| {
+        let chat = ChatKey::new(server_key(), "thread:one");
+        client.set_editing(chat, "run:one".into(), editing);
+    };
+    edits(true);
+    let edited = json!([{ "threadId": "thread:one", "runId": "run:one" }]);
+    says("the edited message", &json!({ "editedMessages": edited }));
 
     client.set_mode(Mode::Minimized);
     says(
         "the hidden window",
-        &json!({ "visible": false, "recentlyInteracted": false }),
+        &json!({ "visible": false, "recentlyInteracted": false, "editedMessages": edited }),
     );
     let last = reports().len();
     client.set_focused(true);
     let _hidden = watch("/hidden", true);
     settle();
     assert_eq!(reports().len(), last, "a hidden window says nothing more");
+    edits(false);
+    says("the end of the edit", &json!({ "editedMessages": null }));
 }
 
 /// A port that hangs up on everyone, counting them.

@@ -147,6 +147,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
       const left = draft(slot).trim();
       const changed = left !== editing.before.text.trim();
       state.editing.set(null);
+      data.closeQueued(editing.runId);
       setDraft(slot, "");
       if (changed) {
         appendDraft(key, left);
@@ -313,7 +314,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     state.editing.set({ runId, before, selection: before.selection, modes: before.modes });
     queueMicrotask(focusField);
   };
-  const cancelEdit = () => {
+  const leaveEdit = () => {
     const editing = untracked(state.editing);
     state.editing.set(null);
     if (editing) {
@@ -323,6 +324,11 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
       data.filesOf(slot).clear();
     }
     queueMicrotask(focusField);
+    return editing;
+  };
+  const cancelEdit = () => {
+    const editing = leaveEdit();
+    if (editing) data.closeQueued(editing.runId);
   };
   /** The model and the modes of the message that is edited. */
   const changeEdited = async (change: Partial<Editing>) => state.editing.update((editing) => editing && { ...editing, ...change });
@@ -355,8 +361,9 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     try {
       moveContexts(leaving, stashKey((await data.stash(text, editing && from)) ?? ""));
       if (editing) {
-        cancelEdit();
+        leaveEdit();
         await attempt("Could not take the message out of the queue", data.removeQueued(editing.runId));
+        data.closeQueued(editing.runId);
       }
     } catch (error) {
       toast({ type: "error", title: "Could not put the prompt aside", description: error instanceof Error ? error.message : String(error) });

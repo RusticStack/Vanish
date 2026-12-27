@@ -189,6 +189,55 @@ fn a_server_told_to_end_when_idle_lets_the_turn_finish() {
     program.end_with("/api/shutdown?when=idle");
 }
 
+/// The turn before it ends while the app has it open: it still takes the change.
+#[test]
+fn a_waiting_message_is_not_sent_while_it_is_edited() {
+    let folders = Folders::new();
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    peer.create_project(&folders.path("project"));
+    let key = peer.create_chat("showcase");
+    peer.say("Show me");
+    peer.call::<m::DispatchCommand>(json!({
+        "type": "message.dispatch",
+        "commandId": "command:next",
+        "createdBy": "user",
+        "creationSource": "web",
+        "threadId": "thread-one",
+        "messageId": "message-two",
+        "text": "Then this.",
+        "attachments": [],
+        "dispatchMode": { "type": "queue_after_active" },
+    }))
+    .unwrap();
+    let status = |run: usize| runs(&peer, "thread-one")[run]["status"].clone();
+    assert_eq!(status(1), "queued");
+    let waiting = runs(&peer, "thread-one")[1]["id"].clone();
+    let edits = |editing| {
+        let run = waiting.as_str().unwrap().into();
+        peer.client.set_editing(key.clone(), run, editing);
+    };
+    edits(true);
+    wait("the turn does not end", || {
+        (status(0) == "completed").then_some(())
+    });
+    peer.call::<m::DispatchCommand>(json!({
+        "type": "queued-run.edit",
+        "commandId": "command:edit",
+        "threadId": "thread-one",
+        "runId": waiting,
+        "text": "Then that.",
+        "attachments": [],
+    }))
+    .unwrap();
+    assert_eq!(status(1), "queued");
+    edits(false);
+    wait("the message is not sent", || {
+        (status(1) == "completed").then_some(())
+    });
+    program.end();
+}
+
 #[test]
 fn a_stopped_turn_goes_on_when_the_user_resumes_it() {
     let folders = Folders::new();

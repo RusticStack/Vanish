@@ -1,6 +1,8 @@
 //! What only the dispatcher knows about a command: the threads it cascades to, a stop the last
 //! restart left behind, the caller's mode limit and what it holds in memory.
 
+use std::collections::HashSet;
+
 use vanish_contracts::RunId;
 
 use super::outside::Outside;
@@ -44,6 +46,7 @@ pub(super) fn build(
         command_id: Some(command.command_id().clone()),
         worktree_setup_held: transient.worktree_setup_held,
         deferred_start: transient.deferred_start,
+        edited: HashSet::new(),
         needs_own_turn: transient.outside.needs_own_turn,
         restore_shares_workspace: restore::shares_workspace(view, command)?,
         restores_task_repositories: transient.outside.restores_task_repositories,

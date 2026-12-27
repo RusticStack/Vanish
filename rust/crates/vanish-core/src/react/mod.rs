@@ -116,6 +116,7 @@ impl Reactors {
                 .map(|(at, _)| *at)
                 .into_iter()
                 .chain(waiting.limits.due())
+                .chain(self.dispatcher.edits_due())
                 .min();
             let wake = wake.map(DateTimeUtc::epoch_millis);
             tokio::select! {
@@ -142,12 +143,14 @@ impl Reactors {
                     Err(error) => tracing::warn!(%error, "a reaction's wait failed"),
                 },
                 () = self.settings_changed.notified() => waiting.limits.look_again(),
+                () = self.dispatcher.edit_abandoned() => {}
                 () = nap::until(&*self.env.clock, wake) => self.due(&mut waiting).await,
             }
         }
     }
 
     async fn due(&self, waiting: &mut Waiting) {
+        self.dispatcher.give_up_edits().await;
         let now = self.env.clock.now();
         while waiting.timers.first().is_some_and(|(at, _)| *at <= now) {
             if let Some((_, timer)) = waiting.timers.pop_first() {
