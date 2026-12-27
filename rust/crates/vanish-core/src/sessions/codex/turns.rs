@@ -29,6 +29,8 @@ use crate::sessions::bridge::{
     ErrorItem, ItemPositions, TextBuffer, TurnScope, strong_ref, terminal,
 };
 
+/// How long a command Codex waits for may write nothing before the chat says so.
+pub(super) const QUIET: Duration = Duration::from_secs(10 * 60);
 /// How often streamed answers and reasoning are written.
 pub(super) const DELTA_FLUSH: Duration = Duration::from_millis(50);
 /// How often a streamed plan is written.
@@ -159,6 +161,7 @@ pub(super) struct Work {
     /// Paths and kinds of a change, which approval requests do not say.
     pub file_change_kinds: HashMap<String, Vec<(String, Value)>>,
     pub commands: IndexMap<String, Command>,
+    pub awaited: Option<Awaited>,
     /// Dynamic and MCP tool calls without a result.
     pub tools: IndexMap<String, Value>,
     /// Processes of commands that ended with a turn Stop is still settling; Stop ends them.
@@ -182,6 +185,17 @@ pub(super) struct Command {
     pub command: String,
     pub output: Option<String>,
     pub process_id: Option<String>,
+}
+
+/// The command Codex waits for: the last it started or looked at, with no other tool since.
+pub(super) struct Awaited {
+    pub command: String,
+    /// Since when it writes nothing; `None` while the user is asked something.
+    pub quiet_since: Option<Instant>,
+}
+
+pub(super) fn quiet_key(command: &str) -> String {
+    format!("quiet:{command}")
 }
 
 /// The streamed text of a turn.
@@ -303,10 +317,35 @@ impl Turn {
     }
 
     pub(super) fn next_deadline(&self) -> Option<Instant> {
-        [self.text_deadline(), self.watchdog, self.backoff]
-            .into_iter()
-            .flatten()
-            .min()
+        [
+            self.text_deadline(),
+            self.quiet_deadline(),
+            self.watchdog,
+            self.backoff,
+        ]
+        .into_iter()
+        .flatten()
+        .min()
+    }
+
+    /// Codex waits for `command` from now on, if it did not before.
+    pub(super) fn awaits(&mut self, command: &str) {
+        let awaited = self.work.awaited.as_ref();
+        if awaited.is_some_and(|awaited| awaited.command == command) {
+            return;
+        }
+        // The chat says it once for each command.
+        let told = self.positions.existing(&quiet_key(command)).is_some();
+        self.work.awaited = (!told).then(|| Awaited {
+            command: command.to_owned(),
+            quiet_since: Some(Instant::now()),
+        });
+    }
+
+    /// When the chat says that the command Codex waits for writes nothing.
+    pub(super) fn quiet_deadline(&self) -> Option<Instant> {
+        let awaited = self.work.awaited.as_ref().filter(|_| self.is_active())?;
+        awaited.quiet_since.map(|since| since + QUIET)
     }
 
     /// The provider turn record as it is now.

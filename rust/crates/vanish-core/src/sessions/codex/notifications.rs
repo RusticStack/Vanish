@@ -1,19 +1,20 @@
 //! Codex's notifications of one thread, and what the process does by itself.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::time::Instant;
 use vanish_contracts::{
     DateTimeUtc, OrchestrationV2ProviderTurnStatus as TurnStatus, OrchestrationV2TurnItem,
-    OrchestrationV2TurnItemStatus as Status,
+    OrchestrationV2TurnItemStatus as Status, OrchestrationV2TurnItemSystemNoticeLevel as Level,
 };
 
 use super::SampleUsage;
 use super::config::{VANISH_DIRECT_SERVER, VANISH_SERVER};
 use super::items::str_of;
 use super::state::{Job, State};
-use super::turns::{Finish, Phase};
+use super::turns::{Finish, Phase, quiet_key};
 use super::usage::{ThreadTokenUsage, context_usage};
 use crate::model::{SteerStatus, TurnInput, Update};
 use crate::sessions::mcp::McpStartupFailure;
@@ -21,6 +22,11 @@ use crate::sessions::suggestion::{can_suggest, offerable};
 
 /// Codex keeps the client's extra context across a compaction from this version on.
 const CONTEXT_SURVIVES_COMPACTION: [u64; 3] = [0, 171, 0];
+
+/// A deadline seen this late passed while the computer slept, which is no silence of a command.
+const OVERSLEPT: Duration = Duration::from_secs(60);
+const QUIET_COMMAND: &str = "No output for 10 min. The running command may be waiting for input that \
+    nobody can give. Stop ends it.";
 
 const SUGGESTION_PROMPT: &str = "Predict the human user's next message in their own words, under \
     20 words. Never mimic automatic notifications. If there's no clear follow-up, reply with \
@@ -64,6 +70,7 @@ impl State {
             "item/completed" => self.item_completed(params),
             "item/agentMessage/delta" => self.agent_delta(params),
             "item/commandExecution/outputDelta" => self.output_delta(params),
+            "item/commandExecution/terminalInteraction" => self.command_looked_at(params),
             "item/reasoning/summaryTextDelta" => self.reasoning_delta(params, true),
             "item/reasoning/textDelta" => self.reasoning_delta(params, false),
             "item/plan/delta" => self.plan_delta(params),
@@ -639,6 +646,7 @@ impl State {
                 turn.write_due_text(now, ids_source.as_ref(), wall)
             });
         }
+        self.tell_quiet_command(turn_id, now);
         let Some(turn) = self.turns.get_mut(turn_id) else {
             return;
         };
@@ -650,6 +658,42 @@ impl State {
         if turn.watchdog.is_some_and(|at| at <= now) {
             turn.watchdog = None;
             self.stalled_retry(turn_id);
+        }
+    }
+
+    /// Says in the chat that the command Codex waits for writes nothing. Codex has no time limit
+    /// for commands; Claude Code has one of ten minutes at most, so it needs no such word.
+    fn tell_quiet_command(&mut self, turn_id: &str, now: Instant) {
+        let wall = self.now();
+        let sessions = &self.sessions;
+        let Some(turn) = self.turns.get_mut(turn_id) else {
+            return;
+        };
+        let Some(due) = turn.quiet_deadline().filter(|due| *due <= now) else {
+            return;
+        };
+        let slept = now.duration_since(due) > OVERSLEPT;
+        let asks = sessions
+            .get(&turn.session)
+            .is_some_and(|session| !session.requests.is_empty());
+        if (slept || asks)
+            && let Some(awaited) = &mut turn.work.awaited
+        {
+            awaited.quiet_since = slept.then_some(now);
+            return;
+        }
+        let awaited = turn.work.awaited.take();
+        let awaited = awaited.filter(|awaited| turn.work.commands.contains_key(&awaited.command));
+        if let Some(awaited) = awaited {
+            self.on_turn(turn_id, |turn| {
+                vec![turn.notice(
+                    &quiet_key(&awaited.command),
+                    "No output for 10 min".to_owned(),
+                    QUIET_COMMAND.to_owned(),
+                    Some(Level::Warning),
+                    wall,
+                )]
+            });
         }
     }
 }

@@ -19,6 +19,7 @@ use serde_json::{Map, Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, DuplexStream, ReadHalf, WriteHalf};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
 use vanish_codex::{Codex, Events, Launch};
 use vanish_contracts::{
     CodexMcpToolApproval, DateTimeUtc, Redacted, ServerProviderModel, ServerSettings, ThreadId,
@@ -1755,6 +1756,39 @@ async fn replay(test: &str, rows: &[Value]) -> Result<(), String> {
     }
 }
 
+/// The bridge without anything of a recording.
+async fn unrecorded() -> Result<Replay, String> {
+    let dir = folder().map_err(|e| e.to_string())?;
+    let database = Database::open(dir.join("store.sqlite")).map_err(|e| e.to_string())?;
+    let clock = Arc::new(FixedClock(
+        DateTimeUtc::from_epoch_millis(0).map_err(|e| e.to_string())?,
+    ));
+    let env = Env {
+        store: Store::open(database).await.map_err(|e| e.to_string())?,
+        ids: Arc::new(RandomIds::new(clock.clone())),
+        clock,
+        settings: Arc::new(FixedSettings(Arc::new(read(&json!({}), "settings")?))),
+    };
+    Ok(Replay {
+        test: String::new(),
+        env,
+        host_models: Vec::new(),
+        attachments: dir.clone(),
+        matcher: Matcher::default(),
+        compaction: HashSet::new(),
+        settings: Arc::new(ReplaySettings(Mutex::new(Arc::new(read(
+            &json!({}),
+            "settings",
+        )?)))),
+        read_only: HashSet::new(),
+        turns: HashMap::new(),
+        early: HashMap::new(),
+        recorded: HashMap::new(),
+        requests: HashMap::new(),
+        calls: HashMap::new(),
+    })
+}
+
 /// An imported chat another program may have open goes on in a copy and leaves the original alone;
 /// an import without that flag resumes the original. Not recorded: the original had no such import.
 #[test]
@@ -1792,35 +1826,7 @@ async fn import(fork: bool) -> Result<(), String> {
     let mut request = open_request(&open["input"], &thread)?;
     request.fork_native_session = fork;
 
-    let dir = folder().map_err(|e| e.to_string())?;
-    let database = Database::open(dir.join("store.sqlite")).map_err(|e| e.to_string())?;
-    let clock = Arc::new(FixedClock(
-        DateTimeUtc::from_epoch_millis(0).map_err(|e| e.to_string())?,
-    ));
-    let env = Env {
-        store: Store::open(database).await.map_err(|e| e.to_string())?,
-        ids: Arc::new(RandomIds::new(clock.clone())),
-        clock,
-        settings: Arc::new(FixedSettings(Arc::new(read(&json!({}), "settings")?))),
-    };
-    let mut replay = Replay {
-        test: String::new(),
-        env,
-        host_models: Vec::new(),
-        attachments: dir.clone(),
-        matcher: Matcher::default(),
-        compaction: HashSet::new(),
-        settings: Arc::new(ReplaySettings(Mutex::new(Arc::new(read(
-            &json!({}),
-            "settings",
-        )?)))),
-        read_only: HashSet::new(),
-        turns: HashMap::new(),
-        early: HashMap::new(),
-        recorded: HashMap::new(),
-        requests: HashMap::new(),
-        calls: HashMap::new(),
-    };
+    let mut replay = unrecorded().await?;
     let recorded = replay.recorded(0);
     let adapter = Arc::clone(&recorded.adapter);
     let servers = &mut recorded.servers;
@@ -1896,6 +1902,183 @@ async fn import(fork: bool) -> Result<(), String> {
         "{named:?}"
     );
     Ok(())
+}
+
+/// What Codex reports at a minute of the turn, and when the chat says that a command is silent.
+/// Not recorded: the original said nothing.
+#[test]
+fn a_command_that_codex_waits_for_in_silence_is_named_once() {
+    let item = |id: &str, kind: &str| json!({ "type": kind, "id": id, "command": "npm login", "status": "inProgress" });
+    let started = |id: &str, kind: &str| ("item/started", json!({ "item": item(id, kind) }));
+    let ended = |id: &str| {
+        let mut item = item(id, "commandExecution");
+        item["status"] = json!("completed");
+        ("item/completed", json!({ "item": item }))
+    };
+    let writes = |id: &str| {
+        (
+            "item/commandExecution/outputDelta",
+            json!({ "itemId": id, "delta": "." }),
+        )
+    };
+    let looks = |id: &str| {
+        let params = json!({ "itemId": id, "processId": "1", "stdin": "" });
+        ("item/commandExecution/terminalInteraction", params)
+    };
+    let command = |id: &str| started(id, "commandExecution");
+    // Codex asks about the network in every access mode.
+    let network = json!({ "host": "example.com", "protocol": "https" });
+    let asks = (
+        "item/commandExecution/requestApproval",
+        json!({ "itemId": "a", "command": "npm login", "startedAtMs": 0, "networkApprovalContext": network }),
+    );
+    let answered = ("serverRequest/resolved", json!({ "requestId": 77 }));
+    let cases = [
+        ("silent from the start", vec![(0, command("a"))], vec![10]),
+        (
+            "silent later",
+            vec![(0, command("a")), (9, writes("a"))],
+            vec![19],
+        ),
+        (
+            "looked at again and again",
+            vec![
+                (0, command("a")),
+                (4, looks("a")),
+                (8, looks("a")),
+                (14, looks("a")),
+            ],
+            vec![10],
+        ),
+        (
+            "left to run beside other work",
+            vec![(0, command("a")), (1, started("b", "webSearch"))],
+            vec![],
+        ),
+        (
+            "looked at after other work",
+            vec![
+                (0, command("a")),
+                (1, started("b", "webSearch")),
+                (5, looks("a")),
+            ],
+            vec![15],
+        ),
+        (
+            "one of two that ran beside it ended",
+            vec![(0, command("a")), (0, command("b")), (1, ended("b"))],
+            vec![11],
+        ),
+        ("ended", vec![(0, command("a")), (9, ended("a"))], vec![]),
+        (
+            "the user is asked",
+            vec![(0, command("a")), (0, asks.clone())],
+            vec![],
+        ),
+        (
+            "the user answered",
+            vec![(0, command("a")), (0, asks), (30, answered)],
+            vec![40],
+        ),
+    ];
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .build()
+        .expect("a runtime");
+    for (name, reports, expected) in cases {
+        let told = runtime.block_on(silences(reports));
+        assert_eq!(told, Ok(expected), "{name}");
+    }
+}
+
+/// The minutes at which the chat says that a command is silent.
+async fn silences(reports: Vec<(u64, (&str, Value))>) -> Result<Vec<u64>, String> {
+    let (_, rows) = recording()
+        .into_iter()
+        .find(|(name, _)| name.ends_with("after a restart, leaves a paused goal paused"))
+        .ok_or("no recording")?;
+    let row = |kind: &str, method: Option<&str>| {
+        let mut rows = rows.iter();
+        rows.find(|row| row["k"] == kind && method.is_none_or(|method| row["m"] == method))
+            .ok_or(format!("no {kind}"))
+    };
+    let mut thread = row("call", Some("resumeThread"))?["args"][0].clone();
+    thread["restartContinuationRunId"] = Value::Null;
+    let request = open_request(&row("open", None)?["input"], &thread)?;
+    let native = native(&thread["providerThread"]);
+
+    let mut replay = unrecorded().await?;
+    let recorded = replay.recorded(0);
+    let adapter = Arc::clone(&recorded.adapter);
+    let servers = &mut recorded.servers;
+    let (begun, begins) = tokio::sync::oneshot::channel::<()>();
+    let serve = async {
+        let mut server = Server::new(servers.recv().await.ok_or("no app-server")?);
+        let mut begins = std::pin::pin!(begins);
+        loop {
+            let frame = tokio::select! {
+                frame = server.incoming.recv() => frame.ok_or("the client is gone")?,
+                _ = &mut begins => break,
+            };
+            let result = match frame["method"].as_str() {
+                Some("initialize") => json!({ "userAgent": "Vanish/0.200.0", "codexHome": "/h",
+                    "platformFamily": "unix", "platformOs": "linux" }),
+                Some("config/read") => json!({ "config": {}, "origins": {} }),
+                Some("thread/resume") => json!({ "thread": { "id": native },
+                    "model": "gpt-5.4", "cwd": "/workspace" }),
+                Some("thread/goal/get") => json!({ "goal": null }),
+                Some("turn/start") => {
+                    json!({ "turn": { "id": "t1", "items": [], "status": "inProgress" } })
+                }
+                _ => json!({}),
+            };
+            if frame.get("id").is_some() {
+                server
+                    .send(&json!({ "id": frame["id"], "result": result }))
+                    .await;
+            }
+        }
+        let start = Instant::now();
+        for (minute, (method, mut params)) in reports {
+            tokio::time::sleep_until(start + Duration::from_secs(minute * 60)).await;
+            params["threadId"] = json!(native);
+            params["turnId"] = json!("t1");
+            let mut frame = json!({ "method": method, "params": params });
+            if method.ends_with("requestApproval") {
+                frame["id"] = json!(77);
+            }
+            server.send(&frame).await;
+        }
+        Ok::<_, String>(server)
+    };
+    let drive = async {
+        let opened = adapter.open(request).await.map_err(|e| e.message)?;
+        let mut start = row("call", Some("startTurn"))?["args"][0].clone();
+        start["providerThread"] =
+            serde_json::to_value(&opened.provider_thread).map_err(|e| e.to_string())?;
+        let turn = turn_input(&start, false)?;
+        opened
+            .session
+            .start_turn(turn)
+            .await
+            .map_err(|e| e.message)?;
+        let _ = begun.send(());
+        let (start, mut updates, mut told) = (Instant::now(), opened.updates, Vec::new());
+        let hour = start + Duration::from_secs(60 * 60);
+        while let Ok(Some(update)) = tokio::time::timeout_at(hour, updates.recv()).await {
+            let update = update.map_err(|e| e.message)?;
+            if let Update::TurnItemUpdated { turn_item, .. } = update
+                && let vanish_contracts::OrchestrationV2TurnItem::SystemNotice(_) = *turn_item
+            {
+                told.push(start.elapsed().as_secs() / 60);
+            }
+        }
+        Ok::<_, String>(told)
+    };
+    let (server, told) = tokio::join!(serve, drive);
+    server?;
+    told
 }
 
 #[test]

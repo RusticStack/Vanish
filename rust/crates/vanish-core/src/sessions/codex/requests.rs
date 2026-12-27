@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use serde_json::{Value, json};
+use tokio::time::Instant;
 use vanish_codex::{ApprovalKind, ApprovalRequest, Decision, McpTool, QuestionRequest};
 use vanish_contracts::{
     CodexMcpToolApproval, DateTimeUtc, OrchestrationV2ExecutionNodeKind as NodeKind,
@@ -22,6 +23,12 @@ use crate::sessions::presentation::vanish_tool_id;
 #[derive(Default)]
 pub(super) struct SessionRequests {
     pending: HashMap<RuntimeRequestId, Pending>,
+}
+
+impl SessionRequests {
+    pub(super) fn is_empty(&self) -> bool {
+        self.pending.is_empty()
+    }
 }
 
 struct Pending {
@@ -564,6 +571,11 @@ impl State {
                 .requests
                 .pending
                 .retain(|_, pending| pending.native != native);
+        }
+        for turn in self.turns.values_mut() {
+            if let Some(awaited) = &mut turn.work.awaited {
+                awaited.quiet_since = Some(Instant::now());
+            }
         }
     }
 

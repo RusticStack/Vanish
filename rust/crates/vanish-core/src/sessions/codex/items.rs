@@ -1104,6 +1104,9 @@ impl State {
             && let Some(turn) = self.turns.get_mut(&turn_id)
         {
             turn.positions.get(&id, started_at);
+            if kind != "agentMessage" {
+                turn.work.awaited = None;
+            }
         }
         match kind {
             "fileChange" => self.on_turn(&turn_id, |turn| {
@@ -1142,6 +1145,7 @@ impl State {
             "commandExecution" => {
                 self.on_turn(&turn_id, |turn| {
                     if !is_finished(item) {
+                        turn.awaits(&id);
                         turn.work.commands.insert(
                             id,
                             Command {
@@ -1349,6 +1353,13 @@ impl State {
             }
         }
         turn.work.commands.shift_remove(id);
+        let awaited = turn.work.awaited.take_if(|awaited| awaited.command == id);
+        // Another one that runs beside it.
+        if awaited.is_some()
+            && let Some(other) = turn.work.commands.keys().last().cloned()
+        {
+            turn.awaits(&other);
+        }
         let drained = turn.work.commands.is_empty();
         let wake = settled
             && turn.subagent.is_none()
@@ -1439,9 +1450,15 @@ impl State {
             return;
         };
         // Background commands write after their turn settled.
-        let Some(turn) = self.turns.get(turn_id).filter(|turn| turn.is_routable()) else {
+        let turn = self.turns.get_mut(turn_id);
+        let Some(turn) = turn.filter(|turn| turn.is_routable()) else {
             return;
         };
+        if let Some(awaited) = &mut turn.work.awaited
+            && awaited.command == item_id
+        {
+            awaited.quiet_since = Some(Instant::now());
+        }
         let update = Update::CommandOutputDelta {
             driver: turn.scope.driver.clone(),
             thread_id: turn.scope.thread_id.clone(),
@@ -1451,6 +1468,19 @@ impl State {
         };
         let session = turn.session;
         self.emit(session, update);
+    }
+
+    /// Codex looks again at a command it left running.
+    pub(super) fn command_looked_at(&mut self, params: &Value) {
+        let Some(turn_id) = self.running_turn(params) else {
+            return;
+        };
+        if let Some(turn) = self.turns.get_mut(&turn_id)
+            && let Some(id) = str_of(params, "itemId")
+            && turn.work.commands.contains_key(id)
+        {
+            turn.awaits(id);
+        }
     }
 
     pub(super) fn plan_updated(&mut self, params: &Value) {

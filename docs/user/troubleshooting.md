@@ -24,6 +24,8 @@ If `settings.json` cannot be read, for example after an edit by hand, Vanish say
 
 Press `Esc` or the stop button. If the agent does not react, **Force stop** shows in the chat. To see what still runs, open **Settings → Maintenance → View diagnostics**. The list **Processes** shows the server, its agents and its terminals. You can **Stop** or **Kill** what agents and terminals started.
 
+**No output for 10 min** in a Codex chat means that Codex waits for a command that has printed nothing for that long. Some commands are only slow and quiet; others wait for an answer that nobody can give. The stop button ends the command together with the turn. Claude Code has its own time limit for commands.
+
 ## A command of an agent fails instead of asking
 
 Nobody can type into the commands of Claude Code and Codex. Vanish therefore tells Git not to ask for a name or password in the terminal, and programs not to open a pager or an editor. Such a command then ends with an error the agent can read, or goes on. Your own settings win: a value for `GIT_TERMINAL_PROMPT`, `PAGER` or `EDITOR` in the [account's environment variables](accounts.md) or on the computer, and what your Git configuration names.
