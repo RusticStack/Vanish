@@ -419,7 +419,7 @@ export const diffs = page("diffs", [
       {
         id: "proactive-panels",
         title: "Open subagents and changes on their own",
-        description: "Open the side panel for active subagents, or for a turn that edits at least 3 files or 50 lines.",
+        description: "Open the side panel for active subagents, or for a turn that edits at least 3 files or 50 lines. The changes need “Save files with each turn” in Threads.",
         terms: "proactive automatically right panel",
         kind: "switch",
         device: "proactivePanelsEnabled",

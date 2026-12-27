@@ -154,13 +154,24 @@ pub struct Turn {
     pub lines: u64,
 }
 
-/// The turns of a chat with a checkpoint, the newest first. Those a revert discarded are left out.
+/// The turns of a chat with a checkpoint, the newest first. Those a revert discarded are left out,
+/// and those that left no snapshot, neither of the folder nor of a repository in it.
 #[must_use]
 pub fn turns(chat: &ChatData) -> Vec<Turn> {
+    let kept: BTreeSet<&str> = chat
+        .checkpoints
+        .values()
+        .filter(|point| point.status == CheckpointStatus::Ready)
+        .filter_map(|point| Some(point.run_id.as_ref()?.as_str()))
+        .collect();
     let mut turns: Vec<Turn> = chat
         .checkpoints
         .values()
-        .filter(|point| point.run_id.is_some() && point.status != CheckpointStatus::Stale)
+        .filter(|point| match &point.run_id {
+            Some(run) if point.status == CheckpointStatus::Missing => kept.contains(run.as_str()),
+            Some(_) => point.status != CheckpointStatus::Stale,
+            None => false,
+        })
         .filter_map(|point| {
             let listed = || {
                 point
@@ -226,6 +237,31 @@ mod tests {
         assert_eq!(known("path_not_file"), Failure::NotAFile);
         assert_eq!(known("changed_on_disk"), Failure::ChangedOnDisk);
         assert_eq!(known("operation_failed"), Failure::Failed);
+    }
+
+    #[test]
+    fn turns_that_left_no_snapshot_are_not_offered() {
+        let recorded = include_str!("../../tests/fixtures/thread-projection.json");
+        let mut projection: serde_json::Value = serde_json::from_str(recorded).unwrap();
+        let point = |id: &str, turn: u64, root: bool, status: &str| {
+            serde_json::json!({
+                "id": id, "threadId": "thread", "scopeId": if root { "root" } else { "repository" },
+                "runId": format!("run-{turn}"), "nodeId": "node", "parentCheckpointId": null,
+                "ordinalWithinScope": turn, "appRunOrdinal": root.then_some(turn),
+                "ref": id, "status": status, "files": [],
+                "capturedAt": "2026-12-27T12:00:00.000Z",
+            })
+        };
+        projection["checkpoints"] = serde_json::json!([
+            point("saved", 1, true, "ready"),
+            point("off", 2, true, "missing"),
+            // A plain folder with a repository in it.
+            point("folder", 3, true, "missing"),
+            point("inside", 3, false, "ready"),
+        ]);
+        let chat = ChatData::from_projection(serde_json::from_value(projection).unwrap());
+        let numbers: Vec<u32> = turns(&chat).iter().map(|turn| turn.number).collect();
+        assert_eq!(numbers, [3, 1]);
     }
 
     #[test]

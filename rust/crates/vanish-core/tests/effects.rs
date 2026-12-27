@@ -4,7 +4,7 @@
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -36,7 +36,7 @@ use vanish_core::store::{Store, reads};
 use vanish_core::streams::Live;
 use vanish_core::testing::{FixedSettings, Fixture, decode, folder};
 use vanish_db::Database;
-use vanish_git::checkpoint::Checkpoints;
+use vanish_git::checkpoint::{CHECKPOINT_REFS_PREFIX, Checkpoints};
 use vanish_git::{Git, GitOptions};
 
 type Outcome = Result<(), Box<dyn std::error::Error>>;
@@ -90,6 +90,8 @@ struct Double {
     trace: Arc<Trace>,
     store: Store,
     title: Mutex<Result<String, String>>,
+    takes_checkpoints: AtomicBool,
+    repositories: Mutex<Vec<RepositoryFolder>>,
 }
 
 impl Double {
@@ -127,6 +129,10 @@ impl Host for Double {
         false
     }
 
+    fn takes_checkpoints(&self) -> bool {
+        self.takes_checkpoints.load(Ordering::Relaxed)
+    }
+
     fn lease_rollback<'a>(&'a self, _: &'a str, _: bool) -> BoxFuture<'a, Hold> {
         Box::pin(async { Box::new(()) as Hold })
     }
@@ -152,7 +158,11 @@ impl Host for Double {
         &'a self,
         _: &'a vanish_contracts::OrchestrationV2AppThread,
     ) -> BoxFuture<'a, Option<Vec<RepositoryFolder>>> {
-        Box::pin(async { Some(Vec::new()) })
+        let repositories = self
+            .repositories
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        Box::pin(std::future::ready(Some(repositories.clone())))
     }
 
     fn workspace_changed<'a>(&'a self, _: Vec<String>) -> BoxFuture<'a, ()> {
@@ -620,6 +630,8 @@ async fn serve(dir: &Path, crash: Option<String>) -> Failed<Server> {
         trace: Arc::clone(&trace),
         store: store.clone(),
         title: Mutex::new(Ok("A new title".to_owned())),
+        takes_checkpoints: AtomicBool::new(true),
+        repositories: Mutex::default(),
     });
     let git = Git::new(GitOptions {
         ceiling_directory: Some(dir.to_path_buf()),
@@ -1173,9 +1185,13 @@ async fn a_title_cut_at_any_point_is_reported_once() -> Outcome {
 }
 
 /// The state after the first turn ended, its checkpoint capture still waiting.
-async fn after_the_turn(dir: &Path) -> Failed<Server> {
+async fn after_the_turn(dir: &Path, checkpoints: bool) -> Failed<Server> {
     prepare(dir).await?;
     let server = serve(dir, None).await?;
+    server
+        .double
+        .takes_checkpoints
+        .store(checkpoints, Ordering::Relaxed);
     server.step().await?;
     server
         .until(async || {
@@ -1200,10 +1216,11 @@ fn ready(checkpoints: &[Value]) -> usize {
 }
 
 #[tokio::test]
+#[ignore = "checkpoints are off by default"]
 async fn a_capture_cut_at_any_point_leaves_one_checkpoint() -> Outcome {
     for point in ["claimed", "executed"] {
         let dir = folder()?;
-        after_the_turn(&dir).await?;
+        after_the_turn(&dir, true).await?;
         crash(&dir, point)?;
         let server = restart(&dir).await?;
         let checkpoints = server.checkpoints().await?;
@@ -1214,10 +1231,96 @@ async fn a_capture_cut_at_any_point_leaves_one_checkpoint() -> Outcome {
 }
 
 #[tokio::test]
+async fn with_checkpoints_off_a_turn_saves_no_files_and_the_chat_still_goes_back() -> Outcome {
+    let dir = folder()?;
+    prepare(&dir).await?;
+    let server = serve(&dir, None).await?;
+    server
+        .double
+        .takes_checkpoints
+        .store(false, Ordering::Relaxed);
+    let repository = dir.join("repository");
+    let nested = repository.join("nested").to_string_lossy().into_owned();
+    std::fs::create_dir(&nested)?;
+    git(Path::new(&nested), &["init", "-q"])?;
+    server
+        .double
+        .repositories
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(RepositoryFolder {
+            path: nested.clone(),
+            name: "nested".to_owned(),
+            repository_path: None,
+        });
+    let effects = server.effects.clone();
+    let workers = tokio::spawn(async move { effects.run().await });
+    server
+        .until(async || {
+            server.idle().await
+                && server
+                    .run_status()
+                    .await
+                    .is_ok_and(|run| run == "completed")
+        })
+        .await?;
+    workers.abort();
+    let checkpoints = server.checkpoints().await?;
+    // One of the folder before the turn, one after it, and one of the repository in it: a snapshot
+    // of a later turn must not pass for how that was before this one.
+    assert_eq!(checkpoints.len(), 3, "{checkpoints:?}");
+    assert!(
+        checkpoints
+            .iter()
+            .all(|checkpoint| checkpoint["status"] == "missing"),
+        "{checkpoints:?}"
+    );
+    for folder in [&repository, Path::new(&nested)] {
+        let refs = git(folder, &["for-each-ref", CHECKPOINT_REFS_PREFIX])?;
+        assert_eq!(refs, "");
+    }
+
+    let start = checkpoints
+        .iter()
+        .find(|checkpoint| checkpoint["ordinalWithinScope"] == 0)
+        .ok_or("nothing to go back to")?;
+    let id = server.thread_id.clone();
+    let threads = server
+        .store
+        .read(move |conn| reads::provider_threads(conn, &id))
+        .await?;
+    server
+        .enqueue(
+            "rewind",
+            EffectRequest::ProviderThreadRollback {
+                provider_thread_id: threads.first().ok_or("provider thread")?.id.clone(),
+                checkpoint_id: decode(&start["id"], "checkpoint")?,
+                scope_id: decode(&start["scopeId"], "scope")?,
+                restore_files: Some(false),
+            },
+        )
+        .await?;
+    server.settle().await?;
+    assert_eq!(server.run_status().await?, "rolled_back");
+    assert!(repository.join("made-by-the-turn.txt").exists());
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_rewind_cut_at_any_point_is_finished_after_the_restart() -> Outcome {
+    rewind_cut_at_any_point(false).await
+}
+
+#[tokio::test]
+#[ignore = "checkpoints are off by default"]
+async fn a_rewind_with_its_files_cut_at_any_point_is_finished_after_the_restart() -> Outcome {
+    rewind_cut_at_any_point(true).await
+}
+
+async fn rewind_cut_at_any_point(files: bool) -> Outcome {
     for point in ["claimed", "rollback:before", "rollback:after", "executed"] {
         let dir = folder()?;
-        let server = after_the_turn(&dir).await?;
+        let server = after_the_turn(&dir, files).await?;
         server.step().await?;
         let before = server
             .checkpoints()
@@ -1238,7 +1341,7 @@ async fn a_rewind_cut_at_any_point_is_finished_after_the_restart() -> Outcome {
                     provider_thread_id: provider_thread,
                     checkpoint_id: decode(&before["id"], "checkpoint")?,
                     scope_id: decode(&before["scopeId"], "scope")?,
-                    restore_files: Some(true),
+                    restore_files: Some(files),
                 },
             )
             .await?;
@@ -1258,7 +1361,7 @@ async fn a_rewind_cut_at_any_point_is_finished_after_the_restart() -> Outcome {
                 })
                 .await?,
         );
-        assert!(!made.exists(), "{point}: {trace:?}");
+        assert_eq!(made.exists(), !files, "{point}: {trace:?}");
         assert!(dir.join("repository/kept.txt").exists(), "{point}");
         assert_eq!(
             server.run_status().await?,

@@ -278,6 +278,10 @@ impl Host for CoreHost {
         self.restorer.is_managed_worktree(worktree)
     }
 
+    fn takes_checkpoints(&self) -> bool {
+        self.records.settings.settings().checkpoints_enabled
+    }
+
     fn lease_rollback<'a>(
         &'a self,
         worktree: &'a str,

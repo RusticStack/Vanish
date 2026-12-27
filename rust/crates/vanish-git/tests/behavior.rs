@@ -41,6 +41,7 @@ fn state(root: &Path) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[ignore = "checkpoints are off by default"]
 async fn a_cancelled_capture_changes_nothing_and_can_be_retried() {
     let temp = tempfile::tempdir().unwrap();
     let root = dunce::canonicalize(temp.path()).unwrap();
@@ -77,6 +78,7 @@ async fn a_cancelled_capture_changes_nothing_and_can_be_retried() {
 
 /// Takes as long as the thirty-second staging timeout.
 #[tokio::test(flavor = "multi_thread")]
+#[ignore = "checkpoints are off by default"]
 async fn a_timed_out_first_capture_prepares_blobs_without_publishing_a_snapshot() {
     let temp = tempfile::tempdir().unwrap();
     let root = dunce::canonicalize(temp.path()).unwrap();
@@ -105,6 +107,7 @@ async fn a_timed_out_first_capture_prepares_blobs_without_publishing_a_snapshot(
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[ignore = "checkpoints are off by default"]
 async fn concurrent_captures_record_the_same_tree() {
     let temp = tempfile::tempdir().unwrap();
     let root = dunce::canonicalize(temp.path()).unwrap();

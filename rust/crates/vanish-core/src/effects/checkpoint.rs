@@ -208,7 +208,7 @@ struct Shot<'a> {
     ordinal: u64,
     app_run_ordinal: Option<u64>,
     captured_at: DateTimeUtc,
-    /// A side chat shares its parent's folder and records no files.
+    /// No snapshot is wanted: a side chat shares its parent's folder, or checkpoints are off.
     force_missing: bool,
     exclude_paths: Vec<String>,
     /// Captures of the folder finished before this one started waiting.
@@ -408,6 +408,9 @@ impl Effects {
         source_ordinal: Option<u64>,
         thread: &OrchestrationV2AppThread,
     ) {
+        if !self.inner.host.takes_checkpoints() {
+            return;
+        }
         let repositories = match self.repository_scopes(scope, thread).await {
             Ok(repositories) => repositories.unwrap_or_default(),
             Err(error) => {
@@ -814,6 +817,7 @@ impl Effects {
         prepared: OrchestrationV2CheckpointScope,
         captured_at: DateTimeUtc,
         exclude_paths: Vec<String>,
+        enabled: bool,
     ) -> Result<Option<RepositoryCapture>, Error> {
         let recorded = context
             .recorded
@@ -836,6 +840,26 @@ impl Effects {
         let folders = &self.inner.folders;
         let run = &context.run;
         let ordinal = run.ordinal;
+        if !enabled {
+            // Only a row: without it, a snapshot of a later turn would pass for the state before
+            // this one.
+            let checkpoint = self.checkpoint(
+                &target,
+                &context.root_node.id,
+                Some(&run.id),
+                ordinal,
+                None,
+                "missing",
+                Vec::new(),
+                captured_at,
+            )?;
+            folders.forget_repository(&target.id);
+            return Ok(Some(RepositoryCapture {
+                scope: changed.then_some(target),
+                baseline: None,
+                checkpoint,
+            }));
+        }
         let baseline_ordinal = ordinal.saturating_sub(1);
         let captures_before = folders.captures(&target.cwd);
         let cwd = PathBuf::from(&target.cwd);
@@ -1050,6 +1074,8 @@ impl Effects {
         let captured_at = self.inner.env.clock.now();
         let side_chat = serde_json::to_value(&context.thread.lineage)
             .is_ok_and(|lineage| lineage["sideChat"] == true);
+        let enabled = self.inner.host.takes_checkpoints();
+        // Also without checkpoints: the Git status of each is read again after the turn.
         let repositories = if side_chat {
             Vec::new()
         } else {
@@ -1059,7 +1085,7 @@ impl Effects {
         };
         let mut all = vec![&context.scope];
         all.extend(&repositories);
-        let mut nested = if repositories.is_empty() {
+        let mut nested = if repositories.is_empty() || !enabled {
             HashMap::new()
         } else {
             nested_paths(&all).await
@@ -1075,7 +1101,7 @@ impl Effects {
                     ordinal,
                     &context.root_node.id,
                     run.requested_at,
-                    side_chat,
+                    side_chat || !enabled,
                 )
             };
             let thread_start = if baseline_ordinal == 0 || context.preserved.contains(&0) {
@@ -1096,7 +1122,7 @@ impl Effects {
                     ordinal: run.ordinal,
                     app_run_ordinal: Some(run.ordinal),
                     captured_at,
-                    force_missing: side_chat,
+                    force_missing: side_chat || !enabled,
                     exclude_paths: root_paths,
                     captures_before: Some(captures_before),
                     clean_head: None,
@@ -1107,7 +1133,11 @@ impl Effects {
         let others = async {
             let slots = Arc::new(Semaphore::new(REPOSITORY_CONCURRENCY));
             let mut tasks = JoinSet::new();
-            for (index, repository) in repositories.iter().cloned().enumerate() {
+            // Files only ever go back in a worktree. Elsewhere, where a folder can hold dozens of
+            // repositories, their rows would be of no use without a snapshot.
+            let shown = enabled || context.thread.worktree_path.is_some();
+            let recorded = repositories.iter().filter(|_| shown).cloned();
+            for (index, repository) in recorded.enumerate() {
                 let excluded = nested.remove(&repository.id).unwrap_or_default();
                 let effects = self.clone();
                 let context = Arc::clone(&context);
@@ -1115,7 +1145,7 @@ impl Effects {
                 tasks.spawn(async move {
                     let _slot = slots.acquire_owned().await.ok();
                     let captured = effects
-                        .shoot_repository(context, repository, captured_at, excluded)
+                        .shoot_repository(context, repository, captured_at, excluded, enabled)
                         .await;
                     (index, captured)
                 });

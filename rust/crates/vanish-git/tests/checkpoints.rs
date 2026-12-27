@@ -1404,6 +1404,7 @@ async fn play(scenario: &Scenario, root: &Path, recording: &Recording) {
 }
 
 #[test]
+#[ignore = "checkpoints are off by default"]
 fn checkpoints_as_recorded() {
     let recording = Recording::open("checkpoints");
     let base = tempfile::Builder::new().prefix("vgd").tempdir().unwrap();

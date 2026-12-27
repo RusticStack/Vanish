@@ -58,7 +58,9 @@ When a plan is ready, press **Implement** or **Implement in a new chat**, or wri
 
 ## Go back
 
-**Edit from here** on one of your messages goes back to before it, and your text returns to the message field. **Revert and keep changes** leaves the files alone. **Revert files too** puts them back as they were, which also undoes your own edits.
+**Edit from here** on one of your messages goes back to before it, and your text returns to the message field. The files stay as they are: your own commits are the way back for them.
+
+If you want Vanish to take the files back too, turn on **Settings → Threads → Save files with each turn**. It then keeps a copy of them in the repository's Git data before and after each turn. **Edit from here** offers **Revert files too** in chats with a worktree, which also undoes your own edits there, and the diff can show a single turn. When you turn it off again, the copies stay until their chat is deleted.
 
 **Fork from this response** starts a new chat from that point and leaves this one as it is.
 

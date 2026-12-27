@@ -18,7 +18,7 @@ Vanish also shows Markdown, tables (CSV, TSV), images, sound, video, notebooks, 
 
 - **Changes**: everything on the chat's branch. You can pick the branch to compare with.
 - **Uncommitted**: what is not committed yet.
-- **Latest turn**, an earlier turn, or one commit.
+- One commit, or, while **Settings → Threads → Save files with each turn** is on, the **Latest turn** or an earlier one.
 
 Select lines and press the plus next to them to write a comment. Your comments go to the agent with the next message. The buttons above the files switch between stacked and side by side, and hide whitespace changes and test files. **Settings → Diffs** sets how a diff opens.
 

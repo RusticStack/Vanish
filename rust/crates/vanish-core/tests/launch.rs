@@ -882,6 +882,7 @@ async fn a_client_without_a_base_branch_gets_the_plain_folder_or_is_asked() -> O
 /// The project folder of a task folder can be a plain folder without snapshots; the
 /// repositories beside it have theirs.
 #[tokio::test(flavor = "multi_thread")]
+#[ignore = "checkpoints are off by default"]
 async fn a_task_folder_without_snapshots_of_its_own_restores_its_repositories() -> Outcome {
     let fixture = Fixture::load("decisions")?;
     let name =

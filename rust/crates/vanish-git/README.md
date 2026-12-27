@@ -43,6 +43,11 @@ can fail a test without a fault in this crate.
 `VANISH_RENEW=1 cargo test -p vanish-git` writes the recordings again from what this crate does now.
 That makes any change pass, so run the tests without it first and look at each difference.
 
+The tests of checkpoints are skipped, since checkpoints are off by default. Run them after a change to
+that code, and with `VANISH_RENEW=1` to record them again:
+`cargo test -p vanish-git --test checkpoints --test behavior -- --ignored`. `vanish-core` has three more in
+`--test effects` and `--test launch`.
+
 Status cost: `cargo test --release --test status_bench -- --ignored --nocapture`.
 
 Not exercised: symlinks on Windows without that privilege, git-annex, reftable.

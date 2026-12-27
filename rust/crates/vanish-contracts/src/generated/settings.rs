@@ -745,6 +745,12 @@ pub struct ClientServerSettingsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
+    pub checkpoints_enabled: Option<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
     pub response_streaming_mode: Option<ResponseStreamingMode>,
     #[serde(
         default,
@@ -1359,6 +1365,8 @@ pub struct ServerSettings {
     pub worktrees_directory: String,
     #[serde(default, deserialize_with = "de_null_default_bool")]
     pub delete_old_tool_calls: bool,
+    #[serde(default, deserialize_with = "de_null_default_bool")]
+    pub checkpoints_enabled: bool,
     #[serde(default, deserialize_with = "de_vec_string")]
     pub previous_worktrees_directories: Vec<String>,
     #[serde(
@@ -1565,6 +1573,7 @@ impl Default for ServerSettings {
             },
             worktrees_directory: String::new(),
             delete_old_tool_calls: false,
+            checkpoints_enabled: false,
             previous_worktrees_directories: Vec::new(),
             response_streaming_mode: ResponseStreamingMode::Paragraph,
             enable_provider_update_checks: true,
@@ -1759,6 +1768,12 @@ pub struct ServerSettingsPatch {
         deserialize_with = "de::some"
     )]
     pub delete_old_tool_calls: Option<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub checkpoints_enabled: Option<bool>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

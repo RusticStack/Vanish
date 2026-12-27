@@ -105,6 +105,13 @@ pub trait Host: Send + Sync + 'static {
         sent_by_person: bool,
     ) -> BoxFuture<'a, Option<PromptCommandResult>>;
 
+    /// Whether turns leave snapshots of the files, to go back to and to compare with. Without them
+    /// no Git runs and no file is read for a checkpoint; a turn only leaves the row that a rewind
+    /// of the chat needs.
+    fn takes_checkpoints(&self) -> bool {
+        true
+    }
+
     /// The tracked Git folders and submodules the thread reaches besides its own; `None` when
     /// they cannot be read.
     fn repository_folders<'a>(

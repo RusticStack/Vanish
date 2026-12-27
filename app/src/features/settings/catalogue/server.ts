@@ -66,6 +66,19 @@ export const threads = page("threads", [
     ],
   },
   {
+    title: "Checkpoints",
+    entries: [
+      {
+        id: "checkpoints",
+        title: "Save files with each turn",
+        description: "Keep a copy of the files as each turn leaves them, for “Revert files too” and the changes of a single turn. Off, your own commits are the way back.",
+        terms: "checkpoint snapshot revert undo rewind git disk space enable disable",
+        kind: "switch",
+        server: "checkpointsEnabled",
+      },
+    ],
+  },
+  {
     title: "Snooze",
     entries: [
       {

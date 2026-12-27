@@ -72,6 +72,7 @@ try {
     await wait(2500);
     put(folder, files);
   };
+  await server.call("server.updateSettings", { patch: { checkpointsEnabled: true } });
   for (const [name, dir] of [["harbor", harbor], ["wide", wide], ["agent", agent], ["plain", at("work", "plain")]]) await server.project(name, dir);
   await server.chat("thread-harbor", "harbor", "Work in harbor", { branch: "work" });
   await server.chat("thread-wide", "wide", "Work in many files", { branch: "main" });
