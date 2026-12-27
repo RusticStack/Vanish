@@ -307,7 +307,6 @@
 {"name":"quick-error","version":"2.0.1","license":"MIT/Apache-2.0","url":"http://github.com/tailhook/quick-error","parts":["app"],"text":175},
 {"name":"quick-xml","version":"0.41.0","license":"MIT","url":"https://github.com/tafia/quick-xml","parts":["app"],"text":176},
 {"name":"quick-xml","version":"0.42.0","license":"MIT","url":"https://github.com/tafia/quick-xml","parts":["app","server"],"text":176},
-{"name":"quick-xml","version":"0.43.0","license":"MIT","url":"https://github.com/tafia/quick-xml","parts":["server"],"text":176},
 {"name":"quinn","version":"0.11.12","license":"MIT OR Apache-2.0","url":"https://github.com/quinn-rs/quinn","parts":["server"],"text":177},
 {"name":"quinn-proto","version":"0.11.19","license":"MIT OR Apache-2.0","url":"https://github.com/quinn-rs/quinn","parts":["server"],"text":177},
 {"name":"quinn-udp","version":"0.5.16","license":"MIT OR Apache-2.0","url":"https://github.com/quinn-rs/quinn","parts":["server"],"text":177},
