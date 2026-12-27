@@ -1,7 +1,7 @@
 // Invented usage, limits and prices, for tests and pictures.
 import { computed, signal, Storage, untracked } from "nsh";
 import type {
-  UsageByAccount, UsageByModel, UsageByProvider, UsageFilter, UsageLimitAccount, UsageLimits, UsagePeriod, UsagePrice, UsagePriceProblem, UsageProvider,
+  UsageByAccount, UsageByChat, UsageByModel, UsageByProvider, UsageFilter, UsageLimitAccount, UsageLimits, UsagePeriod, UsagePrice, UsagePriceProblem, UsageProvider,
   UsageReport, UsageServer, UsageTokens, UsageTotals,
 } from "vanish-native";
 import { client } from "../../shell/api";
@@ -110,7 +110,7 @@ function totals(rows: readonly UsageByModel[], sessions: number): UsageTotals {
 
 const nothing = (filter: UsageFilter, standing: UsageReport["standing"], status: string, notes: string[] = []): UsageReport => ({
   standing, servers: servers(filter, status), partial: standing === "loading", window: "", hourly: filter.days === 1, totals: totals([], 0),
-  providers: [], models: [], accounts: [], periods: [], notes, access: [],
+  providers: [], models: [], accounts: [], chats: [], outsideCost: 0, outsideTokens: 0, periods: [], notes, access: [],
 });
 
 function report(filter: UsageFilter, only?: { provider: UsageProvider; model: string }): UsageReport {
@@ -150,6 +150,18 @@ function report(filter: UsageFilter, only?: { provider: UsageProvider; model: st
     return [account("Claude Work", "C:\\Users\\sam\\.claude-work\\projects", 0.72), account("Night shift", "C:\\Users\\sam\\.claude\\projects", 0.28)];
   });
   const server = client().connections()[0]!;
+  // The first chats are those of the list, the others fill the page.
+  const chat = (thread: string, title: string, provider: UsageProvider, part: number): UsageByChat[] => {
+    const own = providers.find((row) => row.provider === provider);
+    return own ? [{ key: thread, server: server.server, serverName: null, thread, title, provider, cost: own.cost * part, tokens: own.tokens * part }] : [];
+  };
+  const chats = [
+    ...chat("queue", "Refactor the event queue", "claude", 0.31),
+    ...chat("flaky", "Fix the flaky upload test", "codex", 0.27),
+    ...chat("docs", "Write the setup guide", "antigravity", 0.6),
+    ...Array.from({ length: 58 }, (_, index) => chat(`old-${index}`, `Release ${58 - index} of the harbor service`, "claude", 0.1 / (index + 2))).flat(),
+  ].sort((a, b) => (b.cost ?? 0) - (a.cost ?? 0));
+  const inChats = (value: (row: UsageByChat) => number) => sum(chats.map(value));
   return {
     standing: "shown", servers: servers(filter, "Ready"), partial: partial === true, hourly,
     window: hourly ? `${names[0]!.long} to now` : `${names[0]!.label} to ${names.at(-1)!.label}`,
@@ -157,6 +169,9 @@ function report(filter: UsageFilter, only?: { provider: UsageProvider; model: st
     providers, periods,
     models: rows.filter((row) => all(row.tokens) > 0).sort((a, b) => (b.cost ?? 0) - (a.cost ?? 0)),
     accounts: accounts.sort((a, b) => b.cost - a.cost),
+    chats,
+    outsideCost: sum(providers.map((row) => row.cost)) - inChats((row) => row.cost ?? 0),
+    outsideTokens: sum(providers.map((row) => row.tokens)) - inChats((row) => row.tokens),
     notes: partial ? ["2 malformed or inconsistent usage record(s) were skipped; usage may be incomplete."] : [],
     access: asks && !allowed().has("claude-home")
       ? [{ server: server.server, serverName: server.label, instance: "claude-home", provider: "claude", name: "Night shift", paths: ["C:\\Users\\sam\\.claude\\projects"] }]

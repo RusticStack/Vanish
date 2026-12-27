@@ -6,7 +6,7 @@ mod support;
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use serde_json::json;
 use support::{Home, Stand, input};
@@ -92,11 +92,7 @@ async fn fetches_the_price_table_when_none_is_saved() {
     );
     config.env.clear();
     config.rate_sources = vec![(format!("{address}/prices"), "application/json".to_owned())];
-    let host = Stand {
-        settings: Mutex::new(settings),
-        turns: Vec::new(),
-    };
-    let usage = Usage::new(config, Arc::new(host));
+    let usage = Usage::new(config, Arc::new(Stand::new(settings)));
     let response = json!({"responseId": "r1", "inputTokens": 100, "cachedInputTokens": 0,
         "outputTokens": 7});
     usage

@@ -319,6 +319,90 @@ fn hours_say_which_day_and_which_of_two_they_are() {
     );
 }
 
+fn thread(id: &str, models: &[(&str, &str, f64, u64)]) -> Value {
+    let models = models.iter().map(|(provider, model, cost, unpriced)| {
+        json!({ "provider": provider, "model": model, "costUsd": cost,
+            "records": 5, "unpricedRecords": unpriced,
+            "totals": { "uncachedInputTokens": 100, "cachedInputTokens": 1000,
+                "cacheCreationTokens": 10, "outputTokens": 50, "reasoningTokens": 20 } })
+    });
+    json!({ "threadId": id, "title": format!("Chat {id}"), "models": models.collect::<Vec<_>>() })
+}
+
+#[test]
+fn chats_are_listed_by_cost_without_hidden_providers() {
+    let more = json!({ "costUsd": 30, "sourcePath": HOME,
+        "totals": { "uncachedInputTokens": 6000, "cachedInputTokens": 0,
+            "cacheCreationTokens": 0, "outputTokens": 0, "reasoningTokens": 0 } });
+    let folder = source("claude", "a", HOME, json!({}));
+    let mut one = summary(EARLY, vec![bucket(more)], vec![folder]);
+    one.threads = serde_json::from_value(json!([
+        thread(
+            "a",
+            &[
+                ("claude", "claude-fable-5", 2.0, 0),
+                ("codex", "gpt-6-sol", 9.0, 0)
+            ]
+        ),
+        thread(
+            "b",
+            &[
+                ("claude", "claude-fable-5", 3.0, 1),
+                ("claude", "unknown", 0.0, 5)
+            ]
+        ),
+        thread("c", &[("codex", "gpt-6-sol", 7.0, 0)]),
+    ]))
+    .unwrap();
+    let older = summary(EARLY, Vec::new(), Vec::new());
+    let readings = [
+        reading("desk", one.clone()),
+        reading("laptop", older.clone()),
+    ];
+    let costs = |hidden: &[UsageProviderKind]| -> Vec<_> {
+        let shown = Shown {
+            hidden,
+            ..Shown::default()
+        };
+        let found = report(&readings, &august(), &shown).by_chat.unwrap();
+        assert_eq!(found.outside, (0.0, 0), "the laptop does not say");
+        found
+            .chats
+            .into_iter()
+            .map(|row| (row.thread, row.cost, row.tokens))
+            .collect()
+    };
+    let row = |id: &str, cost, tokens| (id.to_owned(), Some(cost), tokens);
+    assert_eq!(
+        costs(&[]),
+        [
+            row("a", 11.0, 2320),
+            row("c", 7.0, 1160),
+            row("b", 3.0, 2320)
+        ]
+    );
+    assert_eq!(
+        costs(&[UsageProviderKind::Codex]),
+        [row("b", 3.0, 2320), row("a", 2.0, 1160)]
+    );
+    assert_eq!(shown(&[reading("laptop", older)]).by_chat, None);
+    let alone = shown(&[reading("desk", one.clone())]).by_chat.unwrap();
+    assert_eq!(alone.outside, (9.0, 200));
+
+    let used = chat_use(&one.threads.as_ref().unwrap()[1]).unwrap();
+    assert_eq!((used.cost, used.partly_priced), (Some(3.0), true));
+    let models: Vec<_> = used
+        .models
+        .iter()
+        .map(|row| (row.model.as_str(), row.cost))
+        .collect();
+    assert_eq!(models, [("claude-fable-5", Some(3.0)), ("unknown", None)]);
+
+    let mut unchanged = summary(LATE, Vec::new(), Vec::new());
+    unchanged.not_modified = serde_json::from_value(json!(true)).unwrap();
+    assert_eq!(filled(unchanged, Some(&one)).threads, one.threads);
+}
+
 fn config(change: impl FnOnce(&mut Value)) -> Arc<ServerConfig> {
     let mut config: Value = serde_json::from_str(CONFIG).unwrap();
     change(&mut config);

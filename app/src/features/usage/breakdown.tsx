@@ -1,14 +1,15 @@
-// Who used what: by model, by day or hour, by account.
+// Who used what: by model, by chat, by day or hour, by account.
 import { signal, Text, View, type JSX } from "nsh";
 import { Button as Press } from "nsh/base";
-import { cx, focusRing, ProviderIcon, providerLabels, Tabs } from "../../ui";
+import { navigate } from "../../shell/api";
+import { Button, cx, focusRing, ProviderIcon, providerLabels, Tabs } from "../../ui";
 import { providerColors } from "./chart";
-import type { UsageByAccount, UsageByModel, UsageProvider, UsageReport } from "./data";
+import type { UsageByAccount, UsageByChat, UsageByModel, UsageProvider, UsageReport } from "./data";
 import { allTokens, unfinished } from "./parts";
 import { openModel } from "./state";
 import { dollars, percent, tokens } from "./words";
 
-type By = "model" | "time" | "account";
+type By = "model" | "chat" | "time" | "account";
 
 const by = signal<By>("model");
 
@@ -90,6 +91,60 @@ function Models(props: { report: UsageReport; metric: "cost" | "tokens" }) {
   );
 }
 
+/** This many chats show at once; months of work have hundreds. */
+const MOST = 50;
+
+function Chats(props: { report: UsageReport; metric: "cost" | "tokens" }) {
+  const money = () => props.metric === "cost";
+  const all = signal(false);
+  const chats = () => props.report.chats ?? [];
+  const rows = () => (money() ? chats() : [...chats()].sort((a, b) => b.tokens - a.tokens));
+  const more = () => rows().length - MOST;
+  const value = (row: UsageByChat) => (money() ? (row.cost ?? 0) : row.tokens);
+  const total = () => (money() ? props.report.totals.cost : allTokens(props.report.totals.tokens));
+  const peak = () => Math.max(0, ...chats().map(value));
+  const share = (part: number) => (total() > 0 ? percent(part / total()) : "");
+  const cost = (row: UsageByChat) => (row.cost == null ? "Unpriced" : dollars(row.cost));
+  return (
+    <View role="table" accessibilityLabel="Usage by chat">
+      <Heads first="Chat" numbers={["Cost", "Share", "Tokens"]} />
+      <If when={rows().length > 0 || props.report.outsideTokens > 0} else={<Nothing />}>
+        <Each of={all() ? rows() : rows().slice(0, MOST)} key={(row) => row.key}>
+          {(row) => (
+            <Press
+              class={cx("min-h-11 flex-row items-center border-b border-border/50 py-2 hover:bg-muted/50", focusRing)}
+              accessibilityLabel={`${row().title}, ${cost(row())}, ${tokens(row().tokens)} tokens`}
+              onPress={() => navigate({ name: "chat", chat: { server: row().server, thread: row().thread } })}
+            >
+              <View class="min-w-0 flex-1 pl-2">
+                <View class="flex-row items-center gap-2">
+                  <ProviderIcon provider={row().provider} size="sm" />
+                  <Text class="min-w-0 shrink truncate text-sm text-foreground">{row().title}</Text>
+                  <If when={row().serverName}>{(name) => <Text class="shrink-0 text-xs text-muted-foreground">{name()}</Text>}</If>
+                </View>
+                <Bar provider={row().provider} part={peak() > 0 ? value(row()) / peak() : 0} />
+              </View>
+              <Numbers values={[cost(row()), row().cost == null && money() ? "" : share(value(row())), tokens(row().tokens)]} strong={row().cost == null ? -1 : 0} still={props.report.partial} />
+            </Press>
+          )}
+        </Each>
+        <If when={more() > 0 && !all()}>
+          <Button class="mt-1 self-start" size="sm" variant="ghost-muted" icon="plus" label={`Show ${more()} more`} onPress={() => all.set(true)} />
+        </If>
+        <If when={props.report.outsideTokens > 0}>
+          <View class="min-h-11 flex-row items-center py-2" role="row">
+            <View class="min-w-0 flex-1 pl-2">
+              <Text class="truncate text-sm text-foreground">Outside of chats</Text>
+              <Text class="truncate text-xs text-muted-foreground">Terminals, other apps and deleted chats</Text>
+            </View>
+            <Numbers values={[dollars(props.report.outsideCost), share(money() ? props.report.outsideCost : props.report.outsideTokens), tokens(props.report.outsideTokens)]} strong={0} still={props.report.partial} />
+          </View>
+        </If>
+      </If>
+    </View>
+  );
+}
+
 function Times(props: { report: UsageReport }) {
   const providers = () => props.report.providers;
   const sum = (values: readonly number[]) => values.reduce((all, value) => all + value, 0);
@@ -145,6 +200,9 @@ function Accounts(props: { report: UsageReport; metric: "cost" | "tokens" }) {
 }
 
 export function Breakdown(props: { report: UsageReport; metric: "cost" | "tokens" }) {
+  // An older server does not say which chat used what.
+  const byChat = () => props.report.chats != null;
+  const shown = (): By => (by() === "chat" && !byChat() ? "model" : by());
   return (
     <View class="gap-3">
       <View class="flex-row items-center justify-between gap-3">
@@ -153,14 +211,20 @@ export function Breakdown(props: { report: UsageReport; metric: "cost" | "tokens
         </Text>
         <Tabs
           accessibilityLabel="Usage breakdown"
-          tabs={[{ value: "model", label: "Model" }, { value: "time", label: props.report.hourly ? "Hour" : "Day" }, { value: "account", label: "Account" }]}
-          value={by()}
+          tabs={[
+            { value: "model", label: "Model" },
+            ...(byChat() ? [{ value: "chat", label: "Chat" }] : []),
+            { value: "time", label: props.report.hourly ? "Hour" : "Day" },
+            { value: "account", label: "Account" },
+          ]}
+          value={shown()}
           onChange={(next) => by.set(next as By)}
         />
       </View>
-      <Each of={[by()]} key={(one) => one}>
+      <Each of={[shown()]} key={(one) => one}>
         {(one): JSX.Element => {
           if (one() === "time") return <Times report={props.report} />;
+          if (one() === "chat") return <Chats report={props.report} metric={props.metric} />;
           return one() === "account" ? <Accounts report={props.report} metric={props.metric} /> : <Models report={props.report} metric={props.metric} />;
         }}
       </Each>

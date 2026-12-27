@@ -24,7 +24,11 @@ To make the first two happen every time, turn on **Resume after usage limits** a
 
 ## Tokens and cost
 
-The Usage page also shows **Tokens** and **Cost** for the past 24 hours, 7, 30 or 90 days. The breakdown below is by model, hour or day, and account.
+The Usage page also shows **Tokens** and **Cost** for the past 24 hours, 7, 30 or 90 days. The breakdown below is by model, chat, hour or day, and account.
+
+A chat counts together with its subagents. **Outside of chats** is what you used in terminals and other apps, and in chats you have deleted since.
+
+To see what one chat has used since it began, right-click the chat's panel (on the phone, touch and hold it) and choose **Tokens and cost**. The numbers change when the agent finishes a turn.
 
 The numbers come from the files the agents' own programs write on that computer, so work outside Vanish counts too. Vanish asks once which agents it may read. You can change this for each account with **Usage access** in **Settings → Providers**.
 

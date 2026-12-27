@@ -278,6 +278,43 @@ pub struct UsageSummary {
     pub revision: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_modified: Option<lit::True>,
+    /// Asked for with `by_thread`. What no chat here used is missing.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de_plain_opt_option_vec_usage_thread"
+    )]
+    pub threads: Option<Vec<UsageThread>>,
+}
+
+/// What a chat and its subagents used.
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageThread {
+    pub thread_id: ThreadId,
+    pub title: String,
+    pub models: Vec<UsageThreadModel>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageThreadModel {
+    pub provider: UsageProviderKind,
+    #[serde(deserialize_with = "de_string")]
+    pub model: String,
+    pub totals: UsageTokenTotals,
+    #[serde(serialize_with = "json::numbers")]
+    pub cost_usd: f64,
+    #[serde(deserialize_with = "de_u64")]
+    pub records: u64,
+    #[serde(deserialize_with = "de_u64")]
+    pub unpriced_records: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageThreadInput {
+    pub thread_id: ThreadId,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -317,6 +354,9 @@ pub struct UsageSummaryInput {
         deserialize_with = "de_option_string"
     )]
     pub if_revision: Option<String>,
+    /// Also says what each chat used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_thread: Option<bool>,
 }
 
 fn check_option_string(v: &mut Option<String>) -> check::Checked {
@@ -420,6 +460,12 @@ fn de_plain_vec_usage_source<'de, D: Deserializer<'de>>(
     d: D,
 ) -> Result<Vec<UsageSource>, D::Error> {
     Ok(<de::Readable<UsageSource>>::deserialize(d)?.0)
+}
+
+fn de_plain_opt_option_vec_usage_thread<'de, D: Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Vec<UsageThread>>, D::Error> {
+    Ok(<Option<de::Readable<UsageThread>>>::deserialize(d)?.map(|v| v.0))
 }
 
 fn de_plain_opt_option_vec_usage_access_request<'de, D: Deserializer<'de>>(

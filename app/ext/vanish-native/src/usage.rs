@@ -3,6 +3,7 @@
 //! `vanish-client` adds up and decides what is said. Here the servers are asked, and what they
 //! said is kept while the app runs, so that coming back to the page shows it at once.
 
+mod chat;
 mod shown;
 
 use std::cell::RefCell;
@@ -25,7 +26,10 @@ use shown::{UsageFilter, UsageLimits, UsagePrice, UsagePriceProblem, UsageReport
 
 /// What the nshm exports for usage.
 pub fn register(registry: &mut Registry) {
-    registry.module::<Usage>().class::<UsageView>();
+    registry
+        .module::<Usage>()
+        .class::<UsageView>()
+        .class::<chat::ThreadUsage>();
 }
 
 /// An answer is shown this long before a server is asked again.

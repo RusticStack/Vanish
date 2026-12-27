@@ -1,6 +1,6 @@
 // The thread panel over invented scripts and limits.
 import { computed, signal, type Accessor } from "nsh";
-import type { DevServer, FollowPanel, LoadRow, PanelLimit, PanelPullRequest, PanelTask } from "./data";
+import type { DevServer, FollowPanel, LoadRow, PanelLimit, PanelPullRequest, PanelTask, ThreadUsed } from "./data";
 import { findProject, findThread, type ChatRef } from "../../shell/api";
 
 const HOUR = 3_600_000;
@@ -70,6 +70,25 @@ export const fixtureServers = (chat: ChatRef): Accessor<DevServer[]> =>
         ]
       : [],
   );
+
+const opus = { input: 61_200, cacheRead: 4_812_000, cacheWrite: 214_000, output: 48_300, thinking: 12_900 };
+const haiku = { input: 18_400, cacheRead: 392_000, cacheWrite: 41_000, output: 6_100, thinking: 0 };
+
+/** One chat used two models, one nothing yet, and one belongs to an account that may not be counted. */
+export const fixtureUsed = (chat: ChatRef): Accessor<ThreadUsed> => {
+  const nothing = { models: [], tokens: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, thinking: 0 }, partlyPriced: false, needsAccess: chat.thread === "flaky" };
+  if (chat.thread !== "queue") return signal<ThreadUsed>(nothing);
+  return signal<ThreadUsed>({
+    models: [
+      { key: "claude claude-opus-5-6", provider: "claude", model: "claude-opus-5-6", cost: 5.27, tokens: opus, unpricedTokens: 0 },
+      { key: "claude claude-haiku-5-5", provider: "claude", model: "claude-haiku-5-5", cost: 0.14, tokens: haiku, unpricedTokens: 0 },
+    ],
+    cost: 5.41,
+    tokens: { input: 79_600, cacheRead: 5_204_000, cacheWrite: 255_000, output: 54_400, thinking: 12_900 },
+    partlyPriced: false,
+    needsAccess: false,
+  });
+};
 
 export const fixtureLoad = (): Accessor<LoadRow[]> =>
   signal<LoadRow[]>([

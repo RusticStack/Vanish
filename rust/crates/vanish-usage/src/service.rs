@@ -11,12 +11,15 @@ use sha2::{Digest, Sha256};
 use vanish_contracts::{
     ModelSelection, ProviderDriverKind, ProviderInstanceId, ProviderOptionSelectionValue,
     ProviderUsageAccess, ServerSettings,
-    ServerSettingsFullWireUsageHistoryRetentionDays as Retention, UsageAccessRequest, UsagePricing,
-    UsageProviderKind, UsageReadError, UsageReadErrorReason, UsageResolution, UsageSource,
-    UsageSourceFingerprint, UsageSourceStatus, UsageSummary, UsageSummaryInput, lit,
+    ServerSettingsFullWireUsageHistoryRetentionDays as Retention, ThreadId, UsageAccessRequest,
+    UsageBucket, UsageModelFilter, UsagePricing, UsageProviderKind, UsageReadError,
+    UsageReadErrorReason, UsageResolution, UsageSource, UsageSourceFingerprint, UsageSourceStatus,
+    UsageSummary, UsageSummaryInput, UsageThread, lit,
 };
 
-use crate::aggregate::{Aggregator, Prices, View, Window, canonical_filter, resolve_aliases};
+use crate::aggregate::{
+    Aggregator, Chats, Prices, View, Window, canonical_filter, resolve_aliases,
+};
 use crate::cache::{self, CachedSource, FileEntry, ScanCache};
 use crate::rates::{RATE_SOURCES, Rates};
 use crate::reader::{self, Format, Parsed};
@@ -50,6 +53,27 @@ pub trait Host: Send + Sync + 'static {
     fn codex_turns(&self, _native_turn_ids: &[String]) -> Result<Vec<CodexTurn>, String> {
         Ok(Vec::new())
     }
+
+    /// One chat, or all of them, with the sessions that belong to it.
+    ///
+    /// # Errors
+    ///
+    /// With the reason, when the stored threads cannot be read.
+    fn chats(&self, _only: Option<&ThreadId>) -> Result<Vec<Chat>, String> {
+        Ok(Vec::new())
+    }
+}
+
+/// A chat, and what its agents call the sessions of it and of its subagents.
+#[derive(Debug, Clone)]
+pub struct Chat {
+    pub thread_id: ThreadId,
+    pub title: String,
+    pub sessions: Vec<String>,
+    /// For a fork, when it was made: its session starts with a copy of what the other chat used.
+    pub since_ms: Option<i64>,
+    /// An agent works in it.
+    pub busy: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -327,6 +351,17 @@ impl Usage {
         blocking(move || inner.summary(input)).await?
     }
 
+    /// What a chat and its subagents have used since it began. While an agent works in it, only
+    /// what was read before counts.
+    ///
+    /// # Errors
+    ///
+    /// When the settings or the chat cannot be read.
+    pub async fn thread(&self, thread_id: ThreadId) -> Result<UsageThread, UsageReadError> {
+        let inner = Arc::clone(&self.inner);
+        blocking(move || inner.thread(thread_id)).await?
+    }
+
     /// Fetches the price table again, unless it is less than a minute old.
     ///
     /// # Errors
@@ -382,6 +417,7 @@ fn revision(input: &UsageSummaryInput, summary: &UsageSummary) -> String {
         &input.until_time,
         &input.model_filter,
         &summary.buckets,
+        &summary.threads,
     ))
     .unwrap_or_default();
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(payload))
@@ -422,7 +458,69 @@ fn access_requests(settings: &ServerSettings, places: &Places<'_>) -> Vec<UsageA
     requests
 }
 
+/// What to count.
+struct Question<'a> {
+    window: &'a Window,
+    /// Around the window, wide enough for files whose time is a little off.
+    start_ms: i64,
+    end_ms: i64,
+    filter: Option<&'a UsageModelFilter>,
+    /// An answer without prices is better than one that waits.
+    provisional: bool,
+    chats: &'a [Chat],
+    /// Only the chats count, and only their transcripts are looked at.
+    alone: bool,
+}
+
+struct Counted {
+    buckets: Vec<UsageBucket>,
+    threads: Vec<UsageThread>,
+    sources: Vec<UsageSource>,
+    pricing: UsagePricing,
+    /// Of the cache it was counted from.
+    version: u64,
+}
+
 impl Inner {
+    fn thread(&self, thread_id: ThreadId) -> Result<UsageThread, UsageReadError> {
+        let settings = read_settings(self.host.as_ref())?;
+        let chats = self.chats(Some(&thread_id))?;
+        self.rates.ensure_saved();
+        let question = Question {
+            window: &Window::all(),
+            start_ms: 0,
+            end_ms: i64::MAX,
+            filter: settings.usage_model_filter.as_ref(),
+            provisional: false,
+            chats: &chats,
+            alone: true,
+        };
+        let counted = self.count(&settings, &self.places(), &question);
+        Ok(counted.threads.into_iter().next().unwrap_or(UsageThread {
+            thread_id,
+            title: String::new(),
+            models: Vec::new(),
+        }))
+    }
+
+    fn chats(&self, only: Option<&ThreadId>) -> Result<Vec<Chat>, UsageReadError> {
+        self.host.chats(only).map_err(|reason| {
+            tracing::warn!(%reason, "usage could not read the chats");
+            error(
+                UsageReadErrorReason::ScanFailed,
+                "The chats could not be read.",
+            )
+        })
+    }
+
+    fn places(&self) -> Places<'_> {
+        Places {
+            env: &self.config.env,
+            home: &self.config.home_dir,
+            state_dir: &self.config.state_dir,
+        }
+    }
+
     fn summary(&self, mut input: UsageSummaryInput) -> Result<UsageSummary, UsageReadError> {
         let if_revision = input.if_revision.take();
         input.model_filter = canonical_filter(input.model_filter.as_ref());
@@ -430,6 +528,7 @@ impl Inner {
         let mut summary = self.read(&input, &settings)?;
         if if_revision.is_some() && if_revision == summary.revision {
             summary.buckets = Vec::new();
+            summary.threads = None;
             summary.not_modified = Some(lit::True);
         }
         Ok(summary)
@@ -537,18 +636,70 @@ impl Inner {
             },
             |hours| hours.1,
         );
-        let cutoff = retention_cutoff(&settings.usage_history_retention_days, started);
-        let places = Places {
-            env: &self.config.env,
-            home: &self.config.home_dir,
-            state_dir: &self.config.state_dir,
+        let places = self.places();
+        let chats = if input.by_thread == Some(true) {
+            self.chats(None)?
+        } else {
+            Vec::new()
         };
+        let question = Question {
+            window: &window,
+            start_ms: window_start,
+            end_ms: window_end,
+            filter: input.model_filter.as_ref(),
+            provisional: input.provisional == Some(true),
+            chats: &chats,
+            alone: false,
+        };
+        let counted = self.count(settings, &places, &question);
+
+        let mut summary = UsageSummary {
+            contract_version: f64::from(CONTRACT_VERSION),
+            read_at: time::iso(time::now_ms()),
+            time_zone: input.time_zone.clone(),
+            since_day: input.since_day.clone(),
+            until_day: input.until_day.clone(),
+            buckets: counted.buckets,
+            sources: counted.sources,
+            pricing: counted.pricing,
+            scan_duration_ms: u64::try_from(time::now_ms() - started).unwrap_or(0),
+            model_filter: input.model_filter.clone(),
+            access_requests: Some(access_requests(settings, &places)),
+            revision: None,
+            not_modified: None,
+            threads: (input.by_thread == Some(true)).then_some(counted.threads),
+        };
+        summary.revision = Some(revision(input, &summary));
+        self.remember(input, settings, &summary, counted.version, started);
+        Ok(summary)
+    }
+
+    /// Reads what is new of the allowed accounts and adds it up.
+    fn count(
+        &self,
+        settings: &ServerSettings,
+        places: &Places<'_>,
+        question: &Question<'_>,
+    ) -> Counted {
+        let Question {
+            window,
+            start_ms,
+            end_ms,
+            ..
+        } = *question;
+        let cutoff = retention_cutoff(&settings.usage_history_retention_days, time::now_ms());
+        let chats = Chats::new(question.chats, question.alone);
+        let only: Option<Vec<&str>> = question.alone.then(|| {
+            let still = question.chats.iter().filter(|chat| !chat.busy);
+            let sessions = still.flat_map(|chat| &chat.sessions);
+            sessions.map(String::as_str).collect()
+        });
+        let only = only.as_deref();
         // Without a granted account nothing needs a price, so a first look does not wait
         // for the network.
         let allowed = [CLAUDE, CODEX, ANTIGRAVITY].iter().any(|driver| {
             !sources::instances(settings, driver, Some(ProviderUsageAccess::Allowed)).is_empty()
         });
-        let provisional = input.provisional == Some(true);
 
         let mut scans = lock(&self.scans);
         let cache_path = self.config.state_dir.join(cache::FILE_NAME);
@@ -559,25 +710,24 @@ impl Inner {
         let host_id = scans.host_id.get_or_insert_with(|| self.host_id()).clone();
 
         let mut scanned = std::thread::scope(|scope| {
-            if allowed || !provisional {
+            if allowed || !question.provisional {
                 scope.spawn(|| self.rates.ensure(false));
             }
-            let dirs = self.resolve_dirs(&mut cache, settings, &places, cutoff);
+            let dirs = self.resolve_dirs(&mut cache, settings, places, cutoff);
             let mut scanned: Vec<Scanned> = dirs
                 .iter()
-                .map(|source| scan_dir(&mut cache, source, window_start))
+                .map(|source| scan_dir(&mut cache, source, start_ms, only))
                 .collect();
-            scanned.extend(self.scan_antigravity(
-                &mut cache,
-                settings,
-                &places,
-                window_start,
-                cutoff,
-            ));
+            scanned.extend(
+                self.scan_antigravity(&mut cache, settings, places, start_ms, cutoff, only),
+            );
             scanned
         });
-        add_deleted(&cache, &mut scanned, window_start.max(cutoff));
-        self.resolve_tiers(&mut cache, &scanned, window_start, window_end);
+        add_deleted(&cache, &mut scanned, start_ms.max(cutoff));
+        if question.alone {
+            keep_files_of(&chats, &cache, &mut scanned);
+        }
+        self.resolve_tiers(&mut cache, &scanned, start_ms, end_ms);
 
         let overrides = pricing::override_rates(&settings.usage_price_overrides);
         let aliases = resolve_aliases(&settings.usage_model_aliases);
@@ -588,7 +738,7 @@ impl Inner {
                 overrides: &overrides,
                 aliases: &aliases,
             };
-            let models = models(&cache, &scanned, &window);
+            let models = models(&cache, &scanned, window);
             let names: HashSet<String> = models
                 .iter()
                 .filter_map(|(provider, model)| prices.rate_name(*provider, model))
@@ -601,45 +751,35 @@ impl Inner {
             overrides: &overrides,
             aliases: &aliases,
         };
-        let (buckets, sources) = add_up(&cache, &scanned, &window, &prices, input, &host_id);
+        let aggregator = Aggregator::new(window, &prices, question.filter, &chats);
+        let (buckets, threads, sources) = add_up(&cache, &scanned, window, aggregator, &host_id);
 
         // Do not prune with a retention period the user has just changed.
         let unchanged = self.host.settings().is_ok_and(|now| {
             now.usage_history_retention_days == settings.usage_history_retention_days
         });
-        if unchanged {
+        if unchanged && !question.alone {
             let before = cache.files.len();
             cache
                 .files
                 .retain(|_, entry| entry.mtime_ns / 1_000_000 >= cutoff);
             cache.dirty |= cache.files.len() != before;
         }
-        if cache.dirty {
+        // One file holds what was read of all transcripts: too much to write for every turn.
+        if cache.dirty && !question.alone {
             scans.version += 1;
             if let Err(error) = cache.save(&cache_path) {
                 tracing::warn!(%error, "could not save the usage scan cache");
             }
         }
         scans.cache = Some(cache);
-
-        let mut summary = UsageSummary {
-            contract_version: f64::from(CONTRACT_VERSION),
-            read_at: time::iso(time::now_ms()),
-            time_zone: input.time_zone.clone(),
-            since_day: input.since_day.clone(),
-            until_day: input.until_day.clone(),
+        Counted {
             buckets,
+            threads,
             sources,
             pricing: rates.pricing,
-            scan_duration_ms: u64::try_from(time::now_ms() - started).unwrap_or(0),
-            model_filter: input.model_filter.clone(),
-            access_requests: Some(access_requests(settings, &places)),
-            revision: None,
-            not_modified: None,
-        };
-        summary.revision = Some(revision(input, &summary));
-        self.remember(input, settings, &summary, scans.version, started);
-        Ok(summary)
+            version: scans.version,
+        }
     }
 
     /// Keeps a complete summary for reads that accept a slightly old one.
@@ -798,6 +938,7 @@ impl Inner {
         places: &Places<'_>,
         window_start: i64,
         cutoff: i64,
+        only: Option<&[&str]>,
     ) -> Vec<Scanned> {
         let allowed = sources::instances(settings, ANTIGRAVITY, Some(ProviderUsageAccess::Allowed));
         // No allowed account means nothing to count, not even the profiles of this app.
@@ -877,7 +1018,7 @@ impl Inner {
             }
         }
         let (folders, changed) =
-            antigravity::scan(&mut cache.antigravity, &dirs, window_start, cutoff);
+            antigravity::scan(&mut cache.antigravity, &dirs, window_start, cutoff, only);
         cache.dirty |= changed;
         folders
             .into_iter()
@@ -980,8 +1121,14 @@ fn tier(turn: &CodexTurn, session: &str, model: &str) -> Option<Speed> {
     }
 }
 
-/// Walks one transcript folder and reads what changed.
-fn scan_dir(cache: &mut ScanCache, source: &Source, window_start: i64) -> Scanned {
+/// Walks one transcript folder and reads what changed, or with `only` what changed of these
+/// sessions: their files, or the folders of their subagents, have their names.
+fn scan_dir(
+    cache: &mut ScanCache,
+    source: &Source,
+    window_start: i64,
+    only: Option<&[&str]>,
+) -> Scanned {
     let provider = match source.format {
         Format::Claude => UsageProviderKind::Claude,
         Format::Codex => UsageProviderKind::Codex,
@@ -1000,7 +1147,18 @@ fn scan_dir(cache: &mut ScanCache, source: &Source, window_start: i64) -> Scanne
     if present.is_empty() {
         return scanned;
     }
-    let listing = reader::walk(&present);
+    let listing = match only {
+        Some([]) => reader::Listing::default(),
+        Some(sessions) => {
+            let mut listing = reader::walk(&present);
+            listing.files.retain(|path| {
+                let path = path.to_string_lossy();
+                sessions.iter().any(|session| path.contains(session))
+            });
+            listing
+        }
+        None => reader::walk(&present),
+    };
     let outcomes = parallel(&listing.files, |path| {
         read_file(cache, path, source.format, window_start)
     });
@@ -1124,6 +1282,18 @@ fn add_deleted(cache: &ScanCache, scanned: &mut [Scanned], since_ms: i64) {
     }
 }
 
+/// Leaves the files in which one of the chats has a session.
+fn keep_files_of(chats: &Chats<'_>, cache: &ScanCache, scanned: &mut [Scanned]) {
+    for source in scanned {
+        if let Contents::Files(files) = &mut source.contents {
+            files.retain(|path| {
+                let entry = cache.files.get(path);
+                entry.is_some_and(|entry| entry.strings.iter().any(|name| chats.holds(name)))
+            });
+        }
+    }
+}
+
 /// Records of one file that the window keeps. A keyed copy outside the window still claims
 /// its key, so a later copy is not counted.
 fn kept<'a>(entry: &'a FileEntry, window: &'a Window) -> impl Iterator<Item = &'a Record> + Clone {
@@ -1193,20 +1363,18 @@ fn shared_sessions<'a>(cache: &'a ScanCache, scanned: &'a [Scanned]) -> HashSet<
     shared
 }
 
-fn add_up(
-    cache: &ScanCache,
-    scanned: &[Scanned],
+fn add_up<'a>(
+    cache: &'a ScanCache,
+    scanned: &'a [Scanned],
     window: &Window,
-    prices: &Prices<'_>,
-    input: &UsageSummaryInput,
+    mut aggregator: Aggregator<'a>,
     host_id: &str,
-) -> (Vec<vanish_contracts::UsageBucket>, Vec<UsageSource>) {
+) -> (Vec<UsageBucket>, Vec<UsageThread>, Vec<UsageSource>) {
     let paths: Vec<String> = scanned
         .iter()
         .map(|source| source.dir.to_string_lossy().into_owned())
         .collect();
     let shared = shared_sessions(cache, scanned);
-    let mut aggregator = Aggregator::new(window, prices, input.model_filter.as_ref());
     let mut sources = Vec::new();
     for (index, source) in scanned.iter().enumerate() {
         let (mut scanned_files, mut skipped_files, mut malformed) = (0, 0, 0);
@@ -1329,5 +1497,6 @@ fn add_up(
             message,
         });
     }
-    (aggregator.finish(&paths), sources)
+    let (buckets, threads) = aggregator.finish(&paths);
+    (buckets, threads, sources)
 }

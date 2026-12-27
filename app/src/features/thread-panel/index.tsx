@@ -16,7 +16,7 @@ import { Servers } from "./servers";
 import { SplitRow } from "./split-row";
 import { isDefault, parts, resetPanel, shows, togglePart, type BlockId } from "./state";
 import { Tasks } from "./tasks";
-import { ContextRow, UsageRows } from "./usage";
+import { ContextRow, SpentRows, UsageRows } from "./usage";
 
 const connectionOf = (server: string) => client().connections().find((connection) => connection.server === server);
 
@@ -87,6 +87,7 @@ export function ThreadPanel(props: Beside & { floating?: boolean }) {
     family: () => <If when={props.chat}>{(chat) => <FamilySections chat={chat()} lineage={shows("lineage")} sideChats={shows("sideChats")} />}</If>,
     tasks: () => <If when={shows("tasks") && panel().tasks.length > 0}><Tasks tasks={panel().tasks} /></If>,
     usage: () => <If when={shows("usage") ? panel().limits : null}>{(limits) => <UsageRows limits={limits()} />}</If>,
+    spent: () => <If when={shows("spent") ? props.chat : null}>{(chat) => <SpentRows chat={chat()} />}</If>,
     context: () => <If when={shows("context") ? panel().context : null}>{(context) => <ContextRow context={context()} />}</If>,
     machineLoad: () => <If when={shows("machineLoad") ? props.server : null}>{(server) => <MachineLoadRows server={server()} />}</If>,
   });

@@ -7,7 +7,7 @@
 mod support;
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Instant;
 
 use serde_json::json;
@@ -34,11 +34,7 @@ async fn scans() {
         );
         config.env.clear();
         config.rate_sources = Vec::new();
-        let host = Stand {
-            settings: Mutex::new(home.settings(&settings)),
-            turns: Vec::new(),
-        };
-        Usage::new(config, Arc::new(host))
+        Usage::new(config, Arc::new(Stand::new(home.settings(&settings))))
     };
     let request = input(&json!({"sinceDay": "2026-12-01", "untilDay": "2026-12-31",
         "timeZone": "Europe/Berlin"}));

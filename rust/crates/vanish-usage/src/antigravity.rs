@@ -644,12 +644,14 @@ fn fingerprint(path: &Path) -> std::io::Result<(String, i64)> {
 }
 
 /// Reads what changed below `dirs` into `databases`. A deleted database keeps counting while
-/// any of its usage is inside the retention period. Returns whether anything changed.
+/// any of its usage is inside the retention period. With `only` the databases of other sessions
+/// stay as they are known. Returns whether anything changed.
 pub(crate) fn scan(
     databases: &mut Databases,
     dirs: &[PathBuf],
     since_ms: i64,
     retention_cutoff_ms: i64,
+    only: Option<&[&str]>,
 ) -> (Vec<Folder>, bool) {
     let mut changed = false;
     let mut failed = Vec::new();
@@ -695,6 +697,13 @@ pub(crate) fn scan(
 
     let mut present = Vec::new();
     for (root, path) in listed {
+        let wanted = |session: &str| path.file_stem().is_some_and(|stem| stem == session);
+        if only.is_some_and(|only| !only.iter().any(|session| wanted(session))) {
+            if databases.contains_key(&path) {
+                present.push((root, path));
+            }
+            continue;
+        }
         let read = fingerprint(&path)
             .map_err(|_| ())
             .and_then(|(now, file_at)| {

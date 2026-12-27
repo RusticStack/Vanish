@@ -6,13 +6,14 @@ use std::sync::Arc;
 use indexmap::IndexMap;
 use jiff::tz::TimeZone;
 use vanish_contracts::{
-    UsageBucket, UsageDay, UsageModelFilter, UsageModelSelector, UsageProviderKind,
-    UsageTokenTotals,
+    UsageBucket, UsageDay, UsageModelFilter, UsageModelSelector, UsageProviderKind, UsageThread,
+    UsageThreadModel, UsageTokenTotals,
 };
 
 use crate::antigravity;
 use crate::pricing::{self, ModelRate, Priced, RateTable, Source};
 use crate::records::{Speed, Totals, merge_usage, provider_name};
+use crate::service::Chat;
 use crate::time;
 
 const HOUR_MS: i64 = 60 * 60 * 1000;
@@ -43,6 +44,16 @@ pub(crate) struct Window {
 }
 
 impl Window {
+    /// All of the time.
+    pub fn all() -> Self {
+        Self {
+            zone: TimeZone::UTC,
+            since_day: i32::MIN,
+            until_day: i32::MAX,
+            hours: None,
+        }
+    }
+
     pub fn contains(&self, at_ms: i64) -> bool {
         match self.hours {
             Some((since, until)) => at_ms >= since && at_ms < until,
@@ -120,6 +131,40 @@ pub(crate) fn canonical_filter(filter: Option<&UsageModelFilter>) -> Option<Usag
     (include.is_some() || exclude.is_some()).then_some(UsageModelFilter { include, exclude })
 }
 
+/// Which chat a session belongs to.
+pub(crate) struct Chats<'a> {
+    chats: &'a [Chat],
+    by_session: HashMap<&'a str, usize>,
+    /// What none of the chats used does not count.
+    alone: bool,
+}
+
+impl<'a> Chats<'a> {
+    pub fn new(chats: &'a [Chat], alone: bool) -> Self {
+        let by_session = chats.iter().enumerate().flat_map(|(at, chat)| {
+            let sessions = chat.sessions.iter();
+            sessions.map(move |session| (session.as_str(), at))
+        });
+        Self {
+            by_session: by_session.collect(),
+            chats,
+            alone,
+        }
+    }
+
+    pub fn holds(&self, session: &str) -> bool {
+        self.by_session.contains_key(session)
+    }
+
+    fn of(&self, record: &View<'_>) -> Option<usize> {
+        let at = *self.by_session.get(record.session)?;
+        let since = self.chats.get(at)?.since_ms;
+        since
+            .is_none_or(|since| record.at_ms >= since)
+            .then_some(at)
+    }
+}
+
 pub(crate) struct Prices<'a> {
     pub rates: &'a RateTable,
     pub overrides: &'a RateTable,
@@ -184,6 +229,17 @@ struct Bucket<'a> {
 }
 
 impl Bucket<'_> {
+    fn totals(&self) -> UsageTokenTotals {
+        let [uncached, cached, cache_creation, output, reasoning] = self.totals;
+        UsageTokenTotals {
+            uncached_input_tokens: uncached,
+            cached_input_tokens: cached,
+            cache_creation_tokens: cache_creation,
+            output_tokens: output,
+            reasoning_tokens: reasoning,
+        }
+    }
+
     fn add(&mut self, record: &View<'_>, priced: Priced) {
         let totals = record.totals;
         let counts = [
@@ -241,7 +297,10 @@ pub(crate) struct Aggregator<'a> {
     window: &'a Window,
     prices: &'a Prices<'a>,
     filter: Option<&'a UsageModelFilter>,
+    chats: &'a Chats<'a>,
     buckets: IndexMap<BucketKey<'a>, (UsageProviderKind, Bucket<'a>)>,
+    /// By chat, provider and model.
+    by_chat: ByChat<'a>,
     keyed: IndexMap<u64, Held<'a>>,
     rates: HashMap<(&'static str, &'a str), Found>,
 }
@@ -254,12 +313,15 @@ impl<'a> Aggregator<'a> {
         window: &'a Window,
         prices: &'a Prices<'a>,
         filter: Option<&'a UsageModelFilter>,
+        chats: &'a Chats<'a>,
     ) -> Self {
         Self {
             window,
             prices,
             filter,
+            chats,
             buckets: IndexMap::new(),
+            by_chat: IndexMap::new(),
             keyed: IndexMap::new(),
             rates: HashMap::new(),
         }
@@ -268,7 +330,9 @@ impl<'a> Aggregator<'a> {
     /// Whether the record counts here. `source` indexes the paths given to [`Self::finish`].
     pub fn add(&mut self, mut record: View<'a>, source: usize) -> bool {
         let original = record.model;
-        if !keeps(self.filter, record.provider, original) {
+        if !keeps(self.filter, record.provider, original)
+            || (self.chats.alone && self.chats.of(&record).is_none())
+        {
             return false;
         }
         record.model = self.prices.shown(original);
@@ -276,6 +340,10 @@ impl<'a> Aggregator<'a> {
             && let Some(held) = self.keyed.get_mut(&record.key)
         {
             if held.bucket.is_some() {
+                // A fork's transcript starts with a copy of another chat's, and may come first.
+                if self.chats.of(&held.record).is_none() && self.chats.of(&record).is_some() {
+                    held.record.session = record.session;
+                }
                 merge_usage(
                     (
                         &mut held.record.totals,
@@ -358,23 +426,30 @@ impl<'a> Aggregator<'a> {
         if let Some((_, (_, held))) = self.buckets.get_index_mut(bucket) {
             held.add(record, priced);
         }
+        if let Some(chat) = self.chats.of(record) {
+            let key = (chat, provider_name(record.provider), record.model);
+            let held = self.by_chat.entry(key);
+            let held = held.or_insert_with(|| (record.provider, Bucket::default()));
+            held.1.add(record, priced);
+        }
     }
 
     /// `sources` are the folders the records came from.
-    pub fn finish(mut self, sources: &[String]) -> Vec<UsageBucket> {
+    pub fn finish(mut self, sources: &[String]) -> (Vec<UsageBucket>, Vec<UsageThread>) {
         for (_, held) in std::mem::take(&mut self.keyed) {
             if let Some(bucket) = held.bucket {
                 self.accumulate(bucket, &held.record, held.model);
             }
         }
+        let threads = threads(self.chats.chats, self.by_chat);
         let mut buckets: Vec<_> = self.buckets.into_iter().collect();
         buckets.sort_by(|a, b| (a.0.0, a.0.1, a.0.2, a.0.3).cmp(&(b.0.0, b.0.1, b.0.2, b.0.3)));
-        let round = |value: f64| (value * 1e6 + 0.5).floor() / 1e6;
         let some = |value: f64| (value != 0.0).then_some(value);
-        buckets
+        let buckets = buckets
             .into_iter()
             .filter_map(|((day, hour, _, model, source), (provider, bucket))| {
-                let [uncached, cached, cache_creation, output, reasoning] = bucket.totals;
+                let totals = bucket.totals();
+                let cached = totals.cached_input_tokens;
                 let source_path = sources.get(source).filter(|path| !path.is_empty());
                 let cost_source = if bucket.unpriced_records == bucket.records {
                     Source::Unpriced
@@ -389,13 +464,7 @@ impl<'a> Aggregator<'a> {
                     provider,
                     model: model.to_owned(),
                     source_path: source_path.cloned(),
-                    totals: UsageTokenTotals {
-                        uncached_input_tokens: uncached,
-                        cached_input_tokens: cached,
-                        cache_creation_tokens: cache_creation,
-                        output_tokens: output,
-                        reasoning_tokens: reasoning,
-                    },
+                    totals,
                     cost_usd: bucket.cost,
                     cache_savings_usd: bucket.cache_savings,
                     priced_cached_input_tokens: (cached > 0).then_some(bucket.priced_cached),
@@ -412,6 +481,39 @@ impl<'a> Aggregator<'a> {
                     sessions: bucket.sessions.len() as u64,
                 })
             })
-            .collect()
+            .collect();
+        (buckets, threads)
     }
+}
+
+fn round(value: f64) -> f64 {
+    (value * 1e6 + 0.5).floor() / 1e6
+}
+
+type ByChat<'a> = IndexMap<(usize, &'static str, &'a str), (UsageProviderKind, Bucket<'a>)>;
+
+/// The chats that used something, in the order they came in.
+fn threads(chats: &[Chat], used: ByChat<'_>) -> Vec<UsageThread> {
+    let mut models: Vec<Vec<UsageThreadModel>> = vec![Vec::new(); chats.len()];
+    for ((chat, _, model), (provider, bucket)) in used {
+        if let Some(models) = models.get_mut(chat) {
+            models.push(UsageThreadModel {
+                provider,
+                model: model.to_owned(),
+                totals: bucket.totals(),
+                cost_usd: round(bucket.cost),
+                records: bucket.records,
+                unpriced_records: bucket.unpriced_records,
+            });
+        }
+    }
+    let chats = chats.iter().zip(models);
+    chats
+        .filter(|(_, models)| !models.is_empty())
+        .map(|(chat, models)| UsageThread {
+            thread_id: chat.thread_id.clone(),
+            title: chat.title.clone(),
+            models,
+        })
+        .collect()
 }

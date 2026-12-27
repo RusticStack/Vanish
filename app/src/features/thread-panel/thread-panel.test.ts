@@ -59,6 +59,17 @@ test("the limits and the machine's load show once they are chosen", async () => 
   await app.waitFor("28.2 GB / 32.0 GB");
 });
 
+test("what a chat used shows once it is chosen, with the parts behind it", async () => {
+  const app = await start();
+  await app.press("role:button[Refactor the event queue]");
+  await app.rightClick("label:Thread details");
+  await app.press("role:menuitemcheckbox[Tokens and cost]");
+  await app.waitFor("$5.41");
+  await app.press("role:button[/Cost of this chat/]");
+  await app.waitFor("claude-haiku-5-5");
+  await app.waitFor("Cache write");
+});
+
 test("the agents and side chats of a chat show beside it, and one can be stopped", async () => {
   const app = await start();
   await app.press("role:button[Refactor the event queue]");

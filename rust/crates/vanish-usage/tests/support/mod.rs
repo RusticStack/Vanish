@@ -6,12 +6,23 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
-use vanish_contracts::{ServerSettings, UsageSummaryInput};
-use vanish_usage::{CodexTurn, Config, Host, Usage};
+use vanish_contracts::{ServerSettings, ThreadId, UsageSummaryInput};
+use vanish_usage::{Chat, CodexTurn, Config, Host, Usage};
 
 pub struct Stand {
     pub settings: Mutex<ServerSettings>,
     pub turns: Vec<CodexTurn>,
+    pub chats: Mutex<Vec<Chat>>,
+}
+
+impl Stand {
+    pub fn new(settings: ServerSettings) -> Self {
+        Self {
+            settings: Mutex::new(settings),
+            turns: Vec::new(),
+            chats: Mutex::default(),
+        }
+    }
 }
 
 impl Host for Stand {
@@ -26,6 +37,12 @@ impl Host for Stand {
             .filter(|turn| ids.contains(&turn.native_turn_id))
             .cloned()
             .collect())
+    }
+
+    fn chats(&self, only: Option<&ThreadId>) -> Result<Vec<Chat>, String> {
+        let chats = self.chats.lock().unwrap();
+        let wanted = |chat: &&Chat| only.is_none_or(|only| *only == chat.thread_id);
+        Ok(chats.iter().filter(wanted).cloned().collect())
     }
 }
 
@@ -63,6 +80,27 @@ impl Home {
 
     /// The service with a saved price table and no address to fetch one from.
     pub fn usage(&self, settings: ServerSettings, turns: Vec<CodexTurn>, rates: &Value) -> Usage {
+        let stand = Stand {
+            turns,
+            ..Stand::new(settings)
+        };
+        self.with(Arc::new(stand), rates)
+    }
+
+    pub fn usage_of(
+        &self,
+        settings: ServerSettings,
+        chats: Vec<Chat>,
+        rates: &Value,
+    ) -> (Usage, Arc<Stand>) {
+        let stand = Arc::new(Stand {
+            chats: Mutex::new(chats),
+            ..Stand::new(settings)
+        });
+        (self.with(Arc::clone(&stand), rates), stand)
+    }
+
+    fn with(&self, stand: Arc<Stand>, rates: &Value) -> Usage {
         let state = self.state_dir();
         std::fs::create_dir_all(&state).unwrap();
         let now = std::time::SystemTime::now()
@@ -89,13 +127,7 @@ impl Home {
         ]
         .into();
         config.rate_sources = Vec::new();
-        Usage::new(
-            config,
-            Arc::new(Stand {
-                settings: Mutex::new(settings),
-                turns,
-            }),
-        )
+        Usage::new(config, stand)
     }
 }
 

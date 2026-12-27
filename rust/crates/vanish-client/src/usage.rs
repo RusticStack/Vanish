@@ -1,6 +1,7 @@
 //! What the Usage page shows: what the servers counted, added up once, and how much of every
 //! account's limits is used.
 
+mod chats;
 mod limits;
 mod merge;
 mod prices;
@@ -15,6 +16,7 @@ use vanish_contracts::{
     ServerUpdateSettingsInput, UsageProviderKind, UsageSummary, lit,
 };
 
+pub use chats::{ByChat, ChatRow, ChatUse, chat_use, may_count};
 pub use limits::{Asked, LimitAccount, LimitWindow, Limits, limits};
 pub use merge::{Savings, Tokens};
 pub use prices::{PriceProblem, PriceRow, price_patch, price_problems, price_rows};
@@ -31,11 +33,12 @@ pub const PROVIDERS: [UsageProviderKind; 3] = [
     UsageProviderKind::Antigravity,
 ];
 
-/// An answer without buckets says that those of the answer before still hold.
+/// An answer without numbers says that those of the answer before still hold.
 #[must_use]
 pub fn filled(mut answer: UsageSummary, before: Option<&UsageSummary>) -> UsageSummary {
     if let (Some(_), Some(before)) = (answer.not_modified, before) {
         answer.buckets.clone_from(&before.buckets);
+        answer.threads.clone_from(&before.threads);
         answer.not_modified = None;
     }
     answer

@@ -19,7 +19,7 @@ mod sources;
 mod time;
 
 pub use sample::{Sample, SampleError};
-pub use service::{CodexTurn, Config, Host, Usage};
+pub use service::{Chat, CodexTurn, Config, Host, Usage};
 
 /// Replaces a file in one step, so a reader never sees half of it.
 fn write_atomically(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {

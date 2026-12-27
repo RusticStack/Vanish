@@ -112,6 +112,7 @@ impl Window {
             max_stale_ms: None,
             model_filter: None,
             if_revision: None,
+            by_thread: Some(true),
         })
     }
 

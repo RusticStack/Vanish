@@ -133,6 +133,7 @@ pub(crate) fn call(
         Method::ProjectCloneCancel => one!(ProjectCloneCancel, source_control::cancel_clone),
         Method::ProjectCloneRetry => one!(ProjectCloneRetry, source_control::retry_clone),
         Method::ServerGetUsageSummary => one!(ServerGetUsageSummary, usage::summary),
+        Method::ServerGetThreadUsage => one!(ServerGetThreadUsage, usage::thread),
         Method::ServerRefreshUsageRates => one!(ServerRefreshUsageRates, usage::refresh_rates),
         Method::WorkflowsSubscribe => many!(WorkflowsSubscribe, automation::runs),
         Method::WorkflowsGet => one!(WorkflowsGet, automation::run),

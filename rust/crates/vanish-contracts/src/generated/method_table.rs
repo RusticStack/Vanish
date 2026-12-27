@@ -34,6 +34,7 @@ ServerGetProviderRuntimeModeLimits = "server.getProviderRuntimeModeLimits", Unar
 ServerGetHostResources = "server.getHostResources", Unary, Empty => HostResourcesSnapshot, Never;
 ServerGetResourceTelemetryHistory = "server.getResourceTelemetryHistory", Unary, ResourceTelemetryHistoryInput => ResourceTelemetryHistory, Never;
 ServerGetUsageSummary = "server.getUsageSummary", Unary, UsageSummaryInput => UsageSummary, UsageReadError;
+ServerGetThreadUsage = "server.getThreadUsage", Unary, UsageThreadInput => UsageThread, UsageReadError;
 ServerRefreshUsageRates = "server.refreshUsageRates", Unary, Empty => UsagePricing, Never;
 ServerSignalProcess = "server.signalProcess", Unary, ServerSignalProcessInput => ServerSignalProcessResult, Never;
 WorkflowsSubscribe = "workflows.subscribe", Stream, WorkflowRunsSubscribeInput => WorkflowRunsUpdate, Never;

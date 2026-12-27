@@ -5,6 +5,7 @@ use std::sync::Arc;
 use vanish_contracts::{ServerConfig, UsageProviderKind, UsageSourceStatus, UsageSummary};
 
 use super::PROVIDERS;
+use super::chats::{ByChat, by_chat};
 use super::merge::{Answer, FolderSum, Merged, Savings, Tokens, Wanted, merge, place};
 use super::window::{Clock, Window};
 use crate::{Phase, ServerKey};
@@ -148,6 +149,8 @@ pub struct Report {
     pub models: Vec<ModelRow>,
     /// By cost.
     pub accounts: Vec<AccountRow>,
+    /// None when no server says which chat used what.
+    pub by_chat: Option<ByChat>,
     /// Oldest first.
     pub periods: Vec<PeriodRow>,
     pub notes: Vec<String>,
@@ -185,6 +188,11 @@ fn is_compatible(summary: &UsageSummary) -> bool {
 }
 
 impl Reading {
+    pub(super) fn counted(&self) -> Option<&UsageSummary> {
+        let summary = self.summary.as_deref();
+        summary.filter(|summary| is_compatible(summary))
+    }
+
     fn growing(&self) -> bool {
         self.asking && self.phase == Phase::Connected
     }
@@ -313,14 +321,10 @@ pub fn report(readings: &[Reading], window: &Window, shown: &Shown<'_>) -> Repor
     let answers: Vec<_> = picked
         .iter()
         .filter_map(|reading| {
-            let summary = reading
-                .summary
-                .as_deref()
-                .filter(|summary| is_compatible(summary))?;
             Some(Answer {
                 server: &reading.server,
                 label: &reading.label,
-                summary,
+                summary: reading.counted()?,
             })
         })
         .collect();
@@ -380,6 +384,7 @@ pub fn report(readings: &[Reading], window: &Window, shown: &Shown<'_>) -> Repor
         totals: totals(&merged),
         models: models(&merged),
         accounts: accounts(&merged, &picked, several),
+        by_chat: by_chat(&picked, shown, (merged.cost, merged.tokens.all())),
         providers,
         periods,
         notes,

@@ -28,7 +28,7 @@ impl Tokens {
         self.input + self.cache_read + self.cache_write + self.output
     }
 
-    fn add(&mut self, totals: &UsageTokenTotals) {
+    pub(super) fn add(&mut self, totals: &UsageTokenTotals) {
         self.input += totals.uncached_input_tokens;
         self.cache_read += totals.cached_input_tokens;
         self.cache_write += totals.cache_creation_tokens;

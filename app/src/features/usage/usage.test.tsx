@@ -72,6 +72,10 @@ test("cost and tokens by model, day and account", async () => {
   await app.waitFor("Night shift");
   await app.press("role:tab[24 hours]");
   await app.waitFor("Hourly cost");
+  await app.press("role:tab[Chat]");
+  await app.waitFor("Outside of chats");
+  await app.press("role:button[Show 11 more]");
+  await app.waitFor("Release 1 of the harbor service");
   await app.press("role:tab[Tokens]");
   await app.waitFor("Hourly processed tokens");
   await app.waitFor("Tokens by type");

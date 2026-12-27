@@ -1,11 +1,11 @@
 // What the thread panel shows. Rust works it out; tests and pictures bring invented data.
 import { cleanup, computed, effect, lifecycle, untracked, type Accessor } from "nsh";
-import { DevServers, Live, MachineLoad, ThreadPanelFeed, type DevServer, type LoadRow, type ThreadPanelState } from "vanish-native";
+import { DevServers, Live, MachineLoad, ThreadPanelFeed, ThreadUsage, type DevServer, type LoadRow, type ThreadPanelState, type ThreadUsed } from "vanish-native";
 import { chatKey, type ChatRef } from "../../shell/api";
 import { followInstance, instanceState } from "../../shell/instance";
-import { fixtureLoad, fixturePanel, fixtureServers } from "./fixture";
+import { fixtureLoad, fixturePanel, fixtureServers, fixtureUsed } from "./fixture";
 
-export type { DevServer, LimitTone, LoadRow, PanelContext, PanelLimit, PanelLimits, PanelPullRequest, PanelScript, PanelTask, ThreadPanelState } from "vanish-native";
+export type { DevServer, LimitTone, LoadRow, PanelContext, PanelLimit, PanelLimits, PanelPullRequest, PanelScript, PanelTask, ThreadPanelState, ThreadUsed } from "vanish-native";
 
 /** A chat, or without one a new chat of the project. */
 export interface Beside {
@@ -46,6 +46,11 @@ export const followPanel: FollowPanel = (beside) => (Live.fixtures() ? fixturePa
 /** The servers that run because of a chat, while the caller lives. */
 export function followServers(chat: ChatRef): Accessor<DevServer[]> {
   return Live.fixtures() ? fixtureServers(chat) : followInstance(new DevServers(chat.server, chat.thread));
+}
+
+/** What a chat has used since it began, while the caller lives. Its server is asked when a turn ends. */
+export function followUsed(chat: ChatRef): Accessor<ThreadUsed> {
+  return Live.fixtures() ? fixtureUsed(chat) : followInstance(new ThreadUsage(chat.server, chat.thread));
 }
 
 export const stopServer = (server: string, target: DevServer) => (Live.fixtures() || target.pid == null ? Promise.resolve() : DevServers.stop(server, target.pid, target.port));

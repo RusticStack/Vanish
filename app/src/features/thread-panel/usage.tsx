@@ -1,8 +1,9 @@
-// How much of the provider's limits and of the chat's context is used.
-import { Text, View } from "nsh";
-import { clockTime, navigate, setting } from "../../shell/api";
+// How much of the provider's limits and of the chat's context is used, and what the chat used so far.
+import { Text, untracked, View } from "nsh";
+import { chatKey, clockTime, navigate, setting, type ChatRef } from "../../shell/api";
+import { dollars, tokens as figure } from "../../shell/figures";
 import { cx, focusRing, Icon, phone, ProviderIcon, tooltip } from "../../ui";
-import type { LimitTone, PanelContext, PanelLimit, PanelLimits } from "./data";
+import { followUsed, type LimitTone, type PanelContext, type PanelLimit, type PanelLimits, type ThreadUsed } from "./data";
 import { isToggled, toggleLimits } from "./state";
 
 type Tone = LimitTone | null | undefined;
@@ -96,26 +97,92 @@ function Limits(props: { limits: PanelLimits }) {
   );
 }
 
+/** Why there are no numbers. The Usage page says more. */
+function Notice(props: { label: string; state: string; text: string }) {
+  return (
+    <View
+      class={cx("min-h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", phone("min-h-12"), focusRing)}
+      role="link"
+      focusable
+      accessible
+      accessibilityLabel={`${props.label} ${props.state.toLowerCase()}. ${props.text}`}
+      tooltip={tooltip(props.text, undefined, "left")}
+      onPress={() => navigate({ name: "usage" })}
+    >
+      <Text class="flex-1 text-xs text-muted-foreground">{props.label}</Text>
+      <Text class="text-xs text-muted-foreground">{props.state}</Text>
+    </View>
+  );
+}
+
 export function UsageRows(props: { limits: PanelLimits }) {
   return (
     <If when={props.limits.notice} else={<Limits limits={props.limits} />}>
-      {(notice) => (
-        <View
-          class={cx("min-h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", phone("min-h-12"), focusRing)}
-          role="link"
-          focusable
-          accessible
-          accessibilityLabel={`Limits unavailable. ${notice()}`}
-          tooltip={tooltip(notice(), undefined, "left")}
-          onPress={() => navigate({ name: "usage" })}
-        >
-          <Text class="flex-1 text-xs text-muted-foreground">Limits</Text>
-          <Text class="text-xs text-muted-foreground">Unavailable</Text>
-        </View>
-      )}
+      {(notice) => <Notice label="Limits" state="Unavailable" text={notice()} />}
     </If>
   );
 }
+
+const allTokens = (used: ThreadUsed["tokens"]) => used.input + used.cacheRead + used.cacheWrite + used.output;
+const price = (cost: number | null | undefined) => (cost == null ? "Unpriced" : dollars(cost));
+
+function Line(props: { name: string; tokens: number; cost?: string }) {
+  return (
+    <View class="min-h-6 flex-row items-center gap-2" accessible accessibilityLabel={[props.name, `${figure(props.tokens)} tokens`, props.cost].filter(Boolean).join(", ")}>
+      <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{props.name}</Text>
+      <Text class="shrink-0 text-xs text-muted-foreground tabular-nums">{figure(props.tokens)}</Text>
+      <If when={props.cost}>{(cost) => <Text class="w-16 shrink-0 text-right text-xs text-foreground tabular-nums">{cost()}</Text>}</If>
+    </View>
+  );
+}
+
+const SPENT = "spent";
+
+/** What the chat and its subagents used since it began. */
+function Spent(props: { chat: ChatRef }) {
+  const used = followUsed(untracked(() => props.chat));
+  const open = () => isToggled(SPENT);
+  const all = () => figure(allTokens(used().tokens));
+  const about = () => (used().partlyPriced ? "API estimate with subagents. It leaves out models without a known price." : "API estimate with subagents.");
+  return (
+    <If when={used().models.length > 0} else={<If when={used().needsAccess}><Notice label="Cost" state="Not counted" text="Allow usage access to count this agent's tokens." /></If>}>
+      <View>
+        <View
+          class={cx("min-h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", phone("min-h-12"), focusRing)}
+          role="button"
+          focusable
+          accessible
+          accessibilityLabel={`Cost of this chat. ${about()}`}
+          accessibilityValue={{ text: `${price(used().cost)}, ${all()} tokens` }}
+          accessibilityState={{ expanded: open() }}
+          tooltip={tooltip(about(), undefined, "left")}
+          onPress={() => toggleLimits(SPENT)}
+        >
+          <Text class="flex-1 text-xs text-muted-foreground">Cost</Text>
+          <Text class="shrink-0 text-xs text-muted-foreground tabular-nums">{`${all()} tokens`}</Text>
+          <Text class="shrink-0 text-xs font-medium text-foreground tabular-nums">{price(used().cost)}</Text>
+          <Icon name={open() ? "chevron-down" : "chevron-right"} size="xs" />
+        </View>
+        <If when={open()}>
+          <View class="px-2 pb-1">
+            <If when={used().models.length > 1}>
+              <Each of={used().models} key={(row) => row.key}>
+                {(row) => <Line name={row().model} tokens={allTokens(row().tokens)} cost={price(row().cost)} />}
+              </Each>
+              <View class="my-1 h-px bg-border" />
+            </If>
+            <Line name="Input" tokens={used().tokens.input} />
+            <Line name="Cache read" tokens={used().tokens.cacheRead} />
+            <Line name="Cache write" tokens={used().tokens.cacheWrite} />
+            <Line name="Output" tokens={used().tokens.output} />
+          </View>
+        </If>
+      </View>
+    </If>
+  );
+}
+
+export const SpentRows = (props: { chat: ChatRef }) => <Each of={[props.chat]} key={chatKey}>{(chat) => <Spent chat={chat()} />}</Each>;
 
 /** "840", "84k", "1.2M". */
 function tokens(count: number) {

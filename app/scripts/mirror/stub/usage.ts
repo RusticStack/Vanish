@@ -17,11 +17,12 @@ export interface UsageTotals {
 export interface UsageByProvider { provider: UsageProvider; cost: number; tokens: number; sessions: number; growing: boolean }
 export interface UsageByModel { key: string; provider: UsageProvider; model: string; cost?: number | null; tokens: UsageTokens; unpricedTokens: number }
 export interface UsageByAccount { key: string; provider: UsageProvider; name: string; folder: string; server?: string | null; cost: number; tokens: number }
+export interface UsageByChat { key: string; server: string; serverName?: string | null; thread: string; title: string; provider: UsageProvider; cost?: number | null; tokens: number }
 export interface UsagePeriod { key: string; label: string; long: string; cost: number[]; tokens: number[] }
 export interface UsageAccess { server: string; serverName: string; instance: string; provider: UsageProvider; name: string; paths: string[] }
 export interface UsageReport {
   standing: UsageStanding; servers: UsageServer[]; partial: boolean; window: string; hourly: boolean; totals: UsageTotals;
-  providers: UsageByProvider[]; models: UsageByModel[]; accounts: UsageByAccount[]; periods: UsagePeriod[]; notes: string[]; access: UsageAccess[];
+  providers: UsageByProvider[]; models: UsageByModel[]; accounts: UsageByAccount[]; chats?: UsageByChat[] | null; outsideCost: number; outsideTokens: number; periods: UsagePeriod[]; notes: string[]; access: UsageAccess[];
 }
 export interface UsageLimitWindow { id: string; label: string; usedPercent: number; resetsAt?: number | null; minutes?: number | null }
 export interface UsageLimitAccount {
@@ -29,6 +30,7 @@ export interface UsageLimitAccount {
   checkedAt: number; windows: UsageLimitWindow[]; problem?: string | null; needsAccess: boolean; resets: number; resetsExpireAt?: number | null;
 }
 export interface UsageLimits { standing: UsageStanding; servers: UsageServer[]; busy: boolean; accounts: UsageLimitAccount[]; notes: string[] }
+export interface ThreadUsed { models: UsageByModel[]; cost?: number | null; tokens: UsageTokens; partlyPriced: boolean; needsAccess: boolean }
 export interface UsagePrice { model: string; countsAs: string; input: string; output: string; cacheRead: string; cacheWrite: string }
 export interface UsagePriceProblem { row: number; text: string; unfinished: boolean }
 
@@ -47,6 +49,13 @@ export class UsageView {
   limits(): UsageLimits { return real(); }
   onLimits(_listener: (limits: UsageLimits) => void): () => void { return none(); }
   model(_provider: UsageProvider, _model: string): UsageReport { return real(); }
+}
+
+export class ThreadUsage {
+  constructor(_server: string, _thread: string) {}
+  dispose(): void {}
+  now(): ThreadUsed { return real(); }
+  onChange(_listener: (used: ThreadUsed) => void): () => void { return none(); }
 }
 
 interface UsageModule {

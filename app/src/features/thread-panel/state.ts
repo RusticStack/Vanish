@@ -12,6 +12,7 @@ export const parts = [
   { id: "sideChats", label: "Side chats" },
   { id: "tasks", label: "Agent tasks", off: true },
   { id: "usage", label: "Usage limits", off: true },
+  { id: "spent", label: "Tokens and cost", off: true },
   { id: "context", label: "Context window", off: true },
   { id: "machineLoad", label: "Machine load", off: true },
 ] as const;
@@ -29,6 +30,7 @@ export const blocks = [
   { id: "family", label: "Lineage and side chats", group: "family" },
   { id: "tasks", label: "Agent tasks", group: "tasks" },
   { id: "usage", label: "Usage limits", group: "use" },
+  { id: "spent", label: "Tokens and cost", group: "use" },
   { id: "context", label: "Context window", group: "use" },
   { id: "machineLoad", label: "Machine load", group: "use" },
 ] as const;
@@ -39,7 +41,7 @@ const isBlock = (id: string): id is BlockId => (ids as readonly string[]).includ
 interface View {
   /** Parts shown or hidden against their default. */
   switched: string[];
-  /** Usage groups the user opened or closed against their default. */
+  /** Groups of usage the user opened or closed against their default. */
   toggled: string[];
   /** Script ids by project. */
   ran: Record<string, string>;

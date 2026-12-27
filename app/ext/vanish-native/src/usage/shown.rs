@@ -283,6 +283,42 @@ impl From<told::AccountRow> for UsageByAccount {
     }
 }
 
+/// What one chat used in this time, with its subagents.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct UsageByChat {
+    /// Tells it from the others.
+    pub key: String,
+    /// Its server.
+    pub server: String,
+    /// The server's name, when several are shown.
+    pub server_name: Option<String>,
+    /// Its id there.
+    pub thread: String,
+    /// Its title.
+    pub title: String,
+    /// The provider that did most of the work.
+    pub provider: UsageProvider,
+    /// Its cost; missing when no price is known.
+    pub cost: Option<f64>,
+    /// Its tokens.
+    pub tokens: f64,
+}
+
+impl From<told::ChatRow> for UsageByChat {
+    fn from(row: told::ChatRow) -> Self {
+        Self {
+            key: row.key,
+            server: row.server,
+            server_name: row.server_name,
+            thread: row.thread,
+            title: row.title,
+            provider: row.provider.into(),
+            cost: row.cost,
+            tokens: row.tokens as f64,
+        }
+    }
+}
+
 /// An hour or a day.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct UsagePeriod {
@@ -361,6 +397,12 @@ pub struct UsageReport {
     pub models: Vec<UsageByModel>,
     /// The accounts, the dearest first.
     pub accounts: Vec<UsageByAccount>,
+    /// The chats, the dearest first; missing when no server says which chat used what.
+    pub chats: Option<Vec<UsageByChat>>,
+    /// Cost of what no chat used, such as work in a terminal.
+    pub outside_cost: f64,
+    /// Its tokens.
+    pub outside_tokens: f64,
     /// The hours or days, the oldest first.
     pub periods: Vec<UsagePeriod>,
     /// What the owner should know about these numbers.
@@ -375,6 +417,11 @@ fn each<A, B: From<A>>(rows: Vec<A>) -> Vec<B> {
 
 impl From<told::Report> for UsageReport {
     fn from(report: told::Report) -> Self {
+        let (chats, outside) = report
+            .by_chat
+            .map(|found| (each(found.chats), found.outside))
+            .unzip();
+        let (outside_cost, outside_tokens) = outside.unwrap_or_default();
         Self {
             standing: report.standing.into(),
             servers: each(report.servers),
@@ -385,6 +432,9 @@ impl From<told::Report> for UsageReport {
             providers: each(report.providers),
             models: each(report.models),
             accounts: each(report.accounts),
+            chats,
+            outside_cost,
+            outside_tokens: outside_tokens as f64,
             periods: each(report.periods),
             notes: report.notes,
             access: each(report.access),
