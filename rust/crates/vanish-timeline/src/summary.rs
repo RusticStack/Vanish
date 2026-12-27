@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use serde_json::Value;
 use vanish_contracts::OrchestrationV2TurnItem as TurnItem;
 
+use crate::item::head;
 use crate::row::{Icon, SummaryKind, Tone, ToolSource, ToolStatus};
 use crate::tool::{activity, own};
 use crate::work::{Action, Work};
@@ -32,6 +33,35 @@ fn action_label(action: Action, count: usize) -> String {
         Action::CodeSearch => counted(count, "Searched code", "time", "times"),
         Action::Other => counted(count, "Used", "tool", "tools"),
         Action::Update => counted(count, "Received", "update", "updates"),
+    }
+}
+
+/// An edit that failed changed nothing, and a command that was not allowed never ran. One that
+/// only failed did run.
+fn came_to_nothing(action: Action, work: &Work) -> bool {
+    match action {
+        Action::Edit => matches!(
+            work.status(),
+            Some(ToolStatus::Failed | ToolStatus::Declined)
+        ),
+        Action::Command => head(work.item()).non_execution.is_some(),
+        _ => false,
+    }
+}
+
+fn action_summary(action: Action, entries: &[&Work]) -> String {
+    let done: Vec<&Work> = entries
+        .iter()
+        .copied()
+        .filter(|work| !came_to_nothing(action, work))
+        .collect();
+    if !done.is_empty() {
+        return action_label(action, action_count(action, &done));
+    }
+    let count = action_count(action, entries);
+    match action {
+        Action::Command => counted(count, "Tried to run", "command", "commands"),
+        _ => counted(count, "Tried to change", "file", "files"),
     }
 }
 
@@ -204,7 +234,7 @@ pub(crate) fn summarize(entries: &[&Work]) -> (String, bool) {
             let (label, failed) = match group.own {
                 Some(action) => summarize_own(action, &group.entries),
                 None => (
-                    action_label(group.action, action_count(group.action, &group.entries)),
+                    action_summary(group.action, &group.entries),
                     group.entries.iter().filter(|w| w.entry.failed).count(),
                 ),
             };

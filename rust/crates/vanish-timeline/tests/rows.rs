@@ -382,6 +382,28 @@ fn without_app(rows: &[Value]) -> Option<Vec<Value>> {
     Some(left)
 }
 
+/// A recorded summary of nothing but a failed edit: the original says that it changed the file.
+fn tried(mut rows: Vec<Value>) -> Vec<Value> {
+    let failed = |row: &Value| {
+        let entries = row["entries"].as_array().into_iter().flatten();
+        let mut edits = entries
+            .filter(|entry| entry["icon"] == "square-pen")
+            .peekable();
+        edits.peek().is_some() && edits.all(|entry| entry["failed"] == true)
+    };
+    for at in 0..rows.len() {
+        let (field, work) = match rows[at]["kind"].as_str() {
+            Some("work") => ("displayLabel", at),
+            Some("work-toggle") => ("summary", at + 1),
+            _ => continue,
+        };
+        if rows[at][field] == "Changed 1 file" && rows.get(work).is_some_and(failed) {
+            rows[at][field] = json!("Tried to change 1 file");
+        }
+    }
+    rows
+}
+
 fn compare_rows(report: &mut Report, name: &str, expected: &[Value], found: &[Value]) {
     let kinds = |rows: &[Value]| {
         rows.iter()
@@ -464,7 +486,7 @@ fn rows_match_the_web_app() {
             );
             let found: Vec<Value> = timeline.rows().iter().map(|r| row(&timeline, r)).collect();
             let want: Vec<Value> = recorded.iter().map(plain_threads).map(shown).collect();
-            let want = &want;
+            let want = &tried(want);
             compared += want.len();
             compare_rows(&mut report, &name, want, &found);
 
@@ -672,4 +694,74 @@ fn files_go_back_only_where_the_server_restores_them() {
     );
     let lost = (2, Some("two"), "error");
     assert_eq!(back(folder, "missing", &[lost, (3, None, "ready")]), None);
+}
+
+/// The line over folded work counts what was done. The original counts every call.
+#[test]
+fn a_failed_edit_and_a_declined_command_are_not_counted_as_done() {
+    const AT: &str = "2026-01-01T00:00:00.000Z";
+    let mut base = common::cases().0.swap_remove(0).projection;
+    let run = base["runs"][0]["id"].clone();
+    for list in ["messages", "turnItems", "visibleTurnItems"] {
+        base[list] = json!([]);
+    }
+    let summary =
+        |calls: &[(&str, &str, Option<&str>)]| {
+            let items = calls.iter().enumerate().map(|(at, (what, status, kept_from))| {
+            let id = format!("call-{at}");
+            let mut item = json!({
+                "id": id, "threadId": base["thread"]["id"], "runId": run, "nodeId": null,
+                "providerThreadId": null, "providerTurnId": null, "nativeItemRef": null,
+                "parentItemId": null, "ordinal": at, "status": status, "title": null,
+                "startedAt": AT, "completedAt": AT, "updatedAt": AT,
+            });
+            if let Some(kind) = kept_from {
+                item["toolNonExecutionKind"] = json!(kind);
+            }
+            if let Some(command) = what.strip_prefix("$ ") {
+                item["type"] = "command_execution".into();
+                item["input"] = command.into();
+            } else {
+                item["type"] = "file_change".into();
+                item["fileName"] = json!(what);
+            }
+            json!({
+                "position": at, "visibility": "local", "sourceThreadId": base["thread"]["id"],
+                "sourceItemId": id, "item": item,
+            })
+        });
+            let mut projection = base.clone();
+            projection["visibleTurnItems"] = items.collect();
+            let projection = serde_json::from_value(projection).unwrap();
+            let open = json!({ "visibility": "showAll", "runs": [run] });
+            let timeline = timeline(&projection, &open);
+            let lines: Vec<String> = timeline
+                .rows()
+                .iter()
+                .filter_map(|row| match &row.kind {
+                    RowKind::WorkToggle(toggle) => Some(toggle.summary.to_string()),
+                    _ => None,
+                })
+                .collect();
+            lines.join(" / ")
+        };
+    let (done, failed) = (("a.rs", "completed", None), ("b.rs", "failed", None));
+    let declined = ("$ rm b", "cancelled", Some("declined"));
+    assert_eq!(summary(&[done, failed]), "Changed 1 file");
+    assert_eq!(
+        summary(&[failed, ("b.rs", "completed", None)]),
+        "Changed 1 file"
+    );
+    assert_eq!(
+        summary(&[failed, ("c.rs", "failed", None)]),
+        "Tried to change 2 files"
+    );
+    assert_eq!(
+        summary(&[done, ("$ cargo test", "failed", None), declined]),
+        "Changed 1 file and ran 1 command"
+    );
+    assert_eq!(
+        summary(&[done, declined]),
+        "Changed 1 file and tried to run 1 command"
+    );
 }
