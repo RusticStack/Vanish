@@ -1362,6 +1362,46 @@ async fn a_turn_that_ends_at_a_refused_call_waits_for_the_user() {
     }
 }
 
+/// Claude Code fails every message to a conversation that fills the context, until it is
+/// compacted. That is done once for a message, which is then answered.
+#[tokio::test]
+async fn a_message_that_no_longer_fits_is_sent_again_after_compacting_once() {
+    let (mut chat, policy) = Scripted::open().await;
+    let full = Some("prompt_too_long");
+    for (prompt, failure, compacted, reply) in [
+        ("full once", None, "completed", Some("answered")),
+        // Claude had begun: it goes on.
+        (
+            "full late",
+            None,
+            "completed",
+            Some("from where you left off."),
+        ),
+        ("full stuck", full, "failed", None),
+        ("full always", full, "completed", None),
+    ] {
+        chat.start(&policy, prompt).await.unwrap();
+        let ended = chat
+            .until(|update| match update {
+                Update::TurnTerminal(end) => Some((end.status, end.failure.clone())),
+                _ => None,
+            })
+            .await;
+        let code = ended.1.and_then(|failure| failure.code);
+        assert_eq!(code.as_deref(), failure, "{prompt}");
+        assert_eq!(ended.0 == TerminalStatus::Completed, failure.is_none());
+        let items = std::mem::take(&mut chat.seen.items);
+        let of = |kind: &str, field: &str| -> Vec<String> {
+            let items = items.iter().filter(|(_, item)| item["type"] == kind);
+            items
+                .map(|(_, item)| item[field].as_str().unwrap_or_default().to_owned())
+                .collect()
+        };
+        assert_eq!(of("compaction", "status"), [compacted], "{prompt}");
+        assert_eq!(of("assistant_message", "text"), Vec::from_iter(reply));
+    }
+}
+
 /// The fake answers with what follows the first word of the last text block: a skill that runs
 /// starts a block of its own.
 #[tokio::test]

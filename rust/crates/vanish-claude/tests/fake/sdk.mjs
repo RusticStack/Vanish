@@ -166,6 +166,25 @@ async function* scripted(input, options) {
         yield returned(`toolu_${name}`, "done");
       }
       yield result("I could not push.");
+    } else if (command === "full") {
+      // A conversation that fills the context: `once` compacting helps, `late` it fills up after
+      // the first request, `stuck` it cannot be compacted, `always` that does not help.
+      if (input.compacted === argument && argument !== "always") {
+        yield result("answered");
+        continue;
+      }
+      input.full = argument;
+      yield { type: "system", subtype: "init", session_id: "s1", permissionMode: "default" };
+      if (argument === "late") yield { type: "stream_event", uuid: "q", parent_tool_use_id: null, event: { type: "message_start", message: { id: "q", model: "c-model", usage: { input_tokens: 10 } } } };
+      yield { type: "assistant", uuid: `f-${Math.random()}`, parent_tool_use_id: null, error: "invalid_request", message: { id: "f", model: "<synthetic>", content: [{ type: "text", text: "Prompt is too long" }] } };
+      yield { ...result("Prompt is too long"), is_error: true, terminal_reason: "prompt_too_long" };
+    } else if (command === "/compact") {
+      yield { type: "system", subtype: "status", status: "compacting", uuid: `c-${Math.random()}` };
+      const helps = input.full !== "stuck";
+      if (helps) input.compacted = input.full;
+      yield { type: "system", subtype: "status", status: null, compact_result: helps ? "success" : "failed" };
+      if (helps) yield { type: "system", subtype: "compact_boundary", uuid: "b", compact_metadata: { trigger: "manual", pre_tokens: 200_000, post_tokens: 5000 } };
+      yield { ...result(""), local_command: "compact" };
     } else if (command === "pane") {
       // A mod holds the turn until the user acts in its pane.
       yield { type: "system", subtype: "ui_panes", focus_requested_id: "p1", panes: [{ id: "p1", plugin: "gatekeeper" }] };

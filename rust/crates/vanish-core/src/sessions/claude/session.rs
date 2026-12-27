@@ -13,8 +13,8 @@ use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use vanish_claude::event::{
-    AskKind, Channel, Event, PEER_HOLD, PermissionRequest, RateLimit, Status, Subagent, TodoStatus,
-    ToolCall,
+    AskKind, Channel, Event, Failure, FailureClass, PEER_HOLD, PermissionRequest, RateLimit,
+    Status, Subagent, TodoStatus, ToolCall,
 };
 use vanish_claude::message::AttachmentBudget;
 use vanish_claude::{Control, PermissionMode, RESUME_PROMPT, SessionStart};
@@ -35,7 +35,9 @@ use super::message::{self, Prompt};
 use super::model::CompiledModel;
 use super::requests::{Asking, Reply as ProgramReply, Requests};
 use super::subagents::{Parent, Subagents};
-use super::turn::{Ending, PlanBody, Plans, Steer, Turn, TurnStart, program_failure, rfc3339};
+use super::turn::{
+    Ending, PlanBody, Plans, Refit, Steer, Turn, TurnStart, program_failure, rfc3339,
+};
 use super::usage::{self, Ledger};
 use super::{Shared, protocol, uuid_v4};
 use crate::ids;
@@ -54,6 +56,8 @@ const STOP_CONFIRM: Duration = Duration::from_secs(10);
 const STOP_SUBAGENT: Duration = Duration::from_secs(2);
 /// How long the program may take to say whether it moved a command.
 const MOVE_ANSWER: Duration = Duration::from_secs(2);
+/// What Claude Code writes in place of an answer when the conversation fills the context.
+const PROMPT_TOO_LONG: &str = "Prompt is too long";
 const WORK_WOULD_END: &str = "Claude has background or scheduled work that this model or setting change would cancel. Wait for it to finish, or press Stop, then send the message again.";
 /// Records waiting for the reader before the program is read no further.
 const OUTBOX: usize = 256;
@@ -209,6 +213,8 @@ pub(super) struct Actor {
     last: Option<Turn>,
     /// What the last turn was asked, where a guess at the next message may follow it.
     offer: Option<Box<TurnInput>>,
+    /// What the running turn was asked.
+    input: Option<Box<TurnInput>>,
     requests: Requests,
     subagents: Subagents,
     background: Background,
@@ -250,6 +256,24 @@ fn outcome(status: Status) -> &'static str {
         Status::Failed => "failed",
         _ => "cancelled",
     }
+}
+
+fn text_message(text: &str, uuid: &str) -> Value {
+    json!({
+        "type": "user",
+        "message": { "role": "user", "content": [{ "type": "text", "text": text }] },
+        "parent_tool_use_id": null,
+        "uuid": uuid,
+    })
+}
+
+/// Whether the turn ended because the conversation fills the model's context.
+fn is_context_full(failure: &Failure) -> bool {
+    failure.class == FailureClass::Provider
+        && matches!(
+            failure.code.as_deref(),
+            Some("blocking_limit" | "prompt_too_long")
+        )
 }
 
 fn is_continuation(turn: &TurnInput) -> bool {
@@ -319,6 +343,7 @@ impl Actor {
             turn: None,
             last: None,
             offer: None,
+            input: None,
             requests: Requests::default(),
             subagents: Subagents::default(),
             background: Background::default(),
@@ -626,9 +651,15 @@ impl Actor {
         self.turn = Some(turn);
         self.last = None;
         self.wake_requested = false;
+        self.input = Some(Box::new(input));
         for event in std::mem::take(&mut self.wake) {
             // The end of what woke it is not the end of this prompt's turn.
             if !continuation && matches!(event, Event::TurnEnd { .. } | Event::ResultMessage(_)) {
+                continue;
+            }
+            // Another turn of the program's own, after one that did not fit.
+            if self.turn.as_ref().is_some_and(Turn::is_compacting) && self.holds(&event) {
+                self.hold(event);
                 continue;
             }
             self.apply(event).await;
@@ -777,8 +808,8 @@ impl Actor {
              Vanish cannot show. Disable the mod for sessions run from Vanish, or run the task in \
              the Claude Code terminal."
         );
-        let failure = vanish_claude::event::Failure {
-            class: vanish_claude::event::FailureClass::Provider,
+        let failure = Failure {
+            class: FailureClass::Provider,
             message,
             code: Some("claude_mod_ui_unsupported".to_owned()),
             retryable: None,
@@ -935,12 +966,7 @@ impl Actor {
             held: Vec::new(),
         });
         let value = if input.resume {
-            json!({
-                "type": "user",
-                "message": { "role": "user", "content": [{ "type": "text", "text": RESUME_PROMPT }] },
-                "parent_tool_use_id": null,
-                "uuid": uuid,
-            })
+            text_message(RESUME_PROMPT, &uuid)
         } else {
             let message = &input.message;
             let text = query.model.prompt(&message.text);
@@ -978,6 +1004,21 @@ impl Actor {
         self.persisted = true;
         self.budget = query.session.attachments;
         Ok(())
+    }
+
+    /// Sends what no person wrote within the running turn.
+    async fn send_text(&mut self, text: &str) -> ProviderResult<()> {
+        let uuid = self.message_uuid()?;
+        let Some(query) = &mut self.query else {
+            return Err(protocol("The Claude process ended."));
+        };
+        let value = text_message(text, &uuid);
+        self.gate = Some(Gate {
+            prompt: uuid,
+            held: Vec::new(),
+        });
+        let sent = query.session.send(value).await;
+        sent.map_err(|cause| protocol(cause.to_string()))
     }
 
     /// Whether the text calls a skill. A skill expands only from a `/name` block, which the
@@ -1018,6 +1059,12 @@ impl Actor {
                 ProviderErrorKind::SteerDeclined,
                 "The message calls a skill, which Claude runs only as a turn of its own."
                     .to_owned(),
+            ));
+        }
+        if self.turn.as_ref().is_some_and(Turn::is_compacting) {
+            return Err(error(
+                ProviderErrorKind::SteerDeclined,
+                "Claude makes room in a full conversation.",
             ));
         }
         if let Some(selection) = &input.model_selection {
@@ -1436,7 +1483,7 @@ impl Actor {
                 {
                     // A steer not read yet gets its own reply in this turn.
                     turn.final_answer(now, &mut out);
-                } else {
+                } else if let Some((status, failure)) = self.refit(status, failure).await {
                     self.finish(status, failure).await;
                 }
             }
@@ -1529,6 +1576,10 @@ impl Actor {
             if changed {
                 self.thread_update(None);
             }
+            return;
+        }
+        // The end of the turn says it too, if making room does not help.
+        if self.synthetic && text == PROMPT_TOO_LONG {
             return;
         }
         let now = self.now();
@@ -1966,11 +2017,71 @@ impl Actor {
     }
 
     /// Ends the turn and writes what follows from it.
-    async fn finish(&mut self, status: Status, failure: Option<vanish_claude::event::Failure>) {
+    /// Goes on with a turn that no longer fits the model's context: compacts the conversation
+    /// once, then sends the message again. Otherwise how the turn ends.
+    async fn refit(
+        &mut self,
+        status: Status,
+        failure: Option<Failure>,
+    ) -> Option<(Status, Option<Failure>)> {
+        let stopping = self.stopping.is_some();
+        let Some(turn) = &mut self.turn else {
+            return Some((status, failure));
+        };
+        match std::mem::replace(&mut turn.refit, Refit::Tried) {
+            Refit::NotTried => {
+                // A steer that waits would be answered in between.
+                let full = failure
+                    .as_ref()
+                    .filter(|failure| status == Status::Failed && is_context_full(failure))
+                    .filter(|_| !stopping && turn.steers.is_empty());
+                let Some(full) = full else {
+                    turn.refit = Refit::NotTried;
+                    return Some((status, failure));
+                };
+                turn.compacted = false;
+                turn.refit = Refit::Compacting {
+                    failure: full.clone(),
+                    begun: self.continuing || turn.has_begun(),
+                };
+                match self.send_text("/compact").await {
+                    Ok(()) => None,
+                    Err(cause) => {
+                        tracing::warn!("compacting a full conversation: {}", cause.message);
+                        Some((status, failure))
+                    }
+                }
+            }
+            Refit::Compacting { .. } if stopping || status == Status::Interrupted => {
+                Some((Status::Interrupted, None))
+            }
+            Refit::Compacting {
+                failure: full,
+                begun,
+            } => {
+                let compacted = status == Status::Completed && turn.compacted;
+                let Some(mut input) = self.input.take().filter(|_| compacted) else {
+                    return Some((Status::Failed, failure.or(Some(full))));
+                };
+                input.resume |= begun;
+                match self.prompt(&input).await {
+                    Ok(()) => None,
+                    Err(cause) => {
+                        tracing::warn!("sending a message again: {}", cause.message);
+                        Some((Status::Failed, Some(full)))
+                    }
+                }
+            }
+            Refit::Tried => Some((status, failure)),
+        }
+    }
+
+    async fn finish(&mut self, status: Status, failure: Option<Failure>) {
         let Some(mut turn) = self.turn.take() else {
             return;
         };
         self.gate = None;
+        self.input = None;
         let now = self.now();
         let mut out = Vec::new();
         if status != Status::Completed {
@@ -1996,9 +2107,7 @@ impl Actor {
         }
 
         let (reset, cooldown) = match &failure {
-            Some(f) if f.class == vanish_claude::event::FailureClass::UsageLimit => {
-                self.limits.cooldown(f.resets_at)
-            }
+            Some(f) if f.class == FailureClass::UsageLimit => self.limits.cooldown(f.resets_at),
             _ => (None, None),
         };
         let ledger = turn
@@ -2087,8 +2196,8 @@ impl Actor {
             } else {
                 Status::Failed
             };
-            let failure = (!asked).then(|| vanish_claude::event::Failure {
-                class: vanish_claude::event::FailureClass::Transport,
+            let failure = (!asked).then(|| Failure {
+                class: FailureClass::Transport,
                 message: cause.unwrap_or_else(|| "The Claude process ended.".to_owned()),
                 code: None,
                 retryable: None,

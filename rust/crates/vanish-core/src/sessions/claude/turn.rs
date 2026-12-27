@@ -120,6 +120,19 @@ pub(super) struct Ending {
     pub prompt_dropped: bool,
 }
 
+/// Making room for a turn that no longer fits the model's context. It is tried once.
+pub(super) enum Refit {
+    NotTried,
+    /// The conversation is being compacted.
+    Compacting {
+        /// What the turn ends with if that does not help.
+        failure: ProgramFailure,
+        /// Claude had begun to answer: it goes on instead of reading the message again.
+        begun: bool,
+    },
+    Tried,
+}
+
 pub(super) struct Turn {
     pub scope: TurnScope,
     pub positions: ItemPositions,
@@ -149,6 +162,7 @@ pub(super) struct Turn {
     retry: Option<Retry>,
     compaction: Option<(String, Option<u64>, Position)>,
     pub compacted: bool,
+    pub refit: Refit,
     todo_tool: Option<String>,
     plan_ids: IndexMap<String, PlanId>,
     answer: Option<(String, String, Position)>,
@@ -253,6 +267,7 @@ impl Turn {
             retry: None,
             compaction: None,
             compacted: false,
+            refit: Refit::NotTried,
             todo_tool: None,
             plan_ids: IndexMap::new(),
             answer: None,
@@ -464,6 +479,15 @@ impl Turn {
         }
         out.push(node);
         out.push(self.scope.item_update(tools::item(call, base)));
+    }
+
+    pub(super) fn is_compacting(&self) -> bool {
+        matches!(self.refit, Refit::Compacting { .. })
+    }
+
+    /// Whether the program has asked the model for this turn.
+    pub(super) fn has_begun(&self) -> bool {
+        self.requests > 0
     }
 
     /// The program refused a call. The run needs the user if Claude ends it at that.

@@ -64,6 +64,10 @@ When the agent needs an approval, click your answer or press its number, with `A
 
 When a plan is ready, press **Implement** or **Implement in a new chat**, or write what to change in it.
 
+## Long chats
+
+Agents shorten a long conversation by themselves. `/compact` does it at once. If a conversation with Claude Code has grown too large for a message, Vanish has it shortened once and sends the message again.
+
 ## Go back
 
 **Edit from here** on one of your messages goes back to before it, and your text returns to the message field. The files stay as they are: your own commits are the way back for them.
