@@ -114,6 +114,10 @@ const ACCEPTED: &[(&str, &str)] = &[
         "the original reads move requests only, so it writes over another card with the same id; here it is refused",
     ),
     (
+        "pr-watch-archive",
+        "a watch that ends with the chat's archive is marked, so that it goes on when the chat comes back",
+    ),
+    (
         "close-used-side-chat",
         "the chat's only message is an unreadable row in the recording and cannot be loaded",
     ),

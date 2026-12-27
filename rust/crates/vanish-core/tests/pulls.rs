@@ -205,6 +205,65 @@ async fn a_watch_tells_once_what_changed_also_after_a_restart() {
 }
 
 #[tokio::test]
+async fn a_watch_that_was_put_away_goes_on_when_its_chat_comes_back() {
+    let mut server = server(vec![thread("thread:1", json!({}))]).await;
+    let check = |status: &str, conclusion: Option<&str>| {
+        detail_routes(vec![check_run("build", status, conclusion)], Vec::new())
+    };
+    server.fake.routes(check("IN_PROGRESS", None)).unwrap();
+    server.world(&[("o/r", counted(pull("o/r", 1), "IN_PROGRESS", "aaaaaaa"))]);
+    server.watch("thread:1", None).await;
+    server.quiet().await;
+    let started = server.link("thread:1").await["watch"]["startedAt"].clone();
+
+    let by_user = json!({ "reason": "user" });
+    for (away, back, how) in [
+        ("settle", "unsettle", by_user),
+        ("archive", "unarchive", json!({})),
+    ] {
+        server
+            .send(&format!("thread.{away}"), "thread:1", json!({}))
+            .await;
+        server.quiet().await;
+        assert!(server.link("thread:1").await["watch"].is_null(), "{away}");
+        assert_eq!(server.after(24 * 60 * MINUTE).await, 0, "{away}");
+        server
+            .send(&format!("thread.{back}"), "thread:1", how)
+            .await;
+        let watch = server.link("thread:1").await["watch"].clone();
+        assert_eq!(watch["startedAt"], started, "{back}");
+        assert!(watch["putAwayAt"].is_null(), "{watch}");
+        server.quiet().await;
+    }
+    assert!(server.told("thread:1").await.is_empty());
+
+    // What happened meanwhile is told, also when a message brings the chat back.
+    server.send("thread.settle", "thread:1", json!({})).await;
+    server
+        .fake
+        .routes(check("COMPLETED", Some("FAILURE")))
+        .unwrap();
+    server.world(&[("o/r", counted(pull("o/r", 1), "FAILURE", "aaaaaaa"))]);
+    server.after(60 * MINUTE).await;
+    server.message("thread:1", "Go on").await;
+    server.quiet().await;
+    let told = server.told("thread:1").await;
+    assert_eq!(told.len(), 2, "{told:?}");
+    assert!(told[1].contains("build"), "{told:?}");
+
+    // One the user ended stays ended.
+    let ended = json!({
+        "host": "github.com", "repository": "o/r", "number": 1, "watching": false,
+    });
+    server
+        .send("thread.pull-request.watch", "thread:1", ended)
+        .await;
+    server.send("thread.archive", "thread:1", json!({})).await;
+    server.send("thread.unarchive", "thread:1", json!({})).await;
+    assert!(server.link("thread:1").await["watch"].is_null());
+}
+
+#[tokio::test]
 async fn the_agents_own_commands_link_push_and_merge() {
     let mut server = server(vec![thread("thread:1", json!({}))]).await;
     let passed = check_run("build", "COMPLETED", Some("SUCCESS"));

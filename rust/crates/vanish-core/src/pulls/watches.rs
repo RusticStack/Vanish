@@ -104,6 +104,7 @@ fn unchanged(left: &ThreadPullRequestWatch, right: &ThreadPullRequestWatch) -> b
         checks_awaited_since: Some(watch.checks_awaited_since.clone().flatten()),
         pushed_at: None,
         stopped_at: None,
+        put_away_at: None,
         ..watch.clone()
     };
     plain(left) == plain(right)

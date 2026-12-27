@@ -21,7 +21,7 @@ use vanish_contracts::{
 
 pub(crate) use cascade::cascade;
 pub(crate) use create::new_thread;
-pub(super) use pull_requests::end_watches;
+pub(super) use pull_requests::{put_away_watches, resume_watches};
 
 use super::PlanBuilder;
 use super::thread_change::Change;
@@ -134,6 +134,7 @@ fn place(
                 thread.settled_override = Some(Settled::Active);
                 thread.settled_at = None;
                 thread.unsettled_at = Some(Some(now));
+                resume_watches(&mut thread);
             }
             thread.snoozed_until = Some(None);
             thread.snoozed_at = Some(None);

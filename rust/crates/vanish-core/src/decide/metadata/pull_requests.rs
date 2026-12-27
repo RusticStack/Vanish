@@ -8,7 +8,7 @@ use vanish_contracts::{
     OrchestrationV2CommandThreadPullRequestLinkSync, OrchestrationV2CommandThreadPullRequestSync,
     OrchestrationV2CommandThreadPullRequestUnlink, OrchestrationV2CommandThreadPullRequestWatch,
     OrchestrationV2DomainEventThreadArchivedType as ThreadEvent, OrchestrationV2NotificationSource,
-    OrchestrationV2ThreadHandoff, PullRequestChecksState, PullRequestWatchUntil,
+    OrchestrationV2ThreadHandoff, PullRequestChecksState, PullRequestState, PullRequestWatchUntil,
     ThreadLinkedPullRequest, ThreadPullRequestLink, ThreadPullRequestLinkSource as Source,
     ThreadPullRequestWatch, ThreadPullRequestWatchAwaitingBaseline as Baseline, lit,
 };
@@ -60,11 +60,37 @@ fn set_watch(link: &mut ThreadPullRequestLink, watch: Option<ThreadPullRequestWa
     }
 }
 
-/// Settled and archived threads watch nothing.
-pub(crate) fn end_watches(thread: &mut OrchestrationV2AppThread) {
+/// Settled and archived threads watch nothing until they come back.
+pub(crate) fn put_away_watches(thread: &mut OrchestrationV2AppThread, now: DateTimeUtc) {
     for link in thread.pull_requests.iter_mut().flatten() {
+        if let Some(watch) = &mut link.watch {
+            watch.put_away_at = Some(now.to_string());
+        }
         set_watch(link, None);
     }
+}
+
+/// The watches that ended when the thread was put away go on where they were, so that what was
+/// said meanwhile is told. Returns whether there were any.
+pub(crate) fn resume_watches(thread: &mut OrchestrationV2AppThread) -> bool {
+    let mut resumed = false;
+    for link in thread.pull_requests.iter_mut().flatten() {
+        let is_open = link
+            .snapshot
+            .as_ref()
+            .is_none_or(|snapshot| snapshot.state == PullRequestState::Open);
+        if link.watch.is_some() || link.source == Source::StackDismissed || !is_open {
+            continue;
+        }
+        let put_away = link
+            .ended_watch
+            .take_if(|watch| watch.put_away_at.take().is_some());
+        if put_away.is_some() {
+            link.watch = put_away;
+            resumed = true;
+        }
+    }
+    resumed
 }
 
 fn set_until(watch: &mut ThreadPullRequestWatch, until: Option<PullRequestWatchUntil>) {
@@ -457,6 +483,7 @@ fn start_watch(
         pushed_at: None,
         until: None,
         stopped_at: None,
+        put_away_at: None,
     }
 }
 

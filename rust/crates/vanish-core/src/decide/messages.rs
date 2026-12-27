@@ -50,6 +50,7 @@ use vanish_contracts::{
     TurnItemId, lit,
 };
 
+use super::metadata::resume_watches;
 use super::plan::invalid_id;
 use super::policy::{self, GoalCommand};
 use super::{PlanBuilder, View, citations, delegation, idle_compaction, queue, runs, thread_state};

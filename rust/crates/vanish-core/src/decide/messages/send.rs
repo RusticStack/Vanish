@@ -527,13 +527,20 @@ fn ensure_resumable(
     }
 }
 
-/// A message ends a settled or snoozed state.
+/// A message ends a settled or snoozed state. One that someone sent also resumes the watches that
+/// settling ended.
 fn wake_thread(
     plan: &mut PlanBuilder<'_>,
     command: &MessageDispatch,
     thread: &mut OrchestrationV2AppThread,
 ) -> Result<(), Error> {
     let now = plan.decision().now;
+    // Background wakes, delegated completions and scheduled runs continue work the user already
+    // put away.
+    let automatic = command.notification.is_some()
+        || command.delegated_completion.is_some()
+        || command.scheduled_task_id.is_some();
+    let resumed = !automatic && resume_watches(thread);
     if let Some(settled) = thread.settled_override {
         thread.settled_override = None;
         thread.settled_at = None;
@@ -545,12 +552,11 @@ fn wake_thread(
         thread.updated_at = now;
         let instance = thread.provider_instance_id.clone();
         update_thread(plan, ThreadEvent::ThreadUnsettled, thread, Some(&instance))?;
+    } else if resumed {
+        let instance = thread.provider_instance_id.clone();
+        let kind = ThreadEvent::ThreadPullRequestSynced;
+        update_thread(plan, kind, thread, Some(&instance))?;
     }
-    // Background wakes, delegated completions and scheduled runs continue work the user already
-    // snoozed, so only a message someone sent ends the snooze.
-    let automatic = command.notification.is_some()
-        || command.delegated_completion.is_some()
-        || command.scheduled_task_id.is_some();
     if thread.snoozed_until.flatten().is_some() && !automatic {
         thread.snoozed_until = Some(None);
         thread.snoozed_at = Some(None);

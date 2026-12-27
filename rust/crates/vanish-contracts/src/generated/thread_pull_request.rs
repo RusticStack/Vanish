@@ -217,6 +217,10 @@ pub struct ThreadPullRequestWatch {
     pub until: Option<lit::Merged>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stopped_at: Option<String>,
+    /// When the chat was settled or archived, which ended the watch: it goes on when the chat
+    /// comes back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub put_away_at: Option<String>,
 }
 
 string_enum! {

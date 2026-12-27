@@ -18,7 +18,7 @@ use vanish_contracts::{
 use super::background::Background;
 use super::delegation::Disposal;
 use super::limit_recovery::{self, Step};
-use super::metadata::end_watches;
+use super::metadata::{put_away_watches, resume_watches};
 use super::thread_change::Change;
 use super::{PlanBuilder, delegation, queue, requests, thread_state};
 use crate::model::{Command, EffectStatus, Error};
@@ -66,6 +66,7 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
                 thread.updated_at = now;
             }
             thread.settled_at = None;
+            resume_watches(&mut thread);
             ThreadEvent::ThreadUnsettled
         }
         OrchestrationV2Command::ThreadSnooze(command) => {
@@ -285,7 +286,7 @@ fn settled(
         recovery.auto_resume = false;
         recovery.snooze = Some(false);
     }
-    end_watches(&mut thread);
+    put_away_watches(&mut thread, now);
     // The time a thread was reopened still places its group, unless a later drag placed it.
     thread.unsettled_at = Some(
         thread

@@ -26,6 +26,8 @@ To change several chats at once, click them with `Ctrl` or `Shift` held and righ
 
 For 5 seconds you can take back a settle, a snooze, an unpin, an archive or a discarded draft, also of a whole group: use the notice or `Ctrl+Z`.
 
+While a chat is settled or archived, its agent does not [watch pull requests](files-and-git.md); the notice says so. It watches again when the chat comes back, and hears what happened meanwhile.
+
 Chats can also settle by themselves. **Settings → Threads** has **Auto-settle merged threads** and **Auto-settle inactive threads**. A merge leaves a chat whose last turn failed where it is. New activity brings an inactive one back. The times that the snooze menu offers are in **Snooze options** on the same page.
 
 ## Find a chat

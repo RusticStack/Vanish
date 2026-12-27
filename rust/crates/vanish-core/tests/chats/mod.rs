@@ -291,6 +291,16 @@ impl Server {
         self.dispatcher.dispatch(command.into()).await.unwrap();
     }
 
+    /// Sends what the user wrote.
+    pub async fn message(&mut self, thread: &str, text: &str) {
+        let message = format!("message:{}", self.commands + 1);
+        let fields = json!({
+            "messageId": message, "text": text, "attachments": [], "createdBy": "user",
+            "creationSource": "web", "dispatchMode": { "type": "start_immediately" },
+        });
+        self.send("message.dispatch", thread, fields).await;
+    }
+
     pub async fn thread(&self, id: &str) -> OrchestrationV2AppThread {
         let id = ThreadId::new(id).unwrap();
         self.store

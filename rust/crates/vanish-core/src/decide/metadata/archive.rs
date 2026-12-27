@@ -11,7 +11,7 @@ use vanish_contracts::{
     ThreadId,
 };
 
-use super::pull_requests::end_watches;
+use super::pull_requests::{put_away_watches, resume_watches};
 use crate::decide::items::TurnItemExt as _;
 use crate::decide::plan::invalid_id;
 use crate::decide::thread_change::Change;
@@ -88,6 +88,9 @@ pub(super) fn unarchive(plan: &mut PlanBuilder<'_>, command: &Command) -> Result
 fn unarchive_one(plan: &mut PlanBuilder<'_>, change: &Change) -> Result<(), Error> {
     let mut thread = (*change.thread).clone();
     thread.archived_at = None;
+    if !change.is_settled() {
+        resume_watches(&mut thread);
+    }
     thread.updated_at = plan.decision().now;
     change.commit(plan, ThreadEvent::ThreadUnarchived, thread)
 }
@@ -201,7 +204,7 @@ fn archive_one(plan: &mut PlanBuilder<'_>, change: &Change) -> Result<(), Error>
     let mut thread = (*change.thread).clone();
     thread.archived_at = Some(now);
     thread.title_regeneration = Some(None);
-    end_watches(&mut thread);
+    put_away_watches(&mut thread, now);
     thread.updated_at = now;
     change.commit(plan, ThreadEvent::ThreadArchived, thread)?;
 
