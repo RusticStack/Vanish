@@ -110,12 +110,14 @@ pub fn search(
             let thread = &world.threads[candidate.index];
             fill_pull_requests(thread, &mut prs);
             if let Some(matched) = scratch.fit_thread(
-                thread,
-                &prs,
-                candidate.project,
-                candidate.server,
-                candidate.usage,
-                candidate.settled,
+                subject::ThreadSubject {
+                    thread,
+                    pull_requests: &prs,
+                    project: candidate.project,
+                    server: candidate.server,
+                    usage: candidate.usage,
+                    settled: candidate.settled,
+                },
                 &query,
                 typos,
             ) {
@@ -171,12 +173,14 @@ pub fn search(
                     && Some(candidate.index) != open
                     && scratch
                         .fit_thread(
-                            thread,
-                            &prs,
-                            candidate.project,
-                            candidate.server,
-                            candidate.usage,
-                            candidate.settled,
+                            subject::ThreadSubject {
+                                thread,
+                                pull_requests: &prs,
+                                project: candidate.project,
+                                server: candidate.server,
+                                usage: candidate.usage,
+                                settled: candidate.settled,
+                            },
                             &query,
                             false,
                         )

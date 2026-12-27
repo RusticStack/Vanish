@@ -169,6 +169,15 @@ pub(super) struct SubjectScratch {
     rest_words: Vec<String>,
 }
 
+pub struct ThreadSubject<'a> {
+    pub thread: &'a Thread<'a>,
+    pub pull_requests: &'a [PullRequest<'a>],
+    pub project: Option<&'a str>,
+    pub server: Option<&'a str>,
+    pub usage: f64,
+    pub settled: bool,
+}
+
 impl SubjectScratch {
     pub fn new() -> Self {
         Self {
@@ -180,17 +189,20 @@ impl SubjectScratch {
         }
     }
 
-    pub fn fit_thread<'a>(
+    pub fn fit_thread(
         &mut self,
-        thread: &Thread<'a>,
-        pull_requests: &[PullRequest<'a>],
-        project: Option<&'a str>,
-        server: Option<&'a str>,
-        usage: f64,
-        settled: bool,
+        subject: ThreadSubject<'_>,
         query: &ThreadQuery,
         typos: bool,
     ) -> Option<Match> {
+        let ThreadSubject {
+            thread,
+            pull_requests,
+            project,
+            server,
+            usage,
+            settled,
+        } = subject;
         let shell = thread.shell;
         let some = |text: &&str| !text.is_empty();
         let branch = shell.branch.as_deref().map(short_branch).filter(some);
