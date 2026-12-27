@@ -12,15 +12,24 @@ Vanish uses [Tailscale](https://tailscale.com) to reach your other PCs. There is
 2. Start Vanish on the other computer.
 3. It shows under **Your other computers**. Turn its switch on.
 
+[One line in a terminal](installing.md#a-whole-computer-with-one-line) does all of this on a new computer, also on a rented one without a desktop.
+
 The other computer is reachable for as long as Vanish's server runs there. When you quit the app there while it is connected, Vanish asks whether the server goes on. **Let them go on** in **Settings → General → Quitting while something runs** answers that for good. The server can also [start with that computer](command-line.md#start-with-the-computer), before anybody opens the app.
 
-Only devices that are signed in to Tailscale as you can connect. Computers with a Tailscale tag are not shown.
+Only devices that are signed in to Tailscale as you can connect. Computers with a Tailscale tag are not shown. Tailscale wants a new sign-in from every device after some months. For a server you can turn that off with **Disable key expiry** on Tailscale's page of your machines.
+
+You install agents and add projects on the other computer from here, with that computer chosen. To clone a private repository there, to clone by `owner/name`, or to let agents open pull requests, that computer also needs GitHub's program `gh`: install it there and run `gh auth login`.
 
 **Run agents on this computer** controls the server of the PC you sit at. Turning it off stops its agents and terminals, and hides it from your other devices.
 
 ## Servers over SSH
 
 A rented machine or a computer at work can run your agents too. They keep working when you close the app.
+
+There are two ways, and one account on a server takes one of them:
+
+- **[The one line](installing.md#a-whole-computer-with-one-line)** is better for a machine that only you use. All your devices reach it through Tailscale, the phone too, and it is there again after a restart. It needs an administrator once, and you update it with the same line.
+- **Add server**, described here, is better for a machine you share or may not change. It installs nothing outside your folder and needs no administrator, no Tailscale and no systemd. Other accounts of the machine cannot reach your Vanish there, which they could with the other way. Only computers with your SSH access reach it, it starts when one of them connects, and the app keeps it up to date.
 
 **What it needs:** Linux on x64 or arm64, an SSH access you already use, and in the server's SSH settings permission for `AllowStreamLocalForwarding`, which is usually on.
 

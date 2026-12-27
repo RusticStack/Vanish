@@ -1,6 +1,6 @@
 # Command line
 
-The program `vanish` runs the server, and lets scripts work with chats, projects and workflows. It comes with the app, in the folder `server` next to the app's program. `vanish --help` lists all commands, and `vanish COMMAND --help` shows the options of one.
+The program `vanish` runs the server, and lets scripts work with chats, projects and workflows. It comes with the app, in the folder `server` next to the app's program. On Linux that is `~/.local/opt/Vanish/server/linux-x64` or `linux-arm64`, also on a server without the app. `vanish --help` lists all commands, and `vanish COMMAND --help` shows the options of one.
 
 ## Commands
 
