@@ -551,7 +551,7 @@ impl Sources {
             &all,
             &project,
         )?;
-        for root in own("antigravity-cli")? {
+        for root in own("antigravity-cli")?.into_iter().chain(own("")?) {
             scan.folder(&root, Mode::Folder, &all, &user)?;
         }
         for folder in [".agents", ".agent"] {
@@ -567,6 +567,8 @@ impl Sources {
             scan.config(&base.join("skills.json"), &base, home, "user", &all, &[])?;
         }
         scan.plugins(&self.profile.join("config"))?;
+        let every_agent = self.home.join(".agents").join("skills");
+        scan.folder(&every_agent, Mode::Folder, &all, &user)?;
         // The program's own skills come last: a user's of the same name wins. They are optional.
         let own = ["antigravity-acp", "builtin", "skills"]
             .iter()

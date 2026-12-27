@@ -94,3 +94,38 @@ fn skills_are_the_recorded_ones() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// The original has no `~/.agents/skills`, the folder for the skills of every agent, and no
+/// `~/.gemini/skills`. `agy` reads both, and in the first any other skill of the name wins.
+#[test]
+fn antigravity_finds_the_skills_for_every_agent() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = vanish_settings::files::dunce_canonicalize(folder.path()).unwrap();
+    let skill = |name: &str| format!("---\nname: {name}\n---\nDo it.\n");
+    let case = json!({ "driver": "antigravity", "cwd": "work", "files": {
+        "home/.agents/skills/a/SKILL.md": skill("alpha"),
+        "home/.agents/skills/b/SKILL.md": skill("beta"),
+        "home/.agents/skills/p/SKILL.md": skill("plugged"),
+        "home/.gemini/config/skills/a/SKILL.md": skill("alpha"),
+        "home/.gemini/skills/c/SKILL.md": skill("gamma"),
+        "profile/config/plugins/p/plugin.json": "{}",
+        "profile/config/plugins/p/skills/p/SKILL.md": skill("plugged"),
+        "profile/antigravity-acp/builtin/skills/b/SKILL.md": skill("beta"),
+    }});
+    let found = skills(&case, &root);
+    let paths: Vec<_> = found
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|skill| &skill["path"])
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            "$ROOT/home/.gemini/config/skills/a/SKILL.md",
+            "$ROOT/home/.agents/skills/b/SKILL.md",
+            "$ROOT/home/.gemini/skills/c/SKILL.md",
+            "$ROOT/profile/config/plugins/p/skills/p/SKILL.md",
+        ]
+    );
+}
