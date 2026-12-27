@@ -1,6 +1,6 @@
 // The intro's frames as pure functions of the time in seconds, on a 1280 by 720 stage.
 import { Path2D, type CanvasRenderingContext2D } from "nsh";
-import { byline, rusticMark, rusticWord, slogan, vanishWord } from "./art";
+import { rusticMark, rusticWord, slogan, vanishWord } from "./art";
 import { mark } from "./mark";
 
 export const BACK = "#161616";
@@ -160,7 +160,7 @@ export function vanish(cx: Cx, t: number) {
   const total = 33 + vanishWord.width;
   const part = out(clamp(t, SPREAD, 0.55));
   const big = lerp(1.75, 1, part) * K;
-  const middle = 352 - 6 * K * part;
+  const middle = 352;
   const left = lerp(640 - 14 * big, 640 - (total / 2) * K, part);
   const top = middle - 16 * big;
   const fall = clamp(t, LAND - 0.24, 0.24);
@@ -203,16 +203,6 @@ export function vanish(cx: Cx, t: number) {
       cx.globalAlpha = word;
       cx.fillStyle = PAPER;
       cx.fill(path(vanishWord.path));
-    });
-  }
-  const line = out(clamp(t, SPREAD + 0.42, 0.5));
-  if (line > 0) {
-    layer(cx, () => {
-      cx.translate(640 - (byline.width * 0.86 * K) / 2, middle + (29 + 4 * (1 - line)) * K);
-      cx.scale(0.86 * K, 0.86 * K);
-      cx.globalAlpha = line;
-      cx.fillStyle = LINE;
-      cx.fill(path(byline.path));
     });
   }
 }
