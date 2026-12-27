@@ -21,7 +21,7 @@ use vanish_client::{
 
 use crate::computers::{self, Way};
 
-pub use jni::dir;
+pub use jni::{cancel, dir};
 
 /// The service starts with the phone while this file is there; a class of Java's asks for it.
 const KEPT: &str = "background";

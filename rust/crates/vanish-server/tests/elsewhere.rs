@@ -603,10 +603,9 @@ fn the_app_lends_its_way_to_an_ssh_server() {
     server
         .peer()
         .call::<m::DispatchCommand>(json!({
-            "type": "thread.visit",
-            "commandId": "command:visit",
+            "type": "thread.archive",
+            "commandId": "command:archive",
             "threadId": "thread-one",
-            "visitedAt": "2099-01-01T00:00:00.000Z",
         }))
         .unwrap();
     assert_eq!(told(phone, Attention::Cleared).clears, Some(asked.sequence));

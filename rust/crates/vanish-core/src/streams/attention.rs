@@ -282,7 +282,7 @@ fn note(conn: &Connection, event: &DomainEvent, now: i64) -> Result<Option<Note>
         DomainEvent::ThreadVisitRecorded(update) => opened(update.payload.last_visited_at),
         DomainEvent::ThreadArchived(update) => match event.event_type() {
             "thread.visited" => opened(update.payload.last_visited_at),
-            "thread.deleted" => Some(Note::Gone {
+            "thread.deleted" | "thread.archived" => Some(Note::Gone {
                 thread_id: thread_id.clone(),
             }),
             _ => None,

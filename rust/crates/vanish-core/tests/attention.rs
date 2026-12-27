@@ -341,6 +341,20 @@ async fn runs_and_requests_are_said_once_and_withdrawn() {
         .commit(vec![t.secret("thread:main", "item:secret", "completed")])
         .await;
     assert_eq!(phone.next().await["clears"], sequence(&question));
+    server
+        .commit(vec![t.run("thread:main", "run:3", "completed")])
+        .await;
+    let last = phone.next().await;
+    let archived = json!({ "id": "thread:main" });
+    server
+        .commit(vec![t.event(
+            "thread.archived",
+            "",
+            "thread:main",
+            &archived,
+        )])
+        .await;
+    assert_eq!(phone.next().await["clears"], sequence(&last));
     phone.silent().await;
 
     // A client that was not told gets neither the item nor its withdrawal.

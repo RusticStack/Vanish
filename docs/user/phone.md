@@ -31,3 +31,5 @@ After the first connection Vanish asks whether you want to hear from your agents
 - **Sound**: off means that they show without a sound or vibration.
 
 While you work at the computer, the phone stays quiet about that computer's chats: a Vanish window is in front there, and you used it in the last two minutes. When you leave, the phone tells you once what still needs you, and what ended after you left. What you answered or opened in the meantime it does not mention.
+
+A notification goes away by itself when you open its chat, on this device or on another one. An approval or a question stays on your other devices until it is answered.

@@ -418,6 +418,9 @@ impl Threads {
     /// Notes that the user has seen what the thread did.
     pub fn mark_read(server: String, thread: String) {
         let key = format!("{server}/{thread}");
+        // Also what still waits for an answer: it is on the screen now.
+        #[cfg(target_os = "android")]
+        crate::android::cancel(&key);
         let Some(row) = ALL.with(|all| all.row(&key)) else {
             return;
         };

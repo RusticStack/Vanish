@@ -42,18 +42,25 @@ const toastId = (chat: ChatRef) => `alert-${chatKey(chat)}`;
 /** `elsewhere` is no place in the app: a press on the notification only brings the app to the front. */
 const noticeId = (chat: ChatRef, elsewhere: boolean) => `vanish://${elsewhere ? "elsewhere" : "thread"}/${chat.server}/${chat.thread}`;
 
-/** The notifications that show, taken down when the user comes back. */
-const shown = new Set<string>();
+/** Whether notifications of this computer may show. They outlive the app, so at its start some may. */
+let someShow = true;
 
 function closeNotice(id: string) {
-  if (!shown.delete(id)) return;
+  if (onPhone() || !someShow) return;
   void Notifications.close(id).catch((error) => console.warn("notification not closed", error));
+}
+
+/** The user came back. */
+function closeNotices() {
+  if (onPhone() || !someShow) return;
+  someShow = false;
+  void Notifications.closeAll().catch((error) => console.warn("notifications not closed", error));
 }
 
 async function notice(id: string, title: string, body: string) {
   try {
     if ((await Notifications.permission()) !== "granted") return;
-    shown.add(id);
+    someShow = true;
     // The app plays its own sound, when it is wanted.
     await Notifications.show({ id, title, body, silent: true });
   } catch (error) {
@@ -128,7 +135,7 @@ export function useNotifications() {
     void Notifications.setBadge(count).catch((error) => console.warn("badge not set", error));
   });
   effect(() => {
-    if (focusedWindow()) for (const id of [...shown]) closeNotice(id);
+    if (focusedWindow()) closeNotices();
   });
   effect(() => {
     const chat = currentChat();
