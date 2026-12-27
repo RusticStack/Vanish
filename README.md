@@ -11,7 +11,7 @@ An app for working with coding agents: Claude Code, Codex and Antigravity, each 
 
 ## Build it
 
-You need Rust, [Native Shell](https://nsh.dev) 0.11.0 (`nsh`), Node.js for the scripts, and Git.
+You need Rust, [Native Shell](https://nsh.dev) 0.11.1 (`nsh`), Node.js for the scripts, and Git.
 
 ```sh
 (cd rust/crates/vanish-claude/worker && npm ci)                    # what Claude Code needs

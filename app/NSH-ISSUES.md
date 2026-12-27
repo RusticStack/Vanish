@@ -1,4 +1,4 @@
-# NSH 0.11.0 problems met
+# NSH 0.11.1 problems met
 
 One entry per problem: what happens, the workaround. None of them has a repro app of its own.
 

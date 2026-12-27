@@ -21,7 +21,7 @@ import { version as readVersion } from "./version.mjs";
 
 const app = join(dirname(fileURLToPath(import.meta.url)), "..");
 const rust = join(app, "../rust");
-const NSH_VERSION = "0.11.0";
+const NSH_VERSION = "0.11.1";
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,

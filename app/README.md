@@ -1,6 +1,6 @@
 # The Vanish app
 
-For Windows, Linux and Android, built with NSH 0.11.0 (`nsh` below; NSH changes a lot before 1.0, so use this version).
+For Windows, Linux and Android, built with NSH 0.11.1 (`nsh` below; NSH changes a lot before 1.0, so use this version).
 
 `src/ui` holds the controls (`src/ui/README.md`), `src/shell` the window, navigation and shortcuts, `src/features/<name>` the screens, `src/fixtures` invented data, `ext/vanish-native` the Rust binding. The design is in `DESIGN.md`.
 
