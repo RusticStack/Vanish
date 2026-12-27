@@ -35,7 +35,7 @@ const isUnsent = (row: ThreadRow) => !row.open && hasUnsent(chatKey(chatOf(row))
 /** What a row is called after its title: its state and project. */
 function words(row: ThreadRow) {
   const terminals = runningTerminals(chatOf(row));
-  return [statusWords(row.status), row.projectTitle, row.pinned ? "Pinned" : null, isUnsent(row) ? "Unsent text" : null, terminals ? terminalWords(terminals.length) : null].filter(Boolean).join(", ");
+  return [statusWords(row.status), row.note, row.waitsForPullRequest ? "Snoozed until the PR changes" : null, row.projectTitle, row.pinned ? "Pinned" : null, isUnsent(row) ? "Unsent text" : null, terminals ? terminalWords(terminals.length) : null].filter(Boolean).join(", ");
 }
 
 const isBusy = (row: ThreadRow) => row.status === "preparing" || row.status === "working" || row.status === "goal";
@@ -66,6 +66,7 @@ function Title(props: { id: string; row: ThreadRow }) {
 function Time(props: { row: ThreadRow }) {
   const now = useClock(MINUTE);
   const text = () => {
+    if (props.row.waitsForPullRequest) return "PR";
     if (props.row.wakesAt != null && props.row.section === "snoozed") return until(props.row.wakesAt, now());
     return props.row.time == null ? "" : ago(props.row.time, now());
   };
@@ -187,13 +188,17 @@ function Providers(props: { row: ThreadRow }) {
   );
 }
 
-/** The server it runs on (on a phone only when there are several), and whether it has a checkout of its own. The branch is in the hover card. */
+/** What woke it. Else the server it runs on (on a phone only when there are several). And whether it has a checkout of its own. The branch is in the hover card. */
 function Place(props: { row: ThreadRow }) {
   return (
     <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-      <If when={!onPhone() || client().connections().length > 1}>
-        <Icon name={props.row.thisMachine ? "laptop" : "server"} size="xs" tone="sidebar-muted" />
-        <Text class="min-w-0 shrink truncate text-xs text-sidebar-muted-foreground">{props.row.serverLabel}</Text>
+      <If when={props.row.note} else={
+        <If when={!onPhone() || client().connections().length > 1}>
+          <Icon name={props.row.thisMachine ? "laptop" : "server"} size="xs" tone="sidebar-muted" />
+          <Text class="min-w-0 shrink truncate text-xs text-sidebar-muted-foreground">{props.row.serverLabel}</Text>
+        </If>
+      }>
+        {(note) => <Text class="min-w-0 shrink truncate text-xs text-sidebar-foreground">{note()}</Text>}
       </If>
       <If when={props.row.inWorktree}>
         <View accessible accessibilityLabel="In its own worktree">

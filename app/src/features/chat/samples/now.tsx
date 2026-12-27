@@ -69,9 +69,11 @@ const cases: Record<string, Partial<ChatState>> = {
     },
   },
   one: { waiting: { title: "Running a command", yours: false, detail: null, commands: true, startedAt: minutes(1), tasks: [{ id: "a", kind: "command", title: "Command", awaited: false, startedAt: minutes(1) }] } },
-  snoozed: { rest: { kind: "snoozed", at: Date.now() + 3 * 3_600_000 } },
-  settled: { rest: { kind: "settled", at: minutes(125) } },
-  woke: { rest: { kind: "woke", at: null } },
+  snoozed: { rest: { kind: "snoozed", at: Date.now() + 3 * 3_600_000, untilPullRequest: false } },
+  untilPullRequest: { rest: { kind: "snoozed", at: null, untilPullRequest: true } },
+  settled: { rest: { kind: "settled", at: minutes(125), untilPullRequest: false } },
+  woke: { rest: { kind: "woke", at: null, untilPullRequest: false } },
+  news: { rest: { kind: "woke", at: null, untilPullRequest: false, news: "#12: changes requested, checks failed" } },
   behind: { live: false, error: "The server closed the connection." },
 };
 

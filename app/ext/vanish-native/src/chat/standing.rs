@@ -6,10 +6,10 @@ use vanish_client::chat::ChatData;
 use vanish_client::contracts::{
     OrchestrationV2RunStatus as RunStatus, OrchestrationV2TurnItem as Item,
     OrchestrationV2TurnItemStatus, PullRequestMergeability, PullRequestState,
-    ThreadPullRequestLink,
+    ThreadPullRequestLink, UNTIL_PULL_REQUEST_CHANGES,
 };
 use vanish_client::pull_requests::PullRequestPlace;
-use vanish_client::sidebar::snooze::INDEFINITE;
+use vanish_client::sidebar::snooze::{INDEFINITE, snooze_news};
 use vanish_client::{ServerSnapshot, ThreadShell};
 use vanish_timeline::{BackgroundKind, BackgroundTask, Timeline, command_text};
 
@@ -126,6 +126,10 @@ pub struct ChatRest {
     pub kind: ChatRestKind,
     /// When a snooze ends, or since when the chat is settled. Epoch milliseconds.
     pub at: Option<f64>,
+    /// The snooze ends when a pull request of the chat changes.
+    pub until_pull_request: bool,
+    /// The change of a pull request that ended the snooze.
+    pub news: Option<String>,
 }
 
 const fn word(kind: BackgroundKind) -> &'static str {
@@ -525,6 +529,9 @@ pub fn rest(server: &ServerSnapshot, thread: &str, now: i64) -> Option<ChatRest>
         return (!limit).then(|| ChatRest {
             kind: ChatRestKind::Snoozed,
             at: (until < INDEFINITE).then(|| number(until)),
+            until_pull_request: until == UNTIL_PULL_REQUEST_CHANGES,
+            // Known here before the clock of this computer gets there.
+            news: snooze_news(shell).map(str::to_owned),
         });
     }
     let settled = shell
@@ -537,6 +544,8 @@ pub fn rest(server: &ServerSnapshot, thread: &str, now: i64) -> Option<ChatRest>
                 .settled_at
                 .as_ref()
                 .map(|at| number(at.epoch_millis())),
+            until_pull_request: false,
+            news: None,
         });
     }
     let unseen =
@@ -544,5 +553,7 @@ pub fn rest(server: &ServerSnapshot, thread: &str, now: i64) -> Option<ChatRest>
     unseen.then_some(ChatRest {
         kind: ChatRestKind::Woke,
         at: None,
+        until_pull_request: false,
+        news: snooze_news(shell).map(str::to_owned),
     })
 }

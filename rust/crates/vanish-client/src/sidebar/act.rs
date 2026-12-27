@@ -2,7 +2,7 @@
 
 use std::iter;
 
-use crate::contracts::DateTimeUtc;
+use crate::contracts::{DateTimeUtc, UNTIL_PULL_REQUEST_CHANGES};
 use crate::{ChatKey, ServerSnapshot, ThreadCommand};
 
 use super::model::Millis;
@@ -20,7 +20,7 @@ pub enum Act<'a> {
     Unpin,
     Settle,
     Unsettle,
-    /// Until this time.
+    /// Until this time, or [`Menu::until_pull_request`](super::Menu).
     Snooze(Millis),
     Wake,
     /// Takes the news that a chat woke as seen.
@@ -130,7 +130,8 @@ fn command(thread: &Thread, now: Millis, act: Act) -> Option<ThreadCommand> {
             },
         ),
         Act::Snooze(until) => (
-            thread.can_snooze(now).0,
+            thread.can_snooze(now).0
+                && (until != UNTIL_PULL_REQUEST_CHANGES || thread.can_wait_for_pull_request()),
             ThreadCommand::Snooze {
                 until: DateTimeUtc::from_epoch_millis(until).ok()?,
             },
@@ -216,7 +217,7 @@ mod tests {
     use serde_json::json;
 
     use super::super::menu;
-    use super::super::sample::{HOUR, NOW, at, chat, home};
+    use super::super::sample::{HOUR, NOW, at, chat, home, with_config};
     use super::*;
 
     const ALL: [&str; 6] = ["open", "settled", "pinned", "asleep", "woke", "running"];
@@ -314,6 +315,46 @@ mod tests {
         let watching = |chats: &[ChatKey]| menu(&servers, chats, NOW).unwrap().watching;
         assert_eq!(watching(&[chat("watches"), chat("linked")]), 1);
         assert_eq!(watching(&[chat("linked")]), 0);
+    }
+
+    #[test]
+    fn only_chats_whose_pull_request_can_change_wait_for_it() {
+        let link = |state: &str| {
+            json!([{
+                "host": "github.com", "repository": "o/r", "number": 1,
+                "url": "https://github.com/o/r/pull/1", "source": "manual", "linkedAt": at(-HOUR),
+                "stack": null,
+                "snapshot": {
+                    "state": state, "title": "One", "headBranch": "one", "baseBranch": "main",
+                    "isDraft": false, "updatedAt": at(-HOUR), "syncedAt": at(-HOUR),
+                },
+            }])
+        };
+        let home = home(&[
+            ("open", json!({ "pullRequests": link("open") })),
+            ("merged", json!({ "pullRequests": link("merged") })),
+            ("none", json!({})),
+        ]);
+        let with = |knows: bool| {
+            [with_config(home.clone(), |config| {
+                config["environment"]["capabilities"]["pullRequestSnooze"] = knows.into();
+            })]
+        };
+        let offered = |servers: &[ServerSnapshot], chats: &[ChatKey]| {
+            menu(servers, chats, NOW).unwrap().until_pull_request
+        };
+        let until = offered(&with(true), &[chat("open")]);
+        assert_eq!(until, Some(UNTIL_PULL_REQUEST_CHANGES));
+        assert_eq!(offered(&with(true), &[chat("open"), chat("merged")]), None);
+        assert_eq!(offered(&with(true), &[chat("none")]), None);
+        // An older server would let them sleep for ever.
+        assert_eq!(offered(&with(false), &[chat("open")]), None);
+
+        let all = [chat("open"), chat("merged"), chat("none")];
+        let plan = act(&with(true), &all, NOW, Act::Snooze(until.unwrap()));
+        let snoozed: Vec<_> = plan.commands.iter().map(|(chat, _)| chat).collect();
+        assert_eq!(snoozed, [&chat("open")]);
+        assert_eq!(plan.undo, [(chat("open"), ThreadCommand::Unsnooze)]);
     }
 
     #[test]

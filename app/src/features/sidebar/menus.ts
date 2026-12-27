@@ -24,9 +24,13 @@ export async function copy(text: string, what: string) {
 const times = (label: string, count: number) => (count > 1 ? `${label} (${count})` : label);
 
 function snoozeChoices(chats: ChatRef[], snooze: (until: number) => void): MenuEntry[] {
-  return sidebarData()
-    .snoozePresets(chats[0]!.server)
-    .map((preset): MenuEntry => ({ label: preset.label, shortcut: preset.when, onSelect: () => snooze(preset.until) }));
+  const untilPullRequest = untracked(() => sidebarData().menu(chats))?.untilPullRequest;
+  return [
+    ...sidebarData()
+      .snoozePresets(chats[0]!.server)
+      .map((preset): MenuEntry => ({ label: preset.label, shortcut: preset.when, onSelect: () => snooze(preset.until) })),
+    untilPullRequest != null && { label: "Until the PR changes", icon: "git-pull-request", onSelect: () => snooze(untilPullRequest) },
+  ];
 }
 
 export function snoozeEntries(chats: ChatRef[], woke = false): MenuEntry[] {

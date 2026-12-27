@@ -19,12 +19,14 @@ To change several chats at once, click them with `Ctrl` or `Shift` held and righ
 
 | Action | What happens |
 | --- | --- |
-| **Snooze** | The chat sleeps until the time you pick, then comes back marked **Woke**. |
+| **Snooze** | The chat sleeps until the time you pick, then comes back marked **Woke**. **Until the PR changes** is there for a chat with an open pull request. |
 | **Settle** (`Ctrl+Shift+S`) | The chat counts as done and moves to **Settled**. |
 | **Archive** | The chat leaves the list. Find it in **Settings → Archive**, where **Unarchive** brings it back. Its side chats and the chats of its subagents go and come back with it. You cannot archive a chat while its agent works. |
 | **Delete…** | The chat is gone for good. If only this chat uses its worktree, Vanish asks whether to delete that too. |
 
 For 5 seconds you can take back a settle, a snooze, an unpin, an archive or a discarded draft, also of a whole group: use the notice or `Ctrl+Z`.
+
+A chat that sleeps **until the PR changes** comes back after a review, a comment by somebody else, the result of the checks, a conflict, a merge or a close, and says which. Its agent is not told and does not start. This can take up to 15 minutes while Vanish is not open anywhere.
 
 While a chat is settled or archived, its agent does not [watch pull requests](files-and-git.md); the notice says so. It watches again when the chat comes back, and hears what happened meanwhile.
 

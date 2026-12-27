@@ -104,6 +104,18 @@ pub(crate) fn of_branch(shell: &ThreadShell) -> Option<&Reference> {
     (!dismissed).then_some(branch)
 }
 
+/// Whether the thread has a pull request that can still change.
+pub(crate) fn has_unfinished(shell: &ThreadShell) -> bool {
+    let mut links = visible(shell).peekable();
+    if links.peek().is_some() {
+        return links.any(is_open);
+    }
+    of_branch(shell).is_some_and(|branch| {
+        let snapshot = branch.snapshot.as_ref();
+        snapshot.is_none_or(|snapshot| snapshot.state == Remote::Open)
+    })
+}
+
 /// Adds every pull request of a thread to a count.
 pub(crate) fn collect(shell: &ThreadShell, keys: &mut HashSet<Key>) {
     let mut any = false;

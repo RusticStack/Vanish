@@ -70,8 +70,10 @@ test("one task without output has nothing to unfold", async () => {
 test("a snoozed, settled or woken chat says so and can be taken back", async () => {
   for (const [name, line, action] of [
     ["snoozed", "Snoozed, 3h left", "Wake now"],
+    ["untilPullRequest", "Snoozed until the PR changes", "Wake now"],
     ["settled", "Settled 2h ago", "Un-settle"],
     ["woke", "Woke from snooze", "Dismiss"],
+    ["news", "Woke: #12: changes requested, checks failed", "Dismiss"],
   ] as const) {
     const app = await shown(name);
     await app.waitFor(line);

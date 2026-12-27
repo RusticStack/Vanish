@@ -10,11 +10,12 @@ use crate::contracts::{
 use crate::{Id, ServerSnapshot, SyncStatus};
 
 use super::model::{
-    DraftRow, Empty, FolderRow, Folders, GroupRow, List, ListOptions, Look, Millis, MoreRow, Row,
-    RowBody, RowStatus, Section, ShelfRow, ThreadRow,
+    DraftRow, Empty, FolderRow, Folders, GroupRow, List, ListOptions, Look, Millis, MoreRow,
+    PullRequests, Row, RowBody, RowStatus, Section, ShelfRow, ThreadRow,
 };
 use super::projects::Directory;
 use super::sections::{Sections, soonest};
+use super::snooze::{INDEFINITE, snooze_news};
 use super::thread::Thread;
 use super::world::{Index, World};
 use super::{pull_requests, status};
@@ -544,6 +545,7 @@ impl<'a> Builder<'a> {
         let last_in_group = member.as_ref().is_some_and(|member| member.is_last);
         let key = self.thread_row_key(&chat);
         let accounts = self.accounts(thread);
+        let pull_requests = pull_requests::of_thread(shell);
         self.push(
             key,
             RowBody::Thread(Arc::new(ThreadRow {
@@ -569,11 +571,17 @@ impl<'a> Builder<'a> {
                 } else {
                     thread.activity()
                 }),
-                wakes_at: thread
-                    .snoozed_until()
-                    .filter(|_| section == Section::Snoozed && !shares_wake),
+                wakes_at: thread.snoozed_until().filter(|wake| {
+                    section == Section::Snoozed && !shares_wake && *wake < INDEFINITE
+                }),
+                waits_for_pull_request: section == Section::Snoozed
+                    && thread.waits_for_pull_request(),
+                note: (display.status == RowStatus::Woke)
+                    .then(|| snooze_news(shell))
+                    .flatten()
+                    .map(|news| news_beside(news, &pull_requests)),
                 pinned: thread.is_pinned(),
-                pull_requests: pull_requests::of_thread(shell),
+                pull_requests,
                 subagents: subagents(thread),
                 open,
                 can_snooze,
@@ -590,6 +598,14 @@ struct Member {
     group: Arc<str>,
     is_last: bool,
     shares_wake: bool,
+}
+
+/// The news without the number of the pull request that the row names anyway.
+fn news_beside(news: &str, pull_requests: &PullRequests) -> String {
+    let shown = pull_requests.shown.as_ref();
+    let number = shown.map(|shown| format!("#{}: ", shown.number));
+    let words = number.and_then(|number| news.strip_prefix(&number));
+    words.unwrap_or(news).to_owned()
 }
 
 #[cfg(test)]
@@ -640,6 +656,50 @@ mod tests {
     use super::super::sample::{HOUR, NOW, at, chat, home, with_projects};
     use super::super::{GroupingMode, ProjectGrouping, projects};
     use super::*;
+
+    #[test]
+    fn a_chat_that_sleeps_until_its_pull_request_changes_says_what_woke_it() {
+        let row = |fields: serde_json::Value| {
+            let servers = [home(&[("thread", fields)])];
+            let options = ListOptions {
+                now: NOW,
+                snoozed_open: true,
+                ..ListOptions::default()
+            };
+            let rows = build(&servers, &options).rows;
+            rows.iter()
+                .find_map(|row| match &row.body {
+                    RowBody::Thread(row) => Some(Arc::clone(row)),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let asleep = row(json!({
+            "snoozedAt": at(-HOUR), "snoozedUntil": "9999-12-31T23:59:59.001Z",
+        }));
+        assert_eq!(asleep.section, Section::Snoozed);
+        assert!(asleep.waits_for_pull_request);
+        assert_eq!(asleep.wakes_at, None, "no time to count down to");
+
+        let mut news = json!({
+            "snoozedAt": at(-HOUR), "snoozedUntil": at(-60_000),
+            "snoozeNews": { "at": at(-60_000), "text": "#1: approved" },
+        });
+        let woke = row(news.clone());
+        assert_eq!(woke.status, RowStatus::Woke);
+        assert_eq!(woke.note.as_deref(), Some("#1: approved"));
+        news["branchPullRequest"] = json!({
+            "projectId": "project", "repository": "o/r", "number": 1,
+            "url": "https://github.com/o/r/pull/1",
+        });
+        assert_eq!(row(news.clone()).note.as_deref(), Some("approved"));
+        // Woken by the time of a later snooze, or seen already.
+        news["snoozedUntil"] = json!(at(-30_000));
+        assert_eq!(row(news.clone()).note, None);
+        news["snoozedUntil"] = json!(at(-60_000));
+        news["lastVisitedAt"] = json!(at(0));
+        assert_eq!(row(news).note, None);
+    }
 
     #[test]
     fn an_empty_list_says_why() {

@@ -510,6 +510,8 @@ export interface ChatWaiting {
 export interface ChatRest {
   kind: "snoozed" | "settled" | "woke";
   at?: number | null;
+  untilPullRequest: boolean;
+  news?: string | null;
 }
 
 type Json = Record<string, any>;

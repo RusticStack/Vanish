@@ -62,6 +62,7 @@ function menuCommands(): Command[] {
     { id: "thread.move", title: "Move to project…", icon: "folder-input", enabled: () => offered()?.canMove === true && offered()!.running === 0, run: () => askMove(chat()) },
     { id: "thread.moveAway", title: "Continue on another machine…", icon: "monitor-up", enabled: () => offered()?.canMoveAway === true && offered()!.running === 0, run: () => askPlace(chat()) },
     { id: "thread.becomeProject", title: "Turn into project", icon: "folder-plus", enabled: () => offered()?.canBecomeProject === true && offered()!.running === 0, run: () => void becomeProject(chat()) },
+    { id: "thread.snoozeUntilPullRequest", title: "Snooze until the PR changes", icon: "git-pull-request", enabled: () => offered()?.canSnooze === true && offered()!.untilPullRequest != null && offered()!.snoozed === 0, run: () => void act([chat()], { verb: "snooze", until: untracked(offered)!.untilPullRequest! }) },
     { id: "thread.wake", title: "Wake thread", icon: "alarm-clock-off", enabled: () => (offered()?.snoozed ?? 0) > 0, run: () => void act([chat()], { verb: "wake" }) },
     {
       id: "chat.newOnBranch",

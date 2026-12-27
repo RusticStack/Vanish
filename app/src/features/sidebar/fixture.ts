@@ -6,6 +6,9 @@ import { rowKey, type Action, type Options, type PullRequestLink, type Row, type
 
 const inverse: Partial<Record<Verb, Verb>> = { settle: "unsettle", snooze: "wake", unpin: "pin", archive: "unarchive" };
 
+/** As the server knows it: a wake time nobody reaches. */
+const UNTIL_PULL_REQUEST = Date.UTC(9999, 11, 31, 23, 59, 59, 1);
+
 function threads(): Thread[] {
   const list = client().threads;
   return list.keys().flatMap((key) => list.row(key) ?? []);
@@ -56,6 +59,8 @@ export function fixtureSidebar(): SidebarData {
       recedes: statusOf(thread) === "none" || statusOf(thread) === "working",
       time: thread.updatedAt,
       wakesAt: snoozed().get(keyOf(thread)) ?? null,
+      waitsForPullRequest: snoozed().get(keyOf(thread)) === UNTIL_PULL_REQUEST,
+      note: null,
       pinned: thread.pinned,
       pullRequest: linkOf(thread),
       pullRequests: thread.pullRequest ? 1 : 0,
@@ -184,6 +189,7 @@ export function fixtureSidebar(): SidebarData {
         snoozed: count((thread) => snoozed().has(keyOf(thread))),
         running: count((thread) => thread.status === "running"),
         canSnooze: count((thread) => thread.settled) === 0,
+        untilPullRequest: count((thread) => thread.pullRequest?.state !== "open") === 0 ? UNTIL_PULL_REQUEST : null,
         canMarkUnread: count((thread) => thread.status === "done" && !thread.unread),
         retitling: 0,
         grouped: 0,

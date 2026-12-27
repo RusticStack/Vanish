@@ -32,7 +32,7 @@ function thread(id: string, title: string, rest: Partial<ThreadRow> = {}): Row {
       project: project?.key ?? null, projectTitle: project?.title ?? null,
       serverLabel: studio ? "Studio" : "This computer", thisMachine: !studio,
       inWorktree: false, providers: ["claude"], status: "none", statusSince: null, recedes: true,
-      time: ago(3 * HOUR), wakesAt: null, pinned: false, pullRequest: null, pullRequests: 0, subagents: 0, open: false, canSnooze: true,
+      time: ago(3 * HOUR), wakesAt: null, waitsForPullRequest: false, note: null, pinned: false, pullRequest: null, pullRequests: 0, subagents: 0, open: false, canSnooze: true,
       group: null, lastInGroup: false, ...rest,
     },
   };
@@ -54,7 +54,9 @@ const cards: [string, Row][] = [
   ["studio:limit", thread("limit", "Seed the database with sample orchards", { server: "studio", project: "orchard", status: "limited", recedes: false })],
   ["studio:off", thread("off", "Measure the cold start on the small machine", { server: "studio", project: "orchard", status: "reconnecting" })],
   ["local:woke", thread("woke", "Check the certificate before it expires", { project: null, status: "woke", recedes: false })],
-  ["shelf:snoozed", { kind: "shelf", shelf: { section: "snoozed", count: 1, open: true, first: true } }],
+  ["local:news", thread("news", "Compress the uploads", { status: "woke", recedes: false, note: "changes requested, checks failed", pullRequest: pull(37, "open", "failing"), pullRequests: 1 })],
+  ["shelf:snoozed", { kind: "shelf", shelf: { section: "snoozed", count: 2, open: true, first: true } }],
+  ["local:review", thread("review", "Move the logs to the new disk", { look: "slim", section: "snoozed", waitsForPullRequest: true, pullRequest: pull(36, "open", "pending"), pullRequests: 1 })],
   ["local:sleep", thread("sleep", "Ask the vendor about the new tariff", { look: "slim", section: "snoozed", project: "lantern", wakesAt: Date.now() + 20 * HOUR })],
   ["shelf:settled", { kind: "shelf", shelf: { section: "settled", count: 34, open: true, first: false } }],
   ["local:old", thread("old", "Ideas for the release notes", { look: "slim", section: "settled", project: null, time: ago(50 * HOUR) })],
@@ -80,7 +82,7 @@ export function sampleSidebar(): SidebarData {
   const lists = { cards: numbered(cards), folders: numbered(folders) };
   const rows = () => (options()?.byProject ? lists.folders : lists.cards);
   const state: MenuState = {
-    count: 1, pinned: 0, settled: 0, snoozed: 0, running: 0, canSnooze: true, canMarkUnread: 1, retitling: 0, grouped: 0, watching: 0,
+    count: 1, pinned: 0, settled: 0, snoozed: 0, running: 0, canSnooze: true, untilPullRequest: null, canMarkUnread: 1, retitling: 0, grouped: 0, watching: 0,
     groups: [{ id: "g", name: "Release 2.0" }], title: "Refactor the event queue", branch: "refactor/queue", path: "C:/work/harbor-api", canMove: true, canMoveAway: true, canBecomeProject: false, autoSettles: true,
   };
   const details: Details = {

@@ -34,6 +34,30 @@ test("settling a thread whose pull request is watched says that this ends", asyn
   await app.waitUntil(() => !app.shows("role:button[Undo]"));
 });
 
+test("a thread with an open pull request can sleep until that changes, by menu and by palette", async () => {
+  const app = await start();
+  const row = "role:button[Refactor the event queue]";
+  await app.rightClick(row);
+  await app.press("role:menuitem[Snooze]");
+  await app.press("role:menuitem[Until the PR changes]");
+  await app.waitFor("Snoozed,");
+  await app.press("role:button[Undo]");
+  await app.waitUntil(() => !app.shows("role:button[Undo]"));
+  await app.press(row);
+  await app.waitFor("role:header[Refactor the event queue]");
+  await app.keyboard.press("mod+k");
+  await app.type("label:Commands", "snooze until the pr");
+  await app.waitFor("Snooze until the PR changes");
+  await app.keyboard.press("enter");
+  await app.waitFor("Snoozed,");
+
+  const other = "role:button[Write the setup guide]";
+  await app.rightClick(other);
+  await app.press("role:menuitem[Snooze]");
+  await app.waitFor("role:menuitem[Tomorrow]");
+  expect(app.shows("role:menuitem[Until the PR changes]")).toBe(false);
+});
+
 test("the undo keys take a settle back also from the message field, until something is typed there", async () => {
   const app = await start();
   await app.press("role:button[Fix the flaky upload test]");

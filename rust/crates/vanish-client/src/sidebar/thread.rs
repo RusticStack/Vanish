@@ -9,11 +9,12 @@ use crate::contracts::{
     OrchestrationV2ProviderFailureClass as FailureClass,
     OrchestrationV2ProviderGoalStatus as GoalStatus, OrchestrationV2ShellThreadStatus as Status,
     OrchestrationV2ThreadShellActivityRunStatus as ActivityStatus, ProviderInteractionMode,
-    ThreadGroup,
+    ThreadGroup, UNTIL_PULL_REQUEST_CHANGES,
 };
 use crate::{Phase, ThreadShell};
 
 use super::model::Millis;
+use super::pull_requests;
 use super::world::Index;
 
 pub(crate) fn millis(at: Option<DateTimeUtc>) -> Option<Millis> {
@@ -252,6 +253,16 @@ impl<'a> Thread<'a> {
 
     pub fn snoozed_at(&self) -> Option<Millis> {
         millis(self.shell.snoozed_at.flatten())
+    }
+
+    /// It sleeps until one of its pull requests changes.
+    pub fn waits_for_pull_request(&self) -> bool {
+        self.snoozed_until() == Some(UNTIL_PULL_REQUEST_CHANGES)
+    }
+
+    /// Something can end such a sleep: a settled thread's pull requests are not read.
+    pub fn can_wait_for_pull_request(&self) -> bool {
+        !self.is_settled() && pull_requests::has_unfinished(self.shell)
     }
 
     pub fn created(&self) -> Millis {

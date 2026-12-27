@@ -3,6 +3,7 @@
 //! Wall-clock times are worked out with one UTC offset, the present one. A wake on the far side of
 //! a clock change is off by that change.
 
+use crate::ThreadShell;
 use crate::contracts::{DateTimeUtc, SnoozePresetDay as Day, SnoozePresetSetting as Setting};
 
 use super::model::Millis;
@@ -12,6 +13,13 @@ const DAY: Millis = 24 * 60 * MINUTE;
 
 /// 9999-12-31T23:59:59Z: a wake that never comes. The thread sleeps until someone wakes it.
 pub const INDEFINITE: Millis = 253_402_300_799_000;
+
+/// What ended the last snooze of a thread, when that was a change of its pull request.
+#[must_use]
+pub fn snooze_news(shell: &ThreadShell) -> Option<&str> {
+    let news = shell.snooze_news.as_ref()?.as_ref()?;
+    (shell.snoozed_until.flatten() == Some(news.at)).then_some(news.text.as_str())
+}
 
 /// How the person's system writes times.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

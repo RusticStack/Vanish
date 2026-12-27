@@ -38,6 +38,8 @@ export interface SidebarThread {
   recedes: boolean;
   time?: number | null;
   wakesAt?: number | null;
+  waitsForPullRequest: boolean;
+  note?: string | null;
   pinned: boolean;
   pullRequest?: SidebarPullRequest | null;
   pullRequests: number;
@@ -198,6 +200,7 @@ export interface SidebarMenu {
   snoozed: number;
   running: number;
   canSnooze: boolean;
+  untilPullRequest?: number | null;
   canMarkUnread: number;
   retitling: number;
   grouped: number;

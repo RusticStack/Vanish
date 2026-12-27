@@ -345,7 +345,8 @@ function Resting(props: { view: ChatView; rest: ChatRest }) {
   const kind = () => (props.rest.kind === "snoozed" && props.rest.at != null && props.rest.at <= now() ? "woke" : props.rest.kind);
   const title = () => {
     const at = props.rest.at;
-    if (kind() === "woke") return "Woke from snooze";
+    if (kind() === "woke") return props.rest.news ? `Woke: ${props.rest.news}` : "Woke from snooze";
+    if (props.rest.untilPullRequest) return "Snoozed until the PR changes";
     if (kind() === "snoozed") return at == null ? "Snoozed" : `Snoozed, ${left(at - now())} left`;
     return at == null ? "Settled" : `Settled ${timeAgo(at, now())}`;
   };

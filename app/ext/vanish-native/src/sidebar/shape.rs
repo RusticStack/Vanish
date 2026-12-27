@@ -197,6 +197,10 @@ pub struct SidebarThread {
     pub time: Option<f64>,
     /// When it wakes.
     pub wakes_at: Option<f64>,
+    /// It sleeps until one of its pull requests changes.
+    pub waits_for_pull_request: bool,
+    /// What woke it, while it says that it woke.
+    pub note: Option<String>,
     /// Kept at the top.
     pub pinned: bool,
     /// The pull request the row names.
@@ -429,6 +433,8 @@ fn thread(row: &side::ThreadRow, label: SharedString, providers: Vec<Provider>) 
         recedes: row.recedes,
         time: row.time.map(millis),
         wakes_at: row.wakes_at.map(millis),
+        waits_for_pull_request: row.waits_for_pull_request,
+        note: row.note.clone(),
         pinned: row.pinned,
         pull_request: row
             .pull_requests
@@ -899,6 +905,9 @@ pub struct SidebarMenu {
     pub running: u32,
     /// All of them can be snoozed now.
     pub can_snooze: bool,
+    /// Snoozed until then, each sleeps until one of its pull requests changes. Null when one of
+    /// them has none that can.
+    pub until_pull_request: Option<f64>,
     /// They can be marked as unread.
     pub can_mark_unread: u32,
     /// The server is writing a title for these.
@@ -937,6 +946,7 @@ impl From<side::Menu> for SidebarMenu {
             snoozed: menu.snoozed,
             running: menu.running,
             can_snooze: menu.can_snooze,
+            until_pull_request: menu.until_pull_request.map(millis),
             can_mark_unread: menu.can_mark_unread,
             retitling: menu.retitling,
             grouped: menu.grouped,

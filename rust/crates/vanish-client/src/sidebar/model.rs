@@ -204,8 +204,13 @@ pub struct ThreadRow {
     pub recedes: bool,
     /// The last activity, or when it was settled.
     pub time: Option<Millis>,
-    /// Its own wake time; none when its group shows one for all.
+    /// Its own wake time; none when its group shows one for all, or when no time wakes it.
     pub wakes_at: Option<Millis>,
+    /// It sleeps until one of its pull requests changes.
+    pub waits_for_pull_request: bool,
+    /// What woke it, while it says that it woke: "approved", or "#12: approved" for another pull
+    /// request than the one the row names.
+    pub note: Option<String>,
     pub pinned: bool,
     pub pull_requests: PullRequests,
     pub subagents: u32,

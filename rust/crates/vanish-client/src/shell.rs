@@ -426,6 +426,7 @@ fn patch_thread(
         unsettled_at,
         snoozed_until,
         snoozed_at,
+        snooze_news,
         limit_recovery,
         pinned_at,
         auto_settle_disabled_at,
@@ -517,6 +518,7 @@ fn patch_thread(
     set_opt!(unsettled_at);
     set_opt!(snoozed_until);
     set_opt!(snoozed_at);
+    set_opt!(snooze_news);
     set_opt!(limit_recovery);
     set_opt!(pinned_at);
     set_opt!(auto_settle_disabled_at);

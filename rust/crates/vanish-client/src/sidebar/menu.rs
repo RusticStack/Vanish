@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use crate::contracts::{
     OrchestrationV2AppThreadLineageRelationshipToParent as Relationship,
-    OrchestrationV2ThreadHandoff as Handoff, ThreadGroup,
+    OrchestrationV2ThreadHandoff as Handoff, ThreadGroup, UNTIL_PULL_REQUEST_CHANGES,
 };
 use crate::{ChatKey, ServerSnapshot, ThreadShell};
 
@@ -24,6 +24,9 @@ pub struct Menu {
     pub snoozed: u32,
     /// All of them can be snoozed now.
     pub can_snooze: bool,
+    /// The time to snooze them until so that each sleeps until one of its pull requests changes.
+    /// None when one of them has none that can.
+    pub until_pull_request: Option<Millis>,
     /// A run holds these: they can be neither archived nor moved.
     pub running: u32,
     pub can_mark_unread: u32,
@@ -80,12 +83,18 @@ pub fn menu(servers: &[ServerSnapshot], chats: &[ChatKey], now: Millis) -> Optio
         let config = servers[thread.server].config.as_ref();
         config.is_some_and(|config| config.settings.thread_groups_enabled)
     });
+    let can_wait = |thread: &&Thread| {
+        let config = servers[thread.server].config.as_ref();
+        config.is_some_and(|config| config.environment.capabilities.pull_request_snooze)
+            && thread.can_wait_for_pull_request()
+    };
     Some(Menu {
         count: count(&|_| true),
         pinned: count(&|thread| thread.is_pinned()),
         settled: count(&|thread| thread.is_settled()),
         snoozed: count(&|thread| thread.is_snoozed(now)),
         can_snooze: threads.iter().all(|thread| thread.can_snooze(now).0),
+        until_pull_request: (threads.iter().all(can_wait)).then_some(UNTIL_PULL_REQUEST_CHANGES),
         running: count(&|thread| !thread.can_archive()),
         can_mark_unread: count(&|thread| thread.can_mark_unread() && thread.can_archive()),
         retitling: count(&|thread| thread.is_retitling()),
