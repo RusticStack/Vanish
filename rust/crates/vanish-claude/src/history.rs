@@ -25,17 +25,21 @@ impl Claude {
             .await
     }
 
-    /// Copies a conversation into a new one, up to and including `up_to`. Returns the SDK's
-    /// `{ sessionId }`.
+    /// Copies a conversation into a new one, up to and including `up_to`, which may be from before
+    /// a compaction. Its messages get new ids. Without `cwd` it is looked for in the folders of all
+    /// projects. Returns the SDK's `{ sessionId }`.
     pub async fn fork_session(
         &self,
         account: &Account,
         session_id: &str,
-        cwd: &Path,
+        cwd: Option<&Path>,
         up_to: Option<&str>,
         title: Option<&str>,
     ) -> Result<Value, HostError> {
-        let mut options = json!({ "dir": cwd });
+        let mut options = json!({});
+        if let Some(cwd) = cwd {
+            options["dir"] = json!(cwd);
+        }
         if let Some(up_to) = up_to {
             options["upToMessageId"] = json!(up_to);
         }

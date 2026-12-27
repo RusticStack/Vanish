@@ -79,8 +79,8 @@ async function* scripted(input, options) {
       yield result(options.env[argument] ?? "<unset>");
     } else if (command === "started-as") {
       // How this query was asked to begin.
-      const { sessionId, resume, forkSession, cwd } = options;
-      yield result(JSON.stringify({ sessionId, resume, forkSession, cwd, configDir: options.env.CLAUDE_CONFIG_DIR, taskList: options.env.CLAUDE_CODE_TASK_LIST_ID }));
+      const { sessionId, resume, resumeSessionAt, forkSession, cwd } = options;
+      yield result(JSON.stringify({ sessionId, resume, resumeSessionAt, forkSession, cwd, configDir: options.env.CLAUDE_CONFIG_DIR, taskList: options.env.CLAUDE_CODE_TASK_LIST_ID }));
     } else if (command === "settings") {
       // Where the settings were handed over, and what is there.
       yield result(JSON.stringify([options.settings, readFileSync(options.settings, "utf8")]));
@@ -237,12 +237,19 @@ export async function getSessionMessages(sessionId, options) {
   // A stored conversation, where the test wrote one.
   const history = process.env.VANISH_HISTORY;
   if (history && existsSync(history)) return JSON.parse(readFileSync(history, "utf8"));
+  if (process.env.VANISH_REPLAY) return recorded().filter((frame) => frame?.type === "assistant");
   return [{ sessionId, dir: options.dir, configDir: process.env.CLAUDE_CONFIG_DIR }];
 }
-export async function forkSession() {
-  return { sessionId: "forked" };
+export async function forkSession(sessionId, { upToMessageId }) {
+  // The messages of a copy have new ids.
+  if (sessionId.startsWith("copy of")) throw new Error(`Message ${upToMessageId} not found in session ${sessionId}`);
+  return { sessionId: `copy of ${sessionId} until ${upToMessageId}` };
 }
 export async function renameSession() {}
+function recorded() {
+  const lines = readFileSync(process.env.VANISH_REPLAY, "utf8").split("\n").filter(Boolean);
+  return lines.map((line) => JSON.parse(line).frame);
+}
 export async function resolveSettings() {
   if (!process.env.CLAUDE_CONFIG_DIR?.endsWith("auto-off")) return { effective: {}, sources: [] };
   const settings = { disableAutoMode: "disable" };
@@ -251,10 +258,6 @@ export async function resolveSettings() {
 export async function getSubagentMessages() {
   // A recorded transcript names the call the subagent was launched by.
   if (!process.env.VANISH_REPLAY) return [];
-  const found = readFileSync(process.env.VANISH_REPLAY, "utf8")
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => JSON.parse(line).frame)
-    .find((frame) => frame?.type === "subagent.found");
+  const found = recorded().find((frame) => frame?.type === "subagent.found");
   return found ? [{ parent_tool_use_id: found.toolUseId }] : [];
 }

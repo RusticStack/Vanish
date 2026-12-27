@@ -1206,11 +1206,29 @@ impl Actor {
         if self.native_id == id {
             return;
         }
-        id.clone_into(&mut self.native_id);
-        self.record.native_thread_ref = Some(strong_ref(&self.driver, id));
+        self.move_to(id.to_owned(), 0);
+        self.thread_update(None);
+    }
+
+    /// The conversation goes on in the session `id`. It comes from the one at `from` of
+    /// [`Self::sessions`]; what was kept only in later ones is no longer part of it.
+    fn move_to(&mut self, id: String, from: usize) {
+        let earlier = self.sessions().split_off(from);
+        self.metadata().claude_earlier_sessions = Some(earlier);
+        self.record.native_thread_ref = Some(strong_ref(&self.driver, &id));
         // A message of the other conversation names no place in this one.
         self.record.native_conversation_head_ref = None;
-        self.thread_update(None);
+        self.native_id = id;
+    }
+
+    /// The sessions the conversation is and was kept in, latest first.
+    fn sessions(&self) -> Vec<String> {
+        let metadata = self.record.native_metadata.as_ref();
+        let earlier = metadata.and_then(|m| m.claude_earlier_sessions.as_deref());
+        std::iter::once(&self.native_id)
+            .chain(earlier.unwrap_or_default())
+            .cloned()
+            .collect()
     }
 
     /// The prompt has been read: what was held is its answer.
@@ -1928,6 +1946,7 @@ impl Actor {
                 updated_at: None,
                 item_identity_version: None,
                 claude_attachment_budget: None,
+                claude_earlier_sessions: None,
             })
     }
 
@@ -2257,11 +2276,34 @@ impl Actor {
                         "Claude has no place to rewind to for this turn.",
                     )
                 })?;
-                if let Some(budget) = self.budget_until(&cursor).await {
-                    self.budget = budget;
+                let mut history = self.history().await;
+                let mut last = Some(cursor.clone());
+                let gone = |messages: &Vec<Value>| {
+                    !messages.is_empty() && messages.iter().all(|m| m["uuid"] != cursor.as_str())
+                };
+                if history.as_ref().is_some_and(gone) {
+                    // The program resumes only at a message since its last compaction.
+                    let title = self.title.as_deref();
+                    let (id, from) = self
+                        .copy_until(Some(&cursor), None, title)
+                        .await
+                        .map_err(|cause| error(ProviderErrorKind::RollbackThread, cause))?;
+                    self.move_to(id, from);
+                    history = self.history().await;
+                    last = history
+                        .as_ref()
+                        .and_then(|messages| messages.last()?["uuid"].as_str())
+                        .map(str::to_owned);
+                } else {
+                    self.record.native_conversation_head_ref =
+                        Some(weak_ref(&self.driver, &cursor));
+                }
+                // Without an answer the old count stays: counting too much only leaves files to
+                // their paths.
+                if let (Some(history), Some(last)) = (history, last) {
+                    self.budget = AttachmentBudget::rewound(&history, &last);
                     self.store_budget();
                 }
-                self.record.native_conversation_head_ref = Some(weak_ref(&self.driver, &cursor));
                 self.record.status = OrchestrationV2ProviderThreadStatus::Idle;
                 self.record.last_run_ordinal = Some(app_run_ordinal);
                 self.record.updated_at = now;
@@ -2270,9 +2312,8 @@ impl Actor {
         Ok(self.record.clone())
     }
 
-    /// The attachments of a conversation that goes on after `cursor`. Without an answer the old
-    /// count stays: counting too much only leaves files to their paths.
-    async fn budget_until(&self, cursor: &str) -> Option<AttachmentBudget> {
+    /// The conversation's messages since its last compaction, if they can be read.
+    async fn history(&self) -> Option<Vec<Value>> {
         let config = &self.shared.config;
         let read = config
             .claude
@@ -2281,8 +2322,41 @@ impl Actor {
             .await
             .map_err(|cause| tracing::warn!("reading the session's history: {cause}"))
             .ok()?;
-        let messages = messages.as_array().map_or(&[][..], Vec::as_slice);
-        Some(AttachmentBudget::rewound(messages, cursor))
+        match messages {
+            Value::Array(messages) => Some(messages),
+            _ => None,
+        }
+    }
+
+    /// Copies the conversation up to `cursor` into a new session. Returns its id and which of
+    /// [`Self::sessions`] it was copied from: the latest one that has that message.
+    async fn copy_until(
+        &self,
+        cursor: Option<&str>,
+        cwd: Option<&std::path::Path>,
+        title: Option<&str>,
+    ) -> Result<(String, usize), String> {
+        let config = &self.shared.config;
+        let mut refused = String::new();
+        for (from, session) in self.sessions().iter().enumerate() {
+            let copy = config
+                .claude
+                .fork_session(&config.account, session, cwd, cursor, title);
+            match copy.await {
+                Ok(copy) => {
+                    let id = copy["sessionId"].as_str();
+                    let id = id.ok_or("Claude named no forked session.")?;
+                    return Ok((id.to_owned(), from));
+                }
+                // What the latest one says is about the conversation as it is.
+                Err(cause) if from == 0 => refused = cause.to_string(),
+                Err(_) => {}
+            }
+            if cursor.is_none() {
+                break;
+            }
+        }
+        Err(refused)
     }
 
     fn store_budget(&mut self) {
@@ -2309,25 +2383,13 @@ impl Actor {
             .or_else(|| self.query.as_ref().and_then(|q| q.launch.cwd.clone()))
             .ok_or_else(|| fail("Claude needs the thread's folder to fork it.".to_owned()))?;
         self.close_query();
-        let config = &self.shared.config;
-        let forked = config
-            .claude
-            .fork_session(
-                &config.account,
-                &self.native_id,
-                cwd.as_ref(),
-                up_to.as_deref(),
-                None,
-            )
+        let (native_id, _) = self
+            .copy_until(up_to.as_deref(), Some(cwd.as_ref()), None)
             .await
-            .map_err(|cause| fail(cause.to_string()))?;
-        let native_id = forked["sessionId"]
-            .as_str()
-            .ok_or_else(|| fail("Claude named no forked session.".to_owned()))?
-            .to_owned();
+            .map_err(fail)?;
         let mut record = new_thread(
             &self.driver,
-            &config.instance_id,
+            &self.shared.config.instance_id,
             &self.session_id,
             &input.target_thread_id,
             &native_id,
@@ -2339,7 +2401,10 @@ impl Actor {
             checkpoint_id: None,
         });
         let counted = match &up_to {
-            Some(cursor) => self.budget_until(cursor).await,
+            Some(cursor) => self
+                .history()
+                .await
+                .map(|messages| AttachmentBudget::rewound(&messages, cursor)),
             None => None,
         };
         if let Some(metadata) = &mut record.native_metadata {
@@ -2400,6 +2465,7 @@ pub(super) fn new_thread(
             updated_at: None,
             item_identity_version: None,
             claude_attachment_budget: None,
+            claude_earlier_sessions: None,
         }),
         goal: None,
         created_at: now,

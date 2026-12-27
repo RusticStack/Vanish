@@ -935,6 +935,20 @@ impl Scripted {
         self.seen.provider_thread = Some(record);
     }
 
+    /// Rewinds to where the message `uuid` ended a turn.
+    async fn rewind(&mut self, uuid: &str) -> OrchestrationV2ProviderThread {
+        let mut turn = self.seen.turns[0].clone();
+        turn.native_turn_ref.as_mut().unwrap().native_id = Some(uuid.to_owned());
+        let target = RollbackTarget::ProviderTurn {
+            app_run_ordinal: 1,
+            provider_turn: turn.into(),
+        };
+        let rewound = self.run.session.rollback(target, self.seen.turns.clone());
+        let rewound = rewound.await.unwrap();
+        self.seen.provider_thread = Some(rewound.clone());
+        rewound
+    }
+
     fn native_id(&self) -> Option<String> {
         let thread = self.seen.provider_thread.as_ref()?;
         thread.native_thread_ref.as_ref()?.native_id.clone()
@@ -1108,29 +1122,44 @@ async fn a_rewind_and_a_fork_count_the_room_for_attachments_anew() {
     let forked = chat.run.session.fork(fork).await.unwrap();
     assert_eq!(used(&forked), (length("echo first"), 0));
 
-    let back_to = |uuid: &str| RollbackTarget::ProviderTurn {
-        app_run_ordinal: 1,
-        provider_turn: ended_on(uuid).into(),
-    };
-    let turns = chat.seen.turns.clone();
-    let rewound = chat
-        .run
-        .session
-        .rollback(back_to("a1"), turns.clone())
-        .await;
-    let rewound = rewound.unwrap();
-    assert_eq!(used(&rewound), (length("echo first"), 0));
-    chat.seen.provider_thread = Some(rewound);
+    assert_eq!(used(&chat.rewind("a1").await), (length("echo first"), 0));
     chat.turn(&policy, "echo third").await;
     let after = length("echo first") + length("echo third");
     assert_eq!(
         used(chat.seen.provider_thread.as_ref().unwrap()),
         (after, 0)
     );
+}
 
-    // The program lists nothing from before its last compaction, so it counts as full.
-    let rewound = chat.run.session.rollback(back_to("a0"), turns).await;
-    assert_eq!(used(&rewound.unwrap()), (28 * 1024 * 1024, 100));
+/// The program resumes only at a message since its last compaction, so a chat rewound to before
+/// it goes on in a copy.
+#[tokio::test]
+async fn a_rewind_to_before_a_compaction_leaves_a_chat_that_goes_on() {
+    let (mut chat, policy) = Scripted::open().await;
+    chat.turn(&policy, "echo first").await;
+    chat.turn(&policy, "echo second").await;
+    let folder = PathBuf::from(policy["cwd"].as_str().unwrap());
+    let stored = |role: &str, uuid: &str| json!({ "type": role, "uuid": uuid, "message": { "content": "Summary" } });
+    let since = json!([stored("user", "summary"), stored("assistant", "a9")]);
+    std::fs::write(folder.join(HISTORY), since.to_string()).unwrap();
+    let native = chat.native_id().unwrap();
+
+    chat.rewind("a2").await;
+    let copy = format!("copy of {native} until a2");
+    assert_eq!(chat.native_id().as_ref(), Some(&copy));
+    chat.restart(&policy).await;
+    chat.turn(&policy, "started-as").await;
+    let started: Value = serde_json::from_str(&chat.last_reply()).unwrap();
+    assert_eq!(started["resume"], copy.as_str());
+    assert_eq!(started["resumeSessionAt"], Value::Null);
+
+    // The turns before it name messages of the conversation it was copied from.
+    chat.rewind("a1").await;
+    let copy = format!("copy of {native} until a1");
+    assert_eq!(chat.native_id(), Some(copy));
+    // A message the program still lists needs no copy.
+    let pinned = chat.rewind("a9").await.native_conversation_head_ref;
+    assert_eq!(pinned.unwrap().native_id.as_deref(), Some("a9"));
 }
 
 #[tokio::test]

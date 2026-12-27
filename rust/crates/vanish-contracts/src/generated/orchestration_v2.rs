@@ -1499,6 +1499,10 @@ pub struct OrchestrationV2ProviderThreadNativeMetadata {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claude_attachment_budget:
         Option<OrchestrationV2ProviderThreadNativeMetadataClaudeAttachmentBudget>,
+    /// The Claude sessions this conversation was kept in before, latest first. Turns from then
+    /// name messages of theirs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claude_earlier_sessions: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
