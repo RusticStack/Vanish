@@ -1,7 +1,7 @@
 // The settings' list of pages in the sidebar, with a search over every setting.
-import { computed, effect, keymap, List, Scroll, signal, Text, untracked, View, cleanup, type InputRef, type ListRef } from "nsh";
+import { computed, effect, keymap, List, Scroll, signal, Text, untracked, View, cleanup, type InputRef, type ListRef, type ViewRef } from "nsh";
 import { focusWithin, navigate, registerRegion, route, settingsDetails, settingsLabel, settingsNav, type SettingsPage } from "../../shell/api";
-import { Button, editableFocus, Icon, Kbd, ListRow, SearchInput, SectionHeader } from "../../ui";
+import { Button, editableFocus, focusKeys, Icon, Kbd, ListRow, scrollToNearest, SearchInput, SectionHeader } from "../../ui";
 import type { Place } from "./catalogue/pages";
 import { keybindingSearch } from "./keybindings/search";
 import { reveal } from "./reveal";
@@ -39,17 +39,33 @@ function Pages() {
   );
 }
 
-function Result(props: { place: Place; active: boolean; onPress: () => void }) {
+function Result(props: { place: Place; index: number; active: boolean; rows: Map<number, ViewRef>; onPress: () => void }) {
+  let view: ViewRef | null = null;
+  effect(() => {
+    const at = props.index;
+    if (view) props.rows.set(at, view);
+    cleanup(() => {
+      if (props.rows.get(at) === view) props.rows.delete(at);
+    });
+  });
   return (
-    <ListRow
-      surface="sidebar"
-      leading={<Icon name={icons.get(owner(props.place.page))!} tone="sidebar-muted" />}
-      title={props.place.title}
-      subtitle={settingsLabel(props.place.page)}
-      accessibilityLabel={`${props.place.title}, ${settingsLabel(props.place.page)}`}
-      selected={props.active}
-      onPress={props.onPress}
-    />
+    <View
+      ref={(made: ViewRef) => {
+        view = made;
+        props.rows.set(untracked(() => props.index), made);
+      }}
+      class="pb-0.5"
+    >
+      <ListRow
+        surface="sidebar"
+        leading={<Icon name={icons.get(owner(props.place.page))!} tone="sidebar-muted" />}
+        title={props.place.title}
+        subtitle={settingsLabel(props.place.page)}
+        accessibilityLabel={`${props.place.title}, ${settingsLabel(props.place.page)}`}
+        selected={props.active}
+        onPress={props.onPress}
+      />
+    </View>
   );
 }
 
@@ -58,6 +74,7 @@ export function SettingsNav() {
   const active = signal(0);
   let field: InputRef | null = null;
   let list: ListRef | null = null;
+  const rows = new Map<number, ViewRef>();
   const searching = computed(() => query().trim() !== "");
   const inside = focusWithin();
   registerRegion("sidebar", () => field?.focus(), inside.focused);
@@ -67,6 +84,8 @@ export function SettingsNav() {
   const change = (text: string) => {
     query.set(text);
     active.set(0);
+    if (!untracked(searching)) list = null;
+    else if (untracked(results).length > 0) list?.scrollToIndex({ index: 0, animated: false });
   };
   const open = (place: Place) => {
     if (place.search) keybindingSearch.set(place.search);
@@ -78,8 +97,10 @@ export function SettingsNav() {
     if (count === 0) return;
     const next = (untracked(at) + step + count) % count;
     active.set(next);
-    list?.scrollToIndex({ index: next, animated: false });
+    if (list) void scrollToNearest(list, next, rows.get(next));
   };
+
+  const keys = focusKeys({ up: () => move(-1), down: () => move(1), escape: () => change("") }, { repeat: true });
 
   effect(() => {
     // While a field has the focus, "/" is a letter.
@@ -89,7 +110,7 @@ export function SettingsNav() {
 
   return (
     <View class="min-h-0 flex-1 gap-1" {...inside.handlers}>
-      <View class="px-2 pb-1">
+      <View class="px-2 pb-1" {...keys}>
         <SearchInput
           size="sm"
           ref={(ref) => {
@@ -99,11 +120,6 @@ export function SettingsNav() {
           placeholder="Search"
           value={query()}
           onChange={change}
-          onKeyDown={(key) => {
-            if (key === "ArrowDown") move(1);
-            else if (key === "ArrowUp") move(-1);
-            else if (key === "Escape") change("");
-          }}
           onSubmit={() => {
             const place = untracked(results)[untracked(at)];
             if (place) open(place);
@@ -151,11 +167,7 @@ export function SettingsNav() {
             </Text>
           )}
         >
-          {(place, index) => (
-            <View class="pb-0.5">
-              <Result place={place()} active={index() === at()} onPress={() => open(place())} />
-            </View>
-          )}
+          {(place, index) => <Result place={place()} index={index()} active={index() === at()} rows={rows} onPress={() => open(place())} />}
         </List>
       </If>
     </View>

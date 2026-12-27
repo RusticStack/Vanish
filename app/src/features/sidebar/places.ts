@@ -2,6 +2,7 @@
 // of the chat that was opened somewhere else.
 import { cleanup, effect, keymap, untracked, type ListRef, type ViewRef } from "nsh";
 import { currentChat } from "../../shell/api";
+import { scrollToNearest } from "../../ui";
 import { rowKey, sidebarData, type Row } from "./data";
 import { scoped, scopeTo, toggleGroup, toggleProjectFolder, toggleShelf } from "./state";
 
@@ -31,14 +32,7 @@ export function placed(id: () => string) {
   };
 }
 
-/** Scrolls only as far as it has to. */
-async function show(list: ListRef, key: string, index: number) {
-  const [row, box] = await Promise.all([views.get(key)?.measure() ?? null, list.measure()]);
-  if (!row || !box) return list.scrollToIndex({ index, animated: false, viewPosition: 0.5 });
-  const top = row.pagePosition.y - box.pagePosition.y;
-  if (top < 0) list.scrollToIndex({ index, animated: false });
-  else if (top + row.bounds.size.height > box.bounds.size.height) list.scrollToIndex({ index, animated: false, viewPosition: 1 });
-}
+const show = (list: ListRef, key: string, index: number) => scrollToNearest(list, index, views.get(key));
 
 /** Shows the open chat's row once for every chat that is opened, and once when the list appears. */
 export function useReveal(list: () => ListRef | null) {

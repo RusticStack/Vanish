@@ -27,6 +27,7 @@ export * from "./kbd";
 export * from "./mark-picker";
 export * from "./marked";
 export * from "./menu";
+export * from "./nearest";
 export * from "./palette";
 export * from "./panel-row";
 export * from "./popover";

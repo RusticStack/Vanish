@@ -97,6 +97,7 @@ Import from `../../ui`. Screens use these and add no styled controls of their ow
 | `Progress` | 0 to 100, or unknown | `<Progress accessibilityLabel="Download" value={p()} />` |
 | `Split`, `SplitPanel` | Resizable panes | `<Split><SplitPanel size={240} minSize={180}>…</SplitPanel><SplitPanel>…</SplitPanel></Split>` |
 | `ScrollArea` | Content taller than its box | `<ScrollArea contentClass="p-4">…</ScrollArea>` |
+| `scrollToNearest` | Shows a row of a `List`, scrolling only as far as it has to | `void scrollToNearest(list, index, views.get(key));` |
 | `Table` | Virtualized rows with columns | `<Table accessibilityLabel="Branches" columns={cols} rows={rows()} rowKey={(r) => r.name} />` |
 | `Calendar` | A day | `<Calendar value={day()} onChange={day.set} />` |
 | `ProviderIcon` | A provider's own mark (`providerLabels` has the names) | `<ProviderIcon provider="claude" size="sm" />` |

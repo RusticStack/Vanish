@@ -25,6 +25,34 @@ test("the search finds a setting by its other words, opens its page and points i
   await app.waitFor("role:button[Appearance]");
 });
 
+test("the arrow keys move the list of what the search found only when they reach its edge", async () => {
+  const app = await page("general");
+  await app.keyboard.press("/");
+  await app.type("label:Search settings", "thread");
+  const list = "label:Settings search results";
+  const [first, fourth, last] = ["Thread notifications, General", "Thread pop-out windows, Labs", "Shortcuts for “thread”, Keybindings"].map((name) => `role:button[${name}]`);
+  await app.waitFor(first!);
+  const chosen = (row: string) => app.accessibility(row)?.selected === true;
+  const inside = (row: string) => {
+    const [box, at] = [app.layout(list)!, app.layout(row)];
+    return !!at && at.y >= box.y && at.y + at.height <= box.y + box.height;
+  };
+  const top = app.layout(first!)!.y;
+  for (let at = 0; at < 3; at++) await app.keyboard.press("down");
+  await app.waitUntil(() => chosen(fourth!));
+  expect(app.layout(first!)!.y).toBe(top);
+  for (let at = 0; at < 4; at++) await app.keyboard.press("up");
+  await app.waitUntil(() => chosen(last!) && inside(last!));
+  // Other words are read from the first again.
+  await app.type("label:Search settings", "s");
+  await app.waitUntil(() => {
+    const picked = app.accessibility(list)?.children.find((row) => row.selected);
+    return !!picked && app.layout(`role:button[${picked.name}]`)?.y === top;
+  });
+  await app.keyboard.press("escape");
+  await app.waitFor("role:button[Appearance]");
+});
+
 test("a setting of this device applies at once, shows that it was changed and goes back", async () => {
   const app = await page("general");
   await app.waitFor("role:switch[Delete confirmation]");
