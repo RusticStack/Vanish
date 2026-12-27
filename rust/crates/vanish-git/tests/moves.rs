@@ -289,6 +289,20 @@ async fn carries_commits_edits_staging_and_new_files_exactly() {
     assert_eq!(repository(&world.desk), desk_before);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_moved_chat_gets_the_ignored_files_of_the_computer_it_arrives_on() {
+    let world = World::new();
+    write(&world.laptop, ".gitignore", ".env\n");
+    write(&world.laptop, ".env", "of the laptop\n");
+    world.work_on_laptop();
+    write(&world.desk, ".worktreeinclude", ".env\n");
+    write(&world.desk, ".git/info/exclude", ".env\n");
+    write(&world.desk, ".env", "of the desk\n");
+    let package = world.pack("one").await;
+    world.apply(world.apply_input("one", &package)).await;
+    assert_eq!(read(&world.worktree("one"), ".env"), "of the desk\n");
+}
+
 /// After a move git shows the same changes, whatever the settings on either computer do with line
 /// ends. A file that has CRLF only because git made it so follows the settings there; any other
 /// arrives byte for byte.

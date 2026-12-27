@@ -334,8 +334,11 @@ fn a_chat_starts_in_a_worktree_of_its_own() {
     let project = folders.path("project");
     git(&project, &["init", "-q", "-b", "main"]);
     std::fs::write(project.join("read me.txt"), "hello").unwrap();
+    std::fs::write(project.join(".gitignore"), "*.env").unwrap();
+    std::fs::write(project.join(".worktreeinclude"), "local.env").unwrap();
     git(&project, &["add", "."]);
     git(&project, &["commit", "-q", "-m", "first"]);
+    std::fs::write(project.join("local.env"), "KEY=1").unwrap();
     let program = folders.start();
     let peer = Peer::connect(&program);
     peer.create_project(&project);
@@ -378,6 +381,10 @@ fn a_chat_starts_in_a_worktree_of_its_own() {
     assert_eq!(
         std::fs::read_to_string(folder.join("read me.txt")).unwrap(),
         "hello"
+    );
+    assert_eq!(
+        std::fs::read_to_string(folder.join("local.env")).unwrap(),
+        "KEY=1"
     );
     assert_ne!(git(folder, &["branch", "--show-current"]), "main");
     assert_eq!(git(&project, &["branch", "--show-current"]), "main");

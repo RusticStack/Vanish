@@ -114,7 +114,7 @@ struct Made {
     task_folder: Option<String>,
     /// Where the branch may be deleted with the task folder.
     repositories: Option<HashSet<String>>,
-    /// Repositories the project only contains that got no worktree.
+    /// What it went without: repositories, or files that `.worktreeinclude` names.
     left_out: Option<String>,
 }
 
@@ -647,6 +647,10 @@ fn progress_sink(
             WorktreeProgress::Checkout { percent, .. } => {
                 setups.progress(&thread_id, Stage::Checkout, Some(percent), None);
             }
+            WorktreeProgress::IncludedFiles { done, total } => {
+                let detail = format!("{done} of {total} ignored files copied");
+                setups.progress(&thread_id, Stage::Checkout, None, Some(&detail));
+            }
             WorktreeProgress::SubmodulesStarted => {
                 status(Stage::Checkout, Status::Done, None);
                 status(Stage::Submodules, Status::Running, None);
@@ -983,6 +987,7 @@ impl Launches {
                                 git_failed(stop, &error)
                             }
                         })?;
+                made.lock().left_out = created.not_copied;
                 (created.worktree.path, created.worktree.ref_name)
             }
             Some(plan) => {
@@ -1094,7 +1099,7 @@ impl Launches {
                 .collect();
         let mut made = made.lock();
         made.repositories = Some(repositories);
-        made.left_out = left_out_detail(&created.skipped);
+        made.left_out = left_out_detail(&created);
         Ok((created.task_folder.project_path, created.branch))
     }
 

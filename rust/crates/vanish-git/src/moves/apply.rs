@@ -14,6 +14,7 @@ use super::undo::{Applied, BranchChange, Undo};
 use super::{MOVED_BRANCH_PREFIX, MoveGit, MoveRefs};
 use crate::error::VcsError;
 use crate::git::EnvChanges;
+use crate::included;
 use crate::moves::error::StepCause;
 use crate::refs::parse_remote_names_in_git_order;
 use crate::sync::fetch_failure_detail;
@@ -109,6 +110,15 @@ impl MoveGit {
             .await?;
             let branch = self.claim(run, &input, &target, &mut undo, cancel).await?;
             fill(run, &input, &target, &plan, &beside).await?;
+            // Secrets stay where they are; this computer's own checkout has its own.
+            included::copy(
+                &self.git,
+                &target.root,
+                &input.worktree_path,
+                |_, _| {},
+                cancel,
+            )
+            .await;
             undo.delete_refs().await;
             if cancel.is_cancelled() {
                 return Err(MoveError::Cancelled);

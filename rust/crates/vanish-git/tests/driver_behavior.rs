@@ -158,6 +158,129 @@ async fn a_cancel_before_the_claim_removes_the_worktree_and_branch() {
     }
 }
 
+/// A folder that leads elsewhere; a junction on Windows, which needs no rights.
+fn link_folder(target: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).unwrap();
+    #[cfg(windows)]
+    assert!(
+        std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .args([link, target])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_worktree_gets_the_ignored_files_that_worktreeinclude_names() {
+    let (_base, root) = repository();
+    let repo = root.join("repo");
+    write(&repo, "old.txt", "before anything was ignored\n");
+    support::commit_all(&repo, "old");
+    run(&repo, &["branch", "old"]);
+    write(
+        &repo,
+        ".gitignore",
+        ".env\n*.key\nsecrets.json\nnode_modules/\nvendor/\nlinked\n",
+    );
+    write(
+        &repo,
+        ".worktreeinclude",
+        "# what a build needs\n.env\n*.key\n!never.key\nconfig/secrets.json\nvendor/**/config.json\na.txt\nnotes.txt\nlinked\n",
+    );
+    support::commit_all(&repo, "ignore");
+    for path in [
+        ".env",
+        "dir/deep/.env",
+        "never.key",
+        "hook.key",
+        "config/secrets.json",
+        "other/secrets.json",
+        "node_modules/a/.env",
+        "vendor/x/config.json",
+        "vendor/x/big.bin",
+        "vendor/clone/config.json",
+        "vendor/clone/.git/HEAD",
+        // Named, but not ignored.
+        "notes.txt",
+        // Named, but tracked.
+        "a.txt",
+    ] {
+        write(&repo, path, "mine\n");
+    }
+    write(&root, "outside/.env", "not of this repository\n");
+    link_folder(&root.join("outside"), &repo.join("linked"));
+    let hook = "#!/bin/sh\ntest -e hook.key || echo hook > hook.key\n";
+    write_hook(&repo, ".git/hooks/post-checkout", hook);
+
+    let driver = driver(&root);
+    let cancel = CancellationToken::new();
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let options = CreateWorktreeOptions {
+        progress: Some({
+            let seen = seen.clone();
+            Arc::new(move |event| {
+                if let WorktreeProgress::IncludedFiles { done, total } = event {
+                    seen.lock().unwrap().push((done, total));
+                }
+            })
+        }),
+        ..CreateWorktreeOptions::default()
+    };
+    let worktree = root.join("with files");
+    let input = creation(&repo, &worktree, "with-files");
+    let made = driver.create_worktree(&input, &options, &cancel).await;
+    let read = |path: &str| std::fs::read_to_string(worktree.join(path)).ok();
+    for path in [
+        ".env",
+        "dir/deep/.env",
+        "config/secrets.json",
+        "vendor/x/config.json",
+    ] {
+        assert_eq!(read(path).as_deref(), Some("mine\n"), "{path}");
+    }
+    assert_eq!(read("a.txt").as_deref(), Some("a\n"));
+    assert_eq!(read("hook.key").as_deref(), Some("hook\n"));
+    for path in [
+        "never.key",
+        "other",
+        "node_modules",
+        "vendor/x/big.bin",
+        "vendor/clone",
+        "notes.txt",
+        "linked",
+    ] {
+        assert!(!worktree.join(path).exists(), "{path}");
+    }
+    // Links are not followed, and the one that was named is not passed over in silence.
+    assert_eq!(
+        made.unwrap().not_copied.as_deref(),
+        Some("Could not copy linked: it is a link.")
+    );
+    assert_eq!(seen.lock().unwrap().last().map(|seen| seen.0), Some(4));
+    assert_eq!(run(&worktree, &["status", "--porcelain"]), "");
+
+    // Where a branch does not ignore the file, an agent would commit the secret.
+    let link = repo.join("linked");
+    std::fs::remove_dir(&link)
+        .or_else(|_| std::fs::remove_file(&link))
+        .unwrap();
+    let old = root.join("old");
+    let input = CreateWorktreeInput {
+        ref_name: "old".to_owned(),
+        new_ref_name: None,
+        ..creation(&repo, &old, "")
+    };
+    let made = driver.create_worktree(&input, &options, &cancel).await;
+    let missing = made.unwrap().not_copied.unwrap();
+    assert!(missing.contains("Git does not ignore it"), "{missing}");
+    assert!(!old.join(".env").exists());
+    driver.finish_index_refreshes().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_cancel_after_the_claim_keeps_the_worktree() {
     let (_base, root) = repository();

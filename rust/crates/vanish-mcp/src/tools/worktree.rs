@@ -159,7 +159,7 @@ impl Work {
                 branch: made.worktree.ref_name,
                 folder: None,
                 started_from_origin: fetched,
-                left_out: None,
+                left_out: made.not_copied,
             });
         };
         let (folders, permission) = (Arc::clone(&self.folders), self.permission.clone());
@@ -180,13 +180,14 @@ impl Work {
         });
         let made = made.await.map_err(|error| error.message)?;
         let made = made.map_err(|error| error.detail)?;
+        let left_out = left_out_detail(&made);
         Ok(Made {
             path: made.task_folder.project_path,
             branch: made.branch,
             folder: Some(made.task_folder.root),
             // The project's own command got the branch name, not the fetched commit.
             started_from_origin: !made.laid_out_by_project && (fetched || made.started_from_origin),
-            left_out: left_out_detail(&made.skipped),
+            left_out,
         })
     }
 

@@ -17,7 +17,7 @@ use vanish_workspace::managed::{CreateFailure, ManagedFolders, ProjectHost};
 use vanish_workspace::restore::{RestoreError, RestoreThread, Restorer};
 use vanish_workspace::taskfolders::{
     Claimed, Create, Failure, NewWorktree, Project, ProjectCommands, Remove, TaskFolders, TaskHost,
-    Thread, Worktrees, command_hash,
+    Thread, Worktrees, command_hash, left_out_detail,
 };
 use vanish_workspace::types::Cancel;
 
@@ -95,6 +95,10 @@ impl Worktrees for TestGit {
         args.extend([request.path, request.ref_name]);
         run(request.repository, &args)?;
         progress(Claimed::Worktree);
+        if exists(&at(request.repository, "locked.env")) {
+            let detail = "Could not copy locked.env: it is a link.";
+            progress(Claimed::NotCopied(detail.to_owned()));
+        }
         Ok(())
     }
     fn remove_worktree(&self, cwd: &str, path: &str, force: bool, _: bool) -> Result<(), Failure> {
@@ -423,6 +427,17 @@ fn a_task_folder_tells_all_it_holds() {
     assert_eq!(one.checkouts, [("lib".to_owned(), lib)]);
     let plain = fixture.tasks.contents(&shop).unwrap();
     assert_eq!(plain.checkouts, [("shop".to_owned(), shop)]);
+}
+
+#[test]
+fn a_task_folder_names_the_ignored_files_it_lacks() {
+    let (fixture, _, lib) = fixture();
+    put(&lib, "locked.env", "KEY=1");
+    let created = create(&fixture, "feature").unwrap();
+    assert_eq!(
+        left_out_detail(&created).as_deref(),
+        Some("lib: Could not copy locked.env: it is a link.")
+    );
 }
 
 #[test]

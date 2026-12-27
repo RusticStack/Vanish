@@ -155,6 +155,7 @@ impl Worktrees for Checkouts {
             let claimed = match step {
                 WorktreeProgress::BranchCreated => Claimed::Branch,
                 WorktreeProgress::Claimed(_) => Claimed::Worktree,
+                WorktreeProgress::IncludedFiles { done, total } => Claimed::Files(done, total),
                 _ => return,
             };
             let _ = sender.send(claimed);
@@ -186,7 +187,11 @@ impl Worktrees for Checkouts {
         while let Ok(step) = steps.try_recv() {
             progress(step);
         }
-        result.map(drop).map_err(|error| failure(&error))
+        let created = result.map_err(|error| failure(&error))?;
+        if let Some(detail) = created.not_copied {
+            progress(Claimed::NotCopied(detail));
+        }
+        Ok(())
     }
 
     fn remove_worktree(

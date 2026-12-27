@@ -4159,6 +4159,7 @@ dependencies = [
  "dunce",
  "encoding_rs",
  "flate2",
+ "ignore",
  "notify",
  "regex",
  "serde",

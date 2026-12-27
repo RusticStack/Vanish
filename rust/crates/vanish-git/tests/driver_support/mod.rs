@@ -204,7 +204,9 @@ async fn create_worktree(driver: &GitDriver, args: &Value) -> Value {
                 WorktreeProgress::SubmodulesFinished { ok, .. } => {
                     json!({ "submodulesFinished": ok })
                 }
-                WorktreeProgress::Checkout { .. } | WorktreeProgress::SubmoduleLine(_) => return,
+                WorktreeProgress::Checkout { .. }
+                | WorktreeProgress::IncludedFiles { .. }
+                | WorktreeProgress::SubmoduleLine(_) => return,
             };
             events.lock().unwrap().push(event);
         })

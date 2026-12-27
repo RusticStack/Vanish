@@ -78,10 +78,14 @@ pub struct NewWorktree<'a> {
 }
 
 /// How far a checkout under way has come.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Claimed {
     Branch,
     Worktree,
+    /// Copies the ignored files that `.worktreeinclude` names: so many of so many are done.
+    Files(usize, usize),
+    /// Some of those files are missing there; this says which.
+    NotCopied(String),
 }
 
 /// What task folders need of Git.
@@ -251,15 +255,23 @@ pub struct LeftOut {
     pub detail: String,
 }
 
-/// What a thread shows for the repositories its task folder went without.
+/// What a thread shows for the repositories and files its task folder went without.
 #[must_use]
-pub fn left_out_detail(skipped: &[LeftOut]) -> Option<String> {
+pub fn left_out_detail(created: &Created) -> Option<String> {
+    let skipped = &created.skipped;
     let details: Vec<&str> = skipped
         .iter()
         .map(|repository| repository.detail.trim_end_matches('.'))
         .collect();
     let them = if skipped.len() == 1 { "it" } else { "them" };
-    (!skipped.is_empty()).then(|| format!("{}. Continued without {them}.", details.join("; ")))
+    let mut told = created.not_copied.clone();
+    if !skipped.is_empty() {
+        told.insert(
+            0,
+            format!("{}. Continued without {them}.", details.join("; ")),
+        );
+    }
+    (!told.is_empty()).then(|| told.join(" "))
 }
 
 pub struct Create<'a> {
@@ -272,7 +284,7 @@ pub struct Create<'a> {
     pub commands: Permission<'a>,
     /// As soon as the folder is recorded, so a cancelled caller knows what to remove.
     pub on_claimed: &'a (dyn Fn(&TaskFolder, &str) + Sync),
-    /// Name, repositories done, repositories in all.
+    /// What is being made, how much of it is done, and how much there is.
     pub on_repository: &'a (dyn Fn(&str, usize, usize) + Sync),
     pub cancel: &'a Cancel,
 }
@@ -286,6 +298,8 @@ pub struct Created {
     pub existing_branch_in: HashSet<String>,
     pub started_from_origin: bool,
     pub skipped: Vec<LeftOut>,
+    /// Which files that `.worktreeinclude` names are missing, one text for each repository.
+    pub not_copied: Vec<String>,
 }
 
 /// One checkout of a task folder, as removal and restoring see it.
@@ -1228,6 +1242,7 @@ impl TaskFolders {
             made_in: Mutex::default(),
             had_branch: HashSet::new(),
             layout_started: false,
+            not_copied: Mutex::default(),
         };
         let built = self.build(&empty, &mut attempt);
         built.inspect_err(|_| self.roll_back(&empty, &attempt))
@@ -1323,7 +1338,7 @@ impl TaskFolders {
                     path: &empty.project_path,
                 },
                 input.cancel,
-                &mut |_| {},
+                &mut |claimed| attempt.files(paths::basename(&plan.project_root), claimed),
             );
             attempt.record(&plan.project_root, outcome.as_ref().err());
             outcome.map_err(failed(Operation::Create, "Could not create the worktrees"))?;
@@ -1436,6 +1451,7 @@ impl TaskFolders {
             existing_branch_in: HashSet::new(),
             started_from_origin,
             skipped: left_out,
+            not_copied: std::mem::take(&mut *lock(&attempt.not_copied)),
         })
     }
 
@@ -1471,6 +1487,9 @@ impl TaskFolders {
             },
             input.cancel,
             &mut |claimed| match claimed {
+                Claimed::Files(..) | Claimed::NotCopied(_) => {
+                    attempt.files(&repository.name, claimed);
+                }
                 Claimed::Branch => made_branch = true,
                 Claimed::Worktree => lock(&attempt.created).push(TaskFolderRepository {
                     repository_path: repository.path.clone(),
@@ -1612,6 +1631,7 @@ impl TaskFolders {
             existing_branch_in: attempt.had_branch.clone(),
             started_from_origin: false,
             skipped: Vec::new(),
+            not_copied: Vec::new(),
         })
     }
 
@@ -2444,9 +2464,23 @@ struct Attempt<'a> {
     made_in: Mutex<HashSet<String>>,
     had_branch: HashSet<String>,
     layout_started: bool,
+    not_copied: Mutex<Vec<String>>,
 }
 
 impl Attempt<'_> {
+    fn files(&self, name: &str, claimed: Claimed) {
+        match claimed {
+            Claimed::Files(done, total) => {
+                let what = format!("ignored files of {name}");
+                (self.input.on_repository)(&what, done, total);
+            }
+            Claimed::NotCopied(detail) => {
+                lock(&self.not_copied).push(format!("{name}: {detail}"));
+            }
+            Claimed::Branch | Claimed::Worktree => {}
+        }
+    }
+
     fn record(&self, cwd: &str, failure: Option<&Failure>) {
         if self.missing_in.contains(cwd) && !failure.is_some_and(|f| f.branch_refused) {
             lock(&self.made_in).insert(cwd.to_owned());

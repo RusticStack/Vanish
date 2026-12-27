@@ -15,6 +15,7 @@ pub mod error;
 pub mod exec;
 pub mod git;
 pub mod hooks;
+mod included;
 pub mod moves;
 mod paths;
 pub mod process;

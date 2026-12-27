@@ -19,6 +19,7 @@ use crate::driver::{
 };
 use crate::error::{GitCommandError, OutputStream};
 use crate::git::{GitOutput, chomp, split_nul};
+use crate::included;
 use crate::paths;
 use crate::refs::repository_cwd;
 use crate::vanish_project::{PROJECT_FILE_NAME, parse_project_file};
@@ -66,6 +67,11 @@ pub enum WorktreeProgress {
     },
     /// The worktree exists; from here on a cancel keeps it and its branch.
     Claimed(PathBuf),
+    /// The ignored files that `.worktreeinclude` names.
+    IncludedFiles {
+        done: usize,
+        total: usize,
+    },
     SubmodulesDisabled(SubmodulesDisabledBy),
     SubmodulesStarted,
     SubmoduleLine(String),
@@ -124,6 +130,9 @@ pub struct Worktree {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CreateWorktreeResult {
     pub worktree: Worktree,
+    /// Says which files that `.worktreeinclude` names are missing there, when some are.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub not_copied: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -714,8 +723,9 @@ impl GitDriver {
             cwd,
             ["rev-parse", "--show-prefix"],
         );
+        let is_root = self.stdout(prefix, cancel).await?.trim().is_empty();
         // A tracked subfolder is a monorepo package; an untracked one only sits inside.
-        if !self.stdout(prefix, cancel).await?.trim().is_empty() {
+        if !is_root {
             let tracked = Cmd::new(
                 "GitVcsDriver.createWorktree.checkTracked",
                 cwd,
@@ -885,6 +895,26 @@ impl GitDriver {
         drop(creating);
         let path = result?;
 
+        let source = if is_root {
+            Some(cwd.to_path_buf())
+        } else {
+            self.worktree_root(cwd, cancel).await?
+        };
+        let mut not_copied = None;
+        if let Some(source) = source {
+            let sink = options.progress.clone();
+            let progress = move |done, total| {
+                report(
+                    sink.as_ref(),
+                    WorktreeProgress::IncludedFiles { done, total },
+                );
+            };
+            not_copied = included::copy(self.git(), &source, &path, progress, cancel).await;
+        }
+        if cancel.is_cancelled() {
+            return Err(DriverError::Cancelled);
+        }
+
         self.update_worktree_submodules(
             &path,
             options.submodules,
@@ -931,6 +961,7 @@ impl GitDriver {
                 path: text(&path),
                 ref_name: target_branch.clone(),
             },
+            not_copied,
         })
     }
 

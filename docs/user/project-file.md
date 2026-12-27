@@ -57,6 +57,24 @@ Nothing in this list runs by itself just because it is there. Take the ones you 
 
 A command finds the project's folder in the variable `VANISH_PROJECT_ROOT` and the chat's worktree in `VANISH_WORKTREE_PATH`.
 
+## Ignored files for new worktrees
+
+A new worktree holds only what Git tracks. A second file, `.worktreeinclude` in the root of the repository, names the ignored files that it needs too, with the patterns of a `.gitignore`. Claude Code and Codex read the same file.
+
+```gitignore
+.env
+.env.local
+config/secrets.json
+```
+
+Vanish copies them from the project's folder into every worktree it makes, before the actions with `runOnWorktreeCreate` run. There is no setting: without the file nothing is copied.
+
+- Only files that Git ignores, in the project's folder and on the worktree's branch, are copied. Files that are already there stay as they are. Links are not copied and not followed.
+- `.env` finds the file in every folder except those that Git ignores as a whole, such as `node_modules`. Name such a folder to reach into it: `vendor/**/config.json`.
+- In a project with several repositories, each one has its own `.worktreeinclude`.
+- On another computer, the files come from the project's folder there.
+- The progress of a new chat counts the files, and names what could not be copied.
+
 ## Your own worktree commands
 
 Use `worktreeLayout` when `git worktree add` alone is not enough, for example because the build needs a folder beside the checkout.
@@ -83,4 +101,4 @@ These commands run with your rights, outside of any limits of the agent. Vanish 
 | `VANISH_WORKTREE_BASE` | The branch to start from. It can be empty. |
 | `VANISH_WORKTREE_REPOSITORIES` | The chosen repositories, one path on each line. |
 
-`create` must make each checkout with `git worktree add`, on the chat's branch. It also runs again when the folder has to be restored, so it must cope with a branch that exists already.
+`create` must make each checkout with `git worktree add`, on the chat's branch. It also copies the ignored files the build needs: `.worktreeinclude` is not read here. It also runs again when the folder has to be restored, so it must cope with a branch that exists already.

@@ -38,6 +38,8 @@ A worktree is a second copy of your project on its own branch. A chat with **New
 
 When you delete the last chat of a worktree, Vanish asks whether the worktree goes too, and lists what exists only there: changes without a commit, commits on no branch, or a repository it could not check. **Cancel** deletes neither the chat nor the worktree.
 
+Files that Git ignores, such as `.env`, are missing in a new worktree. Name the ones it needs in a file `.worktreeinclude` in the root of the repository, and Vanish copies them from your project's folder before any action runs. Claude Code and Codex read the same file. [Project file](project-file.md#ignored-files-for-new-worktrees) has the rules.
+
 A project can also be a folder with several repositories. A new worktree then gets a copy of each repository you choose, all on the chat's branch.
 
 ## Pull requests
