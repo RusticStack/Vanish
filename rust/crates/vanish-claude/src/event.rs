@@ -259,6 +259,8 @@ pub struct Subagent {
     pub tool_id: Option<String>,
     /// The `Agent` call of the subagent that launched this one.
     pub parent_tool_id: Option<String>,
+    /// Which of the agents Claude knows it is, such as `Explore`.
+    pub kind: Option<String>,
     pub title: String,
     pub prompt: Option<String>,
     pub progress: Option<String>,
@@ -266,6 +268,8 @@ pub struct Subagent {
     pub status: Status,
     pub model: Option<String>,
     pub effort: Option<String>,
+    pub total_tokens: Option<u64>,
+    pub tool_calls: Option<u64>,
     pub workflow: Option<Workflow>,
 }
 

@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
 use vanish_contracts::{
-    DateTimeUtc, OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn, ProviderInstanceId,
-    ServerSettings, ThreadId,
+    DateTimeUtc, OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn,
+    OrchestrationV2Subagent, ProviderInstanceId, ServerSettings, ThreadId,
 };
 use vanish_core::Env;
 use vanish_core::ids::RandomIds;
@@ -858,6 +858,9 @@ async fn an_imported_chat_resumes_the_programs_conversation() {
 /// The file in a scripted chat's folder that holds the program's stored conversation.
 const HISTORY: &str = "history.json";
 
+/// Its account folder there, which the program would write transcripts to.
+const ACCOUNT: &str = "account";
+
 /// A chat on the scripted fake, whose prompts are commands.
 struct Scripted {
     run: Run,
@@ -898,6 +901,8 @@ impl Scripted {
         let history = format!("{}/{HISTORY}", policy["cwd"].as_str().unwrap());
         let variables = config.account.base_env.get_or_insert_default();
         variables.insert("VANISH_HISTORY".into(), history);
+        let account = format!("{}/{ACCOUNT}", policy["cwd"].as_str().unwrap());
+        variables.insert("CLAUDE_CONFIG_DIR".into(), account);
         let adapter = ClaudeAdapter::new(env.clone(), config, Arc::new(App::default())).unwrap();
         let opened = adapter
             .open(vanish_core::model::OpenSession {
@@ -994,6 +999,67 @@ impl Scripted {
     fn said(&self, text: &str) -> bool {
         self.seen.items.iter().any(|(_, item)| item["text"] == text)
     }
+}
+
+/// What the chat shows of a subagent at work: which kind it is, what it used, who started it, and
+/// all it says and runs in a chat of its own.
+#[tokio::test]
+async fn a_subagent_is_shown_with_its_kind_its_numbers_and_its_whole_transcript() {
+    let (mut chat, policy) = Scripted::open().await;
+    let transcripts = PathBuf::from(policy["cwd"].as_str().unwrap())
+        .join(ACCOUNT)
+        .join("projects/p/s1/subagents");
+    std::fs::create_dir_all(&transcripts).unwrap();
+    let reply = r#"{"type":"assistant","effort":"high"}"#;
+    std::fs::write(transcripts.join("agent-t1.jsonl"), reply).unwrap();
+    chat.start(&policy, "agents").await.unwrap();
+    let mut records: Vec<OrchestrationV2Subagent> = Vec::new();
+    let mut while_it_worked = None;
+    chat.until(|update| {
+        if let Update::SubagentUpdated { subagent, .. } = update {
+            if subagent.progress.as_deref() == Some("Running ls") {
+                while_it_worked.get_or_insert((subagent.total_tokens, subagent.tool_calls));
+            }
+            records.retain(|known| known.id != subagent.id);
+            records.push((**subagent).clone());
+        }
+        matches!(update, Update::TurnTerminal(_)).then_some(())
+    })
+    .await;
+
+    assert_eq!(while_it_worked, Some((Some(1200), Some(1))));
+    records.sort_by(|a, b| a.title.cmp(&b.title));
+    let [look, deeper] = records.as_slice() else {
+        panic!("the program's own task is no subagent: {records:?}");
+    };
+    assert_eq!(look.agent_type.as_deref(), Some("Explore"));
+    assert_eq!((look.total_tokens, look.tool_calls), (Some(3400), Some(2)));
+    let selection = serde_json::to_value(&look.model_selection).unwrap();
+    let effort = json!([{ "id": "effort", "value": "high" }]);
+    assert_eq!(selection["options"], effort, "read once it had answered");
+    assert_eq!(deeper.parent_node_id, look.id, "started by the other one");
+
+    let child = json!(look.child_thread_id);
+    let shown: Vec<(&str, &str)> = chat
+        .seen
+        .items
+        .iter()
+        .filter(|(_, item)| item["threadId"] == child)
+        .map(|(_, item)| {
+            let text = item["text"].as_str().or(item["output"].as_str());
+            (item["type"].as_str().unwrap(), text.unwrap_or_default())
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("user_message", "Look around"),
+            ("command_execution", "a.txt"),
+            ("assistant_message", "Looking."),
+            ("assistant_message", "One file."),
+        ]
+    );
+    chat.run.session.close().await.unwrap();
 }
 
 /// Only what is left of a conversation takes room from new attachments.

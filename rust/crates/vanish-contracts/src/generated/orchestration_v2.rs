@@ -3608,6 +3608,13 @@ pub struct OrchestrationV2Subagent {
     pub parked: Option<lit::True>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress: Option<String>,
+    /// Which of the agents its program knows it is, such as `Explore`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_calls: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow: Option<OrchestrationV2SubagentWorkflow>,
     #[serde(deserialize_with = "de::required")]

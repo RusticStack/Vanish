@@ -11,7 +11,7 @@ use vanish_contracts::{
     OrchestrationV2NativeRefStrength, OrchestrationV2SubagentWorkflow,
     OrchestrationV2TurnItemStatus, OrchestrationV2WorkflowAgent, OrchestrationV2WorkflowAgentState,
     OrchestrationV2WorkflowPhase, OrchestrationV2WorkflowRunHandles, ProviderDriverKind,
-    ProviderInstanceId, ThreadId,
+    ProviderInstanceId, ProviderOptionSelection, ProviderOptionSelectionValue, ThreadId,
 };
 
 use super::tools;
@@ -265,6 +265,15 @@ fn selection(
     serde_json::from_value(value).ok()
 }
 
+fn set_effort(selection: &mut ModelSelection, effort: &str) {
+    let options = selection.options.get_or_insert_with(Default::default);
+    options.0.retain(|option| option.id != "effort");
+    options.0.push(ProviderOptionSelection {
+        id: "effort".to_owned(),
+        value: ProviderOptionSelectionValue::Text(effort.to_owned()),
+    });
+}
+
 #[derive(Default)]
 pub(super) struct Subagents {
     tasks: IndexMap<String, Task>,
@@ -312,6 +321,17 @@ impl Subagents {
         if let Some(result) = &subagent.result {
             task.card.task.result = Some(result.clone());
         }
+        if subagent.kind.is_some() {
+            task.card.task.agent_type.clone_from(&subagent.kind);
+        }
+        // Its transcript tells the effort only after its first reply.
+        if let (Some(effort), Some(selection)) =
+            (&subagent.effort, &mut task.card.task.model_selection)
+        {
+            set_effort(selection, effort);
+        }
+        task.card.task.total_tokens = subagent.total_tokens;
+        task.card.task.tool_calls = subagent.tool_calls;
         if let Some(found) = &subagent.workflow {
             task.card.task.workflow = Some(workflow(found));
         }
@@ -435,6 +455,9 @@ impl Subagents {
             card.task.parent_node_id = node;
         }
         card.task.progress.clone_from(&subagent.progress);
+        card.task.agent_type.clone_from(&subagent.kind);
+        card.task.total_tokens = subagent.total_tokens;
+        card.task.tool_calls = subagent.tool_calls;
         card.task.workflow = subagent.workflow.as_ref().map(workflow);
 
         out.push(Update::AppThreadCreated {

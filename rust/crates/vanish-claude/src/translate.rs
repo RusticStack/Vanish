@@ -216,6 +216,14 @@ fn background_task(task: &Value, status: Status) -> BackgroundTask {
     }
 }
 
+/// Takes what a subagent has used so far. Whether it changed.
+fn count(info: &mut Subagent, usage: &Value) -> bool {
+    let before = (info.total_tokens, info.tool_calls);
+    info.total_tokens = usage["total_tokens"].as_u64().or(info.total_tokens);
+    info.tool_calls = usage["tool_uses"].as_u64().or(info.tool_calls);
+    before != (info.total_tokens, info.tool_calls)
+}
+
 /// Models that write their progress updates as thinking (Claude 5.1 and later).
 fn writes_updates_as_thinking(model: &str) -> bool {
     let Some(rest) = model.split_once("claude-").map(|(_, rest)| rest) else {
@@ -1051,6 +1059,7 @@ impl Translator {
                     info.progress = Some(progress);
                     news = true;
                 }
+                news |= count(info, &message["usage"]);
                 if info.status == Status::Running
                     && let Some(merged) =
                         workflow::merge(info.workflow.as_ref(), None, None, message)
@@ -1071,6 +1080,7 @@ impl Translator {
                 };
                 if let Some(at) = self.task_named(str_of(message, "task_id")) {
                     let info = &mut self.subagents[at].info;
+                    count(info, &message["usage"]);
                     if info.workflow.is_some() {
                         info.workflow =
                             workflow::merge(info.workflow.as_ref(), None, None, message);
@@ -1237,8 +1247,17 @@ impl Translator {
             self.ignored_tasks.insert(task_id);
             return;
         }
+        // Housekeeping of the program itself is no work anybody started.
+        if message["ambient"] == true || message["skip_transcript"] == true {
+            self.ignored_tasks.insert(task_id);
+            return;
+        }
         let title = str_of(message, "description").to_owned();
         let tool_id = owned(message, "tool_use_id");
+        let launcher = message["parent_task_id"]
+            .as_str()
+            .and_then(|id| self.task_named(id))
+            .and_then(|at| self.subagents[at].info.tool_id.clone());
         let resumed_by_message = tool_id.as_ref().is_some_and(|id| {
             self.tools
                 .iter()
@@ -1261,6 +1280,7 @@ impl Translator {
                     task_id,
                     tool_id: tool_id.clone(),
                     parent_tool_id: None,
+                    kind: None,
                     title: title.clone(),
                     prompt: None,
                     progress: None,
@@ -1268,6 +1288,8 @@ impl Translator {
                     status: Status::Running,
                     model: None,
                     effort: None,
+                    total_tokens: None,
+                    tool_calls: None,
                     workflow: None,
                 },
                 launches: Vec::new(),
@@ -1282,7 +1304,10 @@ impl Translator {
             task.info.status = Status::Running;
             task.info.progress = None;
             task.info.result = None;
+            task.info.total_tokens = None;
+            task.info.tool_calls = None;
         }
+        task.info.kind = owned(message, "subagent_type").or(task.info.kind.take());
         task.info.title = title;
         task.info.prompt = owned(message, "prompt").or(task.info.prompt.take());
         if let Some(at) = self
@@ -1295,6 +1320,7 @@ impl Translator {
             task.info.model = task.info.model.take().or(launch.model);
             task.info.effort = task.info.effort.take().or(launch.effort);
         }
+        task.info.parent_tool_id = task.info.parent_tool_id.take().or(launcher);
         if message["task_type"] == workflow::TASK_TYPE {
             let name = owned(message, "workflow_name");
             task.info.workflow = workflow::merge(task.info.workflow.as_ref(), name, None, message);

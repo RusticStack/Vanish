@@ -146,6 +146,8 @@ impl SessionOptions {
             json!({ "type": "preset", "preset": "claude_code" }),
         );
         set("includePartialMessages", json!(true));
+        // Without it a subagent's messages come with their tool calls only.
+        set("forwardSubagentText", json!(true));
         set("promptSuggestions", json!(self.prompt_suggestions));
         // Keeps server headers and plugin paths off the command line.
         set("mcpServersDelivery", json!("initialize"));

@@ -170,6 +170,26 @@ async function* scripted(input, options) {
       yield { type: "assistant", uuid: "a2", parent_tool_use_id: "toolu_a", message: { id: "m2", model: "c-model", content: [{ type: "text", text: "seen" }] } };
       yield { type: "system", subtype: "task_notification", task_id: "t1", status: "completed", summary: "seen" };
       yield result("done");
+    } else if (command === "agents") {
+      // A subagent that says something, runs a command and starts one of its own, beside a task
+      // of the program itself.
+      const child = (tool, agent, content) => ({ type: "assistant", uuid: `c-${agent}`, parent_tool_use_id: tool, agent_id: agent, message: { id: `m-${agent}`, model: "c-model", content } });
+      const said = (text) => (options.forwardSubagentText ? [{ type: "text", text }] : []);
+      const task = (subtype, id, more) => ({ type: "system", subtype, task_id: id, ...more });
+      const usage = (total_tokens, tool_uses) => ({ usage: { total_tokens, tool_uses, duration_ms: 1000 } });
+      yield { type: "system", subtype: "init", session_id: "s1", permissionMode: "default" };
+      yield call("toolu_a", "Agent", { description: "Look" });
+      yield task("task_started", "t1", { tool_use_id: "toolu_a", description: "Look", subagent_type: "Explore", prompt: "Look around" });
+      yield task("task_started", "t3", { tool_use_id: "toolu_x", description: "Housekeeping", ambient: true });
+      const run = { type: "tool_use", id: "toolu_ls", name: "Bash", input: { command: "ls" } };
+      yield child("toolu_a", "t1", [...said("Looking."), run]);
+      yield task("task_progress", "t1", { description: "Running ls", subagent_type: "Explore", last_tool_name: "Bash", ...usage(1200, 1) });
+      yield { ...returned("toolu_ls", "a.txt"), parent_tool_use_id: "toolu_a", agent_id: "t1" };
+      yield task("task_started", "t2", { tool_use_id: "toolu_b", parent_task_id: "t1", description: "Look deeper", subagent_type: "general-purpose" });
+      yield task("task_notification", "t2", { status: "completed", summary: "Nothing there.", ...usage(300, 0) });
+      yield task("task_notification", "t3", { status: "completed", ambient: true });
+      yield task("task_notification", "t1", { status: "completed", summary: "One file.", ...usage(3400, 2) });
+      yield result("done");
     } else if (command === "odd") {
       yield { type: "brand_new_message" };
       yield { type: "system", subtype: "brand_new_subtype" };
