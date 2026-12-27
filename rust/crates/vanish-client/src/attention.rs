@@ -157,6 +157,10 @@ async fn follow(
     if let Some(cursor) = cursor {
         input["afterSequence"] = cursor.into();
     }
+    // A phone in the pocket: the server keeps to itself what the user sees at a computer.
+    if core.mode.borrow().quiet().is_some() {
+        input["whileAway"] = true.into();
+    }
     let mut items = match session
         .client
         .subscribe(METHOD, &input, Acks::Batched)

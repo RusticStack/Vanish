@@ -26,7 +26,7 @@ use vanish_contracts::{
 use vanish_rpc::{Exit, Pacing, Request, Service, Sink};
 
 use crate::Env;
-use crate::model::Error;
+use crate::model::{AtComputer, Error};
 use crate::read::Identities;
 pub use live::Live;
 
@@ -52,6 +52,7 @@ pub struct CoreStreams {
     identities: Arc<Identities>,
     named: watch::Sender<()>,
     opened: Box<dyn Fn(&ThreadId) + Send + Sync>,
+    at_computer: watch::Receiver<AtComputer>,
     unchanged_resend: std::time::Duration,
 }
 
@@ -94,6 +95,7 @@ impl CoreStreams {
             identities: Arc::new(|_: &str| None),
             named: watch::Sender::new(()),
             opened: Box::new(|_: &ThreadId| ()),
+            at_computer: watch::channel(AtComputer::default()).1,
             unchanged_resend: shell::UNCHANGED_RESEND,
         }
     }
@@ -124,6 +126,13 @@ impl CoreStreams {
     #[must_use]
     pub fn with_opened(mut self, opened: impl Fn(&ThreadId) + Send + Sync + 'static) -> Self {
         self.opened = Box::new(opened);
+        self
+    }
+
+    /// Where a phone's notifications learn that the user is at a computer.
+    #[must_use]
+    pub fn with_user_at_computer(mut self, at_computer: watch::Receiver<AtComputer>) -> Self {
+        self.at_computer = at_computer;
         self
     }
 
@@ -194,7 +203,8 @@ impl CoreStreams {
 
     async fn attention<O: Outlet>(&self, payload: &str, out: &mut O) -> Result<Exit, Failure> {
         let input: crate::model::AttentionInput = decoded(payload)?;
-        match attention::subscribe(&self.env.store, input, out).await {
+        let at_computer = self.at_computer.clone();
+        match attention::subscribe(&self.env.store, input, at_computer, out).await {
             Ok(()) | Err(Stop::Gone) => Ok(Exit::void()),
             Err(stop) => {
                 let error = match stop {

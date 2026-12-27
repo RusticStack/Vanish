@@ -386,6 +386,8 @@ fn in_the_background_only_the_keep_alive_wakes_the_client() {
             .collect::<Vec<_>>(),
         [ATTENTION]
     );
+    // What waits while the user is at a computer stays with the server.
+    assert_eq!(fake.requests()[0].1["whileAway"], true);
 
     fake.push.send(attention(101)).unwrap();
     let mut notices = Vec::new();
@@ -512,6 +514,8 @@ fn servers_hear_who_looks_at_what() {
         "the first report",
         &json!({ "visible": true, "focused": true, "scopes": [] }),
     );
+    let idle = reports()[0].1["idleMs"].as_f64().unwrap();
+    assert!(idle < 60_000.0, "just opened, so somebody is there: {idle}");
 
     let _local = watch("/only-local", false);
     let seen = watch("/seen", true);

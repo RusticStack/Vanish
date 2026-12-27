@@ -197,6 +197,13 @@ impl Live {
         }
     }
 
+    /// The user did something in a window. While one is used, the servers keep the phone quiet.
+    pub fn used() {
+        if let Some(client) = live::client() {
+            client.note_use();
+        }
+    }
+
     /// The computer slept, which connections do not outlive.
     pub fn woke() {
         machines::resumed();

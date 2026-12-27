@@ -2,7 +2,7 @@
 import { computed, effect, signal, untracked, View, type Signal } from "nsh";
 import { Editor, type EditorBlock, type EditorDecoration, type EditorRef } from "nsh/base";
 import { Button, CommentCard, CommentForm, cx, emptyQuery, FindBar, focusKeys, popupSurface, trackEditable, type FindQuery } from "../../ui";
-import { codeFont, contextId, contextLimits, draftContexts, draftKey, putContext, removeContext, type ReviewComment, type Surface } from "../../shell/api";
+import { codeFont, contextId, contextLimits, draftContexts, draftKey, putContext, removeContext, type ReviewComment, type Surface, used } from "../../shell/api";
 import type { Document } from "./documents";
 import type { Workspace } from "./open";
 import { fileName } from "./paths";
@@ -267,6 +267,7 @@ export function TextEditor(props: {
         classes={{ gutter: "pl-2 pr-3", lineNumber: "text-muted-foreground/70", activeLineNumber: "text-foreground", activeLine: "bg-foreground/4", selection: "bg-primary/30" }}
         onChange={(event) => {
           rust.edit(event.value);
+          used();
           if (rust.state().unsaved) props.onEdit();
           if (changed === null && (untracked(comments).length > 0 || untracked(writing))) {
             changed = setTimeout(() => {

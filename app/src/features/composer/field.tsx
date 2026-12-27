@@ -3,7 +3,7 @@
 import { cleanup, computed, effect, keymap, signal, untracked, View, type PasteEvent } from "nsh";
 import { Editor, type EditorDecoration, type EditorPosition, type EditorRef } from "nsh/base";
 import { Button, editableFocus, trackEditable } from "../../ui";
-import { codeFont, draft, promptFont, setDraft, setting } from "../../shell/api";
+import { codeFont, draft, promptFont, setDraft, setting, used } from "../../shell/api";
 import type { ChatScroll } from "../../shell/chat-scroll";
 import type { Suggestion } from "./data";
 import { CHIP_BEFORE, chipsOf, continueList, isListItem, lineOf, lineShown, styledOf, triggerAt, type Styled, type Trigger } from "./logic";
@@ -354,6 +354,7 @@ export function Field(props: FieldProps) {
           if (value === text) return;
           text = value;
           edited = true;
+          used();
           setDraft(key, value);
           readSoon();
           props.onTyped(value);

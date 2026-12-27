@@ -1,5 +1,6 @@
 //! Tells every server whether somebody looks. Only for a window that is looked at does a server
-//! fetch from Git's remotes, pull the default branch and follow pull requests closely.
+//! fetch from Git's remotes, pull the default branch and follow pull requests closely. While a
+//! window on a computer is in front and used, the phone stays quiet.
 
 use std::collections::BTreeMap;
 use std::future::pending;
@@ -20,8 +21,8 @@ use crate::{ServerKey, time};
 
 /// How often a visible window says so again.
 const AGAIN: Duration = Duration::from_secs(45);
-/// How long the server believes it, so that one report may get lost. A window that was left this
-/// long ago is no longer looked at.
+/// How long the server believes it, so that one report may get lost. A window that was left or not
+/// used for this long is no longer looked at.
 const BELIEVED: Duration = Duration::from_secs(120);
 /// What changes together makes one report.
 const SETTLE: Duration = Duration::from_millis(250);
@@ -33,6 +34,8 @@ pub(crate) struct Looking {
     focused: bool,
     /// When another app got the keyboard.
     left: Option<Instant>,
+    /// When the user last did something in a window.
+    used: Instant,
     /// The folders whose Git status is followed as far as the remote, with the number of feeds.
     folders: BTreeMap<(ServerKey, String), usize>,
 }
@@ -42,6 +45,7 @@ impl Default for Looking {
         Self {
             focused: true,
             left: None,
+            used: Instant::now(),
             folders: BTreeMap::new(),
         }
     }
@@ -52,10 +56,22 @@ struct Report {
     visible: bool,
     focused: bool,
     recently: bool,
+    in_use: bool,
     folders: Vec<String>,
 }
 
 impl Looking {
+    fn is_in_use(&self) -> bool {
+        self.focused && self.used.elapsed() < BELIEVED
+    }
+
+    /// Whether servers took the user for gone.
+    fn note_use(&mut self) -> bool {
+        let was_in_use = self.is_in_use();
+        self.used = Instant::now();
+        self.focused && !was_in_use
+    }
+
     fn report(&self, key: &ServerKey, visible: bool) -> Report {
         if !visible {
             return Report::default();
@@ -64,6 +80,7 @@ impl Looking {
             visible,
             focused: self.focused,
             recently: self.focused || self.left.is_some_and(|left| left.elapsed() < BELIEVED),
+            in_use: self.is_in_use(),
             folders: self
                 .folders
                 .keys()
@@ -74,13 +91,30 @@ impl Looking {
     }
 }
 
+fn is_phone(core: &Core) -> bool {
+    core.settings.creation_source == "mobile"
+}
+
 pub(crate) fn set_focused(core: &Core, focused: bool) {
     core.looking.send_if_modified(|looking| {
         if looking.focused && !focused {
             looking.left = Some(Instant::now());
         }
+        // Whoever comes, or goes on to another program, is there. A window that nobody used for a
+        // while loses the keyboard when the computer locks itself.
+        if focused || looking.is_in_use() {
+            looking.used = Instant::now();
+        }
         std::mem::replace(&mut looking.focused, focused) != focused
     });
+}
+
+/// Servers hear of it at once only when they took the user for gone.
+pub(crate) fn note_use(core: &Core) {
+    if is_phone(core) {
+        return;
+    }
+    core.looking.send_if_modified(Looking::note_use);
 }
 
 /// Held by a feed for as long as it follows the Git status of a folder.
@@ -180,11 +214,13 @@ async fn tell(core: &Core, session: &Session, report: &Report) {
         Some(false) => Known::False,
         None => Known::Unknown,
     };
+    let is_phone = is_phone(core);
+    let idle = core.looking.borrow().used.elapsed();
     let input = ClientActivityReportInput {
         environment_id: None,
         // One window is enough to tell: the server keeps the reports of each connection apart.
         client_id: "vanish".to_owned(),
-        client_kind: if core.settings.creation_source == "mobile" {
+        client_kind: if is_phone {
             ClientKind::Mobile
         } else {
             ClientKind::DesktopRenderer
@@ -192,6 +228,7 @@ async fn tell(core: &Core, session: &Session, report: &Report) {
         visible: report.visible,
         focused: report.focused,
         recently_interacted: report.recently,
+        idle_ms: (!is_phone).then_some(idle.as_secs_f64() * 1000.0),
         app_state: Some(match (report.visible, report.focused) {
             (true, true) => AppState::Active,
             (true, false) => AppState::Inactive,
@@ -215,4 +252,20 @@ async fn tell(core: &Core, session: &Session, report: &Report) {
     let answer = tokio::time::timeout(PATIENCE, session.client.call(method, &input)).await;
     // A lost report costs little: the next one comes with the next connection or in a moment.
     drop(answer);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_left_in_front_is_in_use_again_with_the_first_key() {
+        let mut looking = Looking::default();
+        assert!(!looking.note_use(), "servers know already");
+        looking.used = Instant::now().checked_sub(BELIEVED).unwrap();
+        assert!(!looking.is_in_use());
+        assert!(looking.note_use() && looking.is_in_use());
+        looking.focused = false;
+        assert!(!looking.note_use() && !looking.is_in_use());
+    }
 }

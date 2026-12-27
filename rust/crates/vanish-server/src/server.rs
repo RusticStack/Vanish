@@ -530,6 +530,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         github.clone(),
         source.control.clone(),
         Arc::new(providers.clone()),
+        background.at_computer(),
     );
     let threads = Threads::new(
         core.env.clone(),

@@ -5,21 +5,28 @@ use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 use tokio::time::Instant;
 use vanish_contracts::{
     BackgroundActivityProfile as Profile, BackgroundActivityProfileSelection as Selection,
     BackgroundBooleanState, BackgroundScope, ClientActivityReportInput, ServerSettings,
 };
+use vanish_core::model::AtComputer;
 use vanish_machine::PowerState;
+
+use crate::host::records::now as clock;
 
 const DEFAULT_LEASE: f64 = 45_000.0;
 const LEASES_PER_CONNECTION: usize = 16;
+/// Whoever did not use the window in front for this long has left the computer.
+const UNUSED: Duration = Duration::from_secs(120);
 
 /// What a window said about itself, until it expires.
 struct Lease {
     foreground: bool,
     low_power: bool,
+    /// In front of somebody at a computer until then.
+    used_until: Option<Instant>,
     scopes: Vec<BackgroundScope>,
     updated: Instant,
     expires: Instant,
@@ -29,6 +36,7 @@ struct Lease {
 pub(crate) struct Background {
     leases: Mutex<HashMap<(String, String), Lease>>,
     arrived: Notify,
+    at_computer: watch::Sender<AtComputer>,
     computer: Box<dyn Fn() -> PowerState + Send + Sync>,
 }
 
@@ -137,6 +145,7 @@ impl Background {
         Self {
             leases: Mutex::default(),
             arrived: Notify::new(),
+            at_computer: watch::Sender::default(),
             computer: Box::new(computer),
         }
     }
@@ -155,7 +164,14 @@ impl Background {
             .ttl_ms
             .unwrap_or(DEFAULT_LEASE)
             .clamp(1_000.0, 120_000.0);
+        let idle = input
+            .idle_ms
+            .and_then(|idle| Duration::try_from_secs_f64(idle / 1000.0).ok());
+        let is_in_front = input.visible && input.focused;
         let lease = Lease {
+            used_until: idle
+                .filter(|_| is_in_front)
+                .and_then(|idle| Some(now + UNUSED.checked_sub(idle)?)),
             foreground: input.visible && (input.focused || input.recently_interacted),
             low_power: input.low_power_mode == Some(BackgroundBooleanState::True),
             scopes: input.scopes,
@@ -187,10 +203,32 @@ impl Background {
             }
         }
         leases.insert(key, lease);
+        self.say_who_is_there(&leases, idle);
     }
 
     pub(crate) fn forget(&self, connection: &str) {
-        self.leases().retain(|(of, _), _| of != connection);
+        let mut leases = self.leases();
+        leases.retain(|(of, _), _| of != connection);
+        self.say_who_is_there(&leases, None);
+    }
+
+    /// Whether the user is at a computer with Vanish in front, for what a phone need not say then.
+    pub(crate) fn at_computer(&self) -> watch::Receiver<AtComputer> {
+        self.at_computer.subscribe()
+    }
+
+    /// `idle` is how long ago the window that reports was used.
+    fn say_who_is_there(&self, leases: &HashMap<(String, String), Lease>, idle: Option<Duration>) {
+        let until = leases.values().filter_map(|lease| lease.used_until).max();
+        let used = idle.and_then(|idle| {
+            let idle = i64::try_from(idle.as_millis()).ok()?;
+            Some(clock().epoch_millis() - idle)
+        });
+        self.at_computer.send_if_modified(|known| {
+            let used = used.unwrap_or(known.used).max(known.used);
+            let next = AtComputer { until, used };
+            std::mem::replace(known, next) != next
+        });
     }
 
     fn any(&self, settings: &ServerSettings, wants: impl Fn(&BackgroundScope) -> bool) -> bool {
@@ -285,6 +323,37 @@ mod tests {
         );
         background.report("one", report("/b", true));
         assert!(told().await);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn knows_when_somebody_is_at_a_computer() {
+        let background = Background::default();
+        let there = background.at_computer();
+        let is_there = || there.borrow().is_there();
+        let say = |connection: &str, focused: bool, idle: Option<f64>| {
+            let mut said = report("/a", focused);
+            said.idle_ms = idle;
+            background.report(connection, said);
+        };
+        say("phone", true, None);
+        assert!(!is_there(), "a phone in front is not a computer");
+        say("desk", true, Some(5_000.0));
+        assert!(is_there());
+        tokio::time::advance(Duration::from_secs(114)).await;
+        assert!(is_there());
+        tokio::time::advance(Duration::from_secs(1)).await;
+        assert!(!is_there(), "nobody touched it for two minutes");
+        say("desk", true, Some(130_000.0));
+        assert!(!is_there(), "in front, but nobody is there");
+        say("desk", true, Some(0.0));
+        say("laptop", true, Some(0.0));
+        background.forget("desk");
+        assert!(is_there());
+        say("laptop", false, Some(0.0));
+        assert!(!is_there(), "another program is in front");
+        say("laptop", true, Some(0.0));
+        background.forget("laptop");
+        assert!(!is_there(), "the app ended or its connection broke");
     }
 
     #[test]

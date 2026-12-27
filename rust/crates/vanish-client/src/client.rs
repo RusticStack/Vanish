@@ -363,6 +363,12 @@ impl Client {
         self.run(move |core| activity::set_focused(core, focused));
     }
 
+    /// The user did something in a window. While one is in front and used, servers keep the phone
+    /// quiet. Once in half a minute is often enough.
+    pub fn note_use(&self) {
+        self.run(|core| activity::note_use(core));
+    }
+
     /// Opens a chat: its snapshot appears, cached first, then live. Each open needs a close.
     pub fn open_chat(&self, key: ChatKey) {
         self.run(move |core| open_chat(core, key));

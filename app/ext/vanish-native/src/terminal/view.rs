@@ -22,6 +22,7 @@ use super::number;
 use super::paint::{Colors, Metrics, Place, Scene, Widths, above_at, over_bar, paint, thumb};
 use super::shell::{self, Key, Shell};
 use super::touch::{TerminalHeld, Word};
+use crate::live;
 
 /// Presses this close in time and place count as one double or triple click.
 const CLICK_TIME: f64 = 500.0;
@@ -460,6 +461,9 @@ impl View {
             moved
         });
         shell.write(text);
+        if let Some(client) = live::client() {
+            client.note_use();
+        }
         if moved {
             self.changed();
         }

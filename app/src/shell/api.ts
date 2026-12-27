@@ -22,6 +22,7 @@ export { chatHomes, chatsBeside, endFloat, float, floatFromPanel, FloatingFrame,
 export { fitPageSize, PageSizeFields, pageSizeOf, pageSizeOption, pageSizeOptions, turnedPage, type Box } from "./browser-sizes";
 export { attempt, liveList, liveValue, type LiveList } from "./live";
 export { chatInFront } from "./front";
+export { used } from "./in-use";
 export { focusRegion, registerRegion } from "./regions";
 export { clockTime, timeAgo } from "./time";
 export { chatWidths, codeFont, paletteColors, promptFont, terminalFont } from "./appearance";

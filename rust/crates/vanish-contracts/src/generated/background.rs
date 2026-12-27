@@ -112,6 +112,14 @@ pub struct ClientActivityReportInput {
     pub visible: bool,
     pub focused: bool,
     pub recently_interacted: bool,
+    /// How long ago the user last used a window on this computer. A phone does not say.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some",
+        serialize_with = "json::numbers"
+    )]
+    pub idle_ms: Option<f64>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

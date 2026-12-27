@@ -12,6 +12,7 @@ import { MAIN_BESIDE_PANEL, PanelSheet, usePanelPlace } from "./chat-pane";
 import { DialogHost } from "./dialogs";
 import { GitHost } from "./git";
 import { useShortcuts } from "./keys/engine";
+import { awaitsUse, used } from "./in-use";
 import { heldKeys, useHeldKeys } from "./keys/held";
 import { useKeybindingProblems } from "./keys/problems";
 import { useLaunchFolder } from "./launch-folder";
@@ -132,7 +133,13 @@ export function Shell() {
   useUpdates(popOut);
 
   return (
-    <View class="flex-1 bg-background text-foreground" onKeyDown={heldKeys.onKeyDown} onKeyUp={heldKeys.onKeyUp} onWheel={zoomOnWheel}>
+    <View
+      class="flex-1 bg-background text-foreground"
+      onKeyDown={(event) => (used(), heldKeys.onKeyDown(event))}
+      onKeyUp={heldKeys.onKeyUp}
+      onMouseMove={awaitsUse() ? used : undefined}
+      onWheel={(event) => (used(), zoomOnWheel(event))}
+    >
       <PanelsOf value="main">
         <Panes />
         <TurnOpening />

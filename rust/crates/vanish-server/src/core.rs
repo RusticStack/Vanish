@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use tokio::sync::watch;
 use vanish_contracts::ThreadId;
 use vanish_core::Env;
 use vanish_core::decide::policy::{LiveRuntimePolicy, PolicyHost};
@@ -9,7 +10,7 @@ use vanish_core::dispatch::Dispatcher;
 use vanish_core::effects::launches::Accounts;
 use vanish_core::effects::{Effects, Host, Launches};
 use vanish_core::ids::RandomIds;
-use vanish_core::model::Error;
+use vanish_core::model::{AtComputer, Error};
 use vanish_core::pulls::PullRequests;
 use vanish_core::react::Reactors;
 use vanish_core::recovery;
@@ -43,6 +44,7 @@ impl Core {
         github: GitHub,
         control: SourceControl,
         accounts: Arc<dyn Accounts>,
+        at_computer: watch::Receiver<AtComputer>,
     ) -> Self {
         let clock = Arc::new(Clock);
         let env = Env {
@@ -80,6 +82,7 @@ impl Core {
             streams: Arc::new(
                 CoreStreams::new(env.clone(), live)
                     .with_opened(opened)
+                    .with_user_at_computer(at_computer)
                     .with_repository_identities(move |folder| repositories.known(folder)),
             ),
             sessions,

@@ -8,6 +8,7 @@ import { client, findThread, type ChatRef } from "./client";
 import { DialogHost } from "./dialogs";
 import { popoutInFront, showsChat } from "./front";
 import { GitDialogs } from "./git";
+import { awaitsUse, used } from "./in-use";
 import { navigate, route } from "./navigation";
 import { chatWindowId, focusMain } from "./notify";
 import { PanelsOf } from "./panels";
@@ -118,7 +119,7 @@ function PopoutContent(props: { chat: ChatRef }) {
     else if (listed && client().connections().some((one) => one.server === chat.server && one.connected)) window.close();
   });
   return (
-    <View class="flex-1 bg-background text-foreground">
+    <View class="flex-1 bg-background text-foreground" onKeyDown={used} onMouseMove={awaitsUse() ? used : undefined} onWheel={used}>
       <PanelsOf value={{ chat }}>
         <Panes chat={chat} />
       </PanelsOf>

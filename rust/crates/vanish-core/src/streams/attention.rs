@@ -1,8 +1,9 @@
 //! `orchestration.subscribeAttention`: what a client in the background is told, and nothing else.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::watch;
 use unicode_segmentation::UnicodeSegmentation as _;
 use vanish_contracts::{
     DateTimeUtc, EnvironmentId, OrchestrationV2Run as Run,
@@ -15,7 +16,7 @@ use vanish_rpc::Json;
 use super::feed::{Outlet, Stop, json};
 use crate::decide::thread_state::is_delegated_app_thread;
 use crate::model::{
-    ATTENTION_KEEP_DAYS, ATTENTION_KEEP_ROWS, ATTENTION_QUEUE, ATTENTION_TEXT_LIMIT,
+    ATTENTION_KEEP_DAYS, ATTENTION_KEEP_ROWS, ATTENTION_QUEUE, ATTENTION_TEXT_LIMIT, AtComputer,
     AttentionInput, AttentionItem, AttentionKind, DomainEvent, Error, EventExt as _, StoredEvent,
 };
 use crate::read::{is_unattended, thread_shell};
@@ -90,7 +91,8 @@ enum Note {
     },
     /// Withdraw what was said about a request.
     Answered { ref_id: String },
-    /// Withdraw everything said about a thread up to a time.
+    /// Withdraw what was said about the ends of a thread's runs up to a time. A request that was
+    /// seen and not answered still needs the user.
     Opened { thread_id: ThreadId, at: i64 },
     /// Withdraw everything said about a thread.
     Gone { thread_id: ThreadId },
@@ -406,7 +408,7 @@ impl Writer<'_> {
             // Few rows are kept, so reading them all for a thread costs little.
             Note::Opened { thread_id, at } => self.clear(
                 event_seq,
-                "a.thread_id = ?1 AND a.at <= ?2",
+                "a.thread_id = ?1 AND a.at <= ?2 AND a.kind NOT IN ('approval', 'question')",
                 params![thread_id.as_str(), at],
             ),
             Note::Gone { thread_id } => {
@@ -576,13 +578,20 @@ struct Row {
     ref_id: String,
     title: String,
     text: String,
+    at: i64,
     origin: Option<String>,
     origin_id: Option<String>,
 }
 
 impl Row {
+    /// The sequence of the row this one withdraws.
+    fn clears(&self) -> Option<u64> {
+        (self.kind == "cleared").then(|| self.ref_id.parse().ok())?
+    }
+
     fn item(self) -> Option<AttentionItem> {
         let attention = kind_of(&self.kind)?;
+        let clears = self.clears();
         Some(AttentionItem::Attention {
             sequence: self.seq,
             thread_id: ThreadId::new(self.thread_id).ok()?,
@@ -591,16 +600,15 @@ impl Row {
             text: self.text,
             origin: self.origin,
             origin_id: self.origin_id.and_then(|id| EnvironmentId::new(id).ok()),
-            clears: (attention == AttentionKind::Cleared)
-                .then(|| self.ref_id.parse().ok())
-                .flatten(),
+            clears,
         })
     }
 }
 
 fn rows(conn: &Connection, filter: &str, after: i64, limit: usize) -> Result<Vec<Row>, Error> {
     let sql = format!(
-        "SELECT a.seq, a.thread_id, a.kind, a.ref_id, a.title, a.text, a.origin, a.origin_id
+        "SELECT a.seq, a.thread_id, a.kind, a.ref_id, a.title, a.text, a.at, a.origin,
+           a.origin_id
          FROM attention a
          WHERE a.seq > ?1 {filter} ORDER BY a.seq LIMIT ?2"
     );
@@ -616,8 +624,9 @@ fn rows(conn: &Connection, filter: &str, after: i64, limit: usize) -> Result<Vec
                     ref_id: row.get(3)?,
                     title: row.get(4)?,
                     text: row.get(5)?,
-                    origin: row.get(6)?,
-                    origin_id: row.get(7)?,
+                    at: row.get(6)?,
+                    origin: row.get(7)?,
+                    origin_id: row.get(8)?,
                 })
             },
         )?
@@ -634,65 +643,62 @@ struct Told {
     read: i64,
     /// Its cursor when it subscribed: it holds what is older.
     held: u64,
+    /// The row after `read` waits until the user left the computer, and with it all later ones,
+    /// so that the subscriber's cursor never passes something it was not told.
+    waits: bool,
 }
 
 impl Told {
-    fn items(&mut self, rows: Vec<Row>) -> Vec<AttentionItem> {
-        let mut items: Vec<AttentionItem> = Vec::new();
-        // Withdrawn in the same batch: never mentioned at all.
-        let mut unsaid: HashMap<u64, usize> = HashMap::new();
-        let mut gone = HashSet::new();
-        for row in rows {
-            self.read = i64::try_from(row.seq).unwrap_or(i64::MAX);
-            let Some(item) = row.item() else { continue };
-            let AttentionItem::Attention {
-                sequence, clears, ..
-            } = &item
-            else {
-                continue;
-            };
-            let sequence = *sequence;
-            match *clears {
-                None => {
-                    unsaid.insert(sequence, items.len());
-                    self.open.insert(sequence);
-                    items.push(item);
-                }
-                Some(cleared) => {
-                    if let Some(at) = unsaid.remove(&cleared) {
-                        self.open.remove(&cleared);
-                        gone.insert(at);
-                    } else if self.open.remove(&cleared) || cleared <= self.held {
-                        items.push(item);
-                    }
-                }
-            }
+    /// `rows` are all there is after `read`, or many of them.
+    fn items(&mut self, mut rows: Vec<Row>, here: AtComputer) -> Vec<AttentionItem> {
+        let mut read = rows.last().map(|row| row.seq);
+        // Withdrawn already: never mentioned at all.
+        let withdrawn: HashSet<u64> = rows.iter().filter_map(Row::clears).collect();
+        // Whoever still used the window after a run ended has seen it end.
+        let is_seen = |row: &Row| row.kind == "finished" && row.at <= here.used;
+        rows.retain(|row| !withdrawn.contains(&row.seq) && !is_seen(row));
+        let waiting = |row: &Row| row.kind != "cleared";
+        let stop = rows.iter().position(waiting).filter(|_| here.is_there());
+        self.waits = stop.is_some();
+        if let Some(stop) = stop {
+            read = Some(rows[stop].seq - 1);
+            rows.truncate(stop);
         }
-        items
-            .into_iter()
-            .enumerate()
-            .filter(|(at, _)| !gone.contains(at))
-            .map(|(_, item)| item)
-            .collect()
+        if let Some(read) = read {
+            self.read = i64::try_from(read).unwrap_or(i64::MAX);
+        }
+        rows.retain(|row| match row.clears() {
+            None => self.open.insert(row.seq),
+            Some(cleared) => self.open.remove(&cleared) || cleared <= self.held,
+        });
+        rows.into_iter().filter_map(Row::item).collect()
     }
 }
 
 /// Everything sent before the replay is over.
-fn open(conn: &Connection, after: Option<u64>) -> Result<(Vec<AttentionItem>, Told), Error> {
+fn open(
+    conn: &Connection,
+    after: Option<u64>,
+    here: AtComputer,
+) -> Result<(Vec<AttentionItem>, Told), Error> {
     let head = i64::try_from(reads::latest_sequence(conn, None)?)
         .unwrap_or(i64::MAX)
         .max(newest(conn)?);
     let mut told = Told::default();
     let mut items = Vec::new();
-    let found = match after {
-        // The requests still open, and nothing that already happened.
-        None => rows(
-            conn,
-            "AND a.kind IN ('approval', 'question') AND NOT EXISTS (SELECT 1 FROM attention c
+    match after {
+        // The requests still open, and nothing that already happened. They do not wait: without a
+        // cursor the subscriber could not ask for them again.
+        None => {
+            let found = rows(
+                conn,
+                "AND a.kind IN ('approval', 'question') AND NOT EXISTS (SELECT 1 FROM attention c
                WHERE c.kind = 'cleared' AND c.ref_id = CAST(a.seq AS TEXT))",
-            0,
-            ATTENTION_KEEP_ROWS as usize,
-        )?,
+                0,
+                ATTENTION_KEEP_ROWS as usize,
+            )?;
+            items.extend(told.items(found, AtComputer::default()));
+        }
         Some(after) => {
             told.held = after;
             let after = i64::try_from(after).unwrap_or(i64::MAX);
@@ -702,13 +708,16 @@ fn open(conn: &Connection, after: Option<u64>) -> Result<(Vec<AttentionItem>, To
                     sequence: u64::try_from(dropped).unwrap_or(0),
                 });
             }
-            rows(conn, "", after, ATTENTION_KEEP_ROWS as usize * 2)?
+            told.read = after;
+            let found = rows(conn, "", after, ATTENTION_KEEP_ROWS as usize * 2)?;
+            items.extend(told.items(found, here));
         }
-    };
-    items.extend(told.items(found));
-    told.read = head;
+    }
+    if !told.waits {
+        told.read = head;
+    }
     items.push(AttentionItem::Synchronized {
-        sequence: u64::try_from(head).unwrap_or(0),
+        sequence: u64::try_from(told.read).unwrap_or(0),
     });
     Ok((items, told))
 }
@@ -717,30 +726,69 @@ fn encode(items: &[AttentionItem]) -> Result<Vec<Json>, Stop> {
     items.iter().map(json).collect()
 }
 
+/// Where the user is, as far as this subscriber goes by it.
+fn look(at_computer: &mut watch::Receiver<AtComputer>, input: &AttentionInput) -> AtComputer {
+    let here = *at_computer.borrow_and_update();
+    if input.while_away {
+        here
+    } else {
+        AtComputer::default()
+    }
+}
+
+/// Ends when it is time to look at the rows that wait again.
+async fn moved(here: &mut watch::Receiver<AtComputer>) {
+    let until = here.borrow().until;
+    let left = async {
+        match until {
+            Some(until) => tokio::time::sleep_until(until).await,
+            None => std::future::pending().await,
+        }
+    };
+    tokio::select! {
+        Ok(()) = here.changed() => {}
+        () = left => {}
+    }
+}
+
 pub(super) async fn subscribe<O: Outlet>(
     store: &Store,
     input: AttentionInput,
+    mut at_computer: watch::Receiver<AtComputer>,
     out: &mut O,
 ) -> Result<(), Stop> {
     // Subscribed before reading, so that no row falls between.
     let mut commits = store.subscribe();
     let after = input.after_sequence;
-    let (items, mut told) = store.read(move |conn| open(conn, after)).await?;
+    let here = look(&mut at_computer, &input);
+    let (items, mut told) = store.read(move |conn| open(conn, after, here)).await?;
     out.send(&encode(&items)?).await?;
+    // What withdraws a row that waits must be in the same batch.
+    let batch = if input.while_away {
+        ATTENTION_KEEP_ROWS as usize * 2
+    } else {
+        ATTENTION_QUEUE
+    };
     loop {
-        match commits.recv().await {
-            Ok(commit) if !commit.attention => continue,
-            // A lagging receiver only means that the table has more to tell.
-            Ok(_) | Err(RecvError::Lagged(_)) => {}
-            Err(RecvError::Closed) => return Ok(()),
+        tokio::select! {
+            commit = commits.recv() => match commit {
+                Ok(commit) if !commit.attention => continue,
+                // A lagging receiver only means that the table has more to tell.
+                Ok(_) | Err(RecvError::Lagged(_)) => {}
+                Err(RecvError::Closed) => return Ok(()),
+            },
+            () = moved(&mut at_computer), if told.waits => {}
         }
         loop {
             let from = told.read;
+            let here = look(&mut at_computer, &input);
             let (items, kept, more) = store
                 .read(move |conn| {
-                    let found = rows(conn, "", from, ATTENTION_QUEUE)?;
-                    let more = found.len() == ATTENTION_QUEUE;
-                    Ok((told.items(found), told, more))
+                    let found = rows(conn, "", from, batch)?;
+                    let more = found.len() == batch;
+                    let items = told.items(found, here);
+                    let more = more && !told.waits;
+                    Ok((items, told, more))
                 })
                 .await?;
             told = kept;

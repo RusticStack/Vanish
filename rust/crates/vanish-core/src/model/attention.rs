@@ -2,6 +2,7 @@
 //! does not have these types.
 
 use serde::{Deserialize, Serialize};
+use tokio::time::Instant;
 use vanish_contracts::{EnvironmentId, ThreadId};
 
 pub const SUBSCRIBE_ATTENTION_METHOD: &str = "orchestration.subscribeAttention";
@@ -32,6 +33,26 @@ pub enum AttentionKind {
 pub struct AttentionInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after_sequence: Option<u64>,
+    /// For a phone in the pocket: what happens while the user is at a computer waits until they
+    /// left it, and is not said at all when they dealt with it there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub while_away: bool,
+}
+
+/// What is known of the user at a computer with Vanish in front.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AtComputer {
+    /// They count as there until then, unless a window says something new.
+    pub until: Option<Instant>,
+    /// When they last used a window, in milliseconds of this server's clock.
+    pub used: i64,
+}
+
+impl AtComputer {
+    #[must_use]
+    pub fn is_there(&self) -> bool {
+        self.until.is_some_and(|until| until > Instant::now())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

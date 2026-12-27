@@ -5,6 +5,7 @@ import type { ConnectionsModule, LiveModule, ProjectsModule, ThreadsModule } fro
 interface WatchfulLive extends LiveModule {
   setVisible(visible: boolean): void;
   setFocused(focused: boolean): void;
+  used(): void;
   setOnline(online: boolean): void;
   woke(): void;
 }
@@ -33,7 +34,7 @@ interface AllThreads extends ThreadsModule {
 
 const none = () => () => {};
 const nothing = async () => {};
-export const Live: WatchfulLive = { fixtures: () => true, start() {}, run: nothing, stop() {}, setVisible() {}, setFocused() {}, setOnline() {}, woke() {} };
+export const Live: WatchfulLive = { fixtures: () => true, start() {}, run: nothing, stop() {}, setVisible() {}, setFocused() {}, used() {}, setOnline() {}, woke() {} };
 export const Connections: ConnectionsModule = { now: () => [], onChange: none, retry() {} };
 export const Projects: ProjectsModule = { now: () => [], onChange: none };
 export const LocalServer: LocalServerModule = { now: () => ({ state: "running" }), onChange: none, keep: nothing, retry() {}, makeWay: async () => true, stop: async () => true, quitEffects: async () => [] };

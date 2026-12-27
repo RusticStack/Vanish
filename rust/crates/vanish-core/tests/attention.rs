@@ -6,7 +6,10 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedReceiver;
-use vanish_core::model::Write;
+use tokio::sync::watch;
+use tokio::time::Instant;
+use vanish_contracts::DateTimeUtc;
+use vanish_core::model::{AtComputer, Write};
 use vanish_core::store::Store;
 use vanish_core::streams::{CoreStreams, Live, testing};
 use vanish_core::testing::{Fixture, decode};
@@ -118,6 +121,11 @@ impl Templates {
         )
     }
 
+    fn visit(&self, thread: &str) -> Value {
+        let fields = json!({ "lastVisitedAt": NOW });
+        self.event("thread.visit-recorded", "", thread, &fields)
+    }
+
     fn secret(&self, thread: &str, id: &str, status: &str) -> Value {
         self.event(
             "turn-item.updated",
@@ -142,26 +150,46 @@ fn shape(kind: &str, item: &str) -> String {
 struct Server {
     store: Store,
     streams: Arc<CoreStreams>,
+    at_computer: watch::Sender<AtComputer>,
 }
 
 impl Server {
     async fn start() -> Self {
         let store = empty_store().await;
-        let streams = Arc::new(CoreStreams::new(
-            env(store.clone()),
-            Arc::new(Live::default()),
-        ));
-        Self { store, streams }
+        let at_computer = watch::Sender::default();
+        let streams = CoreStreams::new(env(store.clone()), Arc::new(Live::default()));
+        Self {
+            store,
+            streams: Arc::new(streams.with_user_at_computer(at_computer.subscribe())),
+            at_computer,
+        }
+    }
+
+    /// The user is at a computer until then, and used it last at the time all events have.
+    fn user_is_there(&self, until: Instant) {
+        let used = decode::<DateTimeUtc>(&json!(NOW), "time").unwrap();
+        self.at_computer.send_replace(AtComputer {
+            until: Some(until),
+            used: used.epoch_millis(),
+        });
+    }
+
+    fn user_leaves(&self) {
+        self.at_computer.send_modify(|here| here.until = None);
     }
 
     async fn commit(&self, events: Vec<Value>) {
+        self.commit_at(NOW, events).await;
+    }
+
+    async fn commit_at(&self, now: &str, events: Vec<Value>) {
         let events = events
             .iter()
             .map(|event| decode(event, "event").unwrap())
             .collect();
         let write = Write {
             events,
-            now: Some(decode(&json!(NOW), "time").unwrap()),
+            now: Some(decode(&json!(now), "time").unwrap()),
             ..Write::default()
         };
         self.store
@@ -171,11 +199,19 @@ impl Server {
     }
 
     fn subscribe(&self, after: Option<u64>) -> Subscriber {
-        let input = after.map_or_else(|| json!({}), |after| json!({ "afterSequence": after }));
+        self.ask(&after.map_or_else(|| json!({}), |after| json!({ "afterSequence": after })))
+    }
+
+    /// A phone in the pocket.
+    fn phone(&self, after: u64) -> Subscriber {
+        self.ask(&json!({ "afterSequence": after, "whileAway": true }))
+    }
+
+    fn ask(&self, input: &Value) -> Subscriber {
         let (_task, values) = testing::call(
             Arc::clone(&self.streams),
             "orchestration.subscribeAttention",
-            &input,
+            input,
         );
         Subscriber(values)
     }
@@ -298,21 +334,13 @@ async fn runs_and_requests_are_said_once_and_withdrawn() {
         said(&question),
         ("question", "thread:main", "API key: to deploy")
     );
-    // Somebody else opens the thread: everything about it is withdrawn.
-    server
-        .commit(vec![t.event(
-            "thread.visit-recorded",
-            "",
-            "thread:main",
-            &json!({ "lastVisitedAt": NOW }),
-        )])
-        .await;
-    let withdrawn = [phone.next().await, phone.next().await];
-    assert_eq!(withdrawn[0]["clears"], sequence(&finished));
-    assert_eq!(withdrawn[1]["clears"], sequence(&question));
+    // Somebody else opens the thread and has seen how the run ended. The question still waits.
+    server.commit(vec![t.visit("thread:main")]).await;
+    assert_eq!(phone.next().await["clears"], sequence(&finished));
     server
         .commit(vec![t.secret("thread:main", "item:secret", "completed")])
         .await;
+    assert_eq!(phone.next().await["clears"], sequence(&question));
     phone.silent().await;
 
     // A client that was not told gets neither the item nor its withdrawal.
@@ -520,4 +548,104 @@ async fn another_server_is_heard_once_and_under_its_name() {
     assert_eq!(live.next().await["clears"], approval["sequence"]);
     live.silent().await;
     assert_eq!(server.subscribe(None).replay().await.len(), 1);
+}
+
+/// Everything a phone may be told, on the way of the user from the computer to the door.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_hears_what_still_needs_the_user_when_they_leave_the_computer() {
+    let templates = Templates::load();
+    let t = &templates;
+    let server = Server::start().await;
+    server
+        .commit(vec![
+            t.thread("thread:main", "Main", None),
+            t.thread("thread:other", "Other", None),
+        ])
+        .await;
+    let mut desktop = server.subscribe(None);
+    let start = sequence(&desktop.replay().await[0]);
+    let mut phone = server.phone(start);
+    phone.replay().await;
+    let later = "2026-01-01T00:00:01.000Z";
+
+    // Answered, opened or seen at the computer: the phone never hears of it.
+    server.user_is_there(Instant::now() + Duration::from_secs(3600));
+    let request = |status: &str| t.request("thread:main", "request:1", "command", status);
+    server.commit(vec![request("pending")]).await;
+    server.commit(vec![request("resolved")]).await;
+    server
+        .commit(vec![t.run("thread:main", "run:failed", "failed")])
+        .await;
+    server.commit(vec![t.visit("thread:main")]).await;
+    server
+        .commit(vec![t.run("thread:main", "run:seen", "completed")])
+        .await;
+    // Nobody dealt with these, and the last run ended after the window was used.
+    let question = t.request("thread:other", "request:2", "user_input", "pending");
+    server.commit(vec![question]).await;
+    server
+        .commit(vec![t.run("thread:main", "run:limit", "failed")])
+        .await;
+    server
+        .commit_at(later, vec![t.run("thread:other", "run:late", "completed")])
+        .await;
+    let mut told = Vec::new();
+    while told.len() < 8 {
+        told.push(desktop.next().await);
+    }
+    let all: Vec<_> = told.iter().map(|item| said(item).0).collect();
+    let (first, rest) = all.split_at(5);
+    assert_eq!(
+        first,
+        ["approval", "cleared", "failed", "cleared", "finished"]
+    );
+    assert_eq!(rest, ["question", "failed", "finished"]);
+
+    // A connection that starts anew keeps its place in front of what waits.
+    let replayed = server.phone(start).replay().await;
+    assert_eq!(replayed.len(), 1, "{replayed:?}");
+    let place = sequence(&replayed[0]);
+    assert!(place < sequence(&told[5]));
+
+    let mut again = server.phone(place);
+    again.replay().await;
+    server.user_leaves();
+    for phone in [&mut phone, &mut again] {
+        for item in &told[5..] {
+            assert_eq!(phone.next().await, *item);
+        }
+    }
+
+    // Away: at once, and only once.
+    server
+        .commit_at(later, vec![t.run("thread:main", "run:away", "completed")])
+        .await;
+    assert_eq!(
+        sequence(&phone.next().await),
+        sequence(&desktop.next().await)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_computer_that_says_nothing_more_counts_as_left() {
+    let templates = Templates::load();
+    let t = &templates;
+    let server = Server::start().await;
+    server
+        .commit(vec![t.thread("thread:main", "Main", None)])
+        .await;
+    let mut phone = server.phone(0);
+    phone.replay().await;
+    let until = Instant::now() + Duration::from_millis(400);
+    server.user_is_there(until);
+    server
+        .commit(vec![t.request(
+            "thread:main",
+            "request:1",
+            "command",
+            "pending",
+        )])
+        .await;
+    assert_eq!(said(&phone.next().await).0, "approval");
+    assert!(Instant::now() >= until, "said while the user was there");
 }

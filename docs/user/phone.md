@@ -29,3 +29,5 @@ After the first connection Vanish asks whether you want to hear from your agents
 - **Notifications**: off means that the phone hears nothing until you open Vanish.
 - **Only when an agent needs you**: only approvals, questions and failures.
 - **Sound**: off means that they show without a sound or vibration.
+
+While you work at the computer, the phone stays quiet about that computer's chats: a Vanish window is in front there, and you used it in the last two minutes. When you leave, the phone tells you once what still needs you, and what ended after you left. What you answered or opened in the meantime it does not mention.
