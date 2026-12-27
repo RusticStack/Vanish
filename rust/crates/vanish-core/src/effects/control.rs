@@ -761,7 +761,7 @@ pub(super) fn provider_text(
         .as_ref()
         .map_or(&[][..], |context| context.records.as_slice());
     let projected = prompt::project_composer_context(&referenced, records);
-    prompt::with_sender_note(message, &projected).into_owned()
+    prompt::with_sender_note(message, &projected, opens_thread).into_owned()
 }
 
 /// The follow-up a steer becomes when its turn is over.

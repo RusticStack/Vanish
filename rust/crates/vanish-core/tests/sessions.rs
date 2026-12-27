@@ -9,10 +9,10 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::sync::{Notify, mpsc};
 use vanish_contracts::{
-    DateTimeUtc, OrchestrationV2ProviderCapabilities, OrchestrationV2ProviderFailure,
-    OrchestrationV2ProviderSession, OrchestrationV2ProviderThread, OrchestrationV2RunStatus,
-    OrchestrationV2TurnItem, ProviderDriverKind, ProviderInstanceId, ProviderSessionId,
-    ProviderTurnId, RunId, ServerProviderAuth, ServerSettings, ThreadId,
+    DateTimeUtc, OrchestrationV2Actor, OrchestrationV2ProviderCapabilities,
+    OrchestrationV2ProviderFailure, OrchestrationV2ProviderSession, OrchestrationV2ProviderThread,
+    OrchestrationV2RunStatus, OrchestrationV2TurnItem, ProviderDriverKind, ProviderInstanceId,
+    ProviderSessionId, ProviderTurnId, RunId, ServerProviderAuth, ServerSettings, ThreadId,
 };
 use vanish_core::Env;
 use vanish_core::dispatch::{CommandSink as _, Dispatcher};
@@ -1376,12 +1376,19 @@ async fn a_queued_message_that_calls_a_skill_stays_queued() -> Outcome {
         .iter()
         .find(|case| case["command"]["commandId"] == "promote-steer")
         .ok_or("the recorded promotion")?;
-    for (text, refusal) in [
+    for (text, by, refusal) in [
         (
             "$ship the lights",
+            OrchestrationV2Actor::User,
             Some("Skills can't join a running turn; this message will run when the turn ends."),
         ),
-        ("after this, check the lights", None),
+        // An agent only speaks of a skill.
+        ("$ship the lights", OrchestrationV2Actor::Agent, None),
+        (
+            "after this, check the lights",
+            OrchestrationV2Actor::User,
+            None,
+        ),
     ] {
         let mut decision = fixture.decision(case)?;
         let queued = decision
@@ -1391,6 +1398,7 @@ async fn a_queued_message_that_calls_a_skill_stays_queued() -> Outcome {
             .find(|message| message.id.as_str() == "message:queued")
             .ok_or("the queued message")?;
         text.clone_into(&mut queued.text);
+        queued.created_by = by;
         let setup = drive(
             decision.state,
             &RunId::new("run:secret-steer-dismiss")?,

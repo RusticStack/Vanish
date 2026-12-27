@@ -5,8 +5,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use vanish_contracts::{
-    OrchestrationV2Checkpoint, OrchestrationV2CheckpointStatus as CheckpointStatus,
-    OrchestrationV2Command as Client, OrchestrationV2CommandCheckpointRollback as Rollback,
+    OrchestrationV2Actor, OrchestrationV2Checkpoint,
+    OrchestrationV2CheckpointStatus as CheckpointStatus, OrchestrationV2Command as Client,
+    OrchestrationV2CommandCheckpointRollback as Rollback,
     OrchestrationV2CommandQueuedMessagePromoteToSteer as Promote,
 };
 
@@ -93,7 +94,10 @@ impl Dispatcher {
                     .iter()
                     .find(|thread| Some(&thread.id) == target.provider_thread_id.as_ref())
                     .and_then(|thread| thread.provider_session_id.clone());
-                let message = view.message(&queued.user_message_id)?;
+                // Only what a person wrote runs a skill.
+                let message = view
+                    .message(&queued.user_message_id)?
+                    .filter(|message| message.created_by == OrchestrationV2Actor::User);
                 Ok(session.zip(message.map(|message| message.text)))
             })
             .await?;

@@ -9,9 +9,11 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::Serialize;
 use serde_json::{Value, json};
-use vanish_contracts::OrchestrationV2ConversationMessage;
+use vanish_contracts::{OrchestrationV2Actor, OrchestrationV2ConversationMessage};
 
 use crate::decide::citations::expand_for_provider;
+use crate::decide::policy::parse_goal_command;
+use crate::decide::thread_state::is_compaction_command;
 
 static CONTEXT_LINK: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(r"(!?)\[([^\[\]\n]{0,512})\]\((vanish-context://v1/[^\s)]{1,200})\)").ok()
@@ -460,14 +462,27 @@ pub fn project_composer_context<T: Serialize>(text: &str, records: &[T]) -> Stri
 }
 
 /// Whether the text starts with a slash command or a skill mention, which providers read from
-/// the start of a prompt.
-fn leads_with_command(text: &str) -> bool {
+/// the start of a prompt. Only what a person wrote mentions skills. An agent can open a chat with
+/// a command; what it sends to one already under way only tells, but for Vanish's own commands.
+fn leads_with_command(
+    message: &OrchestrationV2ConversationMessage,
+    text: &str,
+    opens_thread: bool,
+) -> bool {
+    let has_attachments = !message.attachments.is_empty();
     let mut chars = text.trim_start().chars();
     match chars.next() {
-        Some('/') => true,
-        Some(sign) if is_currency(sign) => chars
-            .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '_' | '-'))
-            .any(|c| c.is_ascii_alphabetic()),
+        Some('/') => {
+            opens_thread
+                || message.created_by != OrchestrationV2Actor::Agent
+                || is_compaction_command(&message.text, has_attachments)
+                || parse_goal_command(&message.text, &message.attachments).is_some()
+        }
+        Some(sign) if is_currency(sign) && message.created_by == OrchestrationV2Actor::User => {
+            chars
+                .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '_' | '-'))
+                .any(|c| c.is_ascii_alphabetic())
+        }
         _ => false,
     }
 }
@@ -481,7 +496,9 @@ const fn is_currency(sign: char) -> bool {
 pub fn with_sender_note<'a>(
     message: &OrchestrationV2ConversationMessage,
     text: &'a str,
+    opens_thread: bool,
 ) -> Cow<'a, str> {
+    let leads_with_command = leads_with_command(message, text, opens_thread);
     let Ok(message) = serde_json::to_value(SenderFields {
         created_by: &message.created_by,
         creation_source: &message.creation_source,
@@ -513,7 +530,7 @@ pub fn with_sender_note<'a>(
     } else {
         return Cow::Borrowed(text);
     };
-    if leads_with_command(text) {
+    if leads_with_command {
         Cow::Borrowed(text)
     } else if text.is_empty() {
         Cow::Owned(note)
@@ -553,7 +570,7 @@ pub fn with_message_references(
             .is_none_or(|context| context.records.is_empty())
         && serde_json::to_value(message.created_by).is_ok_and(|by| by == "agent")
         && (message.sender_thread_id.is_some() || message.linked_sender.is_some())
-        && with_sender_note(message, text) != text;
+        && with_sender_note(message, text, opens_thread) != text;
     if !from_thread {
         return Cow::Borrowed(text);
     }
@@ -591,4 +608,42 @@ pub fn is_launch_completion(message: &OrchestrationV2ConversationMessage) -> boo
     value["creationSource"] == "server"
         && value["notification"]["source"]["kind"] == "system"
         && !value["notification"]["source"]["launchedThreadId"].is_null()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::decode;
+
+    #[test]
+    fn an_agent_tells_a_chat_under_way_and_runs_nothing_in_it() {
+        let read = |by: &str, text: &str, opens_thread: bool| {
+            let message = json!({
+                "createdBy": by, "creationSource": "mcp", "id": "message", "threadId": "thread",
+                "senderThreadId": "sender", "runId": null, "nodeId": null, "role": "user",
+                "text": text, "attachments": [], "streaming": false,
+                "createdAt": "2026-01-01T00:00:00.000Z", "updatedAt": "2026-01-01T00:00:00.000Z",
+            });
+            let message: OrchestrationV2ConversationMessage = decode(&message, "message").unwrap();
+            with_sender_note(&message, text, opens_thread).into_owned()
+        };
+        for told in [
+            "/review the change",
+            "$review the change",
+            "Look at the change",
+        ] {
+            let text = read("agent", told, false);
+            assert!(text.starts_with("[Vanish: the agent in"), "{text}");
+            assert!(text.ends_with(told), "{text}");
+        }
+        for (by, text, opens_thread) in [
+            ("agent", "/review the change", true),
+            ("agent", "/compact", false),
+            ("agent", "/goal pause", false),
+            ("user", "/review the change", false),
+            ("user", "$review the change", false),
+        ] {
+            assert_eq!(read(by, text, opens_thread), text, "{by}");
+        }
+    }
 }

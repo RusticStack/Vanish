@@ -257,10 +257,15 @@ fn is_continuation(turn: &TurnInput) -> bool {
         && turn.message.origin.creation_source == OrchestrationV2CreationSource::Provider
 }
 
+/// Whether a person wrote the message, now or for a scheduled task: only their words run skills.
+fn is_written_by_user(message: &TurnMessage) -> bool {
+    message.origin.created_by == OrchestrationV2Actor::User
+}
+
 /// Whether a person typed the message just now.
 fn is_direct(message: &TurnMessage) -> bool {
     message.origin.scheduled_task_id.is_none()
-        && message.origin.created_by == OrchestrationV2Actor::User
+        && is_written_by_user(message)
         && matches!(
             message.origin.creation_source,
             OrchestrationV2CreationSource::Web | OrchestrationV2CreationSource::Mobile
@@ -939,17 +944,18 @@ impl Actor {
         } else {
             let message = &input.message;
             let text = query.model.prompt(&message.text);
-            let skills =
-                if message::mentions_skill(&message.text) || !message.attachments.is_empty() {
-                    Some(
-                        self.shared
-                            .app
-                            .skills(input.runtime_policy.cwd.as_deref())
-                            .await,
-                    )
-                } else {
-                    None
-                };
+            let may_call =
+                message::mentions_skill(&message.text) || !message.attachments.is_empty();
+            let skills = if may_call && is_written_by_user(message) {
+                Some(
+                    self.shared
+                        .app
+                        .skills(input.runtime_policy.cwd.as_deref())
+                        .await,
+                )
+            } else {
+                None
+            };
             message::build(
                 Prompt {
                     text: &text,
@@ -1007,7 +1013,7 @@ impl Actor {
         {
             return Err(ended());
         }
-        if self.names_skill(&input.message.text).await {
+        if is_written_by_user(&input.message) && self.names_skill(&input.message.text).await {
             return Err(error(
                 ProviderErrorKind::SteerDeclined,
                 "The message calls a skill, which Claude runs only as a turn of its own."

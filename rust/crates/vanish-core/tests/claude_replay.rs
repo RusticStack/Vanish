@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
 use vanish_contracts::{
-    DateTimeUtc, OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn,
+    DateTimeUtc, OrchestrationV2Actor, OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn,
     OrchestrationV2Subagent, ProviderInstanceId, ServerSettings, ThreadId,
 };
 use vanish_core::Env;
@@ -1360,6 +1360,23 @@ async fn a_turn_that_ends_at_a_refused_call_waits_for_the_user() {
         );
         assert_eq!(notices, if waits { vec![expected] } else { vec![] });
     }
+}
+
+/// The fake answers with what follows the first word of the last text block: a skill that runs
+/// starts a block of its own.
+#[tokio::test]
+async fn only_what_a_person_wrote_runs_a_skill() {
+    let (mut chat, policy) = Scripted::open().await;
+    let text = "echo the $full-send skill reported nothing";
+    chat.turn(&policy, text).await;
+    assert_eq!(chat.last_reply(), "skill reported nothing");
+
+    let model = Scripted::MODEL;
+    let mut input = turn_input(&mut chat.seen, model, &policy, text, false);
+    input.message.origin.created_by = OrchestrationV2Actor::Agent;
+    chat.run.session.start_turn(input).await.unwrap();
+    drain(&mut chat.run, &mut chat.seen, &mut VecDeque::new(), false).await;
+    assert_eq!(chat.last_reply(), "the $full-send skill reported nothing");
 }
 
 #[tokio::test]

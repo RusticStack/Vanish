@@ -96,6 +96,26 @@ fn is_mention(chars: &[char], sign: usize) -> bool {
     has_letter && ends_here(&name[end..])
 }
 
+/// Keeps the skills that `is_skill` knows from running: Codex loads one wherever its name follows
+/// a `$`, so a word joiner goes between them.
+#[must_use]
+pub fn quote_skills(text: &str, is_skill: impl Fn(&str) -> bool) -> String {
+    let mut quoted = String::with_capacity(text.len());
+    for (at, c) in text.char_indices() {
+        quoted.push(c);
+        if !is_currency(c) {
+            continue;
+        }
+        let rest = &text[at + c.len_utf8()..];
+        let end = rest.find(|c| !(is_name(Some(&c)) || c == ':'));
+        let name = rest[..end.unwrap_or(rest.len())].trim_end_matches(':');
+        if !name.is_empty() && is_skill(name) {
+            quoted.push('\u{2060}');
+        }
+    }
+    quoted
+}
+
 /// Rewrites every skill mention in `text` to the `$name` form.
 pub(crate) fn mentions(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();

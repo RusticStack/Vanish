@@ -1799,13 +1799,64 @@ fn an_imported_chat_open_elsewhere_is_forked_and_never_written() {
         .build()
         .expect("a runtime");
     for fork in [true, false] {
-        runtime
-            .block_on(import(fork))
+        let turn = first_turn(|request, _| request.fork_native_session = fork);
+        let (native, frames) = runtime
+            .block_on(turn)
             .unwrap_or_else(|error| panic!("fork={fork}: {error}"));
+        // Every thread a request names, as the app-server saw it.
+        let named: Vec<_> = frames
+            .iter()
+            .filter_map(|frame| {
+                let thread = frame["params"]["threadId"].as_str()?;
+                Some((frame["method"].as_str()?, thread))
+            })
+            .collect();
+        let used = if fork { "copy" } else { "original" };
+        assert_eq!(native.as_deref(), Some(used));
+        let load = if fork { "thread/fork" } else { "thread/resume" };
+        assert_eq!(named.first(), Some(&(load, "original")), "{named:?}");
+        assert!(
+            named[1..].iter().all(|(_, thread)| *thread == used),
+            "{named:?}"
+        );
+        assert!(
+            named.iter().any(|(method, _)| *method == "turn/start"),
+            "{named:?}"
+        );
     }
 }
 
-async fn import(fork: bool) -> Result<(), String> {
+/// Codex runs the skill of every `$name` it reads. Not recorded: the original sent an agent's
+/// words like a person's.
+#[test]
+fn only_what_a_person_wrote_runs_a_skill() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .build()
+        .expect("a runtime");
+    for (by, sent) in [
+        ("user", "The $review of $HOME failed."),
+        ("agent", "The $\u{2060}review of $HOME failed."),
+    ] {
+        let turn = first_turn(|_, start| {
+            start["message"]["text"] = json!("The $review of $HOME failed.");
+            start["message"]["createdBy"] = json!(by);
+        });
+        let (_, frames) = runtime
+            .block_on(turn)
+            .unwrap_or_else(|error| panic!("{by}: {error}"));
+        let start = frames.iter().find(|frame| frame["method"] == "turn/start");
+        let input = &start.expect("a turn")["params"]["input"];
+        assert_eq!(input[0]["text"], sent, "{by}");
+    }
+}
+
+/// Opens a chat stored before a restart and starts a turn in it: the id of its conversation and
+/// everything the app-server was sent. `prepare` changes how it is opened and started.
+async fn first_turn(
+    prepare: impl FnOnce(&mut OpenSession, &mut Value),
+) -> Result<(Option<String>, Vec<Value>), String> {
     let (_, rows) = recording()
         .into_iter()
         .find(|(name, _)| name.ends_with("after a restart, leaves a paused goal paused"))
@@ -1824,21 +1875,26 @@ async fn import(fork: bool) -> Result<(), String> {
     thread["restartContinuationRunId"] = Value::Null;
     thread["providerThread"]["nativeThreadRef"]["nativeId"] = json!("original");
     let mut request = open_request(&open["input"], &thread)?;
-    request.fork_native_session = fork;
+    let mut start = call("startTurn")?;
+    prepare(&mut request, &mut start);
 
     let mut replay = unrecorded().await?;
     let recorded = replay.recorded(0);
     let adapter = Arc::clone(&recorded.adapter);
     let servers = &mut recorded.servers;
-    // Every thread a request names, as the app-server saw it.
-    let mut named = Vec::new();
-    let loaded = json!({ "thread": { "id": if fork { "copy" } else { "original" } },
-        "model": "gpt-5.4", "cwd": "/workspace" });
+    let mut frames = Vec::new();
+    let loaded =
+        |id: &str| json!({ "thread": { "id": id }, "model": "gpt-5.4", "cwd": "/workspace" });
     let answer = |frame: &Value| match frame["method"].as_str() {
         Some("initialize") => json!({ "userAgent": "Vanish/0.200.0", "codexHome": "/h",
             "platformFamily": "unix", "platformOs": "linux" }),
         Some("config/read") => json!({ "config": {}, "origins": {} }),
-        Some("thread/fork" | "thread/resume") => loaded.clone(),
+        Some("thread/fork") => loaded("copy"),
+        Some("thread/resume") => loaded("original"),
+        Some("skills/list") => json!({ "data": [{ "cwd": "/workspace", "errors": [], "skills": [{
+            "name": "review", "description": "Reviews", "path": "/skills/review/SKILL.md",
+            "scope": "user", "enabled": true,
+        }] }] }),
         Some("thread/goal/get") => json!({ "goal": null }),
         Some("turn/start") => {
             json!({ "turn": { "id": "t1", "items": [], "status": "inProgress" } })
@@ -1853,16 +1909,14 @@ async fn import(fork: bool) -> Result<(), String> {
                 frame = server.incoming.recv() => frame.ok_or("the client is gone")?,
                 _ = &mut done => return Ok::<_, String>(()),
             };
-            let Some(method) = frame["method"].as_str() else {
+            if frame["method"].is_null() {
                 continue;
-            };
-            if let Some(thread) = frame["params"]["threadId"].as_str() {
-                named.push((method.to_owned(), thread.to_owned()));
             }
             if frame.get("id").is_some() {
                 let reply = json!({ "id": frame["id"], "result": answer(&frame) });
                 server.send(&reply).await;
             }
+            frames.push(frame);
         }
     };
     let drive = async {
@@ -1872,7 +1926,6 @@ async fn import(fork: bool) -> Result<(), String> {
             .native_thread_ref
             .as_ref()
             .and_then(|native| native.native_id.clone());
-        let mut start = call("startTurn")?;
         start["providerThread"] =
             serde_json::to_value(&opened.provider_thread).map_err(|e| e.to_string())?;
         opened
@@ -1885,23 +1938,7 @@ async fn import(fork: bool) -> Result<(), String> {
     };
     let (served, native) = tokio::join!(serve, drive);
     served?;
-    let used = if fork { "copy" } else { "original" };
-    assert_eq!(native?.as_deref(), Some(used));
-    let load = if fork { "thread/fork" } else { "thread/resume" };
-    assert_eq!(
-        named.first(),
-        Some(&(load.to_owned(), "original".to_owned())),
-        "{named:?}"
-    );
-    assert!(
-        named[1..].iter().all(|(_, thread)| thread == used),
-        "{named:?}"
-    );
-    assert!(
-        named.iter().any(|(method, _)| method == "turn/start"),
-        "{named:?}"
-    );
-    Ok(())
+    Ok((native?, frames))
 }
 
 /// What Codex reports at a minute of the turn, and when the chat says that a command is silent.

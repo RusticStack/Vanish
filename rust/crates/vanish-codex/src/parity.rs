@@ -148,6 +148,19 @@ fn model_list() {
 }
 
 #[test]
+fn quoted_skills_stay_text() {
+    let is_skill = |name: &str| matches!(name, "review" | "tools:ship");
+    let quote = |text: &str| skill::quote_skills(text, is_skill);
+    assert_eq!(
+        quote("run `$review`, €review: or $tools:ship."),
+        "run `$\u{2060}review`, €\u{2060}review: or $\u{2060}tools:ship."
+    );
+    for plain in ["echo $HOME/$file", "$20 for $reviewers", "$"] {
+        assert_eq!(quote(plain), plain);
+    }
+}
+
+#[test]
 fn skill_mentions() {
     let all = fixture(include_str!("../tests/fixtures/functions/mentions.json"));
     for case in cases(&all) {

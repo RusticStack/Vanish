@@ -32,7 +32,7 @@ Set the mode for new chats in **Settings → Threads → Permissions**. It start
 ## Write a message
 
 - `@` names a file, a folder, another chat, a project or a model.
-- `$` names a skill of the agent. `:` puts the text of a skill into the message instead, so that you can change it.
+- `$` names a skill of the agent. Only you can run a skill this way: in a message from another agent, from a workflow or from a pull request the name is only text. `:` puts the text of a skill into the message instead, so that you can change it.
 - `/` lists commands: those of the agent, such as `/compact`, and those of Vanish.
 - Paste, drop or attach files up to 50 MB each. A long text you paste becomes an attachment. Click an attached picture to see it large and to draw on it.
 - A **SnapShot** is a picture of another app's window in your message. Turn it on in **Settings → SnapShots**, then press `Ctrl+Shift+9` in any app. Vanish comes to the front with the picture attached, and tells the agent the names of the app and the window. If Vanish itself is in front, it asks which window you mean, as **Take a SnapShot of a window…** in the command palette does. On Linux the desktop asks what to capture. The picture stays only in your message.

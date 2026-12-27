@@ -40,6 +40,7 @@ pub use items::{
 pub use launch::{Launch, at_least, tokenize};
 pub use models::Model;
 pub use permissions::{Access, Permissions};
+pub use skill::quote_skills;
 pub use usage::{
     AccountUsage, ResetCredits, active_limit, changed_windows, merge as merge_rate_limits,
     reset_from_message,

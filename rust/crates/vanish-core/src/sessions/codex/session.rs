@@ -10,12 +10,12 @@ use serde_json::{Value, json};
 use tokio::sync::{oneshot, watch};
 use tokio::time::Instant;
 use url::{Position, Url};
-use vanish_codex::{Codex, Input};
+use vanish_codex::{Codex, Input, quote_skills};
 use vanish_contracts::{
-    ModelSelection, OrchestrationV2ProviderGoalStatus as GoalStatus, OrchestrationV2ProviderThread,
-    OrchestrationV2ProviderThreadStatus, OrchestrationV2ProviderTurn,
-    OrchestrationV2ProviderTurnStatus as TurnStatus, OrchestrationV2TurnItemStatus as Status,
-    ProviderTurnId, RunAttemptId, RunId, ThreadId,
+    ModelSelection, OrchestrationV2Actor, OrchestrationV2ProviderGoalStatus as GoalStatus,
+    OrchestrationV2ProviderThread, OrchestrationV2ProviderThreadStatus,
+    OrchestrationV2ProviderTurn, OrchestrationV2ProviderTurnStatus as TurnStatus,
+    OrchestrationV2TurnItemStatus as Status, ProviderTurnId, RunAttemptId, RunId, ThreadId,
 };
 
 use super::Shared;
@@ -210,6 +210,11 @@ impl CodexSession {
         text: String,
         model: &str,
     ) -> Result<Vec<Input>, Cause> {
+        let text = if message.origin.created_by == OrchestrationV2Actor::User {
+            text
+        } else {
+            self.with_skills_quoted(text).await?
+        };
         let dir = self.shared.host.attachments_dir();
         let audio = takes_audio(&self.shared.host.models(), model);
         let attachments = message.attachments.clone();
@@ -217,6 +222,30 @@ impl CodexSession {
             .await
             .map_err(text_of)?
             .map_err(text_of)
+    }
+
+    /// Only what a person wrote runs a skill.
+    async fn with_skills_quoted(&self, text: String) -> Result<String, Cause> {
+        let quoted = quote_skills(&text, |_| true);
+        if quoted == text {
+            return Ok(text);
+        }
+        let token = self.token;
+        let cwd = self
+            .with(move |state| {
+                let session = state.sessions.get(&token)?;
+                Some(session.provider_session.cwd.clone())
+            })
+            .await?
+            .unwrap_or_default();
+        Ok(match self.codex()?.skills(&cwd).await {
+            // Other names after a sign, such as shell variables, stay as they are.
+            Ok(skills) => quote_skills(&text, |name| skills.iter().any(|skill| skill.name == name)),
+            Err(error) => {
+                tracing::warn!("listing Codex's skills: {error}");
+                quoted
+            }
+        })
     }
 
     async fn begin_mcp_sign_in(&self, server: String) -> ProviderResult<Option<String>> {
