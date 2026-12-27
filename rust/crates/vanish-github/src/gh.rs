@@ -60,7 +60,7 @@ async fn collect<R: AsyncRead + Unpin>(
 }
 
 /// Starts `gh`; dropping the child kills it.
-pub(crate) fn start(gh: &GhProgram, args: Vec<String>, stdin: Stdio) -> Result<Child, RunError> {
+fn start(gh: &GhProgram, args: Vec<String>, stdin: Stdio) -> Result<Child, RunError> {
     let mut command = Command::new(&gh.program);
     #[cfg(windows)]
     {

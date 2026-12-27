@@ -1,30 +1,36 @@
-//! New versions of Vanish for the app on this computer and on the phone: the files of the owner's
-//! releases, read through `gh` and handed on as they arrive. Nothing is kept here, and nothing
-//! happens unless an app asks.
+//! New versions of Vanish for the app on this computer and on the phone: the files of its public
+//! releases, handed on as they arrive. Nothing is kept here, and nothing happens unless an app
+//! asks. GitHub learns no more than that somebody wants a file.
 
-use std::collections::VecDeque;
+use std::io::Read;
 use std::pin::Pin;
 use std::task::{Context, Poll, ready};
+use std::time::Duration;
 
-use http::header::{CONTENT_LENGTH, CONTENT_RANGE, HeaderMap, HeaderValue, RANGE};
+use http::header::{CONTENT_LENGTH, CONTENT_RANGE, HeaderMap, HeaderValue, LOCATION, RANGE};
 use http::{Method, Request, Response, StatusCode};
 use http_body_util::BodyExt as _;
 use hyper::body::{Body as HttpBody, Bytes, Frame, Incoming, SizeHint};
-use serde_json::Value;
-use sha2::{Digest as _, Sha256};
-use tokio::sync::mpsc;
-use vanish_github::release::{FileBytes, ReleaseFile};
-use vanish_github::{Error, interactive};
+use tokio::sync::{mpsc, oneshot};
+use url::Url;
 use vanish_http::{Body, empty, full};
 
 use crate::server::Server;
 
 /// Before a release's tag, or `latest`, and the name of one of its files.
 pub(crate) const PATH: &str = "/api/update/";
-const REPOSITORY: &str = "RusticStack/Vanish";
+const RELEASES: &str = "https://github.com/RusticStack/Vanish/releases/";
+/// Where a development build looks instead. It never asks GitHub.
+const FAKE_RELEASES: &str = "VANISH_FAKE_RELEASES";
+/// GitHub sends whoever asks for a file of a release on to a host of this name.
+const FILES: &str = ".githubusercontent.com";
+const REDIRECTS: usize = 5;
 /// Says which version a release is and which file is for which system.
 const MANIFEST: &str = "latest.json";
 const MAX_MANIFEST: u64 = 1024 * 1024;
+/// So long may GitHub be silent.
+const PAUSE: Duration = Duration::from_secs(60);
+const PIECE: usize = 64 * 1024;
 
 /// Why there is no answer: how it counts for the app, and the sentence for the person.
 struct Refusal(StatusCode, String);
@@ -43,9 +49,7 @@ pub(crate) async fn answer(server: &Server, request: Request<Incoming>) -> Respo
     else {
         return empty(StatusCode::NOT_FOUND);
     };
-    let tag = (tag != "latest").then_some(tag);
-    let from = start(request.headers());
-    match interactive(file(server, tag, name, from)).await {
+    match file(server, tag, name, start(request.headers())).await {
         Ok(response) => response,
         Err(Refusal(status, message)) => {
             let mut response = Response::new(full(message));
@@ -71,37 +75,43 @@ fn start(headers: &HeaderMap) -> u64 {
 
 async fn file(
     server: &Server,
-    tag: Option<&str>,
+    tag: &str,
     name: &str,
     from: u64,
 ) -> Result<Response<Body>, Refusal> {
-    let refusal = |error: Error| refusal(&error, &server.environment.label());
-    let github = &server.github;
-    let files = github
-        .release_files(REPOSITORY, tag)
-        .await
-        .map_err(refusal)?;
-    let Some(file) = files.iter().find(|file| file.name == name) else {
-        let message = format!("The newest release of Vanish has no {name}.");
-        return Err(Refusal(StatusCode::NOT_FOUND, message));
+    let releases = releases().ok_or_else(|| {
+        let message = "A development build of Vanish looks for no new version.";
+        Refusal(StatusCode::NOT_FOUND, message.to_owned())
+    })?;
+    let path = match tag {
+        "latest" => format!("latest/download/{name}"),
+        tag => format!("download/{tag}/{name}"),
     };
-    if from >= file.size {
-        return Ok(empty(StatusCode::RANGE_NOT_SATISFIABLE));
-    }
-    let mut bytes = github
-        .release_file(REPOSITORY, file, from)
+    let (tell, told) = oneshot::channel();
+    let (give, pieces) = mpsc::channel(4);
+    let (name, computer) = (name.to_owned(), server.environment.label());
+    // A thread of its own: the end of the server would wait for a blocking task.
+    let thread = std::thread::Builder::new().name("release".to_owned());
+    let started = thread.spawn(
+        move || match open(&releases, &path, &name, from, &computer) {
+            Ok((size, bytes)) => {
+                if tell.send(Ok(size)).is_ok() {
+                    hand_on(bytes, &give);
+                }
+            }
+            Err(refusal) => drop(tell.send(Err(refusal))),
+        },
+    );
+    let broken = |why: String| Refusal(StatusCode::BAD_GATEWAY, why);
+    started.map_err(|error| broken(error.to_string()))?;
+    let size = told
         .await
-        .map_err(refusal)?;
-    if name == MANIFEST && from == 0 {
-        let manifest = whole(&mut bytes, file).await?;
-        complete(&manifest, &files)?;
-        return Ok(Response::new(full(manifest)));
-    }
-    let left = file.size - from;
-    let mut response = Response::new(Arriving::new(bytes, left).boxed_unsync());
+        .map_err(|_| broken("The release could not be read.".to_owned()))??;
+    let left = size - from;
+    let mut response = Response::new(Arriving { pieces, left }.boxed_unsync());
     if from > 0 {
         *response.status_mut() = StatusCode::PARTIAL_CONTENT;
-        let range = format!("bytes {from}-{}/{}", file.size - 1, file.size);
+        let range = format!("bytes {from}-{}/{size}", size - 1);
         if let Ok(range) = HeaderValue::from_str(&range) {
             response.headers_mut().insert(CONTENT_RANGE, range);
         }
@@ -110,119 +120,123 @@ async fn file(
     Ok(response)
 }
 
-fn refusal(error: &Error, computer: &str) -> Refusal {
-    match error {
-        Error::CliMissing { .. } => Refusal(
-            StatusCode::FORBIDDEN,
-            format!(
-                "Updates come from GitHub through its program gh, which {computer} does not have. Install it and run gh auth login."
-            ),
-        ),
-        Error::NotSignedIn { .. } | Error::Authentication { .. } => Refusal(
-            StatusCode::FORBIDDEN,
-            format!(
-                "Updates come from GitHub through its program gh, which is not signed in on {computer}. Run gh auth login there."
-            ),
-        ),
-        Error::NotFound { .. } => Refusal(
-            StatusCode::NOT_FOUND,
-            "GitHub shows no release of Vanish to the account that gh uses.".to_owned(),
-        ),
-        error => Refusal(StatusCode::BAD_GATEWAY, error.to_string()),
-    }
-}
-
-/// A small file, once it is what GitHub says it is.
-async fn whole(bytes: &mut FileBytes, file: &ReleaseFile) -> Result<Vec<u8>, Refusal> {
-    let broken = |why: String| Refusal(StatusCode::BAD_GATEWAY, why);
-    let mut all = Vec::new();
-    while let Some(piece) = bytes
-        .next()
-        .await
-        .map_err(|error| broken(format!("GitHub stopped answering: {error}")))?
-    {
-        all.extend_from_slice(&piece);
-        if all.len() as u64 > file.size.min(MAX_MANIFEST) {
-            break;
-        }
-    }
-    let sum = Sha256::digest(&all);
-    let sum: String = sum.iter().map(|byte| format!("{byte:02x}")).collect();
-    let same = all.len() as u64 == file.size
-        && file.sha256.as_ref().is_none_or(|expected| *expected == sum);
-    if same {
-        Ok(all)
+fn releases() -> Option<Url> {
+    let address = if cfg!(debug_assertions) {
+        std::env::var(FAKE_RELEASES).ok()?
     } else {
-        Err(broken(format!(
-            "{} did not arrive whole from GitHub.",
-            file.name
-        )))
-    }
+        RELEASES.to_owned()
+    };
+    Url::parse(&address).ok()
 }
 
-/// Whether every file that the manifest names is in the release as the manifest describes it. The
-/// app compares what it downloads with the manifest, so with this also with what GitHub has.
-fn complete(manifest: &[u8], files: &[ReleaseFile]) -> Result<(), Refusal> {
-    let wrong = |why: String| Refusal(StatusCode::BAD_GATEWAY, why);
-    let manifest: Value = serde_json::from_slice(manifest).map_err(|_| {
-        wrong("The newest release of Vanish does not say what is in it.".to_owned())
-    })?;
-    let mut open = VecDeque::from([&manifest]);
-    while let Some(value) = open.pop_front() {
-        match value {
-            Value::Array(all) => open.extend(all),
-            Value::Object(all) => {
-                open.extend(all.values());
-                let (Some(url), Some(sum)) = (value["url"].as_str(), value["sha256"].as_str())
-                else {
-                    continue;
-                };
-                let name = url.rsplit('/').next().unwrap_or_default();
-                let same = files.iter().any(|file| {
-                    file.name == name
-                        && file
-                            .sha256
-                            .as_ref()
-                            .is_none_or(|known| known.eq_ignore_ascii_case(sum))
-                        && value["size"].as_u64().is_none_or(|size| size == file.size)
-                });
-                if !same {
-                    return Err(wrong(format!(
-                        "The newest release of Vanish is not complete: {name} is missing or another file."
-                    )));
-                }
+/// Whether a file of a release may come from there.
+fn is_githubs(url: &Url, releases: &Url) -> bool {
+    let holds_files = url.scheme() == "https"
+        && url.port().is_none()
+        && url.host_str().is_some_and(|host| host.ends_with(FILES));
+    holds_files || url.origin() == releases.origin()
+}
+
+/// How large a file of a release is, and its bytes from the one at `from`.
+fn open(
+    releases: &Url,
+    path: &str,
+    name: &str,
+    from: u64,
+    computer: &str,
+) -> Result<(u64, impl Read + use<>), Refusal> {
+    let broken = |why: String| Refusal(StatusCode::BAD_GATEWAY, why);
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_connect(Some(PAUSE))
+        .timeout_per_read(Some(PAUSE))
+        .max_redirects(0)
+        .http_status_as_error(false)
+        .user_agent("vanish")
+        .build()
+        .into();
+    let mut url = releases
+        .join(path)
+        .map_err(|error| broken(error.to_string()))?;
+    let mut hops = 0;
+    let response = loop {
+        let mut request = agent.get(url.as_str());
+        if from > 0 {
+            request = request.header(RANGE, format!("bytes={from}-"));
+        }
+        let response = request
+            .call()
+            .map_err(|error| broken(format!("{computer} cannot reach GitHub: {error}")))?;
+        if !response.status().is_redirection() {
+            break response;
+        }
+        let to = response.headers().get(LOCATION);
+        let next = to.and_then(|to| url.join(to.to_str().ok()?).ok());
+        url = next
+            .filter(|next| hops < REDIRECTS && is_githubs(next, releases))
+            .ok_or_else(|| broken(format!("GitHub sent the request for {name} elsewhere.")))?;
+        hops += 1;
+    };
+    let length = response.headers().get(CONTENT_LENGTH);
+    let length = length.and_then(|length| length.to_str().ok()?.parse::<u64>().ok());
+    let (size, skipped) = match (response.status().as_u16(), length) {
+        (200, Some(length)) => (length, from),
+        (206, Some(length)) => (from + length, 0),
+        (404, _) if name == MANIFEST => {
+            let message = "GitHub has no release of Vanish yet.";
+            return Err(Refusal(StatusCode::NOT_FOUND, message.to_owned()));
+        }
+        (404, _) => {
+            let message = format!("The newest release of Vanish has no {name}.");
+            return Err(Refusal(StatusCode::NOT_FOUND, message));
+        }
+        (416, _) => return Err(Refusal(StatusCode::RANGE_NOT_SATISFIABLE, String::new())),
+        (200 | 206, None) => {
+            return Err(broken(format!("GitHub does not say how large {name} is.")));
+        }
+        (status, _) => {
+            return Err(broken(format!(
+                "GitHub does not give out {name} now (HTTP {status})."
+            )));
+        }
+    };
+    if from >= size {
+        return Err(Refusal(StatusCode::RANGE_NOT_SATISFIABLE, String::new()));
+    }
+    if name == MANIFEST && size > MAX_MANIFEST {
+        let message = "The newest release of Vanish does not say what is in it.";
+        return Err(broken(message.to_owned()));
+    }
+    let mut bytes = response.into_body().into_reader();
+    // What came before the wanted part, from a host that does not do parts.
+    std::io::copy(&mut bytes.by_ref().take(skipped), &mut std::io::sink())
+        .map_err(|error| broken(format!("GitHub stopped answering: {error}")))?;
+    Ok((size, bytes.take(size - from)))
+}
+
+/// Ends when the app goes away.
+fn hand_on(mut bytes: impl Read, give: &mpsc::Sender<std::io::Result<Bytes>>) {
+    loop {
+        let mut piece = vec![0; PIECE];
+        let piece = match bytes.read(&mut piece) {
+            Ok(0) => return,
+            Ok(length) => {
+                piece.truncate(length);
+                Ok(piece.into())
             }
-            _ => {}
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => Err(error),
+        };
+        let is_last = piece.is_err();
+        if give.blocking_send(piece).is_err() || is_last {
+            return;
         }
     }
-    Ok(())
 }
 
 /// The bytes of a file, no faster than the app takes them.
 struct Arriving {
     pieces: mpsc::Receiver<std::io::Result<Bytes>>,
     left: u64,
-}
-
-impl Arriving {
-    fn new(mut bytes: FileBytes, left: u64) -> Self {
-        let (give, pieces) = mpsc::channel(4);
-        // Ends, and `gh` with it, when the app goes away.
-        tokio::spawn(async move {
-            loop {
-                let piece = match bytes.next().await {
-                    Ok(Some(piece)) => Ok(piece.into()),
-                    Ok(None) => return,
-                    Err(error) => Err(error),
-                };
-                let is_last = piece.is_err();
-                if give.send(piece).await.is_err() || is_last {
-                    return;
-                }
-            }
-        });
-        Self { pieces, left }
-    }
 }
 
 impl HttpBody for Arriving {
@@ -246,5 +260,34 @@ impl HttpBody for Arriving {
 
     fn size_hint(&self) -> SizeHint {
         SizeHint::with_exact(self.left)
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_release_comes_from_githubs_own_hosts_only() {
+        let releases = Url::parse(RELEASES).unwrap();
+        let may = |url: &str| is_githubs(&Url::parse(url).unwrap(), &releases);
+        assert!(may(
+            "https://github.com/RusticStack/Vanish/releases/download/v1/Vanish.zip"
+        ));
+        assert!(may(
+            "https://release-assets.githubusercontent.com/1/2?sig=3"
+        ));
+        for elsewhere in [
+            "http://github.com/RusticStack/Vanish/releases/download/v1/Vanish.zip",
+            "http://release-assets.githubusercontent.com/1",
+            "https://release-assets.githubusercontent.com:444/1",
+            "https://githubusercontent.com.example.com/1",
+            "https://notgithubusercontent.com/1",
+            "https://github.com.example.com/1",
+            "https://127.0.0.1/1",
+        ] {
+            assert!(!may(elsewhere), "{elsewhere}");
+        }
     }
 }

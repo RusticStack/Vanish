@@ -69,7 +69,7 @@ Every version is signed, and Vanish installs only what is signed with its own ke
 
 **If Vanish does not start any more**, run the installer of the newest version again, or `./install.sh` on Linux. That can be necessary when the power fails in the moment in which an update puts its files in place. Your chats and settings are not touched by it.
 
-Vanish downloads through GitHub's own program `gh`, so install it and run `gh auth login` once. **Settings → Source control** says whether it is signed in. A computer without `gh`, or with only the server, gets the new version with [the line that set it up](#a-whole-computer-with-one-line).
+Updates come from the public releases on GitHub. They need no account, and Vanish tells GitHub nothing about you or your computer. A computer with only the server gets the new version with [the line that set it up](#a-whole-computer-with-one-line).
 
 The phone gets the new version from one of your computers, so it has to be connected to one. Android then asks whether to install it.
 

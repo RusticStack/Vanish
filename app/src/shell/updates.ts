@@ -1,6 +1,6 @@
 // New versions of Vanish: looked for when the app is opened or comes back to the front, at most once
 // a day, or when somebody asks. nsh/updater checks, downloads and replaces the app; the files come
-// from a computer with Vanish, whose GitHub program reads the releases.
+// from a computer with Vanish, which reads the public releases.
 import { appInfo, effect, signal, untracked } from "nsh";
 import { checkForUpdate, downloadUpdate, installAndRestart, shellInfo } from "nsh/updater";
 import { LocalServer, Updates } from "vanish-native";

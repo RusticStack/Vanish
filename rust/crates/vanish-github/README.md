@@ -21,7 +21,6 @@ with its checks. To poll many, ask the first and call the second only for those 
 | `branches` | the pull requests of several branches in one request |
 | `checkout` | a chat from a pull request: in place or in a worktree |
 | `clone` | looking up and cloning a repository, with progress, cancel and retry |
-| `release` | the releases of a repository and their files, for updates of Vanish itself |
 
 The reactors that tie this to chats are `vanish_core::pulls`; `watch` says what they call and in
 which order.

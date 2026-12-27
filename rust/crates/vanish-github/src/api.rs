@@ -148,7 +148,7 @@ fn normalize_host(host: &str) -> Result<String> {
 }
 
 /// What `gh api --include` prints: the status line, the headers, an empty line and the body.
-pub(crate) fn parse_included(text: &str) -> Option<Response> {
+fn parse_included(text: &str) -> Option<Response> {
     let (first, mut rest) = text.split_once('\n')?;
     let status = first
         .strip_prefix("HTTP/")?
@@ -189,7 +189,7 @@ fn graphql_errors(body: &str) -> Vec<GqlError> {
 }
 
 /// GitHub's `message` and `errors` of a refused request.
-pub(crate) fn rest_errors(body: &str) -> Vec<String> {
+fn rest_errors(body: &str) -> Vec<String> {
     let Ok(body) = serde_json::from_str::<Value>(body) else {
         return Vec::new();
     };

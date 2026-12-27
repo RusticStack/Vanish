@@ -4497,6 +4497,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "tracing-subscriber",
+ "ureq",
  "url",
  "vanish-assets",
  "vanish-claude",

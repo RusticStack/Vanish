@@ -44,6 +44,9 @@ outside of the folder is refused; nothing is fetched by itself. `tests/orca.rs` 
 With the replay agent alone the server does not follow the pull requests of chats either, so it leaves
 the GitHub account of its user alone.
 
+A development build looks for new versions of Vanish only at `VANISH_FAKE_RELEASES=<address>`, never on
+GitHub. `tests/common/releases.rs` is such a place.
+
 `VANISH_REPLAY_PAUSE=<milliseconds>` caps the pauses of the replay agent. Its models are its scenes:
 showcase, todo-list, approval, question, multi-turn, command-output, background, failure,
 bench-heavy and bench-stream.

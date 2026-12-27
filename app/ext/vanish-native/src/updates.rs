@@ -1,6 +1,6 @@
 //! Where new versions of Vanish come from. nsh's updater checks, downloads and replaces the app;
-//! the bytes it asks for come from a connected computer, whose `gh` reads the owner's releases. So
-//! no app holds a token, and a phone needs nothing but its connection.
+//! the bytes it asks for come from a connected computer, which reads the public releases. So a phone
+//! needs nothing but its connection.
 //!
 //! Any connected computer may answer, so none of them is believed: the updater takes only what is
 //! signed with the key in nsh.json.

@@ -13,7 +13,6 @@ mod gh;
 mod limits;
 pub mod model;
 pub mod pull;
-pub mod release;
 pub mod repo;
 pub mod source;
 mod time;
