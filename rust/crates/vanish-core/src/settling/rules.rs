@@ -195,7 +195,8 @@ fn last_owned<'a>(
     last.and_then(|link| link.snapshot.as_ref())
 }
 
-/// Whether the user did nothing in the chat since its pull request ended.
+/// Whether the user did nothing in the chat since its pull request ended, and has nothing to look
+/// at: a last turn that failed is not done with the merge.
 fn settles(facts: &Facts<'_>, pull: &ThreadPullRequestSnapshot, on_merge: bool) -> bool {
     let counts = match pull.state {
         PullRequestState::Closed => true,
@@ -205,6 +206,9 @@ fn settles(facts: &Facts<'_>, pull: &ThreadPullRequestSnapshot, on_merge: bool) 
     let Some(ended) = ended_at(Some(pull)).filter(|_| counts) else {
         return false;
     };
+    if facts.shell.status == Status::Failed {
+        return false;
+    }
     let kept_active = facts.thread.settled_override == Some(Settled::Active);
     let snoozed_at = facts.thread.snoozed_at.flatten().filter(|_| kept_active);
     ended >= facts.thread.created_at.epoch_millis()
@@ -583,8 +587,34 @@ mod tests {
         // A run that failed since then wakes it, and a chat kept active then stays.
         chat["status"] = json!("failed");
         assert_eq!(judge(&chat, Some(&merged), zero), Verdict::Wait);
+        // One that had failed before sleeps on: its failure still needs the user after the merge.
         chat["latestRunCompletedAt"] = at(-2 * DAYS);
-        assert_eq!(settled(judge(&chat, Some(&merged), zero)), Some(-DAYS - 1));
+        assert_eq!(
+            judge(&chat, Some(&merged), zero),
+            Verdict::Later(now() + DAYS)
+        );
+    }
+
+    #[test]
+    fn a_chat_whose_last_turn_failed_stays_after_the_merge() {
+        let mut chat = shell(json!({
+            "status": "failed", "latestRunCompletedAt": at(-HOUR),
+        }));
+        for state in ["merged", "closed"] {
+            let pull = ended(state, -HOUR + 60_000);
+            assert_eq!(judge(&chat, Some(&pull), rules(None)), Verdict::Wait);
+        }
+        // The days without anything new still count.
+        let merged = ended("merged", -1);
+        assert_eq!(
+            settled(judge(&chat, Some(&merged), rules(Some(0.0)))),
+            Some(-HOUR)
+        );
+        chat["status"] = json!("completed");
+        assert_eq!(
+            settled(judge(&chat, Some(&merged), rules(None))),
+            Some(-HOUR)
+        );
     }
 
     #[test]
