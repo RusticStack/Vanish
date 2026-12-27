@@ -231,6 +231,9 @@ impl Host {
         self.visible = visible;
         self.in_front &= visible;
         log::info!("vanish: visible {visible}");
+        if visible {
+            memory::cancel();
+        }
         if let Some(client) = &self.client {
             if visible {
                 client.set_mode(Mode::Foreground);
@@ -282,6 +285,7 @@ impl Host {
         if changes.server_list || changes.servers.values().any(|server| server.connection) {
             self.say();
         }
+        let mut saved = None;
         for notice in &changes.notifications {
             let tag = format!("{}/{}", notice.server, notice.thread);
             log::info!("vanish: notice {} {:?}", notice.sequence, notice.attention);
@@ -289,17 +293,17 @@ impl Host {
                 jni::cancel(&tag);
                 continue;
             }
+            // With the user in the app, the app says it itself.
+            if self.in_front {
+                continue;
+            }
             let told = |client: &Arc<Client>| crate::alerts::is_told(client, notice);
             if !self.client.as_ref().is_some_and(told) {
                 continue;
             }
-            // With the user in the app, the app says it itself.
-            let saved = computers::saved();
+            let saved = saved.get_or_insert_with(computers::saved);
             let finished = notice.attention == Attention::Finished;
-            if self.in_front
-                || !saved.stay_connected
-                || (finished && saved.notices.only_when_needed)
-            {
+            if !saved.stay_connected || (finished && saved.notices.only_when_needed) {
                 continue;
             }
             let text = match (notice.text.as_str(), notice.attention) {

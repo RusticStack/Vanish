@@ -1,9 +1,9 @@
 //! The sidebar as TSX sees it. Small copies of what `vanish_client::sidebar` decided.
 
 use nsh_core::prelude::*;
-use vanish_client::contracts::{ProjectIconOverride, ServerConfig, json};
+use vanish_client::contracts::{ProjectIconOverride, json};
 use vanish_client::sidebar::{self as side, drop, search, snooze};
-use vanish_client::{ChatKey, Id, ServerKey};
+use vanish_client::{ChatKey, ServerKey};
 
 use crate::pictures::{self, Picture, Place};
 use crate::threads::{Checks, Provider, PullRequestStatus};
@@ -25,23 +25,6 @@ pub fn driver(name: &str) -> Option<Provider> {
         "antigravity" => Some(Provider::Antigravity),
         _ => None,
     }
-}
-
-/// The agents of accounts, as far as the server lists them.
-pub fn providers(config: Option<&ServerConfig>, accounts: &[Id]) -> Vec<Provider> {
-    let Some(config) = config else {
-        return Vec::new();
-    };
-    accounts
-        .iter()
-        .filter_map(|account| {
-            let known = config
-                .providers
-                .iter()
-                .find(|provider| provider.instance_id.as_str() == &**account)?;
-            driver(known.driver.as_str())
-        })
-        .collect()
 }
 
 /// A thread by the server it is on and its id there.
