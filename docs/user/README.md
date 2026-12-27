@@ -15,7 +15,7 @@ There is no account to make for Vanish. Your projects and chats stay on the comp
 
 ## All pages
 
-- [Install and update](installing.md): Windows, Linux and the phone.
+- [Install and update](installing.md): Windows, Linux and the phone, and a whole computer with one line.
 - [Accounts](accounts.md): install an agent, sign in, use several accounts, choose models.
 - [Usage](usage.md): limits of your plans, and what your work would cost.
 - [Chats](chats.md): start a chat, permissions, attachments, follow-ups, plans, rewinding, side chats.

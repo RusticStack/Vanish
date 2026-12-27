@@ -1,6 +1,47 @@
 # Install and update
 
-Every version of Vanish is a release of the private repository on GitHub. Only an account that may see the repository can download it.
+Every version of Vanish is a [release on GitHub](https://github.com/RusticStack/Vanish/releases).
+
+## A whole computer with one line
+
+This line prepares another PC or a server, so that you can use it from the Vanish on your main PC. Paste it into a terminal there.
+
+Windows 11, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/RusticStack/Vanish/main/setup/windows.ps1 | iex
+```
+
+Linux, as the account that shall run your agents, without `sudo` in front:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/RusticStack/Vanish/main/setup/linux.sh | sh
+```
+
+If Linux says that there is no `curl`, begin with `wget -qO-` in place of `curl -fsSL`.
+
+It says what it is going to do and asks once. Then it does what is still missing:
+
+1. It installs Git and [Tailscale](https://tailscale.com). An administrator has to allow that: Windows asks you, Linux asks for your password.
+2. It installs the newest Vanish and compares it with the checksum of the release. A Linux computer without a desktop gets only the server, and no app in a menu.
+3. It lets the server [start with the computer](command-line.md#start-with-the-computer).
+4. It starts the sign-in of Tailscale. Use the same user as on your other computers.
+
+After that go back to your main PC. The new computer shows in **Settings → Environments** under **Your other computers**: turn its switch on. Everything else is done from there. **Settings → Providers** installs Claude Code, Codex and Antigravity on it and signs them in, and **Add project…** and **Clone repository…** put your projects there.
+
+It needs Windows on x64, or Linux on x64 or arm64 with systemd. On anything else it says so and changes nothing. For Linux in WSL use [the switch in Vanish](other-computers.md#linux-on-a-windows-pc).
+
+There are two options. `--without-tailscale` leaves Tailscale out, and `--yes` answers the question, for a setup without anybody at the keyboard:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/RusticStack/Vanish/main/setup/linux.sh | sh -s -- --without-tailscale --yes
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/RusticStack/Vanish/main/setup/windows.ps1))) -WithoutTailscale -Yes
+```
+
+**The same line again** updates Vanish to the newest version and adds what is missing. While an agent works there or the app is open, it leaves the old version in place and says so. Terminals and dev servers that run in Vanish there end with an update.
 
 ## Windows
 
@@ -28,7 +69,7 @@ Every version is signed, and Vanish installs only what is signed with its own ke
 
 **If Vanish does not start any more**, run the installer of the newest version again, or `./install.sh` on Linux. That can be necessary when the power fails in the moment in which an update puts its files in place. Your chats and settings are not touched by it.
 
-Vanish downloads through GitHub's own program `gh`, so install it and run `gh auth login` once. **Settings → Source control** says whether it is signed in.
+Vanish downloads through GitHub's own program `gh`, so install it and run `gh auth login` once. **Settings → Source control** says whether it is signed in. A computer without `gh`, or with only the server, gets the new version with [the line that set it up](#a-whole-computer-with-one-line).
 
 The phone gets the new version from one of your computers, so it has to be connected to one. Android then asks whether to install it.
 
