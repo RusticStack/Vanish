@@ -67,7 +67,8 @@ pub(crate) struct Thread<'a> {
     pub runtime: Option<Status>,
     pub run: Option<Run>,
     pub approvals: bool,
-    /// It asks the user something, or waits for something only the user can do.
+    /// It asks the user something, waits for something only the user can do, or ended at something
+    /// it was not allowed to do and the user has not looked since.
     pub asks: bool,
     pub asked_at: Option<Millis>,
     /// Background work waits for something only the user can do.
@@ -139,6 +140,14 @@ impl<'a> Thread<'a> {
                 asked_at = asked_at.max(millis(at));
             }
         }
+        let ended = millis(shell.latest_run_completed_at.flatten());
+        // What a subagent could not do is for the agent that asked it.
+        let is_blocked = shell.latest_run_permission_denied.is_some()
+            && shell.lineage.relationship_to_parent != Some(Relationship::Subagent)
+            && millis(shell.last_visited_at.flatten()) < ended;
+        if is_blocked {
+            asked_at = asked_at.max(ended);
+        }
         let parked = holds_completion && shell.status != Status::Failed;
         let activity = shell.activity_run_status.flatten();
         let has_runtime = shell.latest_run_id.is_some() || parked || activity.is_some();
@@ -176,7 +185,7 @@ impl<'a> Thread<'a> {
                     RequestKind::UserInput | RequestKind::AuthRefresh
                 )
             }),
-            asks: asks_input.is_some() || waits_on_user,
+            asks: asks_input.is_some() || waits_on_user || is_blocked,
             asked_at: asked_at.max(asks_input.map(|request| request.created_at.epoch_millis())),
             waits_on_user,
             holds_completion,
@@ -366,10 +375,10 @@ impl<'a> Thread<'a> {
             let request = self.shell.pending_runtime_request.as_ref();
             let has_question =
                 child_asks || request.is_some_and(|request| request.kind == RequestKind::UserInput);
-            return if !has_question && self.waits_on_user {
-                Standing::Action
-            } else {
+            return if has_question {
                 Standing::Input
+            } else {
+                Standing::Action
             };
         }
         if let Some(connection) = self.connection() {

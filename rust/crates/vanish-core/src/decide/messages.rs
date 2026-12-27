@@ -1221,6 +1221,7 @@ fn new_run(
         fresh_context: message.fresh_context.then_some(true),
         output_schema: message.output_schema.clone(),
         output: None,
+        permission_denied: None,
     }
 }
 

@@ -398,6 +398,7 @@ fn patch_thread(
         latest_run_stop_requested,
         latest_run_background_wake,
         latest_run_quiet,
+        latest_run_permission_denied,
         active_run_id,
         activity_run_started_at,
         activity_run_status,
@@ -491,6 +492,7 @@ fn patch_thread(
     set_opt!(latest_run_stop_requested);
     set_opt!(latest_run_background_wake);
     set_opt!(latest_run_quiet);
+    set_opt!(latest_run_permission_denied);
     set!(active_run_id);
     set_opt!(activity_run_started_at);
     set_opt!(activity_run_status);

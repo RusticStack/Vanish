@@ -1472,6 +1472,12 @@ pub(crate) fn derive(
         _ => false,
     };
     put(&mut row, "latestRunQuiet", &quiet)?;
+    if latest
+        .as_ref()
+        .is_some_and(|run| run.permission_denied.is_some())
+    {
+        row.insert("latestRunPermissionDenied".to_owned(), true.into());
+    }
     put(&mut row, "activeRunId", &active.map(|run| &run.id))?;
     put(
         &mut row,

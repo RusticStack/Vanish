@@ -35,6 +35,8 @@ type Sender = mpsc::Sender<ProviderResult<Update>>;
 #[derive(Clone, Copy)]
 enum Script {
     Answer,
+    /// Answers after the agent's program refused a call.
+    Denied,
     LostThread,
     Refuse,
     Crash,
@@ -201,6 +203,7 @@ impl ProviderSession for FakeSession {
                     "The model is not available.",
                 )),
                 Script::Answer
+                | Script::Denied
                 | Script::Crash
                 | Script::CrashWithCommand
                 | Script::Hang
@@ -295,6 +298,7 @@ fn terminal(turn: &TurnInput, turn_id: ProviderTurnId, status: TerminalStatus) -
         retry: None,
         retry_started_at: None,
         prompt_dropped: None,
+        permission_denied: None,
         child_turns_continue: None,
         retained_runtime_request_ids: None,
     }
@@ -404,7 +408,8 @@ async fn answer(
         retry_model: None,
         session_scoped: None,
     };
-    let ended = terminal(&turn, turn_id, TerminalStatus::Completed);
+    let mut ended = terminal(&turn, turn_id, TerminalStatus::Completed);
+    ended.permission_denied = matches!(script, Script::Denied).then_some(true);
     let ended = Update::TurnTerminal(Box::new(ended));
     if updates.send(Ok(answered)).await.is_ok() {
         let _ = updates.send(Ok(ended)).await;
@@ -865,6 +870,21 @@ async fn a_refused_turn_fails_the_run_with_what_the_provider_said() -> Outcome {
         }),
         "{items:?}"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_run_keeps_that_its_agent_ended_at_a_refused_call() -> Outcome {
+    for (script, expected) in [(Script::Answer, json!(null)), (Script::Denied, json!(true))] {
+        let setup = setup(script, Duration::from_secs(600)).await?;
+        setup.after_a_turn().await?;
+        let run_id = setup.turn.run_id.clone();
+        let run = setup.store.read(move |conn| reads::run(conn, &run_id));
+        assert_eq!(
+            serde_json::to_value(run.await?)?["permissionDenied"],
+            expected
+        );
+    }
     Ok(())
 }
 

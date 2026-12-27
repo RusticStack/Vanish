@@ -37,7 +37,6 @@ const IGNORED_SYSTEM: &[&str] = &[
     "local_command_output",
     "memory_recall",
     "notification",
-    "permission_denied",
     "plugin_install",
     "session_state_changed",
     "task_updated",
@@ -222,6 +221,24 @@ fn count(info: &mut Subagent, usage: &Value) -> bool {
     info.total_tokens = usage["total_tokens"].as_u64().or(info.total_tokens);
     info.tool_calls = usage["tool_uses"].as_u64().or(info.tool_calls);
     before != (info.total_tokens, info.tool_calls)
+}
+
+/// Why the program refused a call, in words for the user.
+fn refusal(message: &Value) -> String {
+    const LIMIT: usize = 400;
+    let decided = str_of(message, "decision_reason");
+    let told = str_of(message, "message");
+    // What follows tells the model how to go on.
+    let told = told.split_once(" IMPORTANT:").map_or(told, |(why, _)| why);
+    let why = collapsed(if decided.trim().is_empty() {
+        told
+    } else {
+        decided
+    });
+    match why.char_indices().nth(LIMIT) {
+        Some((end, _)) => format!("{}…", &why[..end]),
+        None => why,
+    }
 }
 
 /// Models that write their progress updates as thinking (Claude 5.1 and later).
@@ -1187,6 +1204,19 @@ impl Translator {
             }
             "notification" if message["key"] == "stop-hook-block-cap" => {
                 out.events.push_back(Event::StopHookGaveUp);
+            }
+            "permission_denied" => {
+                // A subagent reports to Claude, which goes on with what it says.
+                if message["agent_id"].is_null() {
+                    let tool = str_of(message, "tool_name");
+                    out.events.push_back(Event::Blocked {
+                        tool_id: str_of(message, "tool_use_id").to_owned(),
+                        tool: tools::presentation(tool, None)
+                            .0
+                            .unwrap_or_else(|| tool.to_owned()),
+                        reason: refusal(message),
+                    });
+                }
             }
             subtype if IGNORED_SYSTEM.contains(&subtype) => {}
             subtype => out.events.push_back(Event::Unknown {

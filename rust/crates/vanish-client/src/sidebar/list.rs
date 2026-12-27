@@ -1582,6 +1582,26 @@ mod tests {
     }
 
     #[test]
+    fn a_chat_that_ended_at_a_refused_call_needs_the_user_until_it_is_seen() {
+        let status = |visited| {
+            let fields = json!({ "latestRunPermissionDenied": true, "lastVisitedAt": at(visited) });
+            let options = ListOptions {
+                now: NOW,
+                ..ListOptions::default()
+            };
+            let list = build(&[home(&[("one", fields)])], &options);
+            let key = row_key(&chat("one"));
+            let row = list.rows.iter().find(|row| *row.key == *key).unwrap();
+            let RowBody::Thread(row) = &row.body else {
+                panic!("a thread has a thread's row");
+            };
+            row.status
+        };
+        assert_eq!(status(-3 * HOUR), RowStatus::Action);
+        assert_ne!(status(-HOUR), RowStatus::Action);
+    }
+
+    #[test]
     fn the_pull_request_of_a_branch_shows_what_the_server_last_read() {
         let state = |snapshot: serde_json::Value| {
             let branch = json!({

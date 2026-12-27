@@ -10,6 +10,7 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 use vanish_contracts::DateTimeUtc;
 use vanish_core::model::{AtComputer, Write};
+use vanish_core::read::thread_shell;
 use vanish_core::store::Store;
 use vanish_core::streams::{CoreStreams, Live, testing};
 use vanish_core::testing::{Fixture, decode};
@@ -482,6 +483,39 @@ async fn a_failure_names_its_error() {
         said(&phone.next().await),
         ("failed", "thread:main", "The model is overloaded.")
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_end_at_a_refused_call_asks_for_the_user() {
+    let templates = Templates::load();
+    let t = &templates;
+    let server = Server::start().await;
+    server
+        .commit(vec![
+            t.thread("thread:main", "Main", None),
+            t.thread("thread:child", "Child", Some("subagent")),
+        ])
+        .await;
+    let mut phone = server.subscribe(None);
+    phone.replay().await;
+    let mut child = t.run("thread:child", "run:child", "completed");
+    child["payload"]["permissionDenied"] = true.into();
+    let mut run = t.run("thread:main", "run:1", "completed");
+    run["payload"]["permissionDenied"] = true.into();
+    let answer = t.answer("thread:main", "run:1", "I could not push.", false);
+    server.commit(vec![child, answer, run]).await;
+    let blocked = phone.next().await;
+    assert_eq!(
+        said(&blocked),
+        ("question", "thread:main", "I could not push.")
+    );
+    let main = decode(&json!("thread:main"), "thread id").unwrap();
+    let shell = server.store.read(move |conn| thread_shell(conn, &main));
+    let shell = json!(shell.await.unwrap());
+    assert_eq!(shell["latestRunPermissionDenied"], true);
+    // Nobody can answer it, so whoever opened the thread has seen all there is.
+    server.commit(vec![t.visit("thread:main")]).await;
+    assert_eq!(phone.next().await["clears"], sequence(&blocked));
 }
 
 #[tokio::test(flavor = "multi_thread")]

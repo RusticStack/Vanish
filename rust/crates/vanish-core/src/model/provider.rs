@@ -510,6 +510,9 @@ pub struct TurnTerminal {
     pub retry_started_at: Option<DateTimeUtc>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt_dropped: Option<bool>,
+    /// The agent ended at a call its program had refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_denied: Option<bool>,
     /// Child turns go on and report their own terminals.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub child_turns_continue: Option<bool>,

@@ -317,6 +317,7 @@ impl Settling {
             match &stored.event {
                 DomainEvent::ThreadCreated(event) => waiting.touch(&event.thread_id),
                 DomainEvent::ThreadPullRequestLinkUpdated(event) => waiting.touch(&event.thread_id),
+                DomainEvent::ThreadVisitRecorded(event) => waiting.touch(&event.thread_id),
                 DomainEvent::ThreadArchived(event) => {
                     self.thread_changed(event.r#type, &event.payload, waiting, closing)
                         .await;

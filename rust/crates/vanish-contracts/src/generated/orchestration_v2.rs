@@ -787,6 +787,8 @@ pub struct OrchestrationV2ThreadShell {
     pub latest_run_background_wake: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latest_run_quiet: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_run_permission_denied: Option<lit::True>,
     #[serde(deserialize_with = "de::required")]
     pub active_run_id: Option<RunId>,
     #[serde(
@@ -3268,6 +3270,8 @@ pub struct OrchestrationV2Run {
     pub output_schema: Option<IndexMap<String, Value>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<OrchestrationV2RunOutput>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_denied: Option<lit::True>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -6575,6 +6579,8 @@ pub struct OrchestrationV2ThreadShellPatch {
     pub latest_run_background_wake: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latest_run_quiet: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_run_permission_denied: Option<lit::True>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

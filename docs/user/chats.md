@@ -25,6 +25,8 @@ To give the first message to several models, hold `Shift` while you click them i
 | **Auto** | The agent approves routine actions and asks about others. |
 | **Full access** | Runs commands and changes files without asking. |
 
+Claude Code refuses some actions by itself, mostly in **Auto**. Often it finds another way. If it ends its work there, the chat shows **Needs you** and says what was refused. Then tell it how to go on, or choose another mode and send a message.
+
 Set the mode for new chats in **Settings → Threads → Permissions**. It starts as Supervised. A mode that an agent does not have is not in its list.
 
 ## Write a message

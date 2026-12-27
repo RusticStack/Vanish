@@ -461,6 +461,9 @@ pub(super) fn finalize(
     let mut finished = stored.clone();
     finished.status = run_status(status);
     finished.completed_at = Some(at);
+    finished.permission_denied = (status == TerminalStatus::Completed
+        && terminal.permission_denied == Some(true))
+    .then(Default::default);
     out.push(EventBody::RunUpdated(Box::new(finished)))?;
     let mut node = root.clone();
     node.status = node_status(status);

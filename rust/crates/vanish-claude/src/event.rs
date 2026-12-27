@@ -65,6 +65,13 @@ pub enum Event {
     Session { id: String },
     /// The `Stop` hooks blocked too often, so the turn ends without their last check.
     StopHookGaveUp,
+    /// The program refused a call of the main agent without asking, such as in auto mode.
+    Blocked {
+        tool_id: String,
+        /// What the user calls the tool.
+        tool: String,
+        reason: String,
+    },
     /// What became of a prompt or steer sent with a `uuid`: the program started on it, or
     /// dropped it unread. `before_result` when it said so before the turn's result.
     PromptState {

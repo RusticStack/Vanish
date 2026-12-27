@@ -1072,6 +1072,7 @@ pub(super) fn start_run_with_context(
         fresh_context: None,
         output_schema: start.output_schema.clone(),
         output: None,
+        permission_denied: None,
     };
     let attempt = OrchestrationV2RunAttempt {
         id: start.attempt_id.clone(),

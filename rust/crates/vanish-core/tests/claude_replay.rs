@@ -1330,6 +1330,38 @@ async fn a_held_message_of_another_session_is_told_to_an_idle_chat() {
     );
 }
 
+/// Claude Code refuses some calls without asking, as in auto mode. A turn that ends at one waits
+/// for the user, unless Claude got something else done since.
+#[tokio::test]
+async fn a_turn_that_ends_at_a_refused_call_waits_for_the_user() {
+    let (mut chat, policy) = Scripted::open().await;
+    for (prompt, waits) in [
+        ("refused", true),
+        ("refused TodoWrite", true),
+        ("refused Read", false),
+    ] {
+        chat.start(&policy, prompt).await.unwrap();
+        let denied = chat
+            .until(|update| match update {
+                Update::TurnTerminal(end) => Some(end.permission_denied),
+                _ => None,
+            })
+            .await;
+        assert_eq!(denied, waits.then_some(true), "{prompt}");
+        let items = std::mem::take(&mut chat.seen.items);
+        let notices: Vec<_> = items
+            .iter()
+            .filter(|(_, item)| item["type"] == "system_notice")
+            .map(|(_, item)| (item["level"].as_str(), item["message"].as_str()))
+            .collect();
+        let expected = (
+            Some("warning"),
+            Some("Claude Code blocked Bash: Pushes to main"),
+        );
+        assert_eq!(notices, if waits { vec![expected] } else { vec![] });
+    }
+}
+
 #[tokio::test]
 async fn a_mod_that_waits_in_its_pane_fails_the_run() {
     let (mut chat, policy) = Scripted::open().await;

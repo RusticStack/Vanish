@@ -17,8 +17,9 @@ use vanish_contracts::{
     OrchestrationV2ProviderFailureClass, OrchestrationV2ProviderRetry,
     OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn, OrchestrationV2ProviderTurnStatus,
     OrchestrationV2TurnItem, OrchestrationV2TurnItemAssistantMessagePhase,
-    OrchestrationV2TurnItemStatus, PlanId, ProviderDriverKind, ProviderTurnId, RunAttemptId, RunId,
-    SystemNotificationSource, ThreadId, TurnTokenUsage, lit,
+    OrchestrationV2TurnItemStatus, OrchestrationV2TurnItemSystemNoticeLevel, PlanId,
+    ProviderDriverKind, ProviderTurnId, RunAttemptId, RunId, SystemNotificationSource, ThreadId,
+    TurnTokenUsage, lit,
 };
 
 use super::{tools, usage};
@@ -80,6 +81,29 @@ pub(super) enum PlanBody {
     Markdown(String),
 }
 
+/// Calls that keep Claude's own notes: they do not show that it got past a refusal.
+const NOTES: &[&str] = &[
+    "TaskCreate",
+    "TaskGet",
+    "TaskList",
+    "TaskUpdate",
+    "TodoWrite",
+    "ToolSearch",
+];
+
+/// The last call the program refused by itself, until Claude finds another way.
+struct Blocked {
+    tool_id: String,
+    message: String,
+    /// The request that made the call.
+    request: u64,
+}
+
+struct OpenTool {
+    call: ToolCall,
+    request: u64,
+}
+
 struct Retry {
     info: OrchestrationV2ProviderRetry,
     failure: OrchestrationV2ProviderFailure,
@@ -103,7 +127,10 @@ pub(super) struct Turn {
     record: OrchestrationV2ProviderTurn,
     text: TextBuffer,
     streaming: IndexMap<String, Channel>,
-    open_tools: IndexMap<String, ToolCall>,
+    open_tools: IndexMap<String, OpenTool>,
+    /// The requests the program has made in this turn.
+    requests: u64,
+    blocked: Option<Blocked>,
     foreground: IndexMap<String, Foreground>,
     /// A message of the program streams: more calls may follow the ones seen.
     mid_message: bool,
@@ -211,6 +238,8 @@ impl Turn {
             text: TextBuffer::new(TEXT_INTERVAL),
             streaming: IndexMap::new(),
             open_tools: IndexMap::new(),
+            requests: 0,
+            blocked: None,
             foreground: IndexMap::new(),
             mid_message: false,
             steers: IndexMap::new(),
@@ -404,10 +433,21 @@ impl Turn {
         let position = self.positions.get(&call.id, now);
         let status = tools::item_status(call.status);
         let (node, base) = self.scope.tool(&call.id, position, status, now);
+        let open = self.open_tools.get(&call.id);
+        let request = open.map_or(self.requests, |open| open.request);
         if call.status == Status::Running {
-            self.open_tools.insert(call.id.clone(), call.clone());
+            let call = call.clone();
+            self.open_tools
+                .insert(call.id.clone(), OpenTool { call, request });
         } else {
             self.open_tools.shift_remove(&call.id);
+        }
+        // Calls made together with the refused one say nothing about what Claude did next.
+        if call.status == Status::Completed
+            && !NOTES.contains(&call.name.as_str())
+            && self.blocked.as_ref().is_some_and(|b| request > b.request)
+        {
+            self.blocked = None;
         }
         let movable = matches!(call.name.as_str(), "Bash" | "PowerShell" | "Task" | "Agent")
             && call.input["run_in_background"] != true;
@@ -424,6 +464,15 @@ impl Turn {
         }
         out.push(node);
         out.push(self.scope.item_update(tools::item(call, base)));
+    }
+
+    /// The program refused a call. The run needs the user if Claude ends it at that.
+    pub(super) fn blocked(&mut self, tool_id: String, tool: &str, reason: &str) {
+        self.blocked = Some(Blocked {
+            tool_id,
+            message: format!("Claude Code blocked {tool}: {reason}"),
+            request: self.requests,
+        });
     }
 
     /// The tool call that last wrote the to-do list.
@@ -446,6 +495,10 @@ impl Turn {
             PlanBody::Steps(_) => "todo_list",
             PlanBody::Markdown(_) => "proposed_plan",
         };
+        // What Claude proposes is what the user answers.
+        if matches!(body, PlanBody::Markdown(_)) {
+            self.blocked = None;
+        }
         let key = format!("{kind}:{native}");
         let plan_id = match self.plan_ids.get(&key) {
             Some(id) => id.clone(),
@@ -623,16 +676,20 @@ impl Turn {
     fn system_notice(
         &mut self,
         native: &str,
-        strength: OrchestrationV2NativeRefStrength,
         title: Option<&str>,
         message: &str,
+        level: Option<OrchestrationV2TurnItemSystemNoticeLevel>,
         now: DateTimeUtc,
         out: &mut Vec<Update>,
     ) {
         let driver = self.scope.driver.clone();
         let position = self.positions.get(native, now);
-        let mut reference = weak_ref(&driver, native);
-        reference.strength = strength;
+        // Names of ours have a colon, ids of the program have none.
+        let reference = if native.contains(':') {
+            weak_ref(&driver, native)
+        } else {
+            strong_ref(&driver, native)
+        };
         let mut base = self.scope.base(
             ids::turn_item_from_provider_item(&driver, native),
             Some(self.scope.root_node_id.clone()),
@@ -644,7 +701,7 @@ impl Turn {
         base.title = Some(title.unwrap_or(message).to_owned());
         let item = turn_item!(base, SystemNotice(OrchestrationV2TurnItemSystemNotice) {
             message: message.to_owned(),
-            level: None,
+            level: level,
             mcp_sign_in: None,
         });
         out.push(self.scope.item_update(item));
@@ -653,14 +710,7 @@ impl Turn {
     /// Full access that could not be confirmed, said once a thread.
     pub(super) fn bypass_notice(&mut self, now: DateTimeUtc, out: &mut Vec<Update>) {
         let native = format!("bypass-policy-downgrade:{}", self.scope.provider_turn_id);
-        self.system_notice(
-            &native,
-            OrchestrationV2NativeRefStrength::Weak,
-            None,
-            BYPASS_DOWNGRADE,
-            now,
-            out,
-        );
+        self.system_notice(&native, None, BYPASS_DOWNGRADE, None, now, out);
     }
 
     /// A message of the program for the user that is not part of the reply.
@@ -680,20 +730,14 @@ impl Turn {
             return;
         }
         let turn = &self.scope.provider_turn_id;
-        let (native, strength) = if id == "auto-mode-unavailable" {
-            (
-                format!("auto-mode-unavailable:{turn}"),
-                OrchestrationV2NativeRefStrength::Weak,
-            )
+        let native = if id == "auto-mode-unavailable" {
+            format!("auto-mode-unavailable:{turn}")
         } else if id.contains(':') {
-            (
-                format!("usage-limit:{turn}:{id}"),
-                OrchestrationV2NativeRefStrength::Weak,
-            )
+            format!("usage-limit:{turn}:{id}")
         } else {
-            (id.to_owned(), OrchestrationV2NativeRefStrength::Strong)
+            id.to_owned()
         };
-        self.system_notice(&native, strength, None, message, now, out);
+        self.system_notice(&native, None, message, None, now, out);
     }
 
     fn stop_hook_notice(
@@ -819,6 +863,7 @@ impl Turn {
         // The first report of a request opens its message, the last closes it.
         self.mid_message = start;
         if start {
+            self.requests += 1;
             self.usage = delta.clone();
             self.requested_at = Some(now);
         } else {
@@ -878,6 +923,9 @@ impl Turn {
     }
 
     pub(super) fn steer(&mut self, uuid: String, steer: Steer, out: &mut Vec<Update>) {
+        if steer.direct {
+            self.blocked = None;
+        }
         out.push(self.steer_status(&steer, SteerStatus::Pending, false));
         self.steers.insert(uuid, steer);
     }
@@ -936,9 +984,9 @@ impl Turn {
                 );
                 self.system_notice(
                     &format!("unread-steer:{uuid}"),
-                    OrchestrationV2NativeRefStrength::Weak,
                     Some("Steer delivery not confirmed"),
                     &message,
+                    None,
                     now,
                     out,
                 );
@@ -955,8 +1003,7 @@ impl Turn {
             self.compaction(&id, status, before, None, now, out);
         }
 
-        let open: Vec<ToolCall> = std::mem::take(&mut self.open_tools).into_values().collect();
-        for mut call in open {
+        for (_, OpenTool { mut call, .. }) in std::mem::take(&mut self.open_tools) {
             call.status = if completed {
                 Status::Failed
             } else {
@@ -1013,6 +1060,17 @@ impl Turn {
         });
         let mut end = terminal(&self.scope, self.run_ordinal, status, failure.clone());
         end.prompt_dropped = ending.prompt_dropped.then_some(true);
+        if completed && let Some(blocked) = self.blocked.take() {
+            end.permission_denied = Some(true);
+            self.system_notice(
+                &format!("permission-denied:{}", blocked.tool_id),
+                None,
+                &blocked.message,
+                Some(OrchestrationV2TurnItemSystemNoticeLevel::Warning),
+                now,
+                out,
+            );
+        }
         if let Some(failure) = failure {
             let started_at = retry.as_ref().map_or(now, |r| r.started_at);
             let info = retry.as_ref().map(|r| r.info.clone());

@@ -149,6 +149,23 @@ async function* scripted(input, options) {
     } else if (command === "held") {
       yield result("done");
       yield { type: "system", subtype: "peer_message_hold", hold_id: "h1", state: "held", cause: "mode-mismatch", from_name: "reviewer" };
+    } else if (command === "refused") {
+      // Two calls made together, of which the program refuses the first; then, in the next
+      // request, the calls named by the prompt; then the end.
+      const request = (n) => ({ type: "stream_event", uuid: `q${n}`, parent_tool_use_id: null, event: { type: "message_start", message: { id: `q${n}`, model: "c-model", usage: { input_tokens: 10 } } } });
+      yield { type: "system", subtype: "init", session_id: "s1", permissionMode: "auto" };
+      yield request(1);
+      yield call("toolu_p", "Bash", { command: "git push" });
+      yield { type: "system", subtype: "permission_denied", tool_name: "Bash", tool_use_id: "toolu_p", decision_reason_type: "classifier", decision_reason: "Pushes to main", message: "Permission for this action was denied. IMPORTANT: You may try another way." };
+      yield call("toolu_q", "Bash", { command: "git status" });
+      yield refused("toolu_p", "Permission for this action was denied.");
+      yield returned("toolu_q", "clean");
+      yield request(2);
+      for (const name of rest) {
+        yield call(`toolu_${name}`, name, {});
+        yield returned(`toolu_${name}`, "done");
+      }
+      yield result("I could not push.");
     } else if (command === "pane") {
       // A mod holds the turn until the user acts in its pane.
       yield { type: "system", subtype: "ui_panes", focus_requested_id: "p1", panes: [{ id: "p1", plugin: "gatekeeper" }] };
@@ -212,6 +229,12 @@ function call(id, name, input) {
 function returned(id, content, output) {
   const block = { type: "tool_result", tool_use_id: id, content };
   return { type: "user", uuid: `u-${id}-${Math.random()}`, parent_tool_use_id: null, message: { role: "user", content: [block] }, tool_use_result: output };
+}
+
+function refused(id, content) {
+  const message = returned(id, content);
+  message.message.content[0].is_error = true;
+  return message;
 }
 
 function result(text) {

@@ -342,6 +342,7 @@ impl ProviderSession for Conversation {
                 retry: None,
                 retry_started_at: None,
                 prompt_dropped: None,
+                permission_denied: None,
                 child_turns_continue: None,
                 retained_runtime_request_ids: None,
             };

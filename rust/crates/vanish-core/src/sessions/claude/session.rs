@@ -1447,6 +1447,15 @@ impl Actor {
             | Event::Started
             | Event::Unknown { .. } => {}
             Event::StopHookGaveUp => self.goal.unchecked(),
+            Event::Blocked {
+                tool_id,
+                tool,
+                reason,
+            } => {
+                if let Some(turn) = &mut self.turn {
+                    turn.blocked(tool_id, &tool, &reason);
+                }
+            }
         }
         self.outbox.extend(out);
         self.settle_stops();

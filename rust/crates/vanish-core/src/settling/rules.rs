@@ -221,6 +221,15 @@ fn settles(facts: &Facts<'_>, pull: &ThreadPullRequestSnapshot, on_merge: bool) 
         && millis(snoozed_at).is_none_or(|at| ended >= at)
 }
 
+/// Whether the agent stopped at something it was not allowed to do, and the user has not looked.
+/// Nobody looks at a delegate: its report goes to the agent that asked.
+fn is_blocked(facts: &Facts<'_>) -> bool {
+    let ended = millis(facts.shell.latest_run_completed_at.flatten());
+    facts.shell.latest_run_permission_denied.is_some()
+        && !is_delegated_app_thread(facts.thread)
+        && millis(facts.thread.last_visited_at) < ended
+}
+
 /// Whether something about the chat itself keeps it open.
 fn is_held(facts: &Facts<'_>, now: i64) -> bool {
     let (thread, shell) = (facts.thread, facts.shell);
@@ -231,6 +240,7 @@ fn is_held(facts: &Facts<'_>, now: i64) -> bool {
         || thread.pinned_at.flatten().is_some()
         || thread.auto_settle_disabled_at.flatten().is_some()
         || shell.pending_runtime_request.is_some()
+        || is_blocked(facts)
         || shell.activity_run_status.flatten().is_some()
         || holds_completion_tasks(tasks)
         // Settling ends a watch, which would drop a reviewer's later comments without a word.
@@ -678,6 +688,19 @@ mod tests {
         assert_eq!(after(Some(&run("run-1"))), at_once);
         assert_eq!(after(Some(&run("run-0"))), Verdict::Wait);
         assert_eq!(after(None), Verdict::Wait);
+    }
+
+    #[test]
+    fn a_chat_that_ended_at_a_refused_call_stays_until_it_is_seen() {
+        let mut chat = shell(json!({
+            "latestRunId": "run-1", "latestRunPermissionDenied": true,
+            "latestRunCompletedAt": at(-4 * DAYS), "lastVisitedAt": at(-5 * DAYS),
+        }));
+        let three = rules(Some(3.0));
+        let merged = ended("merged", -1);
+        assert_eq!(judge(&chat, Some(&merged), three), Verdict::Wait);
+        chat["lastVisitedAt"] = at(-DAYS);
+        assert_eq!(settled(judge(&chat, None, three)), Some(-4 * DAYS));
     }
 
     #[test]

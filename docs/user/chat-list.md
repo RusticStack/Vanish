@@ -60,7 +60,7 @@ To jump between the chats you had open last, give **Thread: Recent: Next** a sho
 
 ## What needs you
 
-The list says what each chat is doing: **Working**, **Approval** and **Input** when the agent waits for you, **Limited** at a usage limit, **Failed**, or **Done** when there is an answer you have not read. **Mark unread** in the menu sets it back to unread.
+The list says what each chat is doing: **Working**, **Approval** and **Input** when the agent waits for you, **Needs you** when it stopped at something that only you can do or allow, **Limited** at a usage limit, **Failed**, or **Done** when there is an answer you have not read. **Mark unread** in the menu sets it back to unread.
 
 For messages from the system or a sound, set **Settings → General → Thread notifications**. **Only when a thread needs you** leaves out the chats that just finished.
 

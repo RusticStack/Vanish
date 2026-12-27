@@ -175,10 +175,14 @@ fn run_note(conn: &Connection, run: &Run, now: i64) -> Result<Option<Note>, Erro
     if stale || run.delegated_task_id.is_some() || is_subagent(conn, &run.thread_id)? {
         return Ok(None);
     }
-    if completed && is_unasked(conn, run)? {
+    // An end that asks for the user is news like a failure.
+    let blocked = run.permission_denied.is_some();
+    if completed && !blocked && is_unasked(conn, run)? {
         return Ok(None);
     }
-    let (kind, text) = if completed {
+    let (kind, text) = if blocked {
+        (AttentionKind::Question, last_answer(conn, run)?)
+    } else if completed {
         (AttentionKind::Finished, last_answer(conn, run)?)
     } else {
         failure(conn, run)?
@@ -402,7 +406,8 @@ impl Writer<'_> {
             // Few rows are kept, so reading them all for a thread costs little.
             Note::Opened { thread_id, at } => self.clear(
                 event_seq,
-                "a.thread_id = ?1 AND a.at <= ?2 AND a.kind NOT IN ('approval', 'question')",
+                "a.thread_id = ?1 AND a.at <= ?2 AND (a.kind NOT IN ('approval', 'question')
+                   OR EXISTS (SELECT 1 FROM runs r WHERE r.id = a.ref_id))",
                 params![thread_id.as_str(), at],
             ),
             Note::Gone { thread_id } => {
