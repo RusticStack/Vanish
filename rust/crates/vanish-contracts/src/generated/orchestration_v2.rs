@@ -756,6 +756,8 @@ pub struct OrchestrationV2ThreadShell {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delegated_from: Option<OrchestrationV2DelegatedFrom>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launched_from: Option<OrchestrationV2ThreadReference>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow_run: Option<OrchestrationV2WorkflowOrigin>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handoff: Option<OrchestrationV2ThreadHandoff>,
@@ -6533,6 +6535,8 @@ pub struct OrchestrationV2ThreadShellPatch {
     pub history_origin: Option<OrchestrationV2ThreadHistoryOrigin>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delegated_from: Option<OrchestrationV2DelegatedFrom>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launched_from: Option<OrchestrationV2ThreadReference>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow_run: Option<OrchestrationV2WorkflowOrigin>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

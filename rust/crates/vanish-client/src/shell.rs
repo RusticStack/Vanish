@@ -388,6 +388,7 @@ fn patch_thread(
         active_provider_thread_id,
         history_origin,
         delegated_from,
+        launched_from,
         workflow_run,
         handoff,
         latest_run_id,
@@ -480,6 +481,7 @@ fn patch_thread(
     set!(active_provider_thread_id);
     set_opt!(history_origin);
     set_opt!(delegated_from);
+    set_opt!(launched_from);
     set_opt!(workflow_run);
     set_opt!(handoff);
     set!(latest_run_id);

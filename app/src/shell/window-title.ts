@@ -7,7 +7,7 @@ import { setting } from "./settings";
 
 const APP = "Vanish";
 
-function doing(thread: Thread): string | null {
+export function doing(thread: Thread): string | null {
   if (thread.attention === "approval") return "Needs approval";
   if (thread.attention === "question") return "Needs your input";
   return thread.status === "running" ? "Working" : null;

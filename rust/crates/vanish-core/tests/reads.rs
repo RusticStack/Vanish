@@ -29,6 +29,18 @@ fn compare<T: serde::Serialize + serde::de::DeserializeOwned>(
     diff(&value(&expected), &actual, &[])
 }
 
+/// Accepted: the list of threads also says whose agent launched one. The original tells that with
+/// the whole thread only, so it is taken from there.
+fn with_launcher(shell: &Value, threads: &Value) -> Value {
+    let mut shell = shell.clone();
+    let id = shell["id"].as_str().unwrap_or_default().to_owned();
+    let thread = &threads[&id]["snapshot"]["projection"]["thread"];
+    if let Some(launcher) = thread.get("launchedFrom") {
+        shell["launchedFrom"] = launcher.clone();
+    }
+    shell
+}
+
 fn thread_id(id: &str) -> ThreadId {
     ThreadId::new(id).unwrap()
 }
@@ -60,7 +72,8 @@ async fn recorded_reads() {
                     if expected["shell"].get("failed").is_none() {
                         checked.push("shell");
                         let actual = read::thread_shell(conn, &id)?;
-                        if let Some(difference) = compare(&expected["shell"], actual.as_ref()) {
+                        let expected = with_launcher(&expected["shell"], &reads["threads"]);
+                        if let Some(difference) = compare(&expected, actual.as_ref()) {
                             found.push(("shell", difference));
                         }
                     }
@@ -167,6 +180,10 @@ async fn recorded_reads() {
                 let expected = reads["shell"]["snapshotSequence"].as_u64().unwrap_or(0);
                 if actual.snapshot_sequence >= expected {
                     actual.snapshot_sequence = expected;
+                }
+                // Compared above, with the single threads: not every one here was recorded whole.
+                for thread in &mut actual.threads {
+                    thread.launched_from = None;
                 }
                 if let Some(difference) = compare(&reads["shell"], Some(&actual)) {
                     found.push(("shell snapshot", difference));

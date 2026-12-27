@@ -76,6 +76,8 @@ A side chat knows what the chat is about but does not disturb it. Select text in
 
 Agents can start helpers of their own. The **Subagents** panel shows what each one does.
 
+An agent can also start whole chats when you ask it to. They stand in the chat list like any other, and on a card in the answer that shows how they are doing.
+
 ## Another model or account
 
 Change the model in the message field at any time. The next message uses it. This also works between Claude, Codex and Antigravity: the new agent gets what was said so far, shortened when it is long.

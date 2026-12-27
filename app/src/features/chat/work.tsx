@@ -1,7 +1,8 @@
 // What the agent did: one line for each step, groups of steps, and the line of what runs now.
 import { computed, List, signal, Text, View, windowSize, type PressEvent } from "nsh";
 import type { ChatAgent, ChatAgents, ChatFailure, ChatFold, ChatGroup, ChatHandoff, ChatLine, ChatLive, ChatMarker, ChatModel, ChatSetup, ChatThinking, ChatWork, ChatWorking } from "vanish-native";
-import { attempt } from "../../shell/api";
+import { attempt, findThread } from "../../shell/api";
+import { doing } from "../../shell/window-title";
 import { Button, ContextMenu, cx, focusRing, HoverCard, Icon, onPhone, phone, Popover, ProviderIcon, Spinner, tooltip } from "../../ui";
 import { openAgents } from "../subagents/data";
 import { AgentCard } from "../subagents/parts";
@@ -347,6 +348,22 @@ export const Handoff = (props: { handoff: ChatHandoff }) => (
   </View>
 );
 
+const ends = { done: "Done", failed: "Failed", idle: null, running: null } as const;
+
+/** What a chat that this one started is doing, for as long as the server lists it. */
+function Progress(props: { view: ChatView; chat: NonNullable<ChatMarker["chat"]> }) {
+  const thread = computed(() => findThread({ server: props.chat.server ?? props.view.chat.server, thread: props.chat.thread }));
+  const now = computed(() => {
+    const chat = thread();
+    if (!chat) return null;
+    const works = doing(chat);
+    const word = works ?? ends[chat.status];
+    if (!word) return null;
+    return { word, ink: works ? "text-info-foreground" : chat.status === "failed" ? "text-destructive-foreground" : "text-muted-foreground" };
+  });
+  return <If when={now()}>{(now) => <Text class={cx("shrink-0 text-xs", now().ink)}>{now().word}</Text>}</If>;
+}
+
 /** Forks, handoffs, compaction, created chats, stopped turns: one line without a detail to open. */
 export function Marker(props: { view: ChatView; marker: ChatMarker }) {
   const open = (event?: PressEvent) => {
@@ -382,6 +399,7 @@ export function Marker(props: { view: ChatView; marker: ChatMarker }) {
           <Icon name="message-square" />
         </View>
         <Text class="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{props.marker.chat?.title ?? props.marker.label}</Text>
+        <If when={props.marker.chat}>{(chat) => <Progress view={props.view} chat={chat()} />}</If>
         <Button variant="outline" size="xs" label="Open chat" onPress={open} />
       </View>
     </If>

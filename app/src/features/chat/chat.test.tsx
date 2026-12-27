@@ -116,6 +116,12 @@ test("a failed turn says what happened", async () => {
   expect(app.shows("Review the public API")).toBe(false);
 });
 
+test("a chat that the agent started says how it stands", async () => {
+  const app = await chat("Add rate limits to the public routes");
+  await find(app, "role:button[Open chat]");
+  await app.waitFor("id:chat-rows >> Done");
+});
+
 test("the turn before is one step away", async () => {
   const app = await chat(long);
   await app.waitFor("Go on with part 698.");

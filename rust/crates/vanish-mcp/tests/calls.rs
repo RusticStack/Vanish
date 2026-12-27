@@ -88,6 +88,12 @@ const DIFFERENT: &[(&str, &[usize], &str, &str)] = &[
     ),
     (
         "launch",
+        &[4, 6, 7, 10, 12],
+        "$.commands",
+        "a launched thread is recorded in its caller's timeline",
+    ),
+    (
+        "launch",
         &[17, 18, 19],
         "$",
         "the recording had no Git worktrees",

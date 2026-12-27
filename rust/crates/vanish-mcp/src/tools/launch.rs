@@ -10,12 +10,12 @@ use tokio_util::sync::CancellationToken;
 use vanish_contracts::{
     ChatAttachment, MessageId, ModelSelection, OrchestrationV2Actor as Actor,
     OrchestrationV2CreationSource as Source,
-    OrchestrationV2ThreadLaunchWorkspaceStrategy as Strategy, OrchestratorMcpFailureCode as Code,
-    OrchestratorMcpInteractionMode, OrchestratorMcpRuntimeMode, ProjectId,
-    ProviderOptionSelections, RunId, ServerProvider, ThreadId,
+    OrchestrationV2ThreadLaunchWorkspaceStrategy as Strategy, OrchestrationV2ThreadShell as Shell,
+    OrchestratorMcpFailureCode as Code, OrchestratorMcpInteractionMode, OrchestratorMcpRuntimeMode,
+    ProjectId, ProviderOptionSelections, RunId, ServerProvider, ThreadId,
 };
 use vanish_core::decide::runs::output_request_problem;
-use vanish_core::dispatch::launch::{InitialMessage, LaunchError, LaunchInput};
+use vanish_core::dispatch::launch::{InitialMessage, LaunchError, LaunchInput, Launched};
 use vanish_core::model::ProjectRecord;
 use vanish_core::store::reads;
 use vanish_core::threads::{Threads, Wait, run_outcome};
@@ -332,6 +332,14 @@ impl Call<'_> {
         }
     }
 
+    /// Shows the new thread in the timeline of the calling one, as `create_threads` does.
+    async fn show_launched(&self, own: &Shell, done: &Launched) -> Result<(), Failure> {
+        let owner = self.parent_run(own, "No turn of the caller works.").await?;
+        let record = owner.record(&new_command()?, &done.thread_id, done.run_id.as_ref())?;
+        self.mcp.threads.dispatch(record).await?;
+        Ok(())
+    }
+
     pub(super) async fn launch_thread(&self, mut input: LaunchArguments) -> Answer {
         let caller = self.acts().await?;
         let runtime_mode = asked_runtime(input.runtime_mode);
@@ -451,6 +459,7 @@ impl Call<'_> {
             .map(|message| message.attachments.clone())
             .unwrap_or_default();
         let generate_title = input.generate_title == Some(true);
+        let launched_in = project_id.clone();
         let done = self
             .mcp
             .launches
@@ -491,11 +500,17 @@ impl Call<'_> {
             }
         })?;
         // A repeated call leaves the group to the user.
-        if let Some(own) = self.own_id()
+        if let Some(own) = caller.chat()
             && !again
             && !done.resumed
         {
-            self.mcp.group_spawned(own, &done.thread_id).await;
+            self.mcp.group_spawned(&own.id, &done.thread_id).await;
+            // The timeline has only threads of its own project.
+            if own.project_id == launched_in
+                && let Err(error) = self.show_launched(own, &done).await
+            {
+                tracing::debug!(?error, "a launched thread is not in its caller's timeline");
+            }
         }
         let id = done.thread_id;
         let thread = self.shell(&id).await?.ok_or_else(Failure::unavailable)?;

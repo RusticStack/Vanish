@@ -116,6 +116,38 @@ async fn a_secret_reaches_the_agent_as_a_name() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_launched_thread_shows_in_the_timeline_of_its_caller() {
+    let world = World::of("launch", &json!({})).await;
+    let ask = json!({ "title": "Plain", "message": "Do it", "clientRequestId": "one" });
+    let launched = call(&world, "vanish_thread_launch", ask.clone()).await;
+    call(&world, "vanish_thread_launch", ask).await;
+    let id = ThreadId::new(launched["threadId"].as_str().unwrap()).unwrap();
+    let (cards, shell) = world
+        .threads
+        .env()
+        .store
+        .read(move |conn| {
+            let mut statement = conn.prepare(
+                "SELECT json_extract(body, '$.targetThreadId') FROM items
+                 WHERE thread_id = ?1 AND json_extract(body, '$.type') = 'thread_created'",
+            )?;
+            let cards = statement.query_map([CALLER], |row| row.get(0))?;
+            let cards: Vec<String> = cards.collect::<Result<_, _>>()?;
+            Ok((cards, vanish_core::read::thread_shell(conn, &id)?))
+        })
+        .await
+        .unwrap();
+    assert_eq!(cards, [launched["threadId"].as_str().unwrap()], "once");
+    let from = shell.unwrap().launched_from.unwrap();
+    assert_eq!(
+        from.thread_id.as_str(),
+        CALLER,
+        "lists can tell who started it"
+    );
+    world.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_queued_message_can_be_read_changed_and_steered() {
     let world = World::of("threads", &json!({})).await;
     let start = json!({ "threadId": "thread:a", "message": "Start", "clientRequestId": "start" });

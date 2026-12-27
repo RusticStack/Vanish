@@ -15,11 +15,11 @@ use vanish_contracts::{
     OrchestratorMcpDelegateTaskResultPendingApproval, OrchestratorMcpFailureCode as Code,
     OrchestratorMcpTaskCancelInput, OrchestratorMcpTaskCancelResult,
     OrchestratorMcpTaskCancelResultStatus as CancelStatus, OrchestratorMcpTaskRole as Role,
-    OrchestratorMcpTaskStatusInput, ThreadId,
+    OrchestratorMcpTaskStatusInput, RunId, ThreadId,
 };
 use vanish_core::decide::View;
 use vanish_core::decide::thread_state::is_active_run;
-use vanish_core::model::{DispatchResult, Error};
+use vanish_core::model::{Command, DispatchResult, Error};
 use vanish_core::threads::{TaskRead, ThreadError, Threads};
 
 use crate::caller::{Call, command};
@@ -78,6 +78,26 @@ fn failed(what: &str, error: &Error) -> Failure {
 pub(super) struct ParentRun {
     pub run: OrchestrationV2Run,
     pub node: NodeId,
+}
+
+impl ParentRun {
+    /// Shows a thread that this run started in its timeline.
+    pub fn record(
+        &self,
+        id: &CommandId,
+        thread: &ThreadId,
+        run: Option<&RunId>,
+    ) -> Result<Command, Failure> {
+        command(json!({
+            "type": "thread.created.record",
+            "commandId": id,
+            "parentThreadId": self.run.thread_id,
+            "parentRunId": self.run.id,
+            "parentNodeId": self.node,
+            "targetThreadId": thread,
+            "targetRunId": run,
+        }))
+    }
 }
 
 impl Call<'_> {
@@ -848,15 +868,11 @@ impl Call<'_> {
             })
             .await?;
         let shell = shell.unwrap_or(made);
-        let record = command(json!({
-            "type": "thread.created.record",
-            "commandId": keys.command_at("record-created-thread", index)?,
-            "parentThreadId": parent.id,
-            "parentRunId": owner.run.id,
-            "parentNodeId": owner.node,
-            "targetThreadId": thread_id,
-            "targetRunId": run.as_ref().map(|run| &run.id),
-        }))?;
+        let record = owner.record(
+            &keys.command_at("record-created-thread", index)?,
+            &thread_id,
+            run.as_ref().map(|run| &run.id),
+        )?;
         threads.dispatch(record).await.map_err(|error| {
             let what = format!("Unable to record thread {number} in the parent timeline");
             failed(&what, &error)

@@ -1403,6 +1403,7 @@ pub(crate) fn derive(
             "activeProviderThreadId",
             "historyOrigin",
             "delegatedFrom",
+            "launchedFrom",
             "workflowRun",
             "handoff",
             "createdAt",

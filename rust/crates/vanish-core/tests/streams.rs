@@ -168,6 +168,12 @@ fn canonical(name: &str, item: &Value) -> Result<Value, String> {
     {
         *asked = Value::Null;
     }
+    // Accepted: the list of threads also says whose agent launched one, which `reads` compares.
+    if name.starts_with("shell")
+        && let Some(thread) = item.get_mut("thread").and_then(Value::as_object_mut)
+    {
+        thread.remove("launchedFrom");
+    }
     let item = &item;
     let value = if name.starts_with("shell") {
         decode::<OrchestrationV2ShellStreamItem>(item, "item")
