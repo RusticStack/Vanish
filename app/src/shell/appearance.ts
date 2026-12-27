@@ -1,5 +1,6 @@
-// Contrast and fonts: the app's theme with what the user changed laid over it.
+// Colors, contrast and fonts: the app's theme with what the user changed laid over it.
 import { computed, effect, setTheme, type Theme } from "nsh";
+import blackTheme from "../../theme-black.json";
 import theme from "../../theme.json";
 import { setting } from "./settings";
 
@@ -11,7 +12,6 @@ export const chatColumn = () => ({ comfortable: 736, wide: 1152, full: Infinity 
 
 type Rgba = [r: number, g: number, b: number, a: number];
 
-const BLACK: Rgba = [0, 0, 0, 1];
 const WHITE: Rgba = [255, 255, 255, 1];
 
 function parse(hex: string): Rgba {
@@ -35,13 +35,18 @@ const TEXT = [
 ] as const;
 const LINES = ["border", "input", "accent", "sidebar-border", "sidebar-hover", "sidebar-active", "sidebar-selected"] as const;
 
+const black = { ...theme.cssVars.dark, ...blackTheme.cssVars.dark };
+
+/** The colors of the chosen palette, at full contrast. Reactive. */
+export const paletteColors = () => (setting("palette") === "black" ? black : theme.cssVars.dark);
+
 /** The colors at `percent` contrast: below 100 they fade into the background, above it text turns white. */
-function contrastColors(percent: number): Record<string, string> {
-  const dark: Record<string, string> = theme.cssVars.dark;
+function contrastColors(dark: Record<string, string>, percent: number): Record<string, string> {
+  const background = parse(dark.background!);
   const fade = 1 - Math.min(percent, 100) / 100;
   const boost = Math.max(percent - 100, 0) / 100;
   const colors: Record<string, string> = {};
-  for (const name of TEXT) colors[name] = write(mix(mix(parse(dark[name]!), BLACK, fade), WHITE, boost));
+  for (const name of TEXT) colors[name] = write(mix(mix(parse(dark[name]!), background, fade), WHITE, boost));
   for (const name of LINES) {
     const [r, g, b, a] = parse(dark[name]!);
     colors[name] = write(mix([r, g, b, a * (1 - fade)], parse(dark.foreground!), boost / 4));
@@ -51,13 +56,14 @@ function contrastColors(percent: number): Record<string, string> {
 
 const family = (name: string, fallback: string) => (name ? `'${name.replaceAll("'", "")}', ${fallback}` : fallback);
 
-/** Applies the contrast and the fonts while the caller lives. */
+/** Applies the colors, the contrast and the fonts while the caller lives. */
 export function useAppearance() {
   const contrast = computed(() => setting("appearanceContrast"));
   const sans = computed(() => setting("fontFamilySans"));
   const mono = computed(() => setting("fontFamilyCode"));
   effect(() => {
-    if (contrast() === 100 && !sans() && !mono()) {
+    const colors = paletteColors();
+    if (colors === theme.cssVars.dark && contrast() === 100 && !sans() && !mono()) {
       setTheme(null);
       return;
     }
@@ -65,7 +71,7 @@ export function useAppearance() {
     setTheme({
       cssVars: {
         theme: { ...fonts, "font-sans": family(sans(), fonts["font-sans"]), "font-mono": family(mono(), fonts["font-mono"]) },
-        dark: { ...theme.cssVars.dark, ...contrastColors(contrast()) },
+        dark: { ...colors, ...contrastColors(colors, contrast()) },
       },
     } as Theme);
   });

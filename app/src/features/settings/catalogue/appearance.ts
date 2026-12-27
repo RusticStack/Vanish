@@ -7,6 +7,18 @@ export const appearance = page("appearance", [
     title: "Interface",
     entries: [
       {
+        id: "palette",
+        title: "Colors",
+        description: "Choose the app's colors.",
+        terms: "theme palette rust orange charcoal black blue oled dark accent",
+        kind: "choice",
+        device: "palette",
+        choices: [
+          { value: "rust", label: "Rust", description: "Charcoal and rust, as in the logo" },
+          { value: "black", label: "Black", description: "Pure black and blue; saves power on OLED screens" },
+        ],
+      },
+      {
         id: "text-size",
         title: "Text size",
         description: onPhone() ? "Make all text smaller or larger. At 100% it follows the phone." : "Make all text smaller or larger, as Ctrl + Plus and Ctrl + Minus do.",

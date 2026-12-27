@@ -4,7 +4,9 @@ Dark only, English only. Controls live in `src/ui` and nowhere else; screens lay
 
 ## Color
 
-Tokens are in `theme.json`. Use the token, never a hex value.
+Tokens are in `theme.json`: charcoal and rust, the colors of the logo. **Settings → Appearance → Colors** has a second palette, pure black and blue; `theme-black.json` holds only the tokens in which it differs, so a new color of the first needs a look at the second. Use the token, never a hex value.
+
+Rust is the action color and close to red, amber and Claude's orange: `destructive` leans to rose, `warning` to yellow, and `info` and links stay blue.
 
 | Use | Tokens |
 | --- | --- |
@@ -114,7 +116,7 @@ Every action works by keyboard. Icon-only buttons carry `accessibilityLabel` and
 
 ## Logo
 
-The mark, the word and the start animation live in `src/shell/brand` (shape and colors in `mark.ts`). Rust `#e0613a`, hot `#ffe2ad`, paper `#f3f1ee` on `#161616`, only inside the logo and the app icon: they are not theme colors. The first start plays RusticStack and then Vanish (5.6 s, any key or click skips); later starts a 0.35 s version that takes no input; with reduced motion the first start shows the finished picture and later starts nothing.
+The mark, the word and the start animation live in `src/shell/brand` (shape and colors in `mark.ts`). Rust `#e0613a`, hot `#ffe2ad`, paper `#f3f1ee` on `#161616`, only inside the logo and the app icon: the theme's rust is a little darker, so that white text on it can be read. The first start plays RusticStack and then Vanish (5.6 s, any key or click skips); later starts a 0.35 s version that takes no input; with reduced motion the first start shows the finished picture and later starts nothing.
 
 ## Limits
 

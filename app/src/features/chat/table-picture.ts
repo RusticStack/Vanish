@@ -1,8 +1,8 @@
 // A table of a message as a picture, drawn as the chat shows it.
-import { OffscreenCanvas, type CanvasRenderingContext2D } from "nsh";
+import { OffscreenCanvas, untracked, type CanvasRenderingContext2D } from "nsh";
 import { TextView, type TextViewInline, type TextViewTable } from "nsh/base";
 import theme from "../../../theme.json";
-import { setting } from "../../shell/api";
+import { paletteColors, setting } from "../../shell/api";
 import { partsOf } from "./chip-text";
 
 const MARGIN = 16;
@@ -10,7 +10,6 @@ const WIDEST = 420;
 const SIZE = 14;
 const LINE = 23;
 const PAD = { x: 12, y: 8 };
-const colors = theme.cssVars.dark;
 
 interface Look {
   bold?: boolean;
@@ -34,8 +33,8 @@ function piecesOf(content: TextViewInline[], look: Look): Piece[] {
     if (part.type === "text") return [{ ...look, text: part.text }];
     if (part.type === "code") return [{ ...look, text: part.code, code: true }];
     if (part.type === "break") return [{ text: "\n" }];
-    if (part.type === "custom") return [{ ...look, text: partsOf(part)[1] || (part.text ?? ""), color: colors["info-foreground"] }];
-    if (part.type === "link") return piecesOf(part.content, { ...look, color: colors["info-foreground"] });
+    if (part.type === "custom") return [{ ...look, text: partsOf(part)[1] || (part.text ?? ""), color: paletteColors()["info-foreground"] }];
+    if (part.type === "link") return piecesOf(part.content, { ...look, color: paletteColors()["info-foreground"] });
     if (!("content" in part) || !part.content) return [{ ...look, text: TextView.plainText({ blocks: [{ type: "paragraph", content: [part] }] }) }];
     return piecesOf(part.content, { ...look, bold: look.bold || part.type === "strong", slanted: look.slanted || part.type === "emphasis", struck: look.struck || part.type === "strikethrough" });
   });
@@ -80,6 +79,7 @@ function linesOf(cx: CanvasRenderingContext2D, pieces: Piece[]): Line[] {
 
 /** The address of a PNG. */
 export async function asPicture(table: TextViewTable): Promise<string> {
+  const colors = untracked(paletteColors);
   const measure = new OffscreenCanvas(1, 1).getContext("2d");
   // A table written as HTML may have no head.
   const shown = [table.head, ...(table.rows ?? [])].filter((row) => row.length > 0);

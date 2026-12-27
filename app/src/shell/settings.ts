@@ -58,6 +58,8 @@ export interface DeviceSettings {
   diffFilesCollapsed: boolean;
   diffColorScheme: "red-green" | "blue-orange";
   proactivePanelsEnabled: boolean;
+  /** The theme's own colors, or pure black with blue. */
+  palette: "rust" | "black";
   /** In percent. */
   appearanceContrast: number;
   sharedPanelWidth: boolean;
@@ -146,6 +148,7 @@ export const deviceDefaults: DeviceSettings = {
   diffFilesCollapsed: true,
   diffColorScheme: "red-green",
   proactivePanelsEnabled: false,
+  palette: "rust",
   appearanceContrast: 100,
   sharedPanelWidth: false,
   chatWidth: "comfortable",

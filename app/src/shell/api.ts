@@ -24,7 +24,7 @@ export { attempt, liveList, liveValue, type LiveList } from "./live";
 export { chatInFront } from "./front";
 export { focusRegion, registerRegion } from "./regions";
 export { clockTime, timeAgo } from "./time";
-export { chatWidths, codeFont, promptFont, terminalFont } from "./appearance";
+export { chatWidths, codeFont, paletteColors, promptFont, terminalFont } from "./appearance";
 export { projectGrouping, setGroupingRule } from "./grouping";
 export { settingsDetails, settingsLabel, settingsNav } from "./settings-nav";
 export { ReleaseNotes, UpdateButton, UpdateProgress, updateText } from "./UpdateNotice";
