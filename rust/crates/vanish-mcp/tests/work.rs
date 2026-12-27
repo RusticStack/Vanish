@@ -230,6 +230,15 @@ async fn a_workflow_is_started_once_and_answered() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_reads_how_other_models_review() {
+    let world = World::of("threads", &json!({})).await;
+    let guide = call(&world, "vanish_review", json!({})).await;
+    let how = guide["how"].as_str().unwrap();
+    assert!(how.contains("each helper uses the user's plan"), "{how}");
+    world.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_page_is_stored_with_pictures_for_wide_and_narrow_rows() {
     let world = World::of("read", &json!({})).await;
     let stored = |id: &Value, kind: &str| {

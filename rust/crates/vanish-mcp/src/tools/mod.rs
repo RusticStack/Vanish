@@ -22,7 +22,7 @@ use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
 use vanish_contracts::ThreadId;
 use vanish_git::GitDriver;
@@ -33,6 +33,9 @@ pub(crate) use browser::browser_for;
 pub(crate) use device::devices_for;
 pub(crate) use pulls::Watches;
 pub(crate) use remote::target;
+
+/// What an agent does when the user asks other models for a review: a skill that ships with Vanish.
+const REVIEW: &str = include_str!("../../../../../skills/vanish-review/SKILL.md");
 
 /// Which chat prepared an upload that is not sent yet. Only that chat may discard it.
 #[derive(Default)]
@@ -140,6 +143,10 @@ impl Call<'_> {
             "delegate_task" => answer(self.delegate_task(self.input(input)?).await?),
             "task_status" => answer(self.task_status(self.input(input)?).await?),
             "task_cancel" => answer(self.cancel_task(self.input(input)?).await?),
+            "vanish_review" => {
+                self.reads().await?;
+                Ok(json!({ "how": REVIEW }))
+            }
             "create_threads" => answer(self.create_threads(self.input(input)?).await?),
             "vanish_workflow_stop" => self.stop_workflow(self.input(input)?).await,
             "vanish_background_wait" => self.background_wait(self.input(input)?).await,

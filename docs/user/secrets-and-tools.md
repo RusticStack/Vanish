@@ -37,6 +37,7 @@ Agents in Vanish have tools for Vanish itself. You ask in plain words. For examp
 
 - start helpers and new chats, read other chats and send them messages,
 - give part of the work to another model or another vendor's agent,
+- let [other models review a change](#let-other-models-review-a-change),
 - set up [scheduled tasks and workflows](workflows.md),
 - link and watch [pull requests](files-and-git.md),
 - move its work into a worktree,
@@ -45,6 +46,16 @@ Agents in Vanish have tools for Vanish itself. You ask in plain words. For examp
 An agent can never do more than its chat may. Projects, settings and workflows need a chat with **Full access**, and an agent cannot give another chat more rights than its own.
 
 Codex can ask before it uses one of these tools. Those you chose to always allow are in **Settings → Tools** under **Always allowed tools**, where **Revoke** takes one back.
+
+## Let other models review a change
+
+One model wrote a change, and others try to break it. Ask for it in the chat that has the change, for example: "Let models of other vendors review this change". Vanish hands your agent a guide for it. An agent never starts such a review by itself.
+
+1. Your agent gives the change to one or two models of the other vendors you use in Vanish. If you use only one vendor, it takes another model of that one. You can name the models yourself.
+2. These helpers read and try things out, but change nothing in your project.
+3. Your agent runs again what they claim. It reports only what a command has shown, and says how many claims it could not prove.
+
+Each helper uses your plan with its vendor and gets the text of the change. Helpers have the same permissions as the chat. If the chat asks you before it runs commands, the helpers ask you too.
 
 ## Use Vanish from a program of your own
 

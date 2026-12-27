@@ -15,7 +15,7 @@ pub(super) const MCP_SERVER_REMOVE: Definition = def(
     false,
 );
 
-pub(super) const TOOLS: [(&str, Definition); 104] = [
+pub(super) const TOOLS: [(&str, Definition); 105] = [
     (
         "link_pull_request",
         def(
@@ -144,6 +144,18 @@ pub(super) const TOOLS: [(&str, Definition); 104] = [
             "Requested cancellation of",
             "a delegated task",
             "task-cancel",
+            Vanish,
+            false,
+        ),
+    ),
+    (
+        "vanish_review",
+        def(
+            "Read",
+            "Reading",
+            "Read",
+            "how to review with other models",
+            "review-guide",
             Vanish,
             false,
         ),

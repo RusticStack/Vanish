@@ -77,7 +77,7 @@ fn the_wording_is_kept() {
     let catalog = Catalog::load().unwrap();
     let old: Vec<Value> = serde_json::from_str(include_str!("fixtures/catalog.json")).unwrap();
     let devices = |tool: &&vanish_mcp::catalog::Tool| tool.when == Some(When::Devices);
-    let new = 6 + catalog.all().iter().filter(devices).count();
+    let new = 7 + catalog.all().iter().filter(devices).count();
     assert_eq!(old.len() + new, catalog.all().len());
     for old in old {
         let name = old["name"].as_str().unwrap();
@@ -145,6 +145,8 @@ fn every_tool_a_text_names_exists() {
     };
     check(&orchestration_instructions(), false);
     check(DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH, false);
+    let review = include_str!("../../../../skills/vanish-review/SKILL.md");
+    check(review, false);
     for tool in catalog.all() {
         check(tool.wire.get(), true);
     }
@@ -216,6 +218,22 @@ fn every_tool_does_something() {
             tool.name
         );
     }
+}
+
+/// The user starts a review by other models. A helper that reviews must not start one of its own.
+#[test]
+fn a_helper_is_not_offered_a_review() {
+    let catalog = Catalog::load().unwrap();
+    let offered = |subagent| {
+        let audience = Audience {
+            subagent,
+            ..EVERYONE
+        };
+        list(&catalog, Exposure::All, audience)
+            .iter()
+            .any(|tool| tool.get().contains("\"vanish_review\""))
+    };
+    assert_eq!((offered(false), offered(true)), (true, false));
 }
 
 /// A list costs tokens in every chat. Before a text grows past these, think about its worth.

@@ -63,6 +63,12 @@ and a secret of the settings goes only to the server's own origin or an address 
 The relay reads the settings for each request, so a change or a sign-out counts at once. Nothing is
 renewed in the background: the first request after the end of a token renews it.
 
+## A review by other models
+
+`vanish_review` answers with `skills/vanish-review/SKILL.md`: how to give a change to models of other
+vendors with `delegate_task` and prove what they claim. Only the user starts one. Subagents are not
+offered it, so a reviewer starts no reviewers.
+
 ## Pages in the chat
 
 `html_render` stores a page with its local images in it, and pictures of it for a wide and a narrow

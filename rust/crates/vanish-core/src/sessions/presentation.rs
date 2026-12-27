@@ -16,6 +16,7 @@ pub const VANISH_TOOLS: &[&str] = &[
     "delegate_task",
     "task_status",
     "task_cancel",
+    "vanish_review",
     "create_threads",
     "vanish_workflow_stop",
     "vanish_background_wait",

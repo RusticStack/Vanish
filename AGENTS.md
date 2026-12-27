@@ -19,7 +19,7 @@ It began as a port of T3 Code. Nothing of that program is left in the repository
 - Logic that is not drawing belongs in Rust, where it is tested without a screen: what an area shows in `vanish-client`, what the server decides in the server's crates. TSX never reads the server's JSON and keeps no copy of its state.
 - New code in `app/src/features/<name>` imports from `src/ui` and `src/shell/api`, not from another feature.
 - Before you build a screen, read `app/src/ui/README.md` for the controls and `app/DESIGN.md` for colors, sizes and motion.
-- `skills/vanish-workflows/SKILL.md` is compiled into the server, which hands it to agents.
+- `skills/vanish-workflows/SKILL.md` and `skills/vanish-review/SKILL.md` are compiled into the server, which hands them to agents.
 
 ## Build and test
 

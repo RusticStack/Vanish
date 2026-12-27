@@ -730,6 +730,7 @@ pub(crate) fn summarize(action: &str, calls: &[Call<'_>]) -> (String, usize) {
         "tool-search" => times("Searched Vanish tools", "search Vanish tools", n),
         "thread-list" => times("Listed threads", "list threads", n),
         "task-status" => times("Checked task status", "check task status", n),
+        "review-guide" => times("Read the review guide", "read the review guide", n),
         "background-wait" => times("Updated background waits", "update background waits", n),
         "schedule-list" => times("Listed scheduled tasks", "list scheduled tasks", n),
         "thread-configuration" => times(
