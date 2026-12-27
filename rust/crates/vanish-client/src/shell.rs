@@ -129,19 +129,35 @@ impl ShellStore {
 
     /// Recomputes one shown row from the server's row and the pending changes.
     fn refresh(&mut self, id: &Id, changes: &mut ServerChanges) {
-        let view = Arc::make_mut(&mut self.view.threads);
-        let Some(row) = self.base.get(id) else {
-            if view.shift_remove(id).is_some() {
+        let Some(base_row) = self.base.get(id) else {
+            if self.view.threads.contains_key(id) {
+                Arc::make_mut(&mut self.view.threads).shift_remove(id);
                 changes.chat_removed(id);
             }
             return;
         };
-        let mut row = row.clone();
-        for update in self.pending.iter().filter(|update| update.thread == *id) {
-            update.apply(&mut row);
-        }
+        let has_pending = self.pending.iter().any(|update| update.thread == *id);
+        let row = if has_pending {
+            let mut row = base_row.clone();
+            for update in self.pending.iter().filter(|update| update.thread == *id) {
+                update.apply(&mut row);
+            }
+            if let Some(shown) = self.view.threads.get(id)
+                && **shown == *row
+            {
+                return;
+            }
+            row
+        } else {
+            if let Some(shown) = self.view.threads.get(id)
+                && (Arc::ptr_eq(shown, base_row) || **shown == **base_row)
+            {
+                return;
+            }
+            base_row.clone()
+        };
+        let view = Arc::make_mut(&mut self.view.threads);
         match view.get_mut(id) {
-            Some(shown) if **shown == *row => return,
             Some(shown) => *shown = row,
             None => {
                 view.insert(id.clone(), row);
@@ -152,6 +168,9 @@ impl ShellStore {
 
     fn advance(&mut self, sequence: u64, changes: &mut ServerChanges) {
         self.view.sequence = sequence;
+        if self.pending.is_empty() {
+            return;
+        }
         let settled: Vec<Id> = self
             .pending
             .iter()
@@ -267,7 +286,13 @@ impl ShellStore {
                 if item.sequence > self.view.sequence {
                     let id: Id = item.thread.id.as_str().into();
                     if matches!(item.location, Location::Active) {
-                        self.base.insert(id.clone(), Arc::new(item.thread));
+                        if !self
+                            .base
+                            .get(&*id)
+                            .is_some_and(|held| **held == item.thread)
+                        {
+                            self.base.insert(id.clone(), Arc::new(item.thread));
+                        }
                     } else {
                         self.base.shift_remove(&*id);
                     }
@@ -279,15 +304,11 @@ impl ShellStore {
                 if item.sequence > self.view.sequence {
                     let id: Id = item.thread_id.as_str().into();
                     if matches!(item.location, Location::Active) {
-                        let Some(patched) = self
-                            .base
-                            .get(&*id)
-                            .and_then(|row| patch_thread(row, &item.patch))
-                        else {
+                        let Some(row) = self.base.get(&*id) else {
                             self.held = false;
                             return Applied::NeedSnapshot;
                         };
-                        if let Some(patched) = patched {
+                        if let Some(patched) = patch_thread(row, item.patch) {
                             self.base.insert(id.clone(), Arc::new(patched));
                         }
                     } else {
@@ -343,29 +364,248 @@ fn retain_identity(previous: Option<&ProjectShell>, next: &mut ProjectShell) {
     }
 }
 
-/// The row with the patch's fields over it; `Some(None)` when nothing differs, `None` when the
-/// patched row cannot be read.
+/// The row with the patch's fields over it; `None` when nothing differs.
 fn patch_thread(
     row: &ThreadShell,
-    patch: &contracts::OrchestrationV2ThreadShellPatch,
-) -> Option<Option<ThreadShell>> {
-    let serde_json::Value::Object(mut fields) = serde_json::to_value(row).ok()? else {
-        return None;
-    };
-    let serde_json::Value::Object(patch) = serde_json::to_value(patch).ok()? else {
-        return None;
-    };
-    let mut changed = false;
-    for (key, value) in patch {
-        if fields.get(&key) != Some(&value) {
-            fields.insert(key, value);
-            changed = true;
+    patch: contracts::OrchestrationV2ThreadShellPatch,
+) -> Option<ThreadShell> {
+    let contracts::OrchestrationV2ThreadShellPatch {
+        created_by,
+        creation_source,
+        project_id,
+        title,
+        provider_instance_id,
+        model_selection,
+        runtime_mode,
+        interaction_mode,
+        branch,
+        worktree_path,
+        linked_pull_request,
+        pull_requests,
+        branch_pull_request,
+        lineage,
+        forked_from,
+        active_provider_thread_id,
+        history_origin,
+        delegated_from,
+        workflow_run,
+        handoff,
+        latest_run_id,
+        latest_run_requested_at,
+        latest_run_started_at,
+        latest_run_completed_at,
+        latest_run_stop_requested,
+        latest_run_background_wake,
+        latest_run_quiet,
+        active_run_id,
+        activity_run_started_at,
+        activity_run_status,
+        blocked_on_thread_wait,
+        handoff_blocked,
+        status,
+        last_error,
+        last_error_class,
+        last_error_code,
+        usage_limit_reset_at,
+        pending_runtime_request,
+        latest_visible_message,
+        latest_user_message_at,
+        latest_user_authored_message_at,
+        has_actionable_proposed_plan,
+        pending_background_tasks,
+        running_subagent_count,
+        provider_instance_history,
+        goal,
+        item_count,
+        visible_item_count,
+        created_at,
+        updated_at,
+        archived_at,
+        settled_override,
+        settled_at,
+        unsettled_at,
+        snoozed_until,
+        snoozed_at,
+        limit_recovery,
+        pinned_at,
+        auto_settle_disabled_at,
+        pin_order_key,
+        active_order_key,
+        active_order_at,
+        group,
+        last_visited_at,
+        opens,
+        title_regeneration,
+        last_title_regeneration,
+        deleted_at,
+    } = patch;
+
+    let mut out: Option<ThreadShell> = None;
+    macro_rules! set {
+        ($field:ident) => {
+            if let Some(value) = $field
+                && row.$field != value
+            {
+                out.get_or_insert_with(|| row.clone()).$field = value;
+            }
+        };
+    }
+    macro_rules! set_opt {
+        ($field:ident) => {
+            if let Some(value) = $field {
+                let value = Some(value);
+                if row.$field != value {
+                    out.get_or_insert_with(|| row.clone()).$field = value;
+                }
+            }
+        };
+    }
+
+    set!(created_by);
+    set!(creation_source);
+    set!(project_id);
+    set!(title);
+    set!(provider_instance_id);
+    set!(model_selection);
+    set!(runtime_mode);
+    set!(interaction_mode);
+    set!(branch);
+    set!(worktree_path);
+    set_opt!(linked_pull_request);
+    set_opt!(pull_requests);
+    set_opt!(branch_pull_request);
+    set!(lineage);
+    set!(forked_from);
+    set!(active_provider_thread_id);
+    set_opt!(history_origin);
+    set_opt!(delegated_from);
+    set_opt!(workflow_run);
+    set_opt!(handoff);
+    set!(latest_run_id);
+    set_opt!(latest_run_requested_at);
+    set_opt!(latest_run_started_at);
+    set_opt!(latest_run_completed_at);
+    set_opt!(latest_run_stop_requested);
+    set_opt!(latest_run_background_wake);
+    set_opt!(latest_run_quiet);
+    set!(active_run_id);
+    set_opt!(activity_run_started_at);
+    set_opt!(activity_run_status);
+    set_opt!(blocked_on_thread_wait);
+    set_opt!(handoff_blocked);
+    set!(status);
+    set_opt!(last_error);
+    set_opt!(last_error_class);
+    set_opt!(last_error_code);
+    set_opt!(usage_limit_reset_at);
+    set!(pending_runtime_request);
+    set!(latest_visible_message);
+    set!(latest_user_message_at);
+    set_opt!(latest_user_authored_message_at);
+    set!(has_actionable_proposed_plan);
+    set!(pending_background_tasks);
+    set_opt!(running_subagent_count);
+    set!(provider_instance_history);
+    set_opt!(goal);
+    set!(item_count);
+    set!(visible_item_count);
+    set!(created_at);
+    set!(updated_at);
+    set!(archived_at);
+    set!(settled_override);
+    set!(settled_at);
+    set_opt!(unsettled_at);
+    set_opt!(snoozed_until);
+    set_opt!(snoozed_at);
+    set_opt!(limit_recovery);
+    set_opt!(pinned_at);
+    set_opt!(auto_settle_disabled_at);
+    set_opt!(pin_order_key);
+    set_opt!(active_order_key);
+    set_opt!(active_order_at);
+    set_opt!(group);
+    set_opt!(last_visited_at);
+    set_opt!(opens);
+    set_opt!(title_regeneration);
+    set_opt!(last_title_regeneration);
+    set!(deleted_at);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn patch_via_json(
+        row: &ThreadShell,
+        patch: &contracts::OrchestrationV2ThreadShellPatch,
+    ) -> Option<ThreadShell> {
+        let serde_json::Value::Object(mut fields) = serde_json::to_value(row).ok()? else {
+            return None;
+        };
+        let serde_json::Value::Object(patch) = serde_json::to_value(patch).ok()? else {
+            return None;
+        };
+        let mut changed = false;
+        for (key, value) in patch {
+            if fields.get(&key) != Some(&value) {
+                fields.insert(key, value);
+                changed = true;
+            }
         }
+        changed.then(|| serde_json::from_value(serde_json::Value::Object(fields)).ok())?
     }
-    if !changed {
-        return Some(None);
+
+    #[test]
+    fn patch_thread_matches_json_merge() {
+        let base: ThreadShell =
+            contracts::json::from_str(include_str!("../tests/fixtures/thread-shell.json")).unwrap();
+        let patches = [
+            serde_json::json!({}),
+            serde_json::json!({ "title": base.title }),
+            serde_json::json!({ "title": "Renamed", "itemCount": base.item_count + 1 }),
+            serde_json::json!({ "branch": null, "worktreePath": "C:\\work\\wt" }),
+            serde_json::json!({ "linkedPullRequest": null, "pullRequests": [] }),
+            serde_json::json!({ "forkedFrom": null, "handoffBlocked": true }),
+            serde_json::json!({
+                "status": "running",
+                "latestRunBackgroundWake": true,
+                "lastError": null,
+                "runningSubagentCount": 2,
+                "pinnedAt": "2026-12-23T12:00:00.000Z"
+            }),
+        ];
+        for raw in patches {
+            let patch: contracts::OrchestrationV2ThreadShellPatch =
+                contracts::json::from_str(&raw.to_string()).unwrap();
+            assert_eq!(
+                patch_thread(&base, patch.clone()),
+                patch_via_json(&base, &patch),
+                "{raw}"
+            );
+        }
+        let mut store = ShellStore::default();
+        let mut changes = ServerChanges::default();
+        store.load(1, vec![base.clone()], Vec::new(), &mut changes);
+        let shared = store.view.threads.clone();
+        let noop: contracts::OrchestrationV2ThreadShellPatch =
+            contracts::json::from_str(&serde_json::json!({ "title": base.title }).to_string())
+                .unwrap();
+        let mut changes = ServerChanges::default();
+        let applied = store.apply(
+            Item::ThreadPatched(Box::new(
+                contracts::OrchestrationV2ShellStreamItemThreadPatched {
+                    kind: contracts::lit::ThreadPatched,
+                    sequence: 2,
+                    location: Location::Active,
+                    thread_id: base.id.clone(),
+                    patch: noop,
+                },
+            )),
+            &mut changes,
+        );
+        assert_eq!(applied, Applied::Ok);
+        assert!(Arc::ptr_eq(&shared, &store.view.threads));
+        assert!(changes.chats.is_empty());
     }
-    serde_json::from_value(serde_json::Value::Object(fields))
-        .ok()
-        .map(Some)
 }
