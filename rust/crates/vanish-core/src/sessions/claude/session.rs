@@ -1709,10 +1709,7 @@ impl Actor {
 
     fn subagent(&mut self, subagent: &Subagent, out: &mut Vec<Update>) {
         let now = self.now();
-        let was_running = self
-            .subagents
-            .outcome(&subagent.task_id)
-            .is_some_and(|(status, ..)| status == Status::Running);
+        let was_working = self.subagents.is_working(&subagent.task_id);
         // A subagent's own subagent can start after the turn that started the first.
         let parent = match (self.turn.as_mut().or(self.last.as_mut()), &self.app_thread) {
             (Some(turn), Some(app_thread)) => Some(Parent {
@@ -1725,8 +1722,9 @@ impl Actor {
             _ => None,
         };
         self.subagents.update(subagent, parent, now, out);
-        // One that ends between turns is what wakes the program next.
-        if self.turn.is_none() && was_running && subagent.status != Status::Running {
+        // One that stops between turns is what wakes the program next.
+        let stopped = subagent.waits || subagent.status != Status::Running;
+        if self.turn.is_none() && was_working && stopped {
             self.background.subagent_ended(
                 &subagent.task_id,
                 &subagent.title,
@@ -2016,7 +2014,6 @@ impl Actor {
             })
     }
 
-    /// Ends the turn and writes what follows from it.
     /// Goes on with a turn that no longer fits the model's context: compacts the conversation
     /// once, then sends the message again. Otherwise how the turn ends.
     async fn refit(
@@ -2076,6 +2073,7 @@ impl Actor {
         }
     }
 
+    /// Ends the turn and writes what follows from it.
     async fn finish(&mut self, status: Status, failure: Option<Failure>) {
         let Some(mut turn) = self.turn.take() else {
             return;

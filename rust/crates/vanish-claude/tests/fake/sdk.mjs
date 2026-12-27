@@ -226,6 +226,38 @@ async function* scripted(input, options) {
       yield task("task_notification", "t3", { status: "completed", ambient: true });
       yield task("task_notification", "t1", { status: "completed", summary: "One file.", ...usage(3400, 2) });
       yield result("done");
+    } else if (command === "delegate") {
+      // A subagent starts a command of its own and stops until that has ended; then the turn ends.
+      const bash = { type: "tool_use", id: "toolu_b", name: "Bash", input: { command: "test", run_in_background: true } };
+      yield { type: "system", subtype: "init", session_id: "s1", permissionMode: "default" };
+      yield call("toolu_a", "Agent", { description: "Test", prompt: "Run the tests", run_in_background: true });
+      yield running([agentTask]);
+      yield { type: "system", subtype: "task_started", ...agentTask, tool_use_id: "toolu_a", prompt: "Run the tests" };
+      yield returned("toolu_a", [{ type: "text", text: "Async agent launched successfully." }]);
+      yield { type: "assistant", uuid: "a2", parent_tool_use_id: "toolu_a", message: { id: "m2", model: "c-model", content: [bash] } };
+      yield running([agentTask, ownTask]);
+      yield { type: "system", subtype: "task_started", ...ownTask, tool_use_id: "toolu_b", owned_by_subagent: true };
+      yield { type: "assistant", uuid: "a3", parent_tool_use_id: "toolu_a", message: { id: "m3", model: "c-model", content: [{ type: "text", text: "The tests run." }] } };
+      yield { type: "system", subtype: "task_notification", task_id: "t1", tool_use_id: "toolu_a", status: "completed", summary: "The tests run." };
+      yield running([ownTask], ["t1"]);
+      yield result("delegated");
+    } else if (command === "tests-end") {
+      // The command of that subagent ends, which wakes it.
+      yield { type: "system", subtype: "task_notification", task_id: "b1", tool_use_id: "toolu_b", status: "completed", summary: "Tests" };
+      yield running([], ["t1"]);
+      yield running([agentTask]);
+      yield { type: "system", subtype: "task_started", ...agentTask, tool_use_id: "toolu_a" };
+      yield { type: "assistant", uuid: "a4", parent_tool_use_id: "toolu_a", message: { id: "m4", model: "c-model", content: [{ type: "text", text: "All passed." }] } };
+      yield { type: "system", subtype: "task_notification", task_id: "t1", tool_use_id: "toolu_a", status: "completed", summary: "All passed." };
+      yield running([]);
+      yield result("done");
+    } else if (command === "stop-subagent") {
+      // It is stopped while it waits, and its command with it.
+      yield running([ownTask]);
+      yield { type: "system", subtype: "task_updated", task_id: "t1", patch: { status: "killed" } };
+      yield { type: "system", subtype: "task_notification", task_id: "b1", tool_use_id: "toolu_b", status: "stopped", summary: "Tests" };
+      yield running([]);
+      yield result("done");
     } else if (command === "odd") {
       yield { type: "brand_new_message" };
       yield { type: "system", subtype: "brand_new_subtype" };
@@ -238,6 +270,13 @@ async function* scripted(input, options) {
       yield result(argument);
     }
   }
+}
+
+const agentTask = { task_id: "t1", task_type: "local_agent", description: "Test" };
+const ownTask = { task_id: "b1", task_type: "local_bash", description: "Tests", parent_task_id: "t1" };
+
+function running(tasks, waiting) {
+  return { type: "system", subtype: "background_tasks_changed", tasks, waiting_task_ids: waiting };
 }
 
 function call(id, name, input) {

@@ -59,6 +59,7 @@ pub(super) struct Background {
 fn outcome(status: Status) -> MonitorNotificationSourcePullRequestSectionOutcome {
     match status {
         Status::Completed => MonitorNotificationSourcePullRequestSectionOutcome::Completed,
+        Status::Running => MonitorNotificationSourcePullRequestSectionOutcome::Updated,
         Status::Cancelled | Status::Interrupted => {
             MonitorNotificationSourcePullRequestSectionOutcome::Cancelled
         }
@@ -167,7 +168,7 @@ impl Background {
         true
     }
 
-    /// A subagent that ended while no turn ran: what the program will react to.
+    /// A subagent that stopped while no turn ran, also one that still waits: what the program will react to.
     pub(super) fn subagent_ended(
         &mut self,
         task_id: &str,

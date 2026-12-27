@@ -148,6 +148,8 @@ pub(crate) struct Translator {
     echoes_early: bool,
     pending_children: HashMap<String, Vec<Value>>,
     ignored_tasks: HashSet<String>,
+    /// The tasks with background work of their own, which outlives their turn.
+    owners: HashSet<String>,
     /// The conversation's title as last announced.
     title: Option<String>,
     pending: HashMap<u64, Pending>,
@@ -286,6 +288,7 @@ impl Translator {
             echoes_early: false,
             pending_children: HashMap::new(),
             ignored_tasks: HashSet::new(),
+            owners: HashSet::new(),
             title: None,
             pending: HashMap::new(),
             turn: Turn::default(),
@@ -1095,7 +1098,12 @@ impl Translator {
                     "stopped" => Status::Cancelled,
                     _ => Status::Failed,
                 };
-                if let Some(at) = self.task_named(str_of(message, "task_id")) {
+                let id = str_of(message, "task_id");
+                if let Some(at) = self.task_named(id) {
+                    if status == Status::Completed && self.owners.contains(id) {
+                        self.wait(at, out);
+                        return;
+                    }
                     let info = &mut self.subagents[at].info;
                     count(info, &message["usage"]);
                     if info.workflow.is_some() {
@@ -1113,14 +1121,39 @@ impl Translator {
                     out.events.push_back(Event::BackgroundTask(task));
                 }
             }
+            // The end of one is reported unless it had only been waiting.
+            "task_updated" if message["patch"]["status"] == "killed" => {
+                if let Some(at) = self.task_named(str_of(message, "task_id"))
+                    && self.subagents[at].info.waits
+                {
+                    self.settle(at, Status::Cancelled, None, out);
+                }
+            }
             "background_tasks_changed" => {
                 let tasks = message["tasks"].as_array().into_iter().flatten();
-                out.events.push_back(Event::BackgroundTasks(
-                    tasks
-                        .map(|task| background_task(task, Status::Running))
-                        .filter(|task| !task.task_id.is_empty())
-                        .collect(),
-                ));
+                let tasks: Vec<BackgroundTask> = tasks
+                    .map(|task| background_task(task, Status::Running))
+                    .filter(|task| !task.task_id.is_empty())
+                    .collect();
+                // One whose work has ended is listed until it goes on.
+                let waiting = message["waiting_task_ids"].as_array().into_iter().flatten();
+                self.owners = waiting
+                    .filter_map(|id| id.as_str().map(str::to_owned))
+                    .chain(tasks.iter().filter_map(|task| task.parent_task_id.clone()))
+                    .collect();
+                let done: Vec<usize> = (0..self.subagents.len())
+                    .filter(|at| {
+                        let info = &self.subagents[*at].info;
+                        info.waits
+                            && !self.owners.contains(&info.task_id)
+                            && !tasks.iter().any(|task| task.task_id == info.task_id)
+                    })
+                    .collect();
+                out.events.push_back(Event::BackgroundTasks(tasks));
+                for at in done {
+                    let report = self.subagents[at].last_text.clone();
+                    self.settle(at, Status::Completed, Some(report), out);
+                }
             }
             "session_title_changed" => self.title = owned(message, "title"),
             "peer_message_hold" => peer_message_hold(message, out),
@@ -1316,6 +1349,7 @@ impl Translator {
                     progress: None,
                     result: None,
                     status: Status::Running,
+                    waits: false,
                     model: None,
                     effort: None,
                     total_tokens: None,
@@ -1330,7 +1364,7 @@ impl Translator {
         });
         let task = &mut self.subagents[at];
         // A resumed task reports afresh.
-        if task.info.status != Status::Running {
+        if task.info.status != Status::Running || std::mem::take(&mut task.info.waits) {
             task.info.status = Status::Running;
             task.info.progress = None;
             task.info.result = None;
@@ -1396,10 +1430,22 @@ impl Translator {
             .position(|t| t.info.task_id == task_id)
     }
 
+    /// A subagent stopped to go on when its own background work ends: what it said is no report
+    /// yet.
+    fn wait(&mut self, at: usize, out: &mut Out) {
+        let info = &mut self.subagents[at].info;
+        info.waits = true;
+        info.progress = Some("Waiting for its own background work".to_owned());
+        out.events.push_back(Event::Subagent(info.clone()));
+    }
+
     /// A subagent ended. Its report closes its thread unless it was the last thing said there.
     fn settle(&mut self, at: usize, status: Status, result: Option<String>, out: &mut Out) {
         let task = &mut self.subagents[at];
         task.info.status = status;
+        if std::mem::take(&mut task.info.waits) {
+            task.info.progress = None;
+        }
         let thread = task.info.tool_id.clone();
         if let Some(result) = &result {
             task.info.result = Some(result.clone());

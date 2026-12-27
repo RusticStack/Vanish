@@ -1362,6 +1362,32 @@ async fn a_turn_that_ends_at_a_refused_call_waits_for_the_user() {
     }
 }
 
+/// Claude Code reports a subagent as completed each time it stops, also while it waits for a
+/// command it started itself.
+#[tokio::test]
+async fn a_subagent_that_waits_for_its_own_command_still_runs() {
+    let waiting = "Waiting for its own background work";
+    for (then, status, result) in [
+        ("tests-end", "completed", Some("All passed.")),
+        ("stop-subagent", "cancelled", None),
+    ] {
+        let (mut chat, policy) = Scripted::open().await;
+        let card = |chat: &Scripted| {
+            let mut items = chat.seen.items.iter();
+            let (_, card) = items.find(|(_, item)| item["type"] == "subagent").unwrap();
+            let text = |field: &str| card[field].as_str().map(str::to_owned);
+            (text("status"), text("progress"), text("result"))
+        };
+        chat.turn(&policy, "delegate").await;
+        let text = |text: &str| Some(text.to_owned());
+        assert_eq!(card(&chat), (text("running"), text(waiting), None));
+        assert_eq!(chat.pending(), ["b1"]);
+        chat.turn(&policy, then).await;
+        assert_eq!(card(&chat), (text(status), None, result.map(str::to_owned)));
+        assert!(chat.pending().is_empty());
+    }
+}
+
 /// Claude Code fails every message to a conversation that fills the context, until it is
 /// compacted. That is done once for a message, which is then answered.
 #[tokio::test]

@@ -37,6 +37,8 @@ struct Task {
     /// The `Agent` call that launched it last.
     tool_id: Option<String>,
     status: Status,
+    /// It stopped and goes on when its own background work ends.
+    waits: bool,
     /// The bridge ended it; the program may not know yet.
     stopped: bool,
     /// Times it was resumed.
@@ -315,8 +317,9 @@ impl Subagents {
         if let Some(model) = &subagent.model {
             task.card.task.model = Some(model.clone());
         }
-        if let Some(progress) = &subagent.progress {
-            task.card.task.progress = Some(progress.clone());
+        let waited = std::mem::replace(&mut task.waits, subagent.waits);
+        if waited || subagent.progress.is_some() {
+            task.card.task.progress.clone_from(&subagent.progress);
         }
         if let Some(result) = &subagent.result {
             task.card.task.result = Some(result.clone());
@@ -482,6 +485,7 @@ impl Subagents {
             card,
             tool_id: subagent.tool_id.clone(),
             status: Status::Running,
+            waits: false,
             stopped: false,
             resumes: 0,
             ordinals: ChildOrdinals::default(),
@@ -592,6 +596,13 @@ impl Subagents {
             streaming: false,
         });
         out.push(item_update(&task.card.task.driver, reasoning));
+    }
+
+    /// Whether the program has let `task_id` go on and not said yet that it stopped.
+    pub(super) fn is_working(&self, task_id: &str) -> bool {
+        self.tasks
+            .get(task_id)
+            .is_some_and(|task| task.status == Status::Running && !task.waits)
     }
 
     pub(super) fn has_running(&self) -> bool {

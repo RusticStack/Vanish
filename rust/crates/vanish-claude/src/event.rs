@@ -273,6 +273,8 @@ pub struct Subagent {
     pub progress: Option<String>,
     pub result: Option<String>,
     pub status: Status,
+    /// It has stopped while background work of its own still runs, and goes on when that ends.
+    pub waits: bool,
     pub model: Option<String>,
     pub effort: Option<String>,
     pub total_tokens: Option<u64>,
