@@ -183,6 +183,7 @@ impl ClaudeAccount {
         let variables = instance.config.environment.as_deref().unwrap_or_default();
         let mut env = env::for_instance(base, variables);
         env::add_vendor_folders(&mut env);
+        env::never_ask(&mut env);
         let home = env::home(base);
         let own = settings.home_path.trim();
         let config_dir = (!own.is_empty()).then(|| {

@@ -77,6 +77,23 @@ pub fn for_instance(base: &Env, variables: &[ProviderInstanceEnvironmentVariable
     env
 }
 
+/// An agent's commands have no one to answer them. On Windows git would even wait for a password in
+/// a console without a window. `EDITOR` and `PAGER` count least for git, so what the user set in
+/// its configuration stays.
+pub(crate) fn never_ask(env: &mut Env) {
+    let defaults: [(&str, &str, &[&str]); 3] = [
+        ("GIT_TERMINAL_PROMPT", "0", &["GIT_TERMINAL_PROMPT"]),
+        ("PAGER", "cat", &["PAGER"]),
+        // It leaves the text as it is and succeeds.
+        ("EDITOR", "true", &["EDITOR", "VISUAL"]),
+    ];
+    for (name, value, own) in defaults {
+        if own.iter().all(|own| get(env, own).is_none()) {
+            set(env, name, Some(value.to_owned()));
+        }
+    }
+}
+
 /// The folders the vendors' install scripts and the package managers put programs in.
 #[must_use]
 pub fn vendor_folders(env: &Env) -> Vec<PathBuf> {
@@ -181,6 +198,20 @@ mod tests {
             Path::new("/home/user").join("work")
         );
         assert_eq!(get(&env, "PATH"), Some("/own"));
+    }
+
+    #[test]
+    fn commands_ask_nothing_unless_the_user_chose_so() {
+        let mut env = base();
+        never_ask(&mut env);
+        let asks = ["GIT_TERMINAL_PROMPT", "PAGER", "EDITOR"].map(|name| get(&env, name));
+        assert_eq!(asks, [Some("0"), Some("cat"), Some("true")]);
+
+        let own = [text("PAGER", "less"), text("VISUAL", "code --wait")];
+        let mut env = for_instance(&base(), &own);
+        never_ask(&mut env);
+        assert_eq!(get(&env, "PAGER"), Some("less"));
+        assert_eq!(get(&env, "EDITOR"), None);
     }
 
     #[test]

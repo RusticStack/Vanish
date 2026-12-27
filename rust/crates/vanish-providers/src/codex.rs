@@ -333,6 +333,7 @@ impl CodexAccount {
         let variables = instance.config.environment.as_deref().unwrap_or_default();
         let mut env = env::for_instance(base, variables);
         env::add_vendor_folders(&mut env);
+        env::never_ask(&mut env);
         let user = env::home(base);
         let home = Some(settings.home_path.as_str())
             .filter(|home| !home.trim().is_empty())

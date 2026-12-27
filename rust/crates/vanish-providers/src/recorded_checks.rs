@@ -223,6 +223,7 @@ async fn codex_accounts_look_as_recorded() {
             };
             let account =
                 CodexAccount::new(&case.instance, settings, &case.env, &case.home).unwrap();
+            assert_eq!(account.environment()["GIT_TERMINAL_PROMPT"], "0");
             if !case.instance.enabled {
                 return account.disabled(blank(&case.instance));
             }
@@ -263,6 +264,7 @@ async fn claude_accounts_look_as_recorded() {
             };
             let account =
                 ClaudeAccount::new(&case.instance, settings, &case.env, claude, &case.home);
+            assert_eq!(account.environment()["GIT_TERMINAL_PROMPT"], "0");
             if !case.instance.enabled {
                 return account.disabled(blank(&case.instance));
             }
