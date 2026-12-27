@@ -36,6 +36,29 @@ include!("fixtures/registry.rs");
 /// Settings and capabilities of Vanish that the original did not have, so its recordings lack them.
 const ADDED: [&str; 2] = ["checkpointsEnabled", "messageModes"];
 
+/// Thread groups were off in the original until the user turned them on. Here they are on, so
+/// recorded settings that say nothing about them are read so.
+const THREAD_GROUPS: &str = "threadGroupsEnabled";
+
+fn turn_groups_on(input: &Value, expected: &mut Value) {
+    match expected {
+        Value::Object(members) => {
+            for (key, member) in members {
+                if key == THREAD_GROUPS && input[THREAD_GROUPS].is_null() {
+                    *member = true.into();
+                }
+                turn_groups_on(&input[key], member);
+            }
+        }
+        Value::Array(items) => {
+            for (at, item) in items.iter_mut().enumerate() {
+                turn_groups_on(&input[at], item);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Where two values first differ, as "path: wrote x, expected y".
 fn first_difference(wrote: &Value, expected: &Value) -> Option<String> {
     if wrote == expected {
@@ -74,7 +97,8 @@ fn check(codec: Codec, case: &Value) -> Option<String> {
             .ok()
             .map(|output| format!("accepted {input} as {output}"));
     }
-    let expected = case.get("o").unwrap_or(&case["i"]);
+    let mut expected = case.get("o").unwrap_or(&case["i"]).clone();
+    turn_groups_on(&case["i"], &mut expected);
     match written {
         Err(error) => Some(format!("rejected ({error}) {input}")),
         Ok(output) => {
@@ -82,7 +106,7 @@ fn check(codec: Codec, case: &Value) -> Option<String> {
                 Ok(read) => read,
                 Err(error) => return Some(format!("wrote invalid JSON {output}: {error}")),
             };
-            if let Some(difference) = first_difference(&read, expected) {
+            if let Some(difference) = first_difference(&read, &expected) {
                 return Some(format!("differs {difference} for {input}"));
             }
             settles(codec, &output)

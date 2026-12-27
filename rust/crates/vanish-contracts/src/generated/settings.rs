@@ -1438,7 +1438,10 @@ pub struct ServerSettings {
         deserialize_with = "de_vec_snooze_preset_setting"
     )]
     pub snooze_presets: Vec<SnoozePresetSetting>,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
+    #[serde(
+        default = "default_server_settings_full_wire_enable_provider_update_checks",
+        deserialize_with = "de_null_default_bool_2"
+    )]
     pub thread_groups_enabled: bool,
     #[serde(default, deserialize_with = "de_null_default_bool")]
     pub workflows_enabled: bool,
@@ -1617,7 +1620,7 @@ impl Default for ServerSettings {
                     time: "09:00".to_owned(),
                 }),
             ],
-            thread_groups_enabled: false,
+            thread_groups_enabled: true,
             workflows_enabled: false,
             workflow_skipped_runs_kept: 500,
             prompt_suggestions_enabled: true,

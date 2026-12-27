@@ -439,6 +439,25 @@ impl de::Row for OrchestrationV2ProjectedTurnItem {
     type Item = OrchestrationV2TurnItem;
 }
 
+impl ThreadGroup {
+    /// The start of every id that [`Self::led_by`] gives.
+    pub const LED: &str = "led-";
+
+    /// The id of the group a thread leads: the threads it started and those forked from it. The
+    /// same every time, so that lists find the thread the others belong below.
+    #[must_use]
+    pub fn led_by(thread: &ThreadId) -> String {
+        // A group's id has at most 64 letters, digits, `_` and `-`. What makes a thread's id
+        // unique is its end.
+        let mut end: Vec<char> = (thread.as_str().chars().rev())
+            .filter(|letter| letter.is_ascii_alphanumeric() || matches!(letter, '_' | '-'))
+            .take(64 - Self::LED.len())
+            .collect();
+        end.reverse();
+        Self::LED.chars().chain(end).collect()
+    }
+}
+
 impl ComposerContextRecord {
     /// The id the message text refers to.
     #[must_use]
@@ -457,5 +476,20 @@ impl ComposerContextRecord {
             Self::Response(record) => record.context_id.as_str(),
             Self::Unknown(record) => record.context_id.as_str(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_group_a_thread_leads_has_an_id_that_a_group_can_have() {
+        let led = |thread: &str| ThreadGroup::led_by(&ThreadId::new(thread).unwrap());
+        assert_eq!(led("thread:mcp:0a1b"), "led-threadmcp0a1b");
+        let long = format!("thread:{}:end", "x".repeat(200));
+        assert_eq!(led(&long).len(), 64);
+        assert!(led(&long).ends_with("xend"));
+        assert_ne!(led("thread:1"), led("thread:2"));
     }
 }

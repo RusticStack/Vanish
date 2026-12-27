@@ -657,7 +657,7 @@ impl Call<'_> {
         // The tool is not listed while the setting is off, and may still be called.
         if !self.env().settings.settings().thread_groups_enabled {
             return Err(Failure::denied(
-                "Thread groups is off on this machine. The user can turn it on in its Settings → Labs.",
+                "Thread groups is off on this machine. The user can turn it on in its Settings → Threads.",
             )
             .into());
         }

@@ -37,8 +37,8 @@ const DIFFERENT: &[(&str, &[usize], &str, &str)] = &[
     (
         "protocol",
         &[23],
-        "list {}: gone [], new [\"html_preview\", \"html_render\"]",
-        "the recorded server had no browser for pages",
+        "list {}: gone [], new [\"html_preview\", \"html_render\", \"vanish_review\"]",
+        "the recorded server had no browser for pages and no guide to reviews",
     ),
     ("protocol", &[37], "", "the tools have another order"),
     (
@@ -259,7 +259,12 @@ fn seconds(step: &Value) -> i64 {
 /// must change nothing.
 async fn replay(scenario: &str, twice: bool) {
     let steps = recorded(scenario);
-    let world = World::new(&steps[0]["settings"]).await;
+    let mut settings = steps[0]["settings"].clone();
+    // Thread groups were off in the recorded server until the user turned them on.
+    if settings["threadGroupsEnabled"].is_null() {
+        settings["threadGroupsEnabled"] = false.into();
+    }
+    let world = World::new(&settings).await;
     let plain = Plain::new(&world);
     let catalog = Catalog::load().unwrap();
     let mut callers: HashMap<String, String> = HashMap::new();

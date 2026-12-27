@@ -66,6 +66,27 @@ export const threads = page("threads", [
     ],
   },
   {
+    title: "Groups",
+    entries: [
+      {
+        id: "thread-groups",
+        title: "Thread groups",
+        description: "Keep the threads that an agent starts, and forks, with the thread they come from. A thread's menu puts others into a group.",
+        terms: "related sidebar organize topic projects forks subagents parent nested",
+        kind: "switch",
+        server: "threadGroupsEnabled",
+      },
+      {
+        id: "thread-group-tint",
+        title: "Group color background",
+        description: "Color a thread group and its threads with the group's icon color.",
+        terms: "tint colour highlight sidebar",
+        kind: "switch",
+        device: "sidebarThreadGroupTint",
+      },
+    ],
+  },
+  {
     title: "Checkpoints",
     entries: [
       {
@@ -470,22 +491,6 @@ export const labs = page("labs", [
         terms: "boring sidebar multiline branch details",
         kind: "switch",
         device: "boringSidebarMultilineRows",
-      },
-      {
-        id: "thread-groups",
-        title: "Thread groups",
-        description: "Let a thread's menu put it into a group. Forks and threads that agents start join by themselves.",
-        terms: "related sidebar organize topic projects forks subagents",
-        kind: "switch",
-        server: "threadGroupsEnabled",
-      },
-      {
-        id: "thread-group-tint",
-        title: "Group color background",
-        description: "Color a thread group and its threads with the group's icon color.",
-        terms: "tint colour highlight sidebar",
-        kind: "switch",
-        device: "sidebarThreadGroupTint",
       },
       {
         id: "thread-popout-windows",

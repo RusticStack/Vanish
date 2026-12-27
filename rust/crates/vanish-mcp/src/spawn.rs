@@ -24,15 +24,17 @@ pub(crate) fn group_of(shell: &Shell) -> Option<&ThreadGroup> {
     shell.group.as_ref()?.as_ref()
 }
 
-fn new_group(title: &str) -> ThreadGroup {
-    let line = title
+/// The group of the chats that one chat starts.
+fn new_group(parent: &Shell) -> ThreadGroup {
+    let line = parent
+        .title
         .split(|c: char| c.is_whitespace() || c.is_control())
         .filter(|word| !word.is_empty())
         .collect::<Vec<_>>()
         .join(" ");
     let name = prefix(&line, MAX_NAME).trim();
     ThreadGroup {
-        id: uuid(),
+        id: ThreadGroup::led_by(&parent.id),
         name: if name.is_empty() {
             "Thread group"
         } else {
@@ -95,7 +97,7 @@ impl Mcp {
         let (group, made) = match held {
             Some(group) => (group.clone(), false),
             None => {
-                let group = new_group(&shell.title);
+                let group = new_group(&shell);
                 let id = format!("spawn-group:launch:{}", uuid());
                 match self.set_group(id, parent, Some(&group), None).await {
                     Ok(()) => (group, true),

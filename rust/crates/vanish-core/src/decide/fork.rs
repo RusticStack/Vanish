@@ -161,9 +161,9 @@ fn can_share_group(thread: &OrchestrationV2AppThread) -> bool {
         && thread.workflow_run.is_none()
 }
 
-fn new_group(plan: &PlanBuilder<'_>, source: &OrchestrationV2AppThread) -> ThreadGroup {
+fn new_group(source: &OrchestrationV2AppThread) -> ThreadGroup {
     ThreadGroup {
-        id: plan.allocate(IdRequest::ThreadGroup),
+        id: ThreadGroup::led_by(&source.id),
         name: group_name(&source.title),
         icon: None,
     }
@@ -368,7 +368,7 @@ fn thread_fork(
         && can_share_group(&source)
         && decision.facts.settings.thread_groups_enabled;
     let existing = source.group.clone().flatten();
-    let made = (groups && existing.is_none()).then(|| new_group(plan, &source));
+    let made = (groups && existing.is_none()).then(|| new_group(&source));
     let group = if groups {
         existing.or_else(|| made.clone())
     } else {

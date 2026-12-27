@@ -141,6 +141,10 @@ const ACCEPTED: &[(&str, &str)] = &[
         "create:thread:duplicate-create",
         "it also records the program's own chat; here an import writes that",
     ),
+    (
+        "lifecycle-group-off",
+        "thread groups are on the page Threads of the settings now, not among the experiments",
+    ),
 ];
 
 #[derive(Default)]

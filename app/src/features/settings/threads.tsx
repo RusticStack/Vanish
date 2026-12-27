@@ -1,4 +1,5 @@
 // How threads start, sleep and settle, and which model writes their titles.
+import { serverBound } from "./bound";
 import { ModelRow } from "./models";
 import { CataloguePage, type CustomRows } from "./page";
 import { SnoozeRow } from "./snooze-row";
@@ -9,4 +10,7 @@ const custom: CustomRows = {
   "snooze-options": (entry) => <SnoozeRow entry={entry} />,
 };
 
-export const ThreadsPage = () => <CataloguePage page="threads" scoped="projects" custom={custom} />;
+export function ThreadsPage() {
+  const groups = serverBound("threadGroupsEnabled");
+  return <CataloguePage page="threads" scoped="projects" custom={custom} hidden={(entry) => entry.id === "thread-group-tint" && groups.value() !== true} />;
+}

@@ -145,8 +145,6 @@ impl IdSource for RandomIds {
                 command_name,
             } => random("command", &["fixture", fixture_name, command_name]),
             IdRequest::Event => format!("event:{}", self.uuid_v7()),
-            // `randomUUID()`: a thread taken out of a group never rejoins the ones left there.
-            IdRequest::ThreadGroup => uuid_v4(),
             IdRequest::Thread {
                 fixture_name,
                 project_id,

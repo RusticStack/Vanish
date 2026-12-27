@@ -23,8 +23,9 @@ pub(super) fn set(
 ) -> Result<(), Error> {
     // Clients hide groups while the setting is off. This refuses one that still writes.
     if !plan.decision().facts.settings.thread_groups_enabled {
-        return Err(change
-            .refuse("Thread groups is off on this machine. Turn it on in its Settings → Labs."));
+        return Err(change.refuse(
+            "Thread groups is off on this machine. Turn it on in its Settings → Threads.",
+        ));
     }
     let stored = change.thread.group.clone().flatten();
     if let Some(expected) = &command.expected_group
