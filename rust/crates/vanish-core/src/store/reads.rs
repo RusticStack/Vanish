@@ -16,8 +16,8 @@ use vanish_contracts::{
 };
 use vanish_db::rusqlite::{Connection, OptionalExtension as _, Row, params};
 
-use super::outbox;
 use super::rows::{self, many, one};
+use super::{growing, outbox};
 use crate::model::{
     ClaimOptions, CommandReceipt, Effect, EffectLane, Error, ImportOrigin, ImportedChat,
     ProjectRecord, ReceiptStatus, StoredEvent,
@@ -610,7 +610,9 @@ fn stored_events(
     let mut found = statement.query(params)?;
     let mut events = Vec::new();
     while let Some(row) = found.next()? {
-        events.push(stored_event(row)?);
+        let mut stored = stored_event(row)?;
+        growing::fill(conn, &mut stored.event)?;
+        events.push(stored);
     }
     Ok(events)
 }

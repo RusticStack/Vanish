@@ -12,6 +12,7 @@ use vanish_contracts::{
 };
 use vanish_db::rusqlite::{Connection, OptionalExtension as _, Params, params};
 
+use super::growing;
 use crate::model::{Error, ProjectRecord};
 
 pub(super) const ATTEMPT: &str = "attempt";
@@ -303,28 +304,42 @@ fn matches_words(mut text: &[u8], words: &[&str]) -> bool {
 }
 
 pub(super) fn turn_item(conn: &Connection, item: &OrchestrationV2TurnItem) -> Result<(), Error> {
-    let body = encode("turn item", item)?;
+    let mut body = encode("turn item", item)?;
     let columns = item_columns(item);
     let inline = columns.kind == "dynamic_tool" && is_inline_output(&body);
-    execute(
+    if growing::item_grows(item) {
+        growing::pad(&mut body);
+    }
+    let params = params![
+        columns.id,
+        columns.thread_id,
+        int(columns.ordinal),
+        columns.run_id,
+        columns.node_id,
+        columns.kind,
+        columns.status,
+        inline,
+        body,
+    ];
+    // SQLite writes the index of every column that is set, also of one that stays the same.
+    let same_columns = execute(
         conn,
-        "INSERT INTO items (id, thread_id, ordinal, run_id, node_id, type, status, inline_output,
-           body)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-         ON CONFLICT (id) DO UPDATE SET thread_id = ?2, ordinal = ?3, run_id = ?4, node_id = ?5,
-           type = ?6, status = ?7, inline_output = ?8, body = ?9",
-        params![
-            columns.id,
-            columns.thread_id,
-            int(columns.ordinal),
-            columns.run_id,
-            columns.node_id,
-            columns.kind,
-            columns.status,
-            inline,
-            body,
-        ],
+        "UPDATE items SET body = ?9
+         WHERE id = ?1 AND thread_id = ?2 AND ordinal = ?3 AND run_id IS ?4 AND node_id IS ?5
+           AND type = ?6 AND status = ?7 AND inline_output = ?8",
+        params,
     )?;
+    if same_columns == 0 {
+        execute(
+            conn,
+            "INSERT INTO items (id, thread_id, ordinal, run_id, node_id, type, status,
+               inline_output, body)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT (id) DO UPDATE SET thread_id = ?2, ordinal = ?3, run_id = ?4,
+               node_id = ?5, type = ?6, status = ?7, inline_output = ?8, body = ?9",
+            params,
+        )?;
+    }
     execute(
         conn,
         "DELETE FROM positions WHERE thread_id = ?1 AND item_id = ?2",
@@ -337,19 +352,33 @@ pub(super) fn message(
     conn: &Connection,
     message: &OrchestrationV2ConversationMessage,
 ) -> Result<(), Error> {
-    execute(
+    let mut body = encode("message", message)?;
+    if message.streaming {
+        growing::pad(&mut body);
+    }
+    let params = params![
+        message.id.as_str(),
+        message.thread_id.as_str(),
+        message.run_id.as_ref().map(|id| id.as_str()),
+        message.created_at.epoch_millis(),
+        body,
+    ];
+    let same_columns = execute(
         conn,
-        "INSERT INTO messages (id, thread_id, run_id, created_at, body)
-         VALUES (?1, ?2, ?3, ?4, ?5)
-         ON CONFLICT (id) DO UPDATE SET thread_id = ?2, run_id = ?3, created_at = ?4, body = ?5",
-        params![
-            message.id.as_str(),
-            message.thread_id.as_str(),
-            message.run_id.as_ref().map(|id| id.as_str()),
-            message.created_at.epoch_millis(),
-            encode("message", message)?,
-        ],
+        "UPDATE messages SET body = ?5
+         WHERE id = ?1 AND thread_id = ?2 AND run_id IS ?3 AND created_at = ?4",
+        params,
     )?;
+    if same_columns == 0 {
+        execute(
+            conn,
+            "INSERT INTO messages (id, thread_id, run_id, created_at, body)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (id) DO UPDATE SET thread_id = ?2, run_id = ?3, created_at = ?4,
+               body = ?5",
+            params,
+        )?;
+    }
     Ok(())
 }
 

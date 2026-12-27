@@ -15,7 +15,7 @@ use vanish_contracts::{
 use vanish_db::rusqlite::{Connection, OptionalExtension as _, params};
 
 use super::positions::{self, ItemPlacement, Place};
-use super::{reads, rows};
+use super::{growing, reads, rows};
 use crate::model::{DomainEvent, Error, EventExt as _, StoredEvent};
 use crate::read::ItemCounts;
 
@@ -247,6 +247,17 @@ impl Threads {
         };
         self.changed.push(thread);
         Ok(self.changed.last_mut())
+    }
+
+    /// Whether an event that only lets a text grow can leave the thread's row alone.
+    fn keeps_time(
+        &self,
+        conn: &Connection,
+        thread_id: &ThreadId,
+        event: &DomainEvent,
+    ) -> Result<bool, Error> {
+        let written = self.changed.iter().any(|thread| thread.id == *thread_id);
+        Ok(!written && growing::keeps_time(conn, thread_id, event)?)
     }
 
     fn set(&mut self, thread: &OrchestrationV2AppThread) {
@@ -564,6 +575,7 @@ fn apply_one(
     }
     if touches
         && !cleanup(event)
+        && !threads.keeps_time(conn, thread_id, event)?
         && let Some(thread) = threads.get(conn, thread_id)?
     {
         thread.updated_at = event.occurred_at();

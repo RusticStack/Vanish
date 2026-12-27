@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use indexmap::IndexSet;
 use serde_json::{Map, Value};
-use vanish_contracts::{OrchestrationV2AppThread, OrchestrationV2ThreadShell, ThreadId};
+use vanish_contracts::{OrchestrationV2AppThread, ThreadId};
 use vanish_db::rusqlite::{Connection, OptionalExtension as _, params};
 
 use super::{search, shell};
@@ -79,9 +79,9 @@ pub(super) fn refresh(
     let mut at = 0;
     while let Some(thread_id) = threads.get_index(at).cloned() {
         at += 1;
-        let previous: Option<(shell::Items, bool)> = conn
+        let previous: Option<(shell::Items, Stored)> = conn
             .prepare_cached(
-                "SELECT items, json_extract(body, '$.visibleItemCount'), searched
+                "SELECT items, json_extract(body, '$.visibleItemCount'), body, source, searched
                  FROM shell WHERE thread_id = ?1",
             )?
             .query_row([thread_id.as_str()], |row| {
@@ -89,7 +89,12 @@ pub(super) fn refresh(
                     own: u64::try_from(row.get::<_, i64>(0)?).unwrap_or(0),
                     visible: u64::try_from(row.get::<_, i64>(1)?).unwrap_or(0),
                 };
-                Ok((items, row.get(2)?))
+                let stored = Stored {
+                    body: row.get(2)?,
+                    source: row.get(3)?,
+                    searched: row.get(4)?,
+                };
+                Ok((items, stored))
             })
             .optional()?;
         let Some(thread) = reads::thread(conn, &thread_id)? else {
@@ -99,20 +104,31 @@ pub(super) fn refresh(
                 .execute([thread_id.as_str()])?;
             continue;
         };
-        let known = match (counts, previous) {
+        let known = match (counts, &previous) {
             (Some(counts), Some((items, _))) if !forks.contains(&thread_id) => {
-                counts.after(&thread_id, items)
+                counts.after(&thread_id, *items)
             }
             _ => None,
         };
         let row = shell::derive(conn, &thread, known)?;
         let searched = search::searchable(&thread);
-        if previous.map_or(searched, |(_, was)| was != searched) {
+        let (items, was) = previous.unzip();
+        if was
+            .as_ref()
+            .map_or(searched, |was| was.searched != searched)
+        {
             search::index_thread(conn, &thread_id, searched)?;
         }
-        write(conn, &thread, &row, searched)?;
+        let next = Stored {
+            body: serde_json::to_string(&row).map_err(stored)?,
+            source: source_of(&thread).map(str::to_owned),
+            searched,
+        };
+        if was.as_ref() != Some(&next) {
+            write(conn, &thread_id, &next, row.item_count)?;
+        }
         // A fork that shows these items counts them.
-        if previous.is_some_and(|(items, _)| items.own != row.item_count) {
+        if items.is_some_and(|items| items.own != row.item_count) {
             let found = forks_of(conn, thread_id.as_str())?;
             forks.extend(found.iter().cloned());
             threads.extend(found);
@@ -132,14 +148,21 @@ fn source_of(thread: &OrchestrationV2AppThread) -> Option<&str> {
     }
 }
 
+/// What `shell` holds of a thread beside its count, from which `shell_wire` follows.
+#[derive(PartialEq)]
+struct Stored {
+    body: String,
+    source: Option<String>,
+    searched: bool,
+}
+
 fn write(
     conn: &Connection,
-    thread: &OrchestrationV2AppThread,
-    row: &OrchestrationV2ThreadShell,
-    searched: bool,
+    thread_id: &ThreadId,
+    row: &Stored,
+    item_count: u64,
 ) -> Result<(), Error> {
-    let body = serde_json::to_string(row).map_err(stored)?;
-    let (wire, slots) = template(serde_json::from_str(&body).map_err(stored)?)?;
+    let (wire, slots) = template(serde_json::from_str(&row.body).map_err(stored)?)?;
     conn.prepare_cached(
         "INSERT INTO shell (thread_id, body, source, items, searched)
          VALUES (?1, ?2, ?3, ?4, ?5)
@@ -147,17 +170,17 @@ fn write(
            body = ?2, source = ?3, items = ?4, searched = ?5",
     )?
     .execute(params![
-        thread.id.as_str(),
-        body,
-        source_of(thread),
-        i64::try_from(row.item_count).unwrap_or(i64::MAX),
-        searched,
+        thread_id.as_str(),
+        row.body,
+        row.source,
+        i64::try_from(item_count).unwrap_or(i64::MAX),
+        row.searched,
     ])?;
     conn.prepare_cached(
         "INSERT INTO shell_wire (thread_id, wire, slots) VALUES (?1, ?2, ?3)
          ON CONFLICT (thread_id) DO UPDATE SET wire = ?2, slots = ?3",
     )?
-    .execute(params![thread.id.as_str(), wire, slots])?;
+    .execute(params![thread_id.as_str(), wire, slots])?;
     Ok(())
 }
 

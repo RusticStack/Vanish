@@ -4,6 +4,7 @@
 pub(crate) mod apply;
 pub(crate) mod attachments;
 mod commit;
+mod growing;
 mod import;
 mod load;
 pub mod moved;

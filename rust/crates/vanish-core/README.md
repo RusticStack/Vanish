@@ -16,6 +16,9 @@ A command takes this way: `dispatch` checks its receipt, takes the thread's lock
   deletes it when the test's thread ends.
 - A commit calls `read::apply_derived` and `streams::attention::record`, so what lists and the
   notifications need is written with the events and never computed later.
+- A text that still grows is stored with every piece of it. `store/growing.rs` keeps the cost of
+  each time at a few pages: its events are stored without the text and read with what the row holds
+  by then. `tests/disk.rs` counts the pages.
 
 ## Sessions (`sessions`)
 

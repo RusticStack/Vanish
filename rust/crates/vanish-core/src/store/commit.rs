@@ -3,7 +3,7 @@
 use vanish_contracts::{ApplicationProjectEvent, CommandId, DateTimeUtc, ThreadId};
 use vanish_db::rusqlite::{Connection, params};
 
-use super::{Tx, apply, project, reads, rows};
+use super::{Tx, apply, growing, project, reads, rows};
 use crate::model::{
     CommandReceipt, Commit, Committed, DomainEvent, EffectLane, Error, EventExt as _, Guard,
     ProjectCommit, ReceiptStatus, Rejection, StoredEvent, Write,
@@ -55,13 +55,14 @@ pub(super) fn append(
     )?;
     events
         .into_iter()
-        .map(|event| {
+        .map(|mut event| {
+            let body = growing::encode(&mut event)?;
             let sequence = statement.insert(params![
                 event.event_thread_id().as_str(),
                 event.event_type(),
                 command_id.map(|id| id.as_str()),
                 event.occurred_at().epoch_millis(),
-                rows::encode("event", &event)?,
+                body,
             ])?;
             Ok(StoredEvent {
                 sequence: u64::try_from(sequence).unwrap_or(0),
