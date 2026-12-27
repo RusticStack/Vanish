@@ -48,9 +48,11 @@ interface PanelState {
   active: string | null;
   /** Null while nobody resized it for this chat. */
   width: number | null;
+  /** The user closed the subagents of this chat, so they do not open by themselves again. */
+  agentsClosed: boolean;
 }
 
-const closed: PanelState = { open: false, maximized: false, terminal: false, surfaces: [], active: null, width: null };
+const closed: PanelState = { open: false, maximized: false, terminal: false, surfaces: [], active: null, width: null, agentsClosed: false };
 // The chats visited last keep their panels.
 const LIMIT = 100;
 const states = signal<ReadonlyMap<string, PanelState>>(new Map());
@@ -149,10 +151,10 @@ function save() {
     saving = null;
     const list = [...untracked(states)].flatMap(([key, state]): [string, PanelState][] => {
       const surfaces = state.surfaces.filter((surface) => lasting.has(surface.kind)).map(({ place: _, ...surface }) => surface);
-      const { width } = state;
-      if (surfaces.length === 0) return width === null ? [] : [[key, { ...closed, width }]];
+      const { width, agentsClosed } = state;
+      if (surfaces.length === 0) return width === null && !agentsClosed ? [] : [[key, { ...closed, width, agentsClosed }]];
       const active = surfaces.some((surface) => surface.id === state.active) ? state.active : surfaces[0]!.id;
-      return [[key, { ...closed, open: state.open, surfaces, active, width }]];
+      return [[key, { ...closed, open: state.open, surfaces, active, width, agentsClosed }]];
     });
     void read.then(() => Storage.setItem(KEY, JSON.stringify(list))).catch((error) => console.warn("the open panels could not be saved", error));
   }, 400);
@@ -177,12 +179,14 @@ interface OpenSurfaceOptions {
   place?: Omit<NonNullable<Surface["place"]>, "request">;
   /** The tab whose place it takes. */
   replaces?: string;
+  /** Nobody asked for it, so the keyboard stays where it is. */
+  byItself?: boolean;
 }
 
 let request = 0;
 
 export function openSurface(kind: SurfaceKind, options: OpenSurfaceOptions = {}) {
-  byHand();
+  if (!options.byItself) byHand();
   const resource = options.chat ? chatKey(options.chat) : options.resource;
   const id = resource ? `${kind}:${resource}` : kind;
   here((state) => {
@@ -274,7 +278,7 @@ export function closeSurface(id: string) {
     version.set(untracked(version) + 1);
     const surfaces = state.surfaces.filter((item) => item.id !== id);
     const active = state.active === id ? (surfaces[Math.min(at, surfaces.length - 1)]?.id ?? null) : state.active;
-    return { ...state, surfaces, active };
+    return { ...state, surfaces, active, agentsClosed: state.agentsClosed || id === "subagents" };
   });
 }
 
@@ -307,7 +311,7 @@ export function closePanel(key: string) {
 /** Shows the empty panel's list, or the surface that was open. */
 export function setPanelOpen(open: boolean) {
   if (open) byHand();
-  here((state) => ({ ...state, open, maximized: open && state.maximized }));
+  here((state) => ({ ...state, open, maximized: open && state.maximized, agentsClosed: state.agentsClosed || (!open && state.surfaces.some((item) => item.kind === "subagents")) }));
 }
 export const togglePanel = () => setPanelOpen(!untracked(panel).open);
 export const toggleMaximized = () => here((state) => ({ ...state, open: true, maximized: !state.maximized }));

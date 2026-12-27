@@ -292,6 +292,14 @@ export const chat = page("chat", [
           { value: "main", label: "Main view" },
         ],
       },
+      {
+        id: "proactive-subagents",
+        title: "Open subagents on their own",
+        description: "Open the tab Subagents beside the chat when its agent starts one and the window has room. Once you close it in a chat, it stays closed there.",
+        terms: "proactive automatically right panel agents",
+        kind: "switch",
+        device: "proactiveSubagentsEnabled",
+      },
     ],
   },
   {
@@ -426,9 +434,9 @@ export const diffs = page("diffs", [
     entries: [
       {
         id: "proactive-panels",
-        title: "Open subagents and changes on their own",
-        description: "Open the side panel for active subagents, or for a turn that edits at least 3 files or 50 lines. The changes need “Save files with each turn” in Threads.",
-        terms: "proactive automatically right panel",
+        title: "Open changes on their own",
+        description: "Open the side panel after a turn that edits at least 3 files or 50 lines. It needs “Save files with each turn” in Threads.",
+        terms: "proactive automatically right panel diff",
         kind: "switch",
         device: "proactivePanelsEnabled",
       },

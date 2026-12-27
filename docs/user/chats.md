@@ -78,6 +78,8 @@ Agents can start helpers of their own, called subagents. While they work, a list
 
 `Alt+A` goes to that list. `Up` and `Down` move, `Enter` opens, `X` stops, and `Esc` goes back to the message field.
 
+When an agent starts a subagent and the window is wide enough, the **Subagents** panel opens beside the chat. It has everyone, also those that are done. It does not open while something else is open there, and once you close it in a chat, it stays closed in that chat. Turn this off with **Settings → Chat → Open subagents on their own**.
+
 An agent can also start whole chats when you ask it to. They stand in the chat list like any other, on a card in the answer that shows how they are doing, and in the list above the message field while they work.
 
 ## Another model or account

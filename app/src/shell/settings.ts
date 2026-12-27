@@ -57,7 +57,9 @@ export interface DeviceSettings {
   diffIgnoreWhitespace: boolean;
   diffFilesCollapsed: boolean;
   diffColorScheme: "red-green" | "blue-orange";
+  /** The changes of a turn that changed much. */
   proactivePanelsEnabled: boolean;
+  proactiveSubagentsEnabled: boolean;
   /** The theme's own colors, or pure black with blue. */
   palette: "rust" | "black";
   /** In percent. */
@@ -148,6 +150,7 @@ export const deviceDefaults: DeviceSettings = {
   diffFilesCollapsed: true,
   diffColorScheme: "red-green",
   proactivePanelsEnabled: false,
+  proactiveSubagentsEnabled: true,
   palette: "rust",
   appearanceContrast: 100,
   sharedPanelWidth: false,

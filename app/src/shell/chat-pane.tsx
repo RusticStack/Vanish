@@ -39,6 +39,8 @@ const MIN_PANEL = 360;
 // The handles between the panes.
 const HANDLES = 2;
 export const MAIN_BESIDE_PANEL = 360;
+/** What the chat keeps beside a panel that opens by itself. */
+const MAIN_UNASKED = 480;
 
 /** The room the chat gives up on the right. It stays in the middle while there is room for both. */
 function besideCard(width: number) {
@@ -150,7 +152,7 @@ export function ChatPane(props: { target: Target; card: Card }) {
         </Slot>
       </If>
       <Slot name="Composer">
-        <Reply chat={target().chat} server={target().server} projectId={target().projectId} />
+        <Reply chat={target().chat} server={target().server} projectId={target().projectId} panelFits={() => panelFits(props.card.width())} />
       </Slot>
       {/* A new chat keeps its question and composer in the middle. */}
       <If when={target().chat === null}>
@@ -173,6 +175,9 @@ export function ChatPane(props: { target: Target; card: Card }) {
     </View>
   );
 }
+
+/** Whether a panel can open by itself beside a chat that is this wide now. */
+const panelFits = (width: number) => windowSize().width >= NARROW && width - HANDLES - Math.max(MIN_PANEL, Math.min(panelWidth(), width - MAIN_BESIDE_PANEL - HANDLES)) >= MAIN_UNASKED;
 
 /** Its children over the terminal drawer. */
 export function WithDrawer(props: { chat: ChatRef | null; there: boolean; children?: JSX.Element }) {

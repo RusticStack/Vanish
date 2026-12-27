@@ -1,4 +1,4 @@
-// The subagents at work above the message field.
+// The subagents at work above the message field, and the tab that opens for them.
 import { expect, open, test, type OpenOptions } from "nsh/test";
 import type { AgentsChange } from "./fixture";
 
@@ -9,6 +9,7 @@ type App = Awaited<ReturnType<typeof start>>;
 const queue = "Refactor the event queue";
 const flaky = "Fix the flaky upload test";
 const message = "id:message";
+const tab = "role:tab[Subagents]";
 const watch = (name: string) => `role:button[Watch subagent: ${name}]`;
 const change = (app: App, what: Omit<AgentsChange, "thread">) => app.host.send("agents", { thread: "flaky", ...what } satisfies AgentsChange);
 const stops = (app: App) => (JSON.parse(app.storage()["fixture.composer.sent"] ?? "[]") as { command: string }[]).filter((entry) => entry.command === "stop").length;
@@ -30,6 +31,8 @@ test("the keyboard goes to the agents at work, opens one and stops one", async (
   await openChat(app, queue);
   await app.waitFor("4 subagents and 1 thread working");
   await app.waitFor("12 tools · 45k tokens");
+  // They worked before the chat was opened, so nothing opens by itself.
+  expect(app.shows(tab)).toBe(false);
   await app.keyboard.press("alt+a");
   await app.keyboard.press("down");
   await app.keyboard.press("enter");
@@ -67,4 +70,42 @@ test("Escape leaves the agents for the text and stops nothing", async () => {
   await app.waitFor("1 subagent working", { state: "gone" });
   await writes(app);
   expect(stops(app)).toBe(0);
+});
+
+test("an agent that starts opens the tab, until the user closes it", async () => {
+  const app = await start();
+  await openChat(app, flaky);
+  await app.type(message, "draft");
+  await change(app, { working: ["Find the race"] });
+  await app.waitFor(tab);
+  await writes(app);
+  await app.press("role:button[Close Subagents]");
+  await app.waitFor(tab, { state: "gone" });
+  await app.waitUntil(() => (app.storage()["vanish.panels"] ?? "").includes('"agentsClosed":true'));
+
+  const again = await start({ storage: app.storage() });
+  await openChat(again, flaky);
+  await again.waitFor(message);
+  await change(again, { status: "idle" });
+  await change(again, { status: "running", working: ["Find the race"] });
+  await again.waitFor(watch("Find the race"));
+  expect(again.shows(tab)).toBe(false);
+});
+
+test("the tab does not open over another one, where there is no room, or with the setting off", async () => {
+  const other = await start();
+  await openChat(other, flaky);
+  await other.keyboard.press("mod+alt+b");
+  await other.waitFor("role:button[Close right panel]");
+  await change(other, { working: ["Find the race"] });
+  await other.waitFor(watch("Find the race"));
+  expect(other.shows(tab)).toBe(false);
+  const off = JSON.stringify({ introSeen: true, proactiveSubagentsEnabled: false });
+  for (const options of [{ width: 1100 }, { storage: { "vanish.settings": off } }]) {
+    const app = await start(options);
+    await openChat(app, flaky);
+    await change(app, { working: ["Find the race"] });
+    await app.waitFor(watch("Find the race"));
+    expect(app.shows(tab)).toBe(false);
+  }
 });

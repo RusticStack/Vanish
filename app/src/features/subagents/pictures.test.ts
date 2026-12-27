@@ -26,6 +26,16 @@ test("at work above the message field", async () => {
   await narrow.screenshot(`${SHOTS}/strip-narrow.png`);
 }, SLOW);
 
+test("the tab that opened for an agent", async () => {
+  const app = await start({ width: 1500, host: {} });
+  await app.press("role:button[Fix the flaky upload test]");
+  await app.waitFor("id:message");
+  await app.host.send("agents", { thread: "flaky", working: ["Find the race in the upload"] });
+  await app.waitFor("role:tab[Subagents]");
+  await app.wait(400);
+  await app.screenshot(`${SHOTS}/strip-one.png`);
+}, SLOW);
+
 test("at work on a phone", async () => {
   const app = await open("../../shell/phone/chat-app.tsx", { platform: "windows", width: 412, height: 915, safeArea: { top: 32, bottom: 24, left: 0, right: 0 }, storage: settled });
   await app.press("role:button[Refactor the event queue]");

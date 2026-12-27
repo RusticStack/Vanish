@@ -2,10 +2,11 @@
 // long and with how much, and the threads the chat started. While nobody works nothing stands there
 // and no clock runs.
 import { computed, effect, signal, Text, untracked, View, windowSize, type ViewRef } from "nsh";
-import { chatKey, chatWidths, focusRegion, registerCommands, runCommand, setting, shortcutFor, type ChatRef } from "../../shell/api";
+import { chatKey, chatWidths, findThread, focusRegion, onPanelsOf, openSurface, registerCommands, runCommand, setting, shortcutFor, type ChatRef } from "../../shell/api";
+import { panelNow } from "../../shell/panels";
 import { sideThreadPlace } from "../../shell/side-threads";
 import { Button, cx, focusKeys, focusRing, Icon, Kbd, onPhone, phone, ScrollArea } from "../../ui";
-import { openAtWork, type FamilyRow } from "./data";
+import { openAtWork, type AgentsAtWork as Working, type FamilyRow } from "./data";
 import { Computer, Elapsed, Mark, openRow, RowExtras, stopLabel, stopRow } from "./parts";
 
 /** On a phone one line stands for all of them until it is pressed. */
@@ -18,12 +19,42 @@ const MOST = 176;
 /** In a low window they leave most of it to the chat. */
 const most = () => Math.min(onPhone() ? MOST * 1.5 : MOST, windowSize().height / (onPhone() ? 4 : 5));
 
-export function AgentsAtWork(props: { chat: ChatRef | null; embedded?: boolean }) {
+export function AgentsAtWork(props: { chat: ChatRef | null; embedded?: boolean; panelFits?: () => boolean }) {
   return (
     <Each of={props.chat ? [props.chat] : []} key={chatKey}>
-      {(chat) => <Strip chat={untracked(chat)} embedded={props.embedded ?? false} />}
+      {(chat) => <Strip chat={untracked(chat)} embedded={props.embedded ?? false} panelFits={props.panelFits} />}
     </Each>
   );
+}
+
+/**
+ * Opens the tab Subagents when an agent starts: once for a turn, never over what the user has open,
+ * and not again in a chat in which the user closed it.
+ */
+export function openByThemselves(chat: ChatRef, state: () => Working, fits: () => boolean) {
+  const running = computed(() => findThread(chat)?.status === "running");
+  let opened = false;
+  effect(() => {
+    if (running()) opened = false;
+  });
+  // Null until the chat is read: who works then began before the user looked.
+  let seen: Set<string> | null = null;
+  effect(() => {
+    const { known, rows } = state();
+    if (!known) return;
+    const agents = rows.filter((row) => row.kind !== "member" && row.kind !== "started").map((row) => row.key);
+    const started = seen !== null && agents.some((key) => !seen!.has(key));
+    seen = new Set([...(seen ?? []), ...agents]);
+    if (!started || opened) return;
+    untracked(() =>
+      onPanelsOf(chatKey(chat), () => {
+        const panel = panelNow();
+        if (!setting("proactiveSubagentsEnabled") || panel.open || panel.agentsClosed || !fits()) return;
+        opened = true;
+        openSurface("subagents", { byItself: true });
+      }),
+    );
+  });
 }
 
 const openable = (row: FamilyRow) => row.thread != null;
@@ -40,9 +71,10 @@ function counted(rows: readonly FamilyRow[]) {
   return `${[some(agents, "subagent"), some(threads, "thread")].filter(Boolean).join(" and ")} working`;
 }
 
-function Strip(props: { chat: ChatRef; embedded: boolean }) {
-  const { chat, embedded } = untracked(() => ({ ...props }));
+function Strip(props: { chat: ChatRef; embedded: boolean; panelFits?: () => boolean }) {
+  const { chat, embedded, panelFits } = untracked(() => ({ ...props }));
   const work = openAtWork(chat);
+  if (panelFits) openByThemselves(chat, work.state, panelFits);
   const rows = () => work.state().rows;
   const width = signal(Infinity);
   const first = () => rows().find((row) => row.attention != null) ?? rows()[0]!;

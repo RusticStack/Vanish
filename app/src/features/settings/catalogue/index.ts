@@ -11,7 +11,7 @@ import type { Entry, PageCatalogue } from "./types";
 /** What only a window with a side panel, a keyboard and the fonts of a computer has. */
 const deskOnly = new Set([
   "thread-notifications", "notifications-only-when-needed", "in-app-notifications", "agents-on-quit", "quit-shortcut",
-  "navigation-entries", "send-shortcut", "side-thread-open-target", "file-link-open-target", "screen-reader-window-title", "diff-layout", "proactive-panels",
+  "navigation-entries", "send-shortcut", "side-thread-open-target", "file-link-open-target", "screen-reader-window-title", "diff-layout", "proactive-panels", "proactive-subagents",
   "shared-panel-width", "chat-width", "interface-font", "prompt-font", "code-font", "terminal-font", "separate-fonts", "thread-popout-windows",
   "snap-shot-enabled", "snap-shot-shortcut",
 ]);
