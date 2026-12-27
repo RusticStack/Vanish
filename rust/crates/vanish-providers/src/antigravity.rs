@@ -4,6 +4,8 @@
 //! A check only asks for the version. Who is signed in and which models there are is known once a
 //! session has started, because `agy` tells nothing without one.
 
+mod customizations;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -493,7 +495,13 @@ impl AntigravityAccount {
     /// What the user has to change in the settings first.
     pub fn launch(&self) -> Result<Launch, String> {
         match &self.place() {
-            Place::Own(profile) => Ok(self.launch_in(Home::Profile(profile))),
+            Place::Own(profile) => {
+                let folder = profile.directory();
+                if let Err(error) = customizations::name_users_files(&self.home, folder) {
+                    tracing::warn!(%error, "an Antigravity account lacks the user's rules or skills");
+                }
+                Ok(self.launch_in(Home::Profile(profile)))
+            }
             Place::Shared {
                 gemini_dir,
                 app_data_dir,

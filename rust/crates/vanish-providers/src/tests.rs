@@ -659,6 +659,62 @@ async fn antigravity_uses_the_sign_in_of_the_computer_until_one_is_made_here() {
     assert_eq!(kept, "theirs");
 }
 
+/// `agy` looks for the user's rules and skills only in the folder of the account.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_antigravity_account_names_the_rules_and_skills_of_the_user() {
+    let setup = Setup::new();
+    let write = |name: &str, text: &str| {
+        let path = setup.path(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("home/.gemini/config/AGENTS.md", "Be brief.");
+    write(
+        "home/.gemini/config/rules/git.md",
+        "---\ntrigger: always_on\n---\nNo pushing.",
+    );
+    write(
+        "home/.agents/skills/tidy/SKILL.md",
+        "---\nname: tidy\n---\nTidy up.",
+    );
+    let providers = setup.start(&json!({ "antigravity": antigravity() }));
+    let account = providers.account(&id("antigravity")).unwrap();
+    let account = account.antigravity().unwrap();
+    let folder = account.gemini_folder().unwrap();
+    let read = |name: &str| std::fs::read_to_string(folder.join(name)).ok();
+    let manifest = |name: &str| -> Value { serde_json::from_str(&read(name).unwrap()).unwrap() };
+
+    account.launch().unwrap();
+    let include = "@[.gemini/config/AGENTS.md](~/.gemini/config/AGENTS.md)\n";
+    assert_eq!(read("config/AGENTS.md").as_deref(), Some(include));
+    assert_eq!(read("AGENTS.md"), None);
+    assert_eq!(
+        manifest("config/rules.json"),
+        json!({ "inherits": [], "entries": [{ "path": "~/.gemini/config/rules" }] })
+    );
+    assert_eq!(
+        manifest("config/skills.json"),
+        json!({ "inherits": [], "entries": [{ "path": "~/.agents/skills" }] })
+    );
+
+    // What changes counts from the next chat on, and what agy wrote itself stays.
+    write("home/.gemini/config/skills.json", "{}");
+    std::fs::remove_dir_all(setup.path("home/.gemini/config/rules")).unwrap();
+    std::fs::remove_file(setup.path("home/.gemini/config/AGENTS.md")).unwrap();
+    let learned = format!("{include}Use tabs.\n");
+    std::fs::write(folder.join("config/AGENTS.md"), &learned).unwrap();
+    account.launch().unwrap();
+    assert_eq!(read("config/AGENTS.md"), Some(learned));
+    assert_eq!(read("config/rules.json"), None);
+    assert_eq!(
+        manifest("config/skills.json"),
+        json!({
+            "inherits": [{ "path": "~/.gemini/config/skills.json" }],
+            "entries": [{ "path": "~/.agents/skills" }],
+        })
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_folder_is_read_once_and_sent_on_demand() {
     let setup = Setup::new();

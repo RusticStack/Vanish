@@ -13,7 +13,7 @@ Vanish never reads or stores your login. Only an API key for Antigravity is save
 
 ## Several accounts
 
-Press **Add account**, choose the provider, and give the account a name and a color. Each account has its own folder, so signing in to one does not sign the others out.
+Press **Add account**, choose the provider, and give the account a name and a color. Each account has its own folder, so signing in to one does not sign the others out. Every Antigravity account follows the instructions, rules and skills you keep for all projects in `~/.gemini`.
 
 - **Use for new chats** makes an account the one that new chats start with. **Let Vanish choose** takes that back.
 - Choose a project in **Accounts for** to turn accounts on or off for that project only.

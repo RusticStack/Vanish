@@ -29,6 +29,8 @@ providers.check_new();                                       // one check per ac
 - `adapters`: an adapter belongs to an id of the settings and looks up its account for each chat.
 - `models`: the list shipped with Vanish (`model-manifest.json`); it adds to what the programs list.
 - `skills`: skills and slash commands per folder, read once and on demand.
+- `antigravity::customizations`: has an account with its own folder load the user's rules and
+  skills for all projects, through files that name them.
 - `facts`: what the queue of delegated turns must know (sign-in folder, first check, usage).
 - `confine`: with `Options::only_in` only accounts whose program and folders lie in one folder
   can be used, for development builds with fake programs. With `Options::replay` only the replay
