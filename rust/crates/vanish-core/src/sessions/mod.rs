@@ -236,10 +236,7 @@ impl Sessions {
             if commands.send(Command::Working(reply)).is_ok() && turn.await == Ok(true) {
                 return true;
             }
-            let work = tokio::time::timeout(PROBE, session.has_pending_background_work()).await;
-            let server = tokio::time::timeout(PROBE, session.has_running_detached_command()).await;
-            // A probe that does not answer counts as work.
-            if !matches!(work, Ok(false)) || !matches!(server, Ok(None)) {
+            if has_work(session.as_ref()).await {
                 return true;
             }
         }
@@ -272,10 +269,7 @@ impl Sessions {
         let Some((session, commands, _)) = self.handle(session_id, thread_id) else {
             return true;
         };
-        let work = tokio::time::timeout(PROBE, session.has_pending_background_work()).await;
-        let command = tokio::time::timeout(PROBE, session.has_running_detached_command()).await;
-        // A probe that does not answer counts as work.
-        if self.shared.held(&key) || !matches!(work, Ok(false)) || !matches!(command, Ok(None)) {
+        if self.shared.held(&key) || has_work(session.as_ref()).await {
             return false;
         }
         let close = Close {
@@ -909,6 +903,14 @@ impl Sessions {
 }
 
 const PROBE: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Whether closing the session would cut something off. A probe that does not answer counts as
+/// work.
+async fn has_work(session: &dyn ProviderSession) -> bool {
+    let work = tokio::time::timeout(PROBE, session.has_pending_background_work()).await;
+    let command = tokio::time::timeout(PROBE, session.has_running_detached_command()).await;
+    !matches!(work, Ok(false)) || !matches!(command, Ok(None | Some(false)))
+}
 
 /// Takes a run back from the session's task.
 async fn take(commands: &mpsc::UnboundedSender<Command>, run_id: RunId) -> Option<Box<Run>> {

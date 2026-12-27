@@ -60,6 +60,8 @@ struct Fake {
     idle: Option<Duration>,
     /// Told when the account is signed in to anew.
     signed_in: Arc<Notify>,
+    /// A command of an earlier turn still runs.
+    detached: Arc<AtomicBool>,
     closed: Arc<AtomicUsize>,
     /// The stream of the last session opened.
     stream: Arc<Mutex<Option<Sender>>>,
@@ -71,6 +73,7 @@ struct FakeSession {
     failure: Option<Box<OrchestrationV2ProviderFailure>>,
     running: Value,
     idle: Option<Duration>,
+    detached: Arc<AtomicBool>,
     updates: Mutex<Option<Sender>>,
     closed: Arc<AtomicUsize>,
 }
@@ -148,6 +151,7 @@ impl ProviderAdapter for Fake {
             failure: self.failure.clone(),
             running: self.running.clone(),
             idle: self.idle,
+            detached: Arc::clone(&self.detached),
             updates: Mutex::new(Some(updates)),
             closed: Arc::clone(&self.closed),
         };
@@ -250,6 +254,11 @@ impl ProviderSession for FakeSession {
 
     fn needs_own_turn(&self, text: String) -> BoxFuture<'_, bool> {
         Box::pin(async move { text.contains("$ship") })
+    }
+
+    fn has_running_detached_command(&self) -> BoxFuture<'_, Option<bool>> {
+        let runs = self.detached.load(Ordering::SeqCst);
+        Box::pin(async move { Some(runs) })
     }
 
     fn idle_timeout(&self) -> Option<Duration> {
@@ -411,6 +420,7 @@ struct Setup {
     session_id: ProviderSessionId,
     closed: Arc<AtomicUsize>,
     signed_in: Arc<Notify>,
+    detached: Arc<AtomicBool>,
     computer: Arc<Computer>,
 }
 
@@ -535,6 +545,7 @@ async fn drive(
     };
     let closed = Arc::new(AtomicUsize::new(0));
     let signed_in = Arc::new(Notify::new());
+    let detached = Arc::new(AtomicBool::new(false));
     let instance_id = run.provider_instance_id.clone();
     let adapter = Fake {
         script,
@@ -546,6 +557,7 @@ async fn drive(
         instance_id: instance_id.clone(),
         idle: idle.into(),
         signed_in: Arc::clone(&signed_in),
+        detached: Arc::clone(&detached),
         closed: Arc::clone(&closed),
         stream: Arc::default(),
     };
@@ -563,6 +575,7 @@ async fn drive(
     Ok(Setup {
         env,
         signed_in,
+        detached,
         computer,
         sessions,
         store,
@@ -954,6 +967,9 @@ async fn an_instance_is_working_while_one_of_its_turns_runs() -> Outcome {
     let instance = std::slice::from_ref(&setup.instance_id);
     setup.open().await?;
     assert!(!setup.sessions.are_working(instance).await);
+    setup.detached.store(true, Ordering::SeqCst);
+    assert!(setup.sessions.are_working(instance).await);
+    setup.detached.store(false, Ordering::SeqCst);
     let [(session_id, thread_id)] = &setup.sessions.open_sessions()[..] else {
         return Err("one session is open".into());
     };
@@ -1243,6 +1259,7 @@ async fn replay_session_write(
         instance_id: instance_id.clone(),
         idle: Some(Duration::from_secs(600)),
         signed_in: Arc::default(),
+        detached: Arc::default(),
         closed,
         failure: None,
         stream: Arc::clone(&crash),
