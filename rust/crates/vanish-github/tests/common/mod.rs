@@ -1,6 +1,6 @@
 //! A `GitHub` whose `gh` is `examples/fake_gh.rs`, and the answers it gives.
 
-#![allow(dead_code)]
+#![allow(dead_code, clippy::panic)]
 
 use std::path::{Path, PathBuf};
 
@@ -43,7 +43,13 @@ pub fn fake_gh() -> PathBuf {
     exe.ancestors()
         .map(|dir| dir.join("examples").join(&name))
         .find(|path| path.is_file())
-        .unwrap_or_else(|| PathBuf::from(name))
+        .unwrap_or_else(|| {
+            // `cargo test --test <name>` leaves examples out.
+            panic!(
+                "{name} is not built: run `cargo build -p {} --examples` first",
+                env!("CARGO_PKG_NAME")
+            )
+        })
 }
 
 fn program(dir: &Path) -> GhProgram {
