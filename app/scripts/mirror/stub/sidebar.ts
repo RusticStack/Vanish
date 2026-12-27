@@ -201,6 +201,7 @@ export interface SidebarMenu {
   canMarkUnread: number;
   retitling: number;
   grouped: number;
+  watching: number;
   groups?: (SidebarGroupChoice)[] | null;
   title: string;
   branch?: string | null;

@@ -236,6 +236,12 @@ impl<'a> Thread<'a> {
         self.shell.auto_settle_disabled_at.flatten().is_none()
     }
 
+    /// Its agent hears of a pull request until the thread is put away.
+    pub fn watches(&self) -> bool {
+        let mut links = self.shell.pull_requests.iter().flatten();
+        links.any(|link| link.watch.is_some())
+    }
+
     pub fn is_pinned(&self) -> bool {
         self.shell.pinned_at.flatten().is_some()
     }

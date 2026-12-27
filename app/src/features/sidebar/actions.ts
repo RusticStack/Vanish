@@ -35,6 +35,8 @@ const parks = new Set<Verb>(["settle", "snooze", "archive", "delete"]);
 
 /** What can be taken back, in the words of the notice. */
 const undoable: Partial<Record<Verb, Past>> = { settle: "Settled", snooze: "Snoozed", unpin: "Unpinned", archive: "Archived" };
+/** These end the watching of pull requests, until the thread comes back. */
+const unwatches = new Set<Verb>(["settle", "archive"]);
 /** These change where a thread stands, so an older undo of it is out of date. */
 const places = new Set<Verb>(["pin", "unpin", "settle", "unsettle", "snooze", "wake", "archive", "unarchive", "delete"]);
 
@@ -67,6 +69,7 @@ export async function carryOut(chats: readonly ChatRef[], verb: Verb | null, sen
   const open = untracked(currentChat);
   const leaves = verb !== null && parks.has(verb) && open !== null && keys.has(chatKey(open));
   const next = leaves ? untracked(() => sidebarData().next([...chats])) : null;
+  const unwatched = verb !== null && unwatches.has(verb) && (untracked(() => sidebarData().menu([...chats]))?.watching ?? 0) > 0;
   rowsWillMove();
   const done = send(step);
   if (leaves) {
@@ -77,7 +80,7 @@ export async function carryOut(chats: readonly ChatRef[], verb: Verb | null, sen
   }
   if (verb && places.has(verb)) forgetUndo(keys);
   const past = verb && undoable[verb];
-  if (past) offerUndo({ id: step, past, keys, back: (keys) => sidebarData().undo(step, chats.filter((chat) => keys.has(chatKey(chat)))) });
+  if (past) offerUndo({ id: step, past, keys, unwatched, back: (keys) => sidebarData().undo(step, chats.filter((chat) => keys.has(chatKey(chat)))) });
   try {
     await done;
     return true;

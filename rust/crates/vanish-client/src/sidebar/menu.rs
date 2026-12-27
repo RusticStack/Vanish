@@ -30,6 +30,8 @@ pub struct Menu {
     /// The server is writing a title for these.
     pub retitling: u32,
     pub grouped: u32,
+    /// The agents of these watch a pull request, which ends when they are settled or archived.
+    pub watching: u32,
     /// The groups they can join, by name. None while a server has groups off.
     pub groups: Option<Vec<GroupChoice>>,
     /// What only a single thread has.
@@ -88,6 +90,7 @@ pub fn menu(servers: &[ServerSnapshot], chats: &[ChatKey], now: Millis) -> Optio
         can_mark_unread: count(&|thread| thread.can_mark_unread() && thread.can_archive()),
         retitling: count(&|thread| thread.is_retitling()),
         grouped: count(&|thread| thread.group.is_some()),
+        watching: count(&|thread| thread.watches()),
         groups: has_groups.then(|| {
             joinable_groups(&world)
                 .into_iter()

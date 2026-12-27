@@ -20,6 +20,8 @@ interface Step {
   past: Past;
   /** The threads, or the draft, it was done to. */
   keys: ReadonlySet<string>;
+  /** Pull requests that were watched no longer are. */
+  unwatched?: boolean;
   back(keys: ReadonlySet<string>): Promise<void>;
   /** It is not offered any more and was not taken back. */
   over?(): void;
@@ -44,7 +46,9 @@ const latest = computed((): readonly Step[] => {
 /** What the notice offers to take back, and for how many. */
 export const lastUndo = computed(() => {
   const group = latest();
-  return group.length > 0 ? { past: group[0]!.past, count: group.reduce((sum, step) => sum + step.keys.size, 0) } : null;
+  return group.length > 0
+    ? { past: group[0]!.past, count: group.reduce((sum, step) => sum + step.keys.size, 0), unwatched: group.some((step) => step.unwatched === true) }
+    : null;
 });
 
 export function offerUndo(step: Step) {

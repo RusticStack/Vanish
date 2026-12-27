@@ -294,6 +294,29 @@ mod tests {
     }
 
     #[test]
+    fn settling_ends_the_watches_the_menu_counts() {
+        let watch = json!({
+            "startedAt": at(-HOUR), "headSha": null, "failedChecks": [], "passed": false,
+            "passedChecks": [], "remarksThrough": at(-HOUR), "remarkIds": [],
+            "conflicting": false, "wakes": 0,
+        });
+        let link = json!({
+            "host": "github.com", "repository": "o/r", "number": 1,
+            "url": "https://github.com/o/r/pull/1", "source": "manual", "linkedAt": at(-HOUR),
+            "snapshot": null, "stack": null,
+        });
+        let mut watched = link.clone();
+        watched["watch"] = watch;
+        let servers = [home(&[
+            ("watches", json!({ "pullRequests": [link, watched] })),
+            ("linked", json!({ "pullRequests": [link] })),
+        ])];
+        let watching = |chats: &[ChatKey]| menu(&servers, chats, NOW).unwrap().watching;
+        assert_eq!(watching(&[chat("watches"), chat("linked")]), 1);
+        assert_eq!(watching(&[chat("linked")]), 0);
+    }
+
+    #[test]
     fn pins_go_on_top_one_after_another() {
         let plan = plan(Act::Pin);
         assert!(plan.in_order);

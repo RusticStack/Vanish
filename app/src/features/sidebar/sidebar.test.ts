@@ -24,6 +24,16 @@ test("settling the open thread moves on to the next one, and undo brings it back
   await app.waitFor("role:button[Fix the flaky upload test]");
 });
 
+test("settling a thread whose pull request is watched says that this ends", async () => {
+  const app = await start();
+  await app.press("role:button[Refactor the event queue]");
+  await app.waitFor("role:header[Refactor the event queue]");
+  await app.keyboard.press("mod+shift+s");
+  await app.waitFor("Stopped watching its PR");
+  await app.press("role:button[Undo]");
+  await app.waitUntil(() => !app.shows("role:button[Undo]"));
+});
+
 test("the undo keys take a settle back also from the message field, until something is typed there", async () => {
   const app = await start();
   await app.press("role:button[Fix the flaky upload test]");

@@ -187,6 +187,7 @@ export function fixtureSidebar(): SidebarData {
         canMarkUnread: count((thread) => thread.status === "done" && !thread.unread),
         retitling: 0,
         grouped: 0,
+        watching: count((thread) => thread.pullRequest?.state === "open"),
         groups: [],
         title: threads[0]?.title ?? "",
         branch: threads[0]?.branch ?? null,

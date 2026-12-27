@@ -905,6 +905,8 @@ pub struct SidebarMenu {
     pub retitling: u32,
     /// They are in a group.
     pub grouped: u32,
+    /// Their agents watch a pull request, which ends when they are settled or archived.
+    pub watching: u32,
     /// The groups they can join; null while a server has groups off.
     pub groups: Option<Vec<SidebarGroupChoice>>,
     /// The name of a single thread, else empty.
@@ -938,6 +940,7 @@ impl From<side::Menu> for SidebarMenu {
             can_mark_unread: menu.can_mark_unread,
             retitling: menu.retitling,
             grouped: menu.grouped,
+            watching: menu.watching,
             groups: menu.groups.map(|groups| {
                 groups
                     .into_iter()
