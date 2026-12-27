@@ -93,7 +93,8 @@ pub(super) enum Stop {
 
 /// Why a message cannot steer the turn.
 pub(super) enum SteerRefusal {
-    /// The agent waits for an answer of the user.
+    /// The turn ended or waits for an answer of the user. Nothing was sent, so the message can be
+    /// the next turn.
     Declined,
     Failed(String),
 }
@@ -936,24 +937,19 @@ impl State {
         let turn = self
             .turn
             .as_mut()
-            .filter(|turn| {
-                !turn.interrupted && turn.records.scope.provider_turn_id == input.provider_turn_id
-            })
-            .ok_or_else(|| {
-                SteerRefusal::Failed(format!(
-                    "Provider turn {} is not active and cannot be steered.",
-                    input.provider_turn_id.as_str()
-                ))
-            })?;
+            .filter(|turn| turn.records.scope.provider_turn_id == input.provider_turn_id)
+            // The server may still be recording that the turn ended.
+            .ok_or(SteerRefusal::Declined)?;
+        if turn.interrupted {
+            return Err(SteerRefusal::Failed(format!(
+                "Provider turn {} is being stopped and cannot be steered.",
+                input.provider_turn_id.as_str()
+            )));
+        }
         if turn.is_waiting() {
             return Err(SteerRefusal::Declined);
         }
-        let agent = self.agent.as_mut().ok_or_else(|| {
-            SteerRefusal::Failed(format!(
-                "Provider turn {} ended before it could be steered.",
-                input.provider_turn_id.as_str()
-            ))
-        })?;
+        let agent = self.agent.as_mut().ok_or(SteerRefusal::Declined)?;
         let (blocks, delivery) = self.memory.prompt(message);
         let params = json!({"sessionId": self.info.session_id, "prompt": blocks});
         let rpc = agent

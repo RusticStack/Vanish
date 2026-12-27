@@ -394,7 +394,7 @@ impl ProviderSession for AcpSession {
                 Ok(()) => Ok(()),
                 Err(SteerRefusal::Declined) => Err(ProviderError::new(
                     ProviderErrorKind::SteerDeclined,
-                    "The agent waits for an answer, so the message has to wait too.",
+                    "The turn takes no message now, so this one becomes the next turn.",
                 )),
                 Err(SteerRefusal::Failed(cause)) => Err(failed(
                     ProviderErrorKind::SteerRun,

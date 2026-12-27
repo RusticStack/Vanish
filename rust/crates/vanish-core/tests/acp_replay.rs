@@ -25,8 +25,8 @@ use vanish_core::Env;
 use vanish_core::ids::RandomIds;
 use vanish_core::model::{
     BoxFuture, Clock, ForkInput, OpenSession, Opened, ProviderAdapter, ProviderError,
-    ProviderResult, ProviderSession, RequestAnswer, RollbackTarget, SteerInput, TurnInput,
-    TurnMessage, Update,
+    ProviderErrorKind, ProviderResult, ProviderSession, RequestAnswer, RollbackTarget, SteerInput,
+    TurnInput, TurnMessage, Update,
 };
 use vanish_core::sessions::acp::{AcpAdapter, AcpConfig, AcpHost};
 use vanish_core::sessions::mcp::{McpSession, McpSessions};
@@ -1462,8 +1462,8 @@ async fn repeat(name: &str, rows: &[Value]) -> Result<(), String> {
     }
 }
 
-/// What a scene of the replay provider becomes.
-async fn play(rows: &[Value], scene: &str) -> Result<Vec<Value>, String> {
+/// What a scene of the replay provider becomes, and its session.
+async fn play(rows: &[Value], scene: &str) -> Result<(Vec<Value>, Opened), String> {
     let args = |method: &str| {
         let row = rows.iter().find(|row| row["m"] == method);
         row.map_or(Value::Null, |row| row["args"][0].clone())
@@ -1524,7 +1524,7 @@ async fn play(rows: &[Value], scene: &str) -> Result<Vec<Value>, String> {
         let ended = update["type"] == "turn.terminal";
         updates.push(update);
         if ended {
-            return Ok(updates);
+            return Ok((updates, opened));
         }
     }
 }
@@ -1537,8 +1537,8 @@ fn the_replay_provider_plays_every_scene() {
         .expect("a recorded test");
     for scene in replay::SCENES {
         let start = std::time::Instant::now();
-        let updates = runtime().block_on(play(&rows, scene.id));
-        let updates = updates.unwrap_or_else(|error| panic!("{}: {error}", scene.id));
+        let played = runtime().block_on(play(&rows, scene.id));
+        let (updates, _) = played.unwrap_or_else(|error| panic!("{}: {error}", scene.id));
         println!(
             "{}: {} updates in {:?}",
             scene.id,
@@ -1562,6 +1562,37 @@ fn the_replay_provider_plays_every_scene() {
             assert_ne!(row["status"], "running", "{}: {row}", scene.id);
         }
     }
+}
+
+/// The server may still be recording the end of a turn when it hands on a message for it. Declined,
+/// the message becomes the next turn; any other error would lose it.
+#[test]
+fn a_message_for_a_turn_that_just_ended_is_declined() {
+    let (_, rows) = recording()
+        .into_iter()
+        .find(|(name, _)| name.contains("approvals: once"))
+        .expect("a recorded test");
+    let args = &rows
+        .iter()
+        .find(|row| row["m"] == "startTurn")
+        .expect("a turn")["args"][0];
+    let refused = runtime().block_on(async {
+        let (updates, opened) = play(&rows, replay::SCENES[0].id).await?;
+        let turn = updates
+            .iter()
+            .find(|update| update["type"] == "provider_turn.updated")
+            .ok_or("no turn was reported")?;
+        let late = SteerInput {
+            run_id: read(&args["runId"], "runId")?,
+            provider_turn_id: read(&turn["providerTurn"]["id"], "providerTurnId")?,
+            message: turn_message(&args["message"], &args["threadId"])?,
+            model_selection: None,
+            requeued_if_unread: false,
+        };
+        Ok::<_, String>(opened.session.steer(late).await)
+    });
+    let kind = refused.map(|steered| steered.map_err(|error| error.kind));
+    assert_eq!(kind, Ok(Err(ProviderErrorKind::SteerDeclined)));
 }
 
 /// Tests whose recorded behavior the bridge leaves out on purpose, by a part of the name.
