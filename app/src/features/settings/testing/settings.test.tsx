@@ -53,6 +53,21 @@ test("the arrow keys move the list of what the search found only when they reach
   await app.waitFor("role:button[Appearance]");
 });
 
+test("up and down change a number, starting from what is typed", async () => {
+  const app = await page("threads");
+  const field = "label:Auto-settle inactive threads in days";
+  await app.waitUntil(() => app.value(field) === "7");
+  await app.type(field, "0");
+  await app.keyboard.press("up");
+  await app.waitUntil(() => app.value(field) === "71");
+  for (let at = 0; at < 3; at++) await app.keyboard.press("down");
+  await app.waitUntil(() => app.value(field) === "68");
+  // At most 90 days.
+  await app.type(field, "9");
+  await app.keyboard.press("up");
+  await app.waitUntil(() => app.value(field) === "90");
+});
+
 test("a setting of this device applies at once, shows that it was changed and goes back", async () => {
   const app = await page("general");
   await app.waitFor("role:switch[Delete confirmation]");

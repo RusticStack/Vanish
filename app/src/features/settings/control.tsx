@@ -1,6 +1,6 @@
 // The control of a setting that the catalogue describes.
 import { signal, Text, untracked, View } from "nsh";
-import { Button, Input, onPhone, Select, Slider, Switch } from "../../ui";
+import { Button, focusKeys, Input, onPhone, Select, Slider, Switch } from "../../ui";
 import type { Bound } from "./bound";
 import type { Choice, Entry } from "./catalogue/types";
 
@@ -33,16 +33,23 @@ export function NumberControl(props: {
   onChange: (value: number) => void;
 }) {
   const typed = signal<string | null>(null);
-  const step = (by: number) => props.onChange(Math.min(props.max, Math.max(props.min, (props.value ?? props.min) + by)));
-  const commit = () => {
-    const text = untracked(typed);
-    typed.set(null);
-    if (text === null || !/^\d+$/.test(text.trim())) return;
-    const value = Math.min(props.max, Math.max(props.min, Number(text)));
+  const change = (to: number) => {
+    const value = Math.min(props.max, Math.max(props.min, to));
     if (value !== props.value) props.onChange(value);
   };
+  /** What is typed and not saved yet. */
+  const take = () => {
+    const text = untracked(typed)?.trim() ?? "";
+    typed.set(null);
+    return /^\d+$/.test(text) ? Number(text) : null;
+  };
+  const step = (by: number) => !props.disabled && change((take() ?? props.value ?? props.min) + by);
+  const commit = () => {
+    const value = take();
+    if (value !== null) change(value);
+  };
   return (
-    <View class="flex-row items-center gap-1">
+    <View class="flex-row items-center gap-1" {...focusKeys({ up: () => step(1), down: () => step(-1) }, { repeat: true })}>
       <Button
         variant="outline"
         size="icon-sm"
@@ -62,9 +69,7 @@ export function NumberControl(props: {
         onSubmit={commit}
         onBlur={commit}
         onKeyDown={(key) => {
-          if (key === "ArrowUp") step(1);
-          else if (key === "ArrowDown") step(-1);
-          else if (key === "Escape") typed.set(null);
+          if (key === "Escape") typed.set(null);
         }}
       />
       <Button
