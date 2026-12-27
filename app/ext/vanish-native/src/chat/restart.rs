@@ -53,6 +53,7 @@ fn again(data: &ChatData) -> Option<Outgoing> {
         delivery: Delivery::Auto,
         fresh_context: false,
         compact_first: false,
+        was_away: false,
     })
 }
 

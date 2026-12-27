@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use vanish_contracts::{
-    ChatAttachment, DateTimeUtc, ModelSelection, ProviderApprovalDecision, ProviderInteractionMode,
-    Rpc, RuntimeMode, ThreadGroup, methods,
+    ChatAttachment, DateTimeUtc, ModelSelection, OrchestrationV2RunModes, ProviderApprovalDecision,
+    ProviderInteractionMode, Rpc, RuntimeMode, ThreadGroup, methods,
 };
 use vanish_rpc::{CallError, Json};
 
@@ -371,6 +371,8 @@ pub struct SendMessage {
     pub context: Option<Value>,
     pub title_seed: Option<String>,
     pub model_selection: Option<ModelSelection>,
+    /// What it is to run with, whatever the chat has by then. Not for a new chat, which has them.
+    pub modes: Option<OrchestrationV2RunModes>,
     pub delivery: Delivery,
     pub fresh_context: bool,
     pub new_chat: Option<NewChat>,
@@ -597,6 +599,9 @@ fn dispatch_wire(
     }
     if let Some(selection) = &message.model_selection {
         command["modelSelection"] = json!(selection);
+    }
+    if let Some(modes) = &message.modes {
+        command["modes"] = json!(modes);
     }
     if message.fresh_context {
         command["freshContext"] = true.into();

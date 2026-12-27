@@ -12,7 +12,7 @@ use vanish_contracts::{
     RuntimeMode, ThreadId,
 };
 use vanish_core::decide::View;
-use vanish_core::decide::thread_state::is_active_run;
+use vanish_core::decide::thread_state::{is_active_run, turn_modes};
 use vanish_core::model::{self, Command, ProjectRecord};
 use vanish_core::threads::Threads;
 use vanish_core::{Env, read};
@@ -198,10 +198,23 @@ impl<'a> Call<'a> {
         self.read(move |conn| read::thread_shell(conn, &id)).await
     }
 
-    /// The calling chat, for a tool that is about it.
+    /// The calling chat, for a tool that is about it, with the modes of the turn that calls: a
+    /// message can be sent with fewer rights than the chat has.
     pub async fn chat(&self) -> Result<Shell, Failure> {
-        self.shell(self.thread_id()?)
-            .await?
+        let id = self.thread_id()?.clone();
+        let read = self.read(move |conn| {
+            let view = View::new(conn);
+            let (Some(mut shell), Some(thread)) =
+                (read::thread_shell(conn, &id)?, view.thread(&id)?)
+            else {
+                return Ok(None);
+            };
+            let modes = turn_modes(&view, &thread)?;
+            shell.runtime_mode = modes.runtime_mode;
+            shell.interaction_mode = modes.interaction_mode;
+            Ok(Some(shell))
+        });
+        read.await?
             .ok_or_else(|| Failure::new(Code::ThreadNotFound, "The calling thread was not found."))
     }
 

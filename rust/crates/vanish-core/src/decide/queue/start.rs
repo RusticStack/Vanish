@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use vanish_contracts::{
     CommandId, DateTimeUtc, MonitorNotificationSource,
-    MonitorNotificationSourcePullRequestSectionOutcome as Outcome,
+    MonitorNotificationSourcePullRequestSectionOutcome as Outcome, OrchestrationV2AppThread,
     OrchestrationV2ContextHandoffStrategy as Strategy, OrchestrationV2ContextSourcePoint,
     OrchestrationV2ContextTransfer as Transfer,
     OrchestrationV2ContextTransferResolution as Resolution,
@@ -482,6 +482,21 @@ pub(crate) fn step(
             released || left
         })
         .collect();
+    // A provider that takes its modes only as it starts has to start again for others, which would
+    // end what still runs in it. Whoever asks for this message now is told so by the turn.
+    if !fresh
+        && !start.user_started
+        && modes_end_work(decision, &thread, &queue, &queued, &queued_thread)?
+    {
+        for run in queue
+            .runs
+            .iter()
+            .filter(|run| run.status == RunStatus::Queued)
+        {
+            hold(&mut plan, run)?;
+        }
+        return Ok(QueueStep::Done(plan.finish()));
+    }
     // A busy session left behind by a user's fresh run would take turns outside the new
     // conversation, so it ends; a schedule's run leaves it up.
     let ends_busy = fresh && message.scheduled_task_id.is_none();
@@ -1003,6 +1018,40 @@ pub(crate) fn step(
         available_at: None,
     });
     Ok(QueueStep::Done(plan.finish()))
+}
+
+/// Whether `queued` runs in other modes than the busy session of its conversation, which would have
+/// to start again for them.
+fn modes_end_work(
+    decision: &Decision<'_>,
+    thread: &OrchestrationV2AppThread,
+    queue: &Queue,
+    queued: &OrchestrationV2Run,
+    conversation: &OrchestrationV2ProviderThread,
+) -> Result<bool, Error> {
+    let session = conversation
+        .provider_session_id
+        .as_ref()
+        .and_then(|id| decision.facts.sessions.get(id));
+    let restarts = session.is_some_and(|session| {
+        session.has_background_work
+            && !session
+                .provider_session
+                .capabilities
+                .sessions
+                .supports_runtime_mode_switch_in_session
+    });
+    let last = thread_state::latest_executed_run(&queue.runs)
+        .filter(|run| run.provider_thread_id.as_ref() == Some(&conversation.id))
+        .and_then(|run| run.active_attempt_id.as_ref());
+    let (true, Some(last)) = (restarts, last) else {
+        return Ok(false);
+    };
+    let last: Option<OrchestrationV2RunAttempt> = decision.view.record("attempt", last.as_str())?;
+    let modes = thread_state::run_modes(thread, queued.modes.as_ref());
+    Ok(last
+        .and_then(|attempt| attempt.started_modes)
+        .is_some_and(|started| started != modes))
 }
 
 fn hold(plan: &mut PlanBuilder<'_>, run: &OrchestrationV2Run) -> Result<(), Error> {

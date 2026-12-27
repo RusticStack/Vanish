@@ -50,7 +50,11 @@ With **Suggest next prompt** in **Settings → Threads**, the empty message fiel
 
 ## While the agent works
 
-A message you send now either waits for the turn to end (**Queue**) or goes into the running turn (**Steer**). Choose the usual way in **Settings → Chat → Follow-up behavior**. `Ctrl+Enter` sends the other way. You can move, edit, remove or send a waiting message now. `Esc` stops the agent when the message field is empty.
+A message you send now either waits for the turn to end (**Queue**) or goes into the running turn (**Steer**). Choose the usual way in **Settings → Chat → Follow-up behavior**. `Ctrl+Enter` sends the other way. You can move, edit, remove or send a waiting message now.
+
+A waiting message keeps the permissions and the **Build** or **Plan** it was sent with, whatever you choose for the chat afterwards. It shows them where they differ from the chat's, and you change them while you edit it. Only when you give the chat fewer permissions do they hold for waiting messages too. A message with other permissions or another mode than the running turn does not go into it, but waits for the next one.
+
+`Esc` stops the agent when the message field is empty.
 
 When the agent needs an approval, click your answer or press its number, with `Alt` held while the cursor is in the message field. You can also write what it should do instead. Questions work the same way: choose an answer or write your own.
 

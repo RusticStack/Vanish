@@ -2,7 +2,7 @@
 //! `queued-run.edit` and `queued-message.promote-to-steer`.
 
 use vanish_contracts::{
-    ChatAttachment, CommandId, ModelSelection, OrchestrationV2Command,
+    ChatAttachment, CommandId, ModelSelection, OrchestrationV2Actor, OrchestrationV2Command,
     OrchestrationV2CommandQueuedMessagePromoteToSteer, OrchestrationV2CommandQueuedRunEdit,
     OrchestrationV2CommandQueuedRunReorder, OrchestrationV2ConversationMessage as Message,
     OrchestrationV2DelegatedCompletionCohortDisposition as Disposition,
@@ -427,6 +427,15 @@ fn edit(
         updated.model_selection = selection.clone();
         updated.provider_instance_id = selection.instance_id.clone();
     }
+    updated.modes = command.modes.or(queued.modes);
+    let modes = thread_state::run_modes(&thread, updated.modes.as_ref());
+    policy::ensure_within_mode_limit(
+        plan.decision(),
+        &command.command_id,
+        thread_id,
+        &modes.runtime_mode,
+        &modes.interaction_mode,
+    )?;
     if updated.steer_when_ready_run_id.is_some()
         && (is_slash_command(&command.text, attachments)
             || policy::limit_forbids_parked_steer(plan.decision()))
@@ -637,9 +646,17 @@ fn promote(
     // A steered command replaces the turn's task, so promoting one only moves it first.
     let is_command = goal.is_some() || is_slash_command(&message.text, &message.attachments);
     // The agent would decline this steer and queue it again, so it runs next like a command.
-    let needs_own_turn =
+    let declined =
         !is_command && target.is_some_and(is_live) && plan.decision().context.needs_own_turn;
-    if is_command || needs_own_turn {
+    // A turn keeps the modes it began with, also for a message that was to have fewer rights.
+    let by_user = message.created_by == OrchestrationV2Actor::User;
+    let other_modes = match target.filter(|target| by_user && !is_command && is_live(target)) {
+        Some(target) => {
+            !thread_state::turn_takes(plan.decision().view, &thread, target, queued.modes.as_ref())?
+        }
+        None => false,
+    };
+    if is_command || declined || other_modes {
         if command.unattended == Some(true) {
             return Err(unattended());
         }
@@ -676,6 +693,8 @@ fn promote(
             return Err(refused(
                 if is_command {
                     "Commands can't be sent into a running turn; it will run next."
+                } else if other_modes {
+                    "The running turn has other permissions or another mode than this message; it will run next."
                 } else {
                     "Skills can't join a running turn; this message will run when the turn ends."
                 }

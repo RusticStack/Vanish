@@ -292,3 +292,31 @@ async fn a_page_is_stored_with_pictures_for_wide_and_narrow_rows() {
     );
     world.stop().await;
 }
+
+/// The chat has full access, but the message that its turn answers was sent with less.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_turn_may_do_no_more_here_than_its_message_allows() {
+    let world = World::of("read", &json!({})).await;
+    let token = world.token(CALLER, "codex");
+    let page = json!({ "path": "/nowhere/page.html" });
+    let refused = async || {
+        let answer = world.client.call(&token, &[], "html_preview", &page).await;
+        let answer = answer.message().to_string();
+        answer.contains("only full-access threads may pass a path")
+    };
+    assert!(!refused().await);
+    let mut event = support::recorded("read")
+        .iter()
+        .filter_map(|step| step["events"].as_array())
+        .flatten()
+        .find(|event| event["type"] == "run.created" && event["runId"] == "run:thread:caller:2")
+        .unwrap()
+        .clone();
+    event["id"] = "event:less".into();
+    event["type"] = "run.updated".into();
+    event["payload"]["modes"] =
+        json!({ "runtimeMode": "approval-required", "interactionMode": "default" });
+    world.seed(&json!([event])).await;
+    assert!(refused().await);
+    world.stop().await;
+}

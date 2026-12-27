@@ -3,8 +3,8 @@
 
 use vanish_contracts::{
     OrchestrationV2ProviderFailureClass as FailureClass,
-    OrchestrationV2ProviderSessionStatus as SessionStatus, OrchestrationV2RunStatus as RunStatus,
-    OrchestrationV2RuntimeRequestStatus as RequestStatus,
+    OrchestrationV2ProviderSessionStatus as SessionStatus, OrchestrationV2RunModes as RunModes,
+    OrchestrationV2RunStatus as RunStatus, OrchestrationV2RuntimeRequestStatus as RequestStatus,
     OrchestrationV2TurnItemRunInterruptRequest as InterruptItem,
     OrchestrationV2TurnItemStatus as ItemStatus,
 };
@@ -155,7 +155,7 @@ fn can_steer(data: &ChatData, run: &Run) -> bool {
 }
 
 /// The run that ended last. One that waits, or was taken back before it began, is not meant.
-fn latest_executed(data: &ChatData) -> Option<&Run> {
+pub(crate) fn latest_executed(data: &ChatData) -> Option<&Run> {
     data.runs
         .values()
         .map(AsRef::as_ref)
@@ -225,9 +225,15 @@ pub(crate) fn root_failure<'a>(
         .map(|error| &error.failure)
 }
 
-/// How the turn stands at `now`, and when it reads differently although nothing happened.
+/// How the turn stands at `now` for a message with `modes`, and when it reads differently although
+/// nothing happened.
 #[must_use]
-pub fn turn(snapshot: &ChatSnapshot, press: Option<&StopPress>, now: i64) -> (Turn, Option<i64>) {
+pub fn turn(
+    snapshot: &ChatSnapshot,
+    modes: Option<RunModes>,
+    press: Option<&StopPress>,
+    now: i64,
+) -> (Turn, Option<i64>) {
     let Some(data) = snapshot.data.as_deref() else {
         return (Turn::default(), None);
     };
@@ -274,7 +280,9 @@ pub fn turn(snapshot: &ChatSnapshot, press: Option<&StopPress>, now: i64) -> (Tu
     };
     let turn = Turn {
         phase,
-        can_steer: pressed.is_none() && can_steer(data, run),
+        can_steer: pressed.is_none()
+            && can_steer(data, run)
+            && modes.is_none_or(|modes| queue::suits(data, run, modes)),
         run: Some(id),
         stop_timed_out,
         can_resume: false,

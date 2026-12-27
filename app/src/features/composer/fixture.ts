@@ -286,6 +286,8 @@ const queued = (runId: string, text: string): QueuedMessage => ({
   attachments: [],
   from: null,
   automation: null,
+  runtimeMode: null,
+  interactionMode: null,
   held: null,
   saving: false,
 });
@@ -314,6 +316,8 @@ interface FixtureComposing extends Composing {
     context: Signal<ContextUse | null>;
     compaction: Signal<number | null>;
     attachments: Signal<readonly Attachment[]>;
+    runtimeMode: Signal<RuntimeMode>;
+    interactionMode: Signal<InteractionMode>;
   };
   failNext(text: string, away?: boolean): void;
 }
@@ -394,13 +398,14 @@ function create(target: Target): FixtureComposing {
     context: signal((from.context as ContextUse | undefined) ?? null),
     compaction: signal<number | null>(null),
     attachments: signal<readonly Attachment[]>([]),
+    runtimeMode: signal<RuntimeMode>("full-access"),
+    interactionMode: signal<InteractionMode>("default"),
   };
+  const { runtimeMode, interactionMode } = set;
   const thread = target.chat ? findThread(target.chat) : undefined;
   const driver = thread?.provider ?? "claude";
   const instance = providers.find((item) => item.driver === driver)!;
   const selection = signal<ModelSelection | null>({ instanceId: instance.instanceId, model: instance.models[0]!.slug, options: [] });
-  const runtimeMode = signal<RuntimeMode>("full-access");
-  const interactionMode = signal<InteractionMode>("default");
   const favorites = signal<readonly string[]>(["claude/claude-opus-5-6"]);
   let failure: { text: string; away: boolean } | null = null;
 
@@ -595,12 +600,19 @@ function create(target: Target): FixtureComposing {
       const message = untracked(set.queue).find((item) => item.runId === runId);
       if (!message) return null;
       slotOf(slot).set(message.attachments);
-      return { text: message.text, contexts: [], selection: untracked(selection) };
+      return {
+        text: message.text,
+        contexts: [],
+        selection: untracked(selection),
+        modes: { runtimeMode: message.runtimeMode ?? untracked(runtimeMode), interactionMode: message.interactionMode ?? untracked(interactionMode) },
+      };
     },
     editQueued: async (runId, slot, edit) => {
       const attachments = untracked(slotOf(slot));
       await command("editQueued", { runId, ...edit, files: namesIn(slot) });
-      set.queue.update((list) => list.map((item) => (item.runId === runId ? { ...item, text: edit.text, attachments } : item)));
+      const other = <T>(value: T | undefined, chat: T) => (value === undefined || value === chat ? null : value);
+      const modes = edit.modes && { runtimeMode: other(edit.modes.runtimeMode, untracked(runtimeMode)), interactionMode: other(edit.modes.interactionMode, untracked(interactionMode)) };
+      set.queue.update((list) => list.map((item) => (item.runId === runId ? { ...item, ...modes, text: edit.text, attachments } : item)));
       slotOf(slot).set([]);
     },
     moveQueued: async (runId, before) => {

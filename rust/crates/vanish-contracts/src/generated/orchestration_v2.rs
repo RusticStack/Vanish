@@ -2070,6 +2070,9 @@ pub struct OrchestrationV2CommandMessageDispatch {
     pub title_seed: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_selection: Option<ModelSelection>,
+    /// What the message is to run with, whatever the chat has by then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modes: Option<OrchestrationV2RunModes>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_plan_ref: Option<OrchestrationV2CommandMessageDispatchSourcePlanRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2338,6 +2341,8 @@ pub struct OrchestrationV2CommandQueuedRunEdit {
     pub r#type: lit::QueuedRunEdit,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_selection: Option<ModelSelection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modes: Option<OrchestrationV2RunModes>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<OrchestrationMessageContext>,
     pub command_id: CommandId,
@@ -3180,6 +3185,10 @@ pub struct OrchestrationV2Run {
     pub ordinal: u64,
     pub provider_instance_id: ProviderInstanceId,
     pub model_selection: ModelSelection,
+    /// What the message was sent with. The chat's own permissions still bound it, and once the turn
+    /// runs this is left only where it differs from the chat. Absent: as the chat is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modes: Option<OrchestrationV2RunModes>,
     #[serde(deserialize_with = "de::required")]
     pub provider_thread_id: Option<ProviderThreadId>,
     pub user_message_id: MessageId,
@@ -3264,6 +3273,8 @@ Task = "task",
 }
 
 pub type OrchestrationV2RunSourcePlanRef = OrchestrationV2CommandMessageDispatchSourcePlanRef;
+
+pub type OrchestrationV2RunModes = OrchestrationV2RunAttemptStartedModes;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
@@ -3410,7 +3421,7 @@ Superseded = "superseded",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2RunAttemptStartedModes {
     pub runtime_mode: RuntimeMode,

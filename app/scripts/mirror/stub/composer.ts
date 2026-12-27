@@ -135,6 +135,8 @@ interface ComposerQueuedMessage {
   attachments: (ComposerAttachment)[];
   from?: string | null;
   automation?: string | null;
+  runtimeMode?: ComposerRuntimeMode | null;
+  interactionMode?: ComposerInteractionMode | null;
   held?: string | null;
   saving: boolean;
 }
@@ -313,6 +315,7 @@ export interface ComposerMessage {
   delivery: ComposerDelivery;
   freshContext: boolean;
   compactFirst: boolean;
+  wasAway: boolean;
   contexts: unknown;
   workspace?: ComposerWorkspace | null;
   group?: ComposerGroup | null;
@@ -355,10 +358,16 @@ interface ComposerAnswerFiles {
   slot: string;
 }
 
+interface ComposerModes {
+  runtimeMode: ComposerRuntimeMode;
+  interactionMode: ComposerInteractionMode;
+}
+
 export interface ComposerQueuedEdit {
   text: string;
   contexts: unknown;
   selection?: ComposerModelSelection | null;
+  modes?: ComposerModes | null;
 }
 
 export class ComposerFiles {

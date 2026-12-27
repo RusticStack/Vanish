@@ -10,7 +10,7 @@ async function openChat(app: App, title: string) {
   await app.waitFor(message);
 }
 const sent = (app: App) =>
-  (JSON.parse(app.storage()["fixture.composer.sent"] ?? "[]") as { command: string; value: { id: string; text: string } }[]).filter((entry) => entry.command === "send").map((entry) => entry.value);
+  (JSON.parse(app.storage()["fixture.composer.sent"] ?? "[]") as { command: string; value: { id: string; text: string; runtimeMode: string; interactionMode: string; wasAway: boolean } }[]).filter((entry) => entry.command === "send").map((entry) => entry.value);
 
 test("a message written while the computer is away goes out once it is back", async () => {
   const app = await start();
@@ -22,9 +22,11 @@ test("a message written while the computer is away goes out once it is back", as
   await app.press("label:Go back");
   await app.waitFor("label:New chat");
   expect(sent(app).length).toBe(0);
-  await app.host.send("composer", { thread: "queue", set: { connected: true } });
+  // Another device changes the chat meanwhile: the message keeps what it was sent with.
+  await app.host.send("composer", { thread: "queue", set: { runtimeMode: "approval-required", interactionMode: "plan", connected: true } });
   await app.waitUntil(() => sent(app).length === 1);
-  expect(sent(app)[0]!.text).toBe("from the train");
+  const { text, runtimeMode, interactionMode, wasAway } = sent(app)[0]!;
+  expect([text, runtimeMode, interactionMode, wasAway]).toEqual(["from the train", "full-access", "default", true]);
   await app.waitFor("Message sent");
   await app.press("Open");
   await app.waitFor("role:header[Refactor the event queue]");
@@ -43,7 +45,7 @@ test("a message whose answer got lost is sent again as the same one", async () =
   await app.host.send("composer", { thread: "queue", set: { connected: true } });
   await app.waitUntil(() => sent(app).length === 2);
   await app.waitUntil(() => !app.shows("Sent once your computer is back"));
-  expect(sent(app)[1]).toEqual(sent(app)[0]);
+  expect(sent(app)[1]).toEqual({ ...sent(app)[0]!, wasAway: true });
   expect(app.value(message)).toBe("");
 });
 

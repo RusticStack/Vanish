@@ -7,6 +7,12 @@ import type { WorkspaceChoice } from "../../shell/git";
 export type RuntimeMode = "approval-required" | "auto-accept-edits" | "auto" | "full-access";
 export type InteractionMode = "default" | "plan";
 
+/** What a message is sent with, beside its model. */
+export interface Modes {
+  runtimeMode: RuntimeMode;
+  interactionMode: InteractionMode;
+}
+
 /** A chat, or the new chat of a project. */
 export interface Target {
   chat: ChatRef | null;
@@ -98,6 +104,9 @@ export interface QueuedMessage {
   from: string | null;
   /** The automation that wrote it. */
   automation: string | null;
+  /** Its permissions, and whether it plans or builds, each where the chat has another one by now. */
+  runtimeMode: RuntimeMode | null;
+  interactionMode: InteractionMode | null;
   /** Null when it can be sent now, else why not. */
   held: string | null;
   /** Still on its way to the server. */
@@ -297,23 +306,25 @@ export interface QueuedEdit {
   contexts: readonly DraftContext[];
   /** The model it waits with; for saving, null keeps it. */
   selection: ModelSelection | null;
+  /** The same for its modes. Null too where the server knows only those of the chat. */
+  modes: Modes | null;
 }
 
 export type Delivery = "auto" | "queue" | "steer";
 
-export interface Outgoing {
+export interface Outgoing extends Modes {
   /** Sent again with the same id, it is no second message. */
   id: string;
   text: string;
   attachments: readonly string[];
   selection: ModelSelection | null;
-  runtimeMode: RuntimeMode;
-  interactionMode: InteractionMode;
   delivery: Delivery;
   /** The agent starts without the earlier messages. */
   freshContext: boolean;
   /** The conversation is summarized before this message is read. */
   compactFirst: boolean;
+  /** It was sent while its computer could not be reached: the chat keeps the modes it has by now. */
+  wasAway: boolean;
   /** Comments, terminal excerpts and files that go with it. */
   contexts: readonly DraftContext[];
   /** Where a new chat works; null for a chat that has begun. */

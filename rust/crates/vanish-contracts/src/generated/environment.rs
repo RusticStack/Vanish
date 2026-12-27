@@ -61,6 +61,9 @@ pub struct ExecutionEnvironmentCapabilities {
         deserialize_with = "de_option_u64"
     )]
     pub ws_ack_window: Option<u64>,
+    /// Each message runs with the modes it was sent with.
+    #[serde(default, deserialize_with = "de_null_default_bool")]
+    pub message_modes: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]

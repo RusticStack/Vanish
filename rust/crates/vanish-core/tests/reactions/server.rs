@@ -191,6 +191,8 @@ struct Process {
     shared: bool,
     /// The agent takes messages while it works.
     steers: bool,
+    /// The user may pick other permissions while the agent works.
+    switches: bool,
     idle: Duration,
 }
 
@@ -221,6 +223,9 @@ impl ProviderAdapter for Account {
             .sessions
             .supports_multiple_provider_threads_per_session = self.process().shared;
         capabilities.turns.supports_active_steering &= self.process().steers;
+        capabilities
+            .sessions
+            .supports_runtime_mode_switch_in_session |= self.process().switches;
         capabilities
     }
 
@@ -715,6 +720,7 @@ impl Disk {
             process: Arc::new(Mutex::new(Process {
                 shared: false,
                 steers: true,
+                switches: false,
                 idle: Duration::from_secs(600),
             })),
         })
@@ -843,6 +849,11 @@ impl Server {
     /// The agent reads nothing until its turn is over.
     pub fn take_no_steers(&self) {
         self.disk.process.lock().expect("process").steers = false;
+    }
+
+    /// The user may pick other permissions while the agent works, as with Codex.
+    pub fn switch_modes_in_session(&self) {
+        self.disk.process.lock().expect("process").switches = true;
     }
 
     /// The agent takes no turn until the guard is dropped.

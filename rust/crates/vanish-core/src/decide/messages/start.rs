@@ -150,6 +150,7 @@ pub(super) fn start_run(
         let start = ContextStart {
             command,
             model_selection: selection,
+            modes: message.modes,
             ordinal,
             run_id,
             attempt_id,

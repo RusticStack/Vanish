@@ -37,10 +37,10 @@ import { provideDraftFiles } from "../../shell/unsent";
 import { BranchNotice, workspaceChoice } from "../../shell/git";
 import { AddSecretDialog, type PastedKey } from "./add-secret";
 import { AttachmentStrip } from "./attachments";
-import { composing, provideComposing, type Files, type ModelSelection, type NewFile, type Notice, type QueuedMessage, type Stashed, type Suggestion, type Target } from "./data";
+import { composing, provideComposing, type Files, type Modes, type ModelSelection, type NewFile, type Notice, type QueuedMessage, type Stashed, type Suggestion, type Target } from "./data";
 import { Field, type FieldHandle, type OpenTrigger } from "./field";
 import { fixtureComposing } from "./fixture";
-import { AttachButton, MoreMenu, PermissionMenu, PlanSwitch, RoundButton, StopButton, UsageMeter } from "./footer";
+import { AttachButton, MoreMenu, PermissionMenu, PlanSwitch, RoundButton, StopButton, UsageMeter, type OtherMessage } from "./footer";
 import { forgetLater, isSentLater } from "./later";
 import { deliveryFor, footerStep, LARGE_PASTE, modelRoom, tokenText, tooLong } from "./logic";
 import { ModelPicker } from "./model-picker";
@@ -52,7 +52,7 @@ import { questionFlow } from "./question";
 import { GoalLine, Notices, Queue } from "./queue";
 import { Requests } from "./requests";
 import { StashButton } from "./stash";
-import { appendDraft, composerState, frontRequest, hasKeys, setSeveralModels, severalModels, takeKeys, typingGate } from "./state";
+import { appendDraft, composerState, frontRequest, hasKeys, setSeveralModels, severalModels, takeKeys, typingGate, type Editing } from "./state";
 import { Strip } from "./strip";
 import { SuggestionList, suggestions } from "./suggestions";
 import { TextFileDialog } from "./text-file";
@@ -310,7 +310,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     clearContexts(slot);
     for (const context of before.contexts) putContext(slot, context);
     setDraft(slot, before.text);
-    state.editing.set({ runId, before, selection: before.selection });
+    state.editing.set({ runId, before, selection: before.selection, modes: before.modes });
     queueMicrotask(focusField);
   };
   const cancelEdit = () => {
@@ -324,11 +324,25 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     }
     queueMicrotask(focusField);
   };
-  /** The model of the message that is edited. */
+  /** The model and the modes of the message that is edited. */
+  const changeEdited = async (change: Partial<Editing>) => state.editing.update((editing) => editing && { ...editing, ...change });
   const editedModel = {
     selection: () => state.editing()?.selection ?? null,
-    setSelection: async (selection: ModelSelection) => state.editing.update((editing) => editing && { ...editing, selection }),
+    setSelection: (selection: ModelSelection) => changeEdited({ selection }),
   };
+  const changeModes = (change: Partial<Modes>) => {
+    const modes = untracked(state.editing)?.modes;
+    return changeEdited(modes ? { modes: { ...modes, ...change } } : {});
+  };
+  const editedModes: OtherMessage = {
+    selection: editedModel.selection,
+    runtimeMode: () => state.editing()?.modes?.runtimeMode ?? data.runtimeMode(),
+    interactionMode: () => state.editing()?.modes?.interactionMode ?? data.interactionMode(),
+    setRuntimeMode: (runtimeMode) => changeModes({ runtimeMode }),
+    setInteractionMode: (interactionMode) => changeModes({ interactionMode }),
+  };
+  /** Null where the buttons are for the chat. */
+  const otherModes = () => (state.editing()?.modes ? editedModes : null);
 
   const canStash = computed(() => !question() && (/\S/.test(text()) || (files()?.attachments().length ?? 0) > 0));
   const stash = async () => {
@@ -420,7 +434,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
   const asking = () => front() !== undefined;
   const hint = () => {
     const asked = front();
-    if (asked?.plan) return "Say what to change in the plan";
+    if (asked?.plan && data.interactionMode() === "plan") return "Say what to change in the plan";
     if (approvals().length === 0) return "Ask anything. @ files, $ skills, / commands";
     return approvals()[0]!.approval!.supportsFeedback ? "Decline and say what to do instead" : "Decline and send a message instead";
   };
@@ -616,9 +630,9 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
             <If when={!question()}>
               <If
                 when={step() < 3}
-                else={<MoreMenu data={data} plan={severalModels(target).length === 0} permissions={target.chat !== null} usage={step() === 4} onClosed={backToField} />}
+                else={<MoreMenu data={data} message={otherModes()} plan={severalModels(target).length === 0} permissions={target.chat !== null} usage={step() === 4} onClosed={backToField} />}
               >
-                <If when={severalModels(target).length === 0}><PlanSwitch data={data} words={step() === 0 && !onPhone()} /></If>
+                <If when={severalModels(target).length === 0}><PlanSwitch data={data} message={otherModes()} words={step() === 0 && !onPhone()} /></If>
               </If>
               <StashButton data={data} onTake={(entry) => void unstash(entry)} onDrop={(entry) => clearContexts(stashKey(entry.id))} onClosed={backToField} />
             </If>
@@ -631,7 +645,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
               <View class="min-w-0 shrink">
                 <ModelPicker data={data} words={step() < 2} room={modelRoom(width(), step(), guests(running()), onPhone())} message={state.editing() ? editedModel : null} several={target.chat === null && target.projectId !== null ? { models: () => severalModels(target), set: (models) => setSeveralModels(target, models) } : null} onClosed={backToField} />
               </View>
-              <If when={target.chat !== null && step() < 3}><PermissionMenu data={data} size="sm" words={step() === 0 && !onPhone() && data.runtimeMode() !== "full-access"} onClosed={backToField} /></If>
+              <If when={target.chat !== null && step() < 3}><PermissionMenu data={data} message={otherModes()} size="sm" words={step() === 0 && !onPhone() && (otherModes() ?? data).runtimeMode() !== "full-access"} onClosed={backToField} /></If>
             </If>
             <If when={offersCompaction()}>
               <Button

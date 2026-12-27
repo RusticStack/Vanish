@@ -401,6 +401,7 @@ impl Composer {
             delivery,
             fresh_context: message.fresh_context,
             compact_first: message.compact_first,
+            was_away: message.was_away,
         })
     }
 }
@@ -1114,16 +1115,23 @@ impl Composer {
         told(reply.await)
     }
 
-    /// A waiting message to edit: its text, what stands beside it, and the model it waits with.
+    /// A waiting message to edit: its text, what stands beside it, the model and the modes it waits
+    /// with.
     /// Its files are those of the text `slot` from now on. Null when it no longer waits.
     pub fn open_queued(&self, run_id: String, slot: String) -> Option<ComposerQueuedEdit> {
-        let chat = live::client()?.chat(&self.shared.chat()?)?;
+        let client = live::client()?;
+        let chat = client.chat(&self.shared.chat()?)?;
         let written = logic::waiting(chat.data.as_deref()?, &run_id)?;
         Shared::at(self.shared.target.clone(), Some(slot)).start_with(written.attachments);
         Some(ComposerQueuedEdit {
             text: written.text,
             contexts: JsonValue::Array(written.contexts),
             selection: Some(written.selection.into()),
+            modes: client
+                .server(&self.shared.target.server)
+                .and_then(|server| server.config.clone())
+                .filter(|config| config.environment.capabilities.message_modes)
+                .map(|_| written.modes.into()),
         })
     }
 
@@ -1150,6 +1158,7 @@ impl Composer {
                 context,
                 attachments: files.stored(),
                 selection,
+                modes: edit.modes.map(Into::into),
             };
             let reply = logic::edit_queued(&client, &chat, &run_id, edit);
             Ok::<_, String>(keep_running(async move {

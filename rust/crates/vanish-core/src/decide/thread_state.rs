@@ -11,7 +11,7 @@ use vanish_contracts::{
     OrchestrationV2CreationSource, OrchestrationV2LinkedSender, OrchestrationV2ProviderFailure,
     OrchestrationV2ProviderFailureClass, OrchestrationV2ProviderThread,
     OrchestrationV2ProviderTurn, OrchestrationV2Run, OrchestrationV2RunAttempt,
-    OrchestrationV2RunAttemptStatus, OrchestrationV2RunStatus,
+    OrchestrationV2RunAttemptStatus, OrchestrationV2RunModes, OrchestrationV2RunStatus,
     OrchestrationV2ThreadLaunchWorkspaceStrategy, OrchestrationV2TurnItem,
     OrchestrationV2TurnItemError, OrchestrationV2TurnItemStatus,
     OrchestrationV2TurnItemUserMessage, OrchestrationV2UserMessageInputIntent, ProviderInstanceId,
@@ -20,6 +20,8 @@ use vanish_contracts::{
 
 use super::items::TurnItemExt;
 use super::queue::cancelled_before_start;
+use super::{View, limit_recovery};
+use crate::model::Error;
 
 /// Same instance, model and options; the order of different options does not matter.
 #[must_use]
@@ -37,6 +39,49 @@ pub fn model_selections_equal(left: &ModelSelection, right: &ModelSelection) -> 
     left.instance_id == right.instance_id
         && left.model == right.model
         && options(left) == options(right)
+}
+
+/// The modes a run with `own` ones works in.
+#[must_use]
+pub fn run_modes(
+    thread: &OrchestrationV2AppThread,
+    own: Option<&OrchestrationV2RunModes>,
+) -> OrchestrationV2RunModes {
+    let chat = OrchestrationV2RunModes {
+        runtime_mode: thread.runtime_mode,
+        interaction_mode: thread.interaction_mode,
+    };
+    own.map_or(chat, |own| own.within(chat))
+}
+
+/// Whether a message with modes of its own may join the turn of `target`, which keeps the ones it
+/// began with.
+pub fn turn_takes(
+    view: &View<'_>,
+    thread: &OrchestrationV2AppThread,
+    target: &OrchestrationV2Run,
+    own: Option<&OrchestrationV2RunModes>,
+) -> Result<bool, Error> {
+    let Some(own) = own else {
+        return Ok(true);
+    };
+    let attempt: Option<OrchestrationV2RunAttempt> = match &target.active_attempt_id {
+        Some(id) => view.record("attempt", id.as_str())?,
+        None => None,
+    };
+    let turn = attempt
+        .and_then(|attempt| attempt.started_modes)
+        .unwrap_or_else(|| run_modes(thread, target.modes.as_ref()));
+    Ok(turn.takes(run_modes(thread, Some(own))))
+}
+
+/// The modes of the turn that runs, or ran last: what its agent may do.
+pub fn turn_modes(
+    view: &View<'_>,
+    thread: &OrchestrationV2AppThread,
+) -> Result<OrchestrationV2RunModes, Error> {
+    let latest = limit_recovery::latest_executed_run(view.conn(), &thread.id)?;
+    Ok(run_modes(thread, latest.and_then(|run| run.modes).as_ref()))
 }
 
 /// Held queues can run out of ordinal order; unfinished runs count as latest.

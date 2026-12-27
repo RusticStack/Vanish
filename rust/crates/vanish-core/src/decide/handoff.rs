@@ -1039,6 +1039,7 @@ pub(super) fn start_run_with_context(
         ordinal,
         provider_instance_id: instance.clone(),
         model_selection: selection.clone(),
+        modes: start.modes,
         provider_thread_id: Some(provider_thread.id.clone()),
         user_message_id: command.message_id.clone(),
         root_node_id: Some(start.root_node_id.clone()),

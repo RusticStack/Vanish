@@ -11,8 +11,8 @@ use vanish_contracts::{
     OrchestrationV2CommandMessageDispatchDispatchModeSteerActive as SteerActive,
     OrchestrationV2CommandQueuedMessagePromoteToSteer, OrchestrationV2CreationSource,
     OrchestrationV2LinkedSender, OrchestrationV2ProviderTurn, OrchestrationV2ProviderTurnStatus,
-    OrchestrationV2Run, OrchestrationV2RunStatus as RunStatus, OrchestrationV2TurnItem,
-    OrchestrationV2TurnItemStatus, OrchestrationV2TurnItemUserMessage,
+    OrchestrationV2Run, OrchestrationV2RunModes, OrchestrationV2RunStatus as RunStatus,
+    OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus, OrchestrationV2TurnItemUserMessage,
     OrchestrationV2UserMessageInputIntent as InputIntent, RunId, ScheduledTaskId, ThreadId, lit,
 };
 use vanish_db::rusqlite::Connection;
@@ -20,7 +20,7 @@ use vanish_db::rusqlite::Connection;
 use super::{ThreadError, Threads, instance_enabled, live};
 use crate::decide::View;
 use crate::decide::runs::output_request_problem;
-use crate::decide::thread_state::is_compaction_command;
+use crate::decide::thread_state::{is_compaction_command, run_modes};
 use crate::ids;
 use crate::model::{DispatchResult, DomainEvent, Error};
 use crate::store::reads;
@@ -242,7 +242,12 @@ impl Threads {
                 cause,
             });
         }
-        self.deliver(input, mode, dispatch_mode).await
+        // A schedule starts with what the chat has then.
+        let modes = input
+            .scheduled_task_id
+            .is_none()
+            .then(|| run_modes(&target.thread, None));
+        self.deliver(input, mode, dispatch_mode, modes).await
     }
 
     /// Moves a queued message into the running turn, as a scheduled task does. `false` when no
@@ -293,6 +298,7 @@ impl Threads {
         input: Send,
         mode: SendMode,
         dispatch_mode: DispatchMode,
+        modes: Option<OrchestrationV2RunModes>,
     ) -> Result<Sent, ThreadError> {
         let (thread_id, message_id) = (input.thread_id.clone(), input.message_id.clone());
         let dispatch = self
@@ -316,6 +322,7 @@ impl Threads {
                     attachments: input.attachments,
                     title_seed: None,
                     model_selection: input.model_selection,
+                    modes,
                     source_plan_ref: None,
                     restart_continuation_of_run_id: None,
                     usage_limit_continuation_of_run_id: None,

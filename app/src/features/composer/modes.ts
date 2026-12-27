@@ -1,14 +1,21 @@
 // Names and pictures of the choices a message goes out with.
 import type { IconName } from "../../ui";
-import type { ModelSelection, ProviderInstance, RuntimeMode } from "./data";
+import type { InteractionMode, ModelSelection, ProviderInstance, RuntimeMode } from "./data";
 import { optionValue, reasoningOption } from "./logic";
 
+export const interactionModes: Record<InteractionMode, string> = { default: "Build", plan: "Plan" };
+
+/** From the least to the most that the agent may do. */
 export const runtimeModes: Record<RuntimeMode, { label: string; description: string; icon: IconName }> = {
   "approval-required": { label: "Supervised", description: "Ask before commands and file changes.", icon: "lock" },
   "auto-accept-edits": { label: "Auto-accept edits", description: "Approve edits, ask before other actions.", icon: "pen-line" },
   auto: { label: "Auto", description: "The agent approves routine actions and asks about others.", icon: "shield-check" },
   "full-access": { label: "Full access", description: "Allow commands and edits without asking.", icon: "shield-off" },
 };
+
+const ranks = Object.keys(runtimeModes);
+/** Whether `mode` lets the agent do more than `than`. */
+export const allowsMore = (mode: RuntimeMode, than: RuntimeMode) => ranks.indexOf(mode) > ranks.indexOf(than);
 
 export const instanceOf = (providers: readonly ProviderInstance[], selection: ModelSelection | null) =>
   providers.find((instance) => instance.instanceId === selection?.instanceId);

@@ -13,13 +13,14 @@ use crate::VERSION;
 /// Names this server instead of the computer's name.
 const LABEL_ENV: &str = "VANISH_ENVIRONMENT_LABEL";
 
-/// What an app of version 0.1.0 looks for before it uses it.
+/// What an app looks for before it uses it.
 const CAPABILITIES: &[&str] = &[
     "projectSettingsOverrides",
     "threadForceStop",
     "hostPressure",
     "threadStop",
     "localServerStop",
+    "messageModes",
 ];
 
 pub(crate) struct Environment {

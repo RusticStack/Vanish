@@ -8,6 +8,7 @@ use vanish_contracts::{
 };
 
 use super::{BackgroundWaitProblem, StopWorkflowProblem, ThreadError, Threads};
+use crate::decide::thread_state::turn_modes;
 use crate::decide::{View, policy};
 use crate::model::{BoxFuture, ProviderSession};
 use crate::sessions::Sessions;
@@ -130,12 +131,13 @@ impl Threads {
                     return Ok(Err(StopWorkflowProblem::Unavailable));
                 };
                 if let Some(limit) = &limit {
+                    let modes = turn_modes(&view, &thread)?;
                     policy::refuse_above(
                         limit,
                         &command_id,
                         &id,
-                        &thread.runtime_mode,
-                        &thread.interaction_mode,
+                        &modes.runtime_mode,
+                        &modes.interaction_mode,
                     )?;
                 }
                 let Some(task) = view.subagent(&task_id)?.filter(|task| {

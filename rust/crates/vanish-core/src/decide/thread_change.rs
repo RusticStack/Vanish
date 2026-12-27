@@ -239,6 +239,7 @@ pub(super) fn queued_message(
         attachments: Vec::new(),
         title_seed: None,
         model_selection: None,
+        modes: None,
         source_plan_ref: None,
         restart_continuation_of_run_id: None,
         usage_limit_continuation_of_run_id: None,

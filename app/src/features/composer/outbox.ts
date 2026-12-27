@@ -6,7 +6,7 @@ import { draftGroup, setDraftGroup } from "../../shell/draft-group";
 import { approveWorktreeCommands, clearWorkspaceChoice, keepRepositories, workspaceChoice } from "../../shell/git";
 import { nextNewChat } from "../../shell/new-chat";
 import type { AgentRequest, Attachment, Composing, ModelSelection, Outgoing, Target } from "./data";
-import { forgetLater, idOfMessage, sendLater } from "./later";
+import { forgetLater, sendLater, waitingAt } from "./later";
 import { deliveryFor, tooLong } from "./logic";
 import type { QuestionFlow } from "./question";
 import { answerOnce, appendDraft, setSeveralModels, severalModels, type ComposerState, type Editing } from "./state";
@@ -74,12 +74,12 @@ export function outbox(options: {
     return true;
   };
 
-  const giveBack = ({ id, text, contexts }: Outgoing, error: unknown) => {
+  const giveBack = ({ id, text, contexts, runtimeMode, interactionMode }: Outgoing, error: unknown) => {
     for (const context of contexts) putContext(key, context);
     if (!untracked(() => draft(key))) {
       setDraft(key, text);
       // The computer went away under it: a phone sends it once it is back.
-      if (onPhone() && !untracked(data.connected)) return sendLater(key, target, id);
+      if (onPhone() && !untracked(data.connected)) return sendLater({ key, target, id, modes: { runtimeMode, interactionMode } });
       forgetLater(key);
       toast({ type: "error", title: "Message not sent", description: errorText(error) });
       return;
@@ -151,13 +151,15 @@ export function outbox(options: {
       }
     }
     const contexts = untracked(() => draftContexts(key));
+    const waited = waitingAt(key);
     const message: Outgoing = {
-      id: idOfMessage(key),
+      id: waited?.id ?? crypto.randomUUID(),
       text,
       attachments: data.attachments().map((file) => file.id),
       selection: data.selection(),
-      runtimeMode: data.runtimeMode(),
-      interactionMode: data.interactionMode(),
+      runtimeMode: waited?.modes?.runtimeMode ?? data.runtimeMode(),
+      interactionMode: waited?.modes?.interactionMode ?? data.interactionMode(),
+      wasAway: waited?.modes !== undefined,
       delivery: deliveryFor(data.turn(), data.followUp(), intent === "alternate"),
       freshContext: state.fresh(),
       compactFirst: compacts() && !/^\/compact(\s|$)/i.test(text),
@@ -234,14 +236,14 @@ export function outbox(options: {
     await attempt("Could not fork the chat", data.fork().then((chat) => navigate({ name: "chat", chat })));
   };
 
-  const saveEdit = async ({ runId, before, selection }: Editing, intent: Intent) => {
+  const saveEdit = async ({ runId, before, selection, modes }: Editing, intent: Intent) => {
     const slot = editKey(runId);
     const text = untracked(() => draft(slot)).trim();
     const contexts = untracked(() => draftContexts(slot));
     if (tooLong(text.length) !== null || (!text && contexts.length === 0 && options.files().length === 0)) return;
     state.sending.set(true);
     try {
-      await data.editQueued(runId, slot, { text, contexts, selection: selection === before.selection ? null : selection });
+      await data.editQueued(runId, slot, { text, contexts, selection: selection === before.selection ? null : selection, modes: modes === before.modes ? null : modes });
       batch(() => {
         state.editing.set(null);
         setDraft(slot, "");
@@ -271,7 +273,11 @@ export function outbox(options: {
       const text = draft(key).trim();
       if (!data.connected()) {
         // A phone is away often, and is put back into the pocket after sending.
-        if (onPhone() && hasContent() && tooLong(text.length) === null) return sendLater(key, target, idOfMessage(key));
+        if (onPhone() && hasContent() && tooLong(text.length) === null) {
+          // Before the chat is read, what it shows as its modes is a guess.
+          const modes = data.blocked() === null ? { runtimeMode: data.runtimeMode(), interactionMode: data.interactionMode() } : undefined;
+          return sendLater({ key, target, id: waitingAt(key)?.id ?? crypto.randomUUID(), modes });
+        }
         toast({ type: "warning", title: "Not connected: message not sent", description: "Your text is kept. Send it again once the server is back." });
         return;
       }

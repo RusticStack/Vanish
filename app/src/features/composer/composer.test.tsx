@@ -218,6 +218,29 @@ test("a waiting message is edited in the field and the draft is kept", async () 
   expect(app.count("label:Remove run.log")).toBe(0);
 });
 
+test("a waiting message tells its own mode and permissions, and is edited with them", async () => {
+  const app = await start();
+  await openChat(app, "Fix the flaky upload test");
+  const waits = { runId: "q3", text: "Look for a cause first", attachments: [], from: null, automation: null, held: null, saving: false };
+  await change(app, { thread: "flaky", set: { queue: [{ ...waits, runtimeMode: "approval-required", interactionMode: "plan" }], runtimeMode: "auto" } });
+  await app.waitFor("Plan · Supervised");
+  await app.waitFor("label:Mode: build");
+  await app.press("id:queue >> label:Edit");
+  await app.press("label:Mode: plan");
+  await app.press("role:button[Permissions: Supervised]");
+  // More than the chat is allowed is not for one of its messages.
+  await app.waitFor("Give the chat these permissions first.");
+  await app.press("role:radio[Auto-accept edits]");
+  await app.waitUntil(() => !app.shows("role:radio[Supervised]"));
+  await app.type(message, " today");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => sentOf(app, "editQueued").length === 1);
+  expect(sentOf(app, "editQueued")[0].modes).toEqual({ runtimeMode: "auto-accept-edits", interactionMode: "default" });
+  // The chat stays as it was.
+  await app.waitFor("role:button[Permissions: Auto]");
+  expect(sent(app).filter(({ command }) => command.startsWith("set"))).toEqual([]);
+});
+
 test("a waiting message put aside leaves the queue", async () => {
   const app = await start();
   await openChat(app, "Fix the flaky upload test");

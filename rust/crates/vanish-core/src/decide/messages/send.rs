@@ -152,6 +152,16 @@ pub(super) fn send(
         {
             Mode::Queue
         }
+        // The turn keeps the modes it began with. A message of the user that is to have others is
+        // the next one.
+        Mode::Steer(target)
+            if goal.is_none()
+                && command.created_by == OrchestrationV2Actor::User
+                && let Some(target) = find(&runs, &target)
+                && !thread_state::turn_takes(view, &thread, target, command.modes.as_ref())? =>
+        {
+            Mode::Queue
+        }
         other => other,
     };
     let fresh_context = command.fresh_context == Some(true);
@@ -177,6 +187,20 @@ pub(super) fn send(
         (None, Some(id)) => view.run(thread_id, id)?.and_then(|run| run.output_schema),
         (None, None) => None,
     };
+
+    // What goes on from a turn, or wakes its agent, keeps the modes that turn had of its own.
+    let modes = command.modes.or_else(|| {
+        let source = match continued_run.or(command.steer_follow_up_of_run_id.as_ref()) {
+            Some(id) => find(&runs, id),
+            None if command.scheduled_task_id.is_none()
+                && (command.created_by != OrchestrationV2Actor::User || preserve_queue_hold) =>
+            {
+                thread_state::latest_executed_run(&runs)
+            }
+            None => None,
+        };
+        source.and_then(|run| run.modes)
+    });
 
     let manual = command.manual_continuation_of_run_id.is_some();
     let notification = if manual {
@@ -405,6 +429,7 @@ pub(super) fn send(
         runs,
         mode,
         model_selection,
+        modes,
         fresh_context,
         text,
         delegated_completion,

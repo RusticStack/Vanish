@@ -103,6 +103,31 @@ impl From<ComposerInteractionMode> for contracts::ProviderInteractionMode {
     }
 }
 
+/// What a message is sent with, beside its model.
+#[derive(Debug, Clone, Copy, Default, PartialEq, JsObject)]
+pub struct ComposerModes {
+    pub runtime_mode: ComposerRuntimeMode,
+    pub interaction_mode: ComposerInteractionMode,
+}
+
+impl From<contracts::OrchestrationV2RunModes> for ComposerModes {
+    fn from(modes: contracts::OrchestrationV2RunModes) -> Self {
+        Self {
+            runtime_mode: modes.runtime_mode.into(),
+            interaction_mode: modes.interaction_mode.into(),
+        }
+    }
+}
+
+impl From<ComposerModes> for contracts::OrchestrationV2RunModes {
+    fn from(modes: ComposerModes) -> Self {
+        Self {
+            runtime_mode: modes.runtime_mode.into(),
+            interaction_mode: modes.interaction_mode.into(),
+        }
+    }
+}
+
 /// A chat on a server.
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct ComposerChat {
@@ -450,6 +475,10 @@ pub struct ComposerQueuedMessage {
     pub attachments: Vec<ComposerAttachment>,
     pub from: Option<String>,
     pub automation: Option<String>,
+    /// Its permissions, where the chat has others by now.
+    pub runtime_mode: Option<ComposerRuntimeMode>,
+    /// Whether it plans or builds, where the chat does the other by now.
+    pub interaction_mode: Option<ComposerInteractionMode>,
     pub held: Option<String>,
     pub saving: bool,
 }
@@ -462,6 +491,8 @@ impl From<logic::QueuedMessage> for ComposerQueuedMessage {
             attachments: message.attachments.into_iter().filter_map(stored).collect(),
             from: message.from,
             automation: message.automation.map(|task| task.to_string()),
+            runtime_mode: message.runtime_mode.map(Into::into),
+            interaction_mode: message.interaction_mode.map(Into::into),
             held: message.held,
             saving: message.saving,
         }
@@ -1036,6 +1067,8 @@ pub struct ComposerMessage {
     pub delivery: ComposerDelivery,
     pub fresh_context: bool,
     pub compact_first: bool,
+    /// It was sent while the server could not be reached.
+    pub was_away: bool,
     /// The records of `shell/contexts.ts`.
     pub contexts: JsonValue,
     pub workspace: Option<ComposerWorkspace>,
@@ -1057,6 +1090,8 @@ pub struct ComposerQueuedEdit {
     pub contexts: JsonValue,
     /// Null when it keeps the model it waits with.
     pub selection: Option<ComposerModelSelection>,
+    /// Null when it keeps the modes it waits with, or the server knows only those of the chat.
+    pub modes: Option<ComposerModes>,
 }
 
 /// A message put aside.

@@ -2,7 +2,7 @@
 // computer is back (send-later.tsx).
 import { untracked } from "nsh";
 import { remembered } from "../../shell/api";
-import type { Target } from "./data";
+import type { Modes, Target } from "./data";
 
 export interface Later {
   /** The draft that holds the message. */
@@ -10,6 +10,8 @@ export interface Later {
   target: Target;
   /** Sent with it each time, also by the next run of the app: the server takes an id once. */
   id: string;
+  /** What it was sent with. The user may change the chat elsewhere before it goes out. */
+  modes?: Modes;
 }
 
 const kept = remembered<{ list: readonly Later[] }>("vanish.send-later", "the messages to send later", { list: [] });
@@ -18,13 +20,13 @@ const kept = remembered<{ list: readonly Later[] }>("vanish.send-later", "the me
 export const sentLater = () => kept.now().list;
 export const isSentLater = (key: string) => sentLater().some((item) => item.key === key);
 
-/** The id of the message that waits there, or one for a message that goes out now. */
-export const idOfMessage = (key: string) => untracked(sentLater).find((item) => item.key === key)?.id ?? crypto.randomUUID();
+/** The message that waits there. */
+export const waitingAt = (key: string) => untracked(sentLater).find((item) => item.key === key);
 
 export function forgetLater(key: string) {
   if (isSentLater(key)) kept.change({ list: sentLater().filter((item) => item.key !== key) });
 }
 
-export function sendLater(key: string, target: Target, id: string) {
-  if (!isSentLater(key)) kept.change({ list: [...sentLater(), { key, target, id }] });
+export function sendLater(message: Later) {
+  if (!isSentLater(message.key)) kept.change({ list: [...sentLater(), message] });
 }

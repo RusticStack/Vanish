@@ -15,7 +15,7 @@ use vanish_contracts::{
     ProviderInteractionMode, ThreadHandoffOptionsOutput,
 };
 
-use super::turn::active_run;
+use super::turn::{active_run, latest_executed};
 use super::visible_text::{VisibleText, visible_text};
 use crate::chat::{ChatData, Plan, RuntimeRequest, TurnItem};
 use crate::{Id, Threads};
@@ -327,9 +327,15 @@ fn secret(item: &OrchestrationV2TurnItemSecretRequest) -> SecretAsk {
     }
 }
 
-/// The plan the user can say yes to now: the newest one, when the agent rests.
+/// The plan the user can say yes to now: the newest one, when the agent rests. A message can be
+/// sent to plan in a chat that builds.
 fn plan(data: &ChatData) -> Option<(Id, ProposedPlan)> {
-    if data.thread.interaction_mode != ProviderInteractionMode::Plan || active_run(data).is_some() {
+    let last = latest_executed(data).and_then(|run| run.modes);
+    let modes = [
+        Some(data.thread.interaction_mode),
+        last.map(|own| own.interaction_mode),
+    ];
+    if !modes.contains(&Some(ProviderInteractionMode::Plan)) || active_run(data).is_some() {
         return None;
     }
     let plan = data.plans.values().rev().find_map(|plan| match &**plan {

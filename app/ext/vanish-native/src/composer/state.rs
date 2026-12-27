@@ -20,8 +20,8 @@ use super::next_prompt::NextPrompt;
 use super::part::Part;
 use super::types::{
     ComposerAttachment, ComposerChoice, ComposerContextUse, ComposerGoal, ComposerMachine,
-    ComposerNotice, ComposerProvider, ComposerQueuedMessage, ComposerRequest, ComposerStatus,
-    ComposerTurn,
+    ComposerModes, ComposerNotice, ComposerProvider, ComposerQueuedMessage, ComposerRequest,
+    ComposerStatus, ComposerTurn,
 };
 pub use crate::live::keep_running;
 use crate::live::{self, Kept, Listening};
@@ -707,7 +707,15 @@ impl Shared {
 
         if let Some(chat) = chat {
             let mut local = self.local.borrow_mut();
-            let (turn, later) = logic::turn(chat, local.stop.as_ref(), at);
+            let choice = self.parts.choice.now();
+            let modes = ComposerModes {
+                runtime_mode: choice.runtime_mode,
+                interaction_mode: choice.interaction_mode,
+            };
+            let modes = config
+                .filter(|config| config.environment.capabilities.message_modes)
+                .map(|_| modes.into());
+            let (turn, later) = logic::turn(chat, modes, local.stop.as_ref(), at);
             if turn.phase == logic::TurnPhase::Idle {
                 local.stop = None;
             }

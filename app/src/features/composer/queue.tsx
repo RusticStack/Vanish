@@ -4,8 +4,13 @@ import { Button, cx, Icon, Menu, onPhone, ScrollArea, tooltip } from "../../ui";
 import { attempt, shortcutFor } from "../../shell/api";
 import { editSchedule } from "../../shell/schedules";
 import type { Composing, Goal, Notice, QueuedMessage } from "./data";
+import { interactionModes, runtimeModes } from "./modes";
 
 const FOLDED = 2;
+
+/** Who wrote it, and what it runs with where that is not what the chat shows. */
+const aboutOf = ({ from, interactionMode, runtimeMode }: QueuedMessage) =>
+  [from, interactionMode && interactionModes[interactionMode], runtimeMode && runtimeModes[runtimeMode].label].filter(Boolean).join(" · ");
 
 function QueueRow(props: { message: QueuedMessage; server: string; first: boolean; last: boolean; editing: boolean; editable: boolean; brief: boolean; disabled: boolean; onMove: (step: 1 | -1) => void; onSend: () => void; onEdit: () => void; onRemove: () => void }) {
   const over = signal(false);
@@ -23,7 +28,7 @@ function QueueRow(props: { message: QueuedMessage; server: string; first: boolea
     >
       <Icon name={props.message.saving ? "clock" : "corner-up-right"} size="sm" class="mr-1" />
       <View class="min-w-0 flex-1">
-        <If when={props.message.from}><Text class="truncate text-xs text-muted-foreground">{props.message.from}</Text></If>
+        <If when={aboutOf(props.message)}>{(about) => <Text class="truncate text-xs text-muted-foreground">{about()}</Text>}</If>
         <Text class="truncate text-sm text-foreground">{props.message.text}</Text>
       </View>
       <If when={props.message.attachments.length > 0}>

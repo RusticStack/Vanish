@@ -8,7 +8,7 @@ import { Button, cx, focusRing, Icon, Menu, onPhone, phone, Popover, press, Prog
 import { attempt, registerCommands, shortcutFor } from "../../shell/api";
 import type { Composing, NewFile, RuntimeMode, UsageWindow } from "./data";
 import { tokenText, untilText } from "./logic";
-import { instanceOf, runtimeModes } from "./modes";
+import { allowsMore, instanceOf, interactionModes, runtimeModes } from "./modes";
 import { hasKeys } from "./state";
 
 /** The most one file can have; a larger one is refused before it is read. */
@@ -80,14 +80,24 @@ export function AttachButton(props: { data: Composing; ref: (view: ViewRef) => v
   );
 }
 
-const offersPlan = (data: Composing) => instanceOf(data.providers(), data.selection())?.supportsPlan ?? false;
-const switchPlan = (data: Composing) => void attempt("Could not change the mode", data.setInteractionMode(untracked(data.interactionMode) === "plan" ? "default" : "plan"));
+/** What the modes are of, when not of the chat's next messages. */
+export type OtherMessage = Pick<Composing, "selection" | "runtimeMode" | "interactionMode" | "setRuntimeMode" | "setInteractionMode">;
+interface ModesProps {
+  data: Composing;
+  message: OtherMessage | null;
+}
+const chosenOf = (props: ModesProps) => props.message ?? props.data;
+
+const offersPlan = (props: ModesProps) => instanceOf(props.data.providers(), chosenOf(props).selection())?.supportsPlan ?? false;
+const isPlanning = (props: ModesProps) => chosenOf(props).interactionMode() === "plan";
+const switchPlan = (props: ModesProps) =>
+  void attempt("Could not change the mode", untracked(() => chosenOf(props).setInteractionMode(isPlanning(props) ? "default" : "plan")));
 
 /** Whether the agent works or only plans. */
-export function PlanSwitch(props: { data: Composing; words: boolean }) {
-  const planning = () => props.data.interactionMode() === "plan";
-  const offered = () => offersPlan(props.data);
-  const change = () => switchPlan(props.data);
+export function PlanSwitch(props: ModesProps & { words: boolean }) {
+  const planning = () => isPlanning(props);
+  const offered = () => offersPlan(props);
+  const change = () => switchPlan(props);
   registerCommands([{ id: "composer.plan", title: "Switch between build and plan", icon: "list-todo", enabled: offered, run: change }], hasKeys(props.data));
   return (
     <If when={offered()}>
@@ -95,7 +105,7 @@ export function PlanSwitch(props: { data: Composing; words: boolean }) {
         variant="ghost-muted"
         size={props.words ? "sm" : "icon-sm"}
         icon={planning() ? "list-todo" : "hammer"}
-        label={props.words ? (planning() ? "Plan" : "Build") : undefined}
+        label={props.words ? interactionModes[planning() ? "plan" : "default"] : undefined}
         selected={planning()}
         accessibilityLabel={planning() ? "Mode: plan" : "Mode: build"}
         hint={planning() ? "The agent plans and changes nothing. Press to build." : "The agent does the work. Press to plan first."}
@@ -106,8 +116,9 @@ export function PlanSwitch(props: { data: Composing; words: boolean }) {
 }
 
 /** What the agent may do without asking, to choose from. `open`: it is on screen. */
-function Permissions(props: { data: Composing; open: boolean; focused: boolean; onDone: () => void }) {
-  const offered = (): readonly RuntimeMode[] => instanceOf(props.data.providers(), props.data.selection())?.runtimeModes ?? [];
+function Permissions(props: ModesProps & { open: boolean; focused: boolean; onDone: () => void }) {
+  const chosen = () => chosenOf(props).runtimeMode();
+  const offered = (): readonly RuntimeMode[] => instanceOf(props.data.providers(), chosenOf(props).selection())?.runtimeModes ?? [];
   /** What the user's own settings of the agent turn off, asked again each time the list opens. */
   const off = signal<ReadonlyMap<RuntimeMode, string>>(new Map());
   effect(() => {
@@ -115,6 +126,7 @@ function Permissions(props: { data: Composing; open: boolean; focused: boolean; 
     // The server refuses such a mode too: without an answer it is only not said beforehand.
     void props.data.modeLimits().then((limits) => off.set(new Map(limits.map(({ mode, why }) => [mode, why]))), () => off.set(new Map()));
   });
+  const whyNot = (mode: RuntimeMode) => off().get(mode) ?? (props.message && allowsMore(mode, props.data.runtimeMode()) ? "Give the chat these permissions first." : undefined);
   return (
     <View role="radiogroup" accessibilityLabel="Permissions">
       <Text class="px-2 py-1.5 text-xs font-medium text-muted-foreground">Permissions</Text>
@@ -123,23 +135,23 @@ function Permissions(props: { data: Composing; open: boolean; focused: boolean; 
           <Press
             class={cx("flex-row items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-accent disabled:opacity-64", phone("min-h-14 gap-4 px-3 active:bg-accent"), focusRing)}
             role="radio"
-            disabled={off().has(value()) && value() !== props.data.runtimeMode()}
+            disabled={whyNot(value()) !== undefined && value() !== chosen()}
             ref={(view: ViewRef) => {
-              if (props.focused && value() === props.data.runtimeMode()) queueMicrotask(() => view.focus());
+              if (props.focused && value() === chosen()) queueMicrotask(() => view.focus());
             }}
             accessibilityLabel={runtimeModes[value()].label}
-            accessibilityState={{ checked: value() === props.data.runtimeMode() }}
+            accessibilityState={{ checked: value() === chosen() }}
             onPress={() => {
-              void attempt("Could not change the permissions", props.data.setRuntimeMode(value()));
+              void attempt("Could not change the permissions", chosenOf(props).setRuntimeMode(value()));
               props.onDone();
             }}
           >
             <Icon name={runtimeModes[value()].icon} />
             <View class="min-w-0 flex-1">
               <Text class="text-sm text-popover-foreground">{runtimeModes[value()].label}</Text>
-              <Text class="text-xs text-muted-foreground">{off().get(value()) ?? runtimeModes[value()].description}</Text>
+              <Text class="text-xs text-muted-foreground">{whyNot(value()) ?? runtimeModes[value()].description}</Text>
             </View>
-            <If when={value() === props.data.runtimeMode()}><Icon name="check" size="sm" tone="foreground" /></If>
+            <If when={value() === chosen()}><Icon name="check" size="sm" tone="foreground" /></If>
           </Press>
         )}
       </Each>
@@ -149,9 +161,9 @@ function Permissions(props: { data: Composing; open: boolean; focused: boolean; 
 
 const ROOMY = "p-2";
 
-export function PermissionMenu(props: { data: Composing; size: "sm" | "xs"; words: boolean; onClosed: () => void }) {
+export function PermissionMenu(props: ModesProps & { size: "sm" | "xs"; words: boolean; onClosed: () => void }) {
   const open = signal(false);
-  const mode = () => runtimeModes[props.data.runtimeMode()];
+  const mode = () => runtimeModes[chosenOf(props).runtimeMode()];
   registerCommands([{ id: "composer.mode", title: "Choose permissions", icon: "shield", run: () => open.update((on) => !on) }], hasKeys(props.data));
   const change = (on: boolean) => {
     open.set(on);
@@ -179,23 +191,23 @@ export function PermissionMenu(props: { data: Composing; size: "sm" | "xs"; word
         />
       }
     >
-      <Permissions data={props.data} open={open()} focused onDone={() => change(false)} />
+      <Permissions data={props.data} message={props.message} open={open()} focused onDone={() => change(false)} />
     </Popover>
   );
 }
 
 /** Where the footer has no room for them: the mode, the permissions and, in `usage`, the meter in one menu. */
-export function MoreMenu(props: { data: Composing; plan: boolean; permissions: boolean; usage: boolean; onClosed: () => void }) {
+export function MoreMenu(props: ModesProps & { plan: boolean; permissions: boolean; usage: boolean; onClosed: () => void }) {
   const open = signal(false);
-  const planning = () => props.data.interactionMode() === "plan";
-  const plan = () => props.plan && offersPlan(props.data);
+  const planning = () => isPlanning(props);
+  const plan = () => props.plan && offersPlan(props);
   const change = (on: boolean) => {
     open.set(on);
     if (!on) props.onClosed();
   };
   const toggle = () => change(!untracked(open));
   registerCommands([
-    { id: "composer.plan", title: "Switch between build and plan", icon: "list-todo", enabled: plan, run: () => switchPlan(props.data) },
+    { id: "composer.plan", title: "Switch between build and plan", icon: "list-todo", enabled: plan, run: () => switchPlan(props) },
     { id: "composer.mode", title: "Choose permissions", icon: "shield", enabled: () => props.permissions, run: toggle },
     { id: "composer.usage", title: "Show usage limits", icon: "gauge", enabled: () => props.usage && meterOf(props.data).shown(), run: toggle },
   ], hasKeys(props.data));
@@ -214,7 +226,7 @@ export function MoreMenu(props: { data: Composing; plan: boolean; permissions: b
           size="icon-sm"
           icon={plan() && planning() ? "list-todo" : "ellipsis"}
           accessibilityLabel="More controls"
-          hint={[plan() && (planning() ? "Plan" : "Build"), props.permissions && runtimeModes[props.data.runtimeMode()].label, props.usage && meterOf(props.data).summary()].filter(Boolean).join(", ")}
+          hint={[plan() && interactionModes[planning() ? "plan" : "default"], props.permissions && runtimeModes[chosenOf(props).runtimeMode()].label, props.usage && meterOf(props.data).summary()].filter(Boolean).join(", ")}
           expanded={open()}
           testID="more"
         />
@@ -227,11 +239,11 @@ export function MoreMenu(props: { data: Composing; plan: boolean; permissions: b
             <Text class="text-sm text-popover-foreground">Plan first</Text>
             <Text class="text-xs text-muted-foreground">The agent plans and changes nothing</Text>
           </View>
-          <Switch accessibilityLabel="Plan first" checked={planning()} onChange={() => switchPlan(props.data)} />
+          <Switch accessibilityLabel="Plan first" checked={planning()} onChange={() => switchPlan(props)} />
         </View>
       </If>
       <If when={props.permissions}>
-        <Permissions data={props.data} open={open()} focused={false} onDone={() => change(false)} />
+        <Permissions data={props.data} message={props.message} open={open()} focused={false} onDone={() => change(false)} />
       </If>
       <If when={props.usage && meterOf(props.data).shown()}>
         <View class="mx-2 my-1 h-px bg-border" />

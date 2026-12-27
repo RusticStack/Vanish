@@ -11,6 +11,7 @@ use vanish_contracts::{
 use super::context::{self, Transient};
 use super::locks::KeyedGuard;
 use super::{Dispatcher, StartQueued};
+use crate::decide::thread_state::{run_modes, turn_modes};
 use crate::decide::{self, Decision, View, items::TurnItemExt, metadata, policy};
 use crate::model::{
     Command, CommandReceipt, Commit, DispatchOptions, DispatchResult, DomainEvent, Error, EventExt,
@@ -330,22 +331,33 @@ impl Dispatcher {
             return Ok(());
         };
         let thread_id = command.thread_id().clone();
-        let thread = self
+        // A message gets a turn of its own; the rest belongs to the turn that is there, which can
+        // have fewer rights than the chat.
+        let sent = match client(command) {
+            Some(Client::MessageDispatch(message)) => Some(message.modes),
+            _ => None,
+        };
+        let modes = self
             .env
             .store
             .read(move |conn| {
-                Ok(View::new(conn)
-                    .thread(&thread_id)?
-                    .map(|thread| (thread.runtime_mode, thread.interaction_mode)))
+                let view = View::new(conn);
+                let Some(thread) = view.thread(&thread_id)? else {
+                    return Ok(None);
+                };
+                Ok(Some(match sent {
+                    Some(own) => run_modes(&thread, own.as_ref()),
+                    None => turn_modes(&view, &thread)?,
+                }))
             })
             .await?;
-        match thread {
-            Some((runtime_mode, interaction_mode)) => policy::refuse_above(
+        match modes {
+            Some(modes) => policy::refuse_above(
                 &limit,
                 command.command_id(),
                 command.thread_id(),
-                &runtime_mode,
-                &interaction_mode,
+                &modes.runtime_mode,
+                &modes.interaction_mode,
             ),
             None => Ok(()),
         }

@@ -14,7 +14,9 @@ use vanish_contracts::{
 };
 
 use crate::decide::citations::expand_for_provider;
-use crate::decide::thread_state::{is_active_run, is_compaction_command, is_delegated_app_thread};
+use crate::decide::thread_state::{
+    is_active_run, is_compaction_command, is_delegated_app_thread, run_modes,
+};
 use crate::decide::view::View;
 use crate::ids;
 use crate::model::{
@@ -379,9 +381,15 @@ impl Effects {
             }
             Load::Ready(loaded) => *loaded,
         };
+        // For this turn only: the chat keeps what the user picked last.
+        let modes = run_modes(&loaded.thread, loaded.run.modes.as_ref());
         let policy = self
             .runtime_policy(
-                loaded.thread.clone(),
+                OrchestrationV2AppThread {
+                    runtime_mode: modes.runtime_mode,
+                    interaction_mode: modes.interaction_mode,
+                    ..loaded.thread.clone()
+                },
                 loaded.run.model_selection.clone(),
                 loaded.project.take(),
             )

@@ -9,6 +9,28 @@ use crate::check::{self, Checked, Rule};
 use crate::de::{self, Tagged};
 use crate::*;
 
+impl OrchestrationV2RunModes {
+    /// What a message sent with these modes works in, while its chat has those of `chat`: what the
+    /// user allows the chat can only lower its permissions, and planning or building stays as it
+    /// was sent.
+    #[must_use]
+    pub fn within(self, chat: Self) -> Self {
+        Self {
+            // Declared from the least to the most rights.
+            runtime_mode: self.runtime_mode.min(chat.runtime_mode),
+            interaction_mode: self.interaction_mode,
+        }
+    }
+
+    /// Whether a message that is to work in `message` may join a turn that runs in these: the turn
+    /// plans or builds as the message is to, and has no more rights.
+    #[must_use]
+    pub fn takes(self, message: Self) -> bool {
+        self.interaction_mode == message.interaction_mode
+            && self.runtime_mode <= message.runtime_mode
+    }
+}
+
 /// A file sent with a message.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChatFileAttachment {

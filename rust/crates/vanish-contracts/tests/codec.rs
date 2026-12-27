@@ -33,8 +33,8 @@ macro_rules! registry {
 
 include!("fixtures/registry.rs");
 
-/// Settings of Vanish that the original did not have, so its recordings lack them.
-const ADDED: [&str; 1] = ["checkpointsEnabled"];
+/// Settings and capabilities of Vanish that the original did not have, so its recordings lack them.
+const ADDED: [&str; 2] = ["checkpointsEnabled", "messageModes"];
 
 /// Where two values first differ, as "path: wrote x, expected y".
 fn first_difference(wrote: &Value, expected: &Value) -> Option<String> {

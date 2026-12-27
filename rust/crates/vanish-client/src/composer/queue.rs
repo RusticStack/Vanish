@@ -2,7 +2,8 @@
 
 use vanish_contracts::{
     ChatAttachment, OrchestrationV2Actor as Actor, OrchestrationV2ProviderTurnStatus as TurnStatus,
-    OrchestrationV2RunStatus as RunStatus,
+    OrchestrationV2RunModes as RunModes, OrchestrationV2RunStatus as RunStatus,
+    ProviderInteractionMode, RuntimeMode,
 };
 
 use serde_json::Value;
@@ -22,6 +23,10 @@ pub struct QueuedMessage {
     pub from: Option<String>,
     /// The automation that wrote it.
     pub automation: Option<Id>,
+    /// Its permissions, where the chat has others by now.
+    pub runtime_mode: Option<RuntimeMode>,
+    /// Whether it plans or builds, where the chat does the other by now.
+    pub interaction_mode: Option<ProviderInteractionMode>,
     /// Why it cannot be sent now.
     pub held: Option<String>,
     /// Still on its way to the server.
@@ -85,6 +90,30 @@ fn is_command(message: &Message) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | ':' | '-'))
 }
 
+/// The modes the chat has now.
+fn chat_modes(data: &ChatData) -> RunModes {
+    RunModes {
+        runtime_mode: data.thread.runtime_mode,
+        interaction_mode: data.thread.interaction_mode,
+    }
+}
+
+/// The modes a waiting run is to have.
+fn modes(data: &ChatData, run: &Run) -> RunModes {
+    let chat = chat_modes(data);
+    run.modes.map_or(chat, |own| own.within(chat))
+}
+
+/// Whether a message with modes of its own may join the turn of `active`, which keeps the ones it
+/// began with.
+pub(super) fn suits(data: &ChatData, active: &Run, own: RunModes) -> bool {
+    let attempt = active.active_attempt_id.as_ref();
+    let turn = attempt
+        .and_then(|id| data.attempts.get(id.as_str())?.started_modes)
+        .unwrap_or_else(|| modes(data, active));
+    turn.takes(own.within(chat_modes(data)))
+}
+
 /// How `run` can be sent now, or why it cannot.
 fn way(data: &ChatData, run: &Run) -> Result<SendNow, &'static str> {
     let Some(active) = active_run(data) else {
@@ -115,6 +144,10 @@ fn way(data: &ChatData, run: &Run) -> Result<SendNow, &'static str> {
     if own_turn && !skips_compaction {
         return Err("It needs a turn of its own");
     }
+    let by_user = message(data, run).is_some_and(|message| message.created_by == Actor::User);
+    if by_user && !skips_compaction && run.modes.is_some_and(|own| !suits(data, active, own)) {
+        return Err("The running turn has other permissions or another mode");
+    }
     Ok(SendNow::Steer {
         target: active.id.as_str().into(),
     })
@@ -128,6 +161,7 @@ pub struct Written {
     pub attachments: Vec<ChatAttachment>,
     /// The model it waits with.
     pub selection: Selection,
+    pub modes: RunModes,
 }
 
 /// A waiting message to edit; none when it no longer waits.
@@ -145,6 +179,7 @@ pub fn waiting(data: &ChatData, run: &str) -> Option<Written> {
         contexts,
         attachments: message.attachments.clone(),
         selection: Selection::read(&run.model_selection),
+        modes: modes(data, run),
     })
 }
 
@@ -194,6 +229,7 @@ pub fn queue(
         .into_iter()
         .map(|run| {
             let message = message(data, run);
+            let (own, chat) = (modes(data, run), chat_modes(data));
             QueuedMessage {
                 run: run.id.as_str().into(),
                 text: message.map_or_else(
@@ -205,6 +241,9 @@ pub fn queue(
                 automation: message
                     .and_then(|message| message.scheduled_task_id.as_ref())
                     .map(|task| task.as_str().into()),
+                runtime_mode: (own.runtime_mode != chat.runtime_mode).then_some(own.runtime_mode),
+                interaction_mode: (own.interaction_mode != chat.interaction_mode)
+                    .then_some(own.interaction_mode),
                 held: way(data, run).err().map(str::to_owned),
                 saving: false,
             }
@@ -220,6 +259,8 @@ pub fn queue(
         attachments: Vec::new(),
         from: None,
         automation: None,
+        runtime_mode: None,
+        interaction_mode: None,
         held: Some("It is still being saved".to_owned()),
         saving: true,
     }));

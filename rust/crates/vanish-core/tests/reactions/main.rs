@@ -6,6 +6,7 @@ mod continuation;
 mod delegated;
 mod idle;
 mod limits;
+mod modes;
 mod server;
 mod steers;
 mod tasks;

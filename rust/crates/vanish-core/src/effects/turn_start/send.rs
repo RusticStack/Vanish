@@ -9,7 +9,7 @@ use vanish_contracts::{
     OrchestrationV2ProviderThread, OrchestrationV2TurnItem, RunId,
 };
 
-use crate::decide::thread_state::is_scheduled_fresh_run;
+use crate::decide::thread_state::{is_scheduled_fresh_run, run_modes};
 use crate::decide::view::View;
 use crate::model::{
     DomainEvent, Error, EventBody, ProviderError, ProviderErrorKind, TurnInput, TurnMessage, Write,
@@ -489,16 +489,19 @@ impl Effects {
         }
         updated.status = record(Value::from("running"))?;
         updated.started_at = run.started_at.or(Some(now));
+        // A turn that runs as the chat is follows the user's next pick, when it goes on after a
+        // restart or its agent wakes. One sent with other modes stays with them.
+        let modes = run_modes(&loaded.thread, run.modes.as_ref());
+        updated.modes = run
+            .modes
+            .filter(|_| modes != run_modes(&loaded.thread, None));
         let mut attempt = loaded.attempt.clone();
         if let Some(native) = native_thread_id(&running) {
             attempt.native_thread_id = Some(native);
         }
         attempt.status = record(Value::from("running"))?;
         attempt.started_at = Some(now);
-        attempt.started_modes = Some(record(json!({
-            "runtimeMode": loaded.thread.runtime_mode,
-            "interactionMode": loaded.thread.interaction_mode,
-        }))?);
+        attempt.started_modes = Some(modes);
         let mut node = loaded.root.clone();
         node.status = record(Value::from("running"))?;
         node.started_at = Some(now);

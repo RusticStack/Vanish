@@ -5,9 +5,9 @@ use std::rc::Rc;
 
 use serde_json::{Value, json};
 use vanish_contracts::{
-    ChatAttachment, ModelSelection, OrchestrationV2RuntimeRequestStatus as RequestStatus,
-    ProviderApprovalDecision, ProviderInteractionMode, RuntimeMode, SecretStorePastedResult,
-    ThreadGroup, methods,
+    ChatAttachment, ModelSelection, OrchestrationV2RunModes as RunModes,
+    OrchestrationV2RuntimeRequestStatus as RequestStatus, ProviderApprovalDecision,
+    ProviderInteractionMode, RuntimeMode, SecretStorePastedResult, ThreadGroup, methods,
 };
 
 use super::queue::{self, SendNow};
@@ -46,6 +46,9 @@ pub struct Outgoing {
     pub fresh_context: bool,
     /// The conversation is summarized before this message is read.
     pub compact_first: bool,
+    /// It was sent while the server could not be reached. What the chat may do can have been
+    /// changed since, on another device, and stays so.
+    pub was_away: bool,
 }
 
 /// Where a message goes.
@@ -106,6 +109,14 @@ async fn thread_command(
         .map(drop)
 }
 
+/// Whether the server runs each message with the modes it was sent with.
+fn keeps_modes(core: &Core, server: &ServerKey) -> bool {
+    core.with(|state| {
+        let config = state.servers.get(server)?.config.as_ref()?;
+        Some(config.environment.capabilities.message_modes)
+    }) == Some(true)
+}
+
 /// Sets what a chat may do, where it differs from what it is.
 async fn set_modes(
     core: &Rc<Core>,
@@ -156,6 +167,7 @@ pub fn send(client: &Client, server: &ServerKey, message: Outgoing) -> Sending {
 async fn deliver(core: &Rc<Core>, chat: ChatKey, message: Outgoing) -> Result<(), CommandError> {
     let mut delivery = message.delivery;
     let mut new_chat = None;
+    let mut modes = None;
     match message.target {
         OutgoingTarget::New {
             thread: _,
@@ -182,7 +194,13 @@ async fn deliver(core: &Rc<Core>, chat: ChatKey, message: Outgoing) -> Result<()
             });
         }
         OutgoingTarget::Chat(_) => {
-            set_modes(core, &chat, message.runtime_mode, message.interaction_mode).await?;
+            if !message.was_away || !keeps_modes(core, &chat.server) {
+                set_modes(core, &chat, message.runtime_mode, message.interaction_mode).await?;
+            }
+            modes = Some(RunModes {
+                runtime_mode: message.runtime_mode,
+                interaction_mode: message.interaction_mode,
+            });
             if message.fresh_context && delivery == Delivery::Steer {
                 delivery = Delivery::Queue;
             }
@@ -190,6 +208,7 @@ async fn deliver(core: &Rc<Core>, chat: ChatKey, message: Outgoing) -> Result<()
                 let mut compact = base(core, &chat.thread);
                 compact["text"] = json!("/compact");
                 compact["idleCompaction"] = json!("onReturn");
+                compact["modes"] = json!(modes);
                 if let Some(selection) = &message.selection {
                     compact["modelSelection"] = json!(selection);
                 }
@@ -205,6 +224,7 @@ async fn deliver(core: &Rc<Core>, chat: ChatKey, message: Outgoing) -> Result<()
         context: message.context,
         title_seed: None,
         model_selection: message.selection,
+        modes,
         delivery,
         fresh_context: message.fresh_context,
         new_chat,
@@ -271,6 +291,8 @@ pub struct QueuedEdit {
     pub attachments: Vec<ChatAttachment>,
     /// Another model than it waits with.
     pub selection: Option<ModelSelection>,
+    /// Other modes than it waits with.
+    pub modes: Option<RunModes>,
 }
 
 /// Changes a waiting message.
@@ -288,6 +310,9 @@ pub fn edit_queued(client: &Client, chat: &ChatKey, run: &str, edit: QueuedEdit)
     });
     if let Some(selection) = edit.selection {
         command["modelSelection"] = json!(selection);
+    }
+    if let Some(modes) = edit.modes {
+        command["modes"] = json!(modes);
     }
     send_command(client, chat, command)
 }
@@ -478,13 +503,16 @@ pub fn implement_plan(
     selection: Option<ModelSelection>,
 ) -> Reply<()> {
     run(client, move |core| async move {
+        let before = read_chat(&core, &chat, |data| {
+            (data.thread.runtime_mode, data.thread.interaction_mode)
+        });
         thread_command(
             &core,
             &chat,
             ThreadCommand::SetInteractionMode(ProviderInteractionMode::Default),
         )
         .await?;
-        let message = plan_message(
+        let mut message = plan_message(
             &core,
             &chat.thread,
             &chat.thread,
@@ -492,8 +520,15 @@ pub fn implement_plan(
             &plan,
             selection,
         );
+        if let Some((runtime_mode, _)) = before {
+            message["modes"] = json!(RunModes {
+                runtime_mode,
+                interaction_mode: ProviderInteractionMode::Default,
+            });
+        }
         let sent = dispatch(&core, &chat.server, &message).await;
-        if sent.is_err() {
+        let planned = before.is_some_and(|modes| modes.1 == ProviderInteractionMode::Plan);
+        if sent.is_err() && planned {
             // The plan is offered again only in plan mode.
             let back = ThreadCommand::SetInteractionMode(ProviderInteractionMode::Plan);
             let _ = thread_command(&core, &chat, back).await;

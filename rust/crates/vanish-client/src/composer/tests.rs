@@ -4,7 +4,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use vanish_contracts::DateTimeUtc;
+use vanish_contracts::{
+    DateTimeUtc, OrchestrationV2RunModes, ProviderInteractionMode, RuntimeMode,
+};
 
 use super::visible_text::visible_text;
 use super::*;
@@ -140,12 +142,12 @@ fn chosen(instance: &str, model: &str) -> Selection {
 
 #[test]
 fn a_finished_chat_rests_and_a_running_turn_takes_messages() {
-    let (rests, _) = turn(&snapshot(projection()), None, 0);
+    let (rests, _) = turn(&snapshot(projection()), None, None, 0);
     assert_eq!(rests, Turn::default());
 
     let mut works = projection();
     running(&mut works);
-    let (works, next) = turn(&snapshot(works), None, 0);
+    let (works, next) = turn(&snapshot(works), None, None, 0);
     assert_eq!((works.phase, works.can_steer), (TurnPhase::Running, true));
     assert_eq!(next, None);
 }
@@ -155,36 +157,39 @@ fn a_stop_shows_at_once_and_can_be_asked_again_after_ten_seconds() {
     let mut works = projection();
     running(&mut works);
     let works = snapshot(works);
-    let run = turn(&works, None, 0).0.run;
+    let run = turn(&works, None, None, 0).0.run;
     let press = StopPress { run, at: 1_000 };
 
-    let (stops, next) = turn(&works, Some(&press), 1_000);
+    let (stops, next) = turn(&works, None, Some(&press), 1_000);
     assert_eq!((stops.phase, stops.can_steer), (TurnPhase::Stopping, false));
     assert!(!stops.stop_timed_out);
     assert_eq!(next, Some(11_000));
-    assert!(turn(&works, Some(&press), 11_000).0.stop_timed_out);
+    assert!(turn(&works, None, Some(&press), 11_000).0.stop_timed_out);
 
     // The press was meant for an earlier turn.
     let old = StopPress {
         run: Some("another".into()),
         at: 1_000,
     };
-    assert_eq!(turn(&works, Some(&old), 1_000).0.phase, TurnPhase::Running);
+    assert_eq!(
+        turn(&works, None, Some(&old), 1_000).0.phase,
+        TurnPhase::Running
+    );
 }
 
 #[test]
 fn only_a_turn_that_was_cut_off_can_go_on() {
     let mut cut = projection();
     cut["runs"][LAST]["status"] = "interrupted".into();
-    assert!(turn(&snapshot(cut.clone()), None, 0).0.can_resume);
+    assert!(turn(&snapshot(cut.clone()), None, None, 0).0.can_resume);
 
     // This provider cannot take up its own conversation, and it had the message already.
     cut["attempts"][LAST]["providerTurnId"] = cut["providerTurns"][LAST]["id"].clone();
-    assert!(!turn(&snapshot(cut), None, 0).0.can_resume);
+    assert!(!turn(&snapshot(cut), None, None, 0).0.can_resume);
 
     let mut failed = projection();
     failed["runs"][LAST]["status"] = "failed".into();
-    assert!(!turn(&snapshot(failed), None, 0).0.can_resume);
+    assert!(!turn(&snapshot(failed), None, None, 0).0.can_resume);
 }
 
 #[test]
@@ -206,6 +211,75 @@ fn waiting_messages_keep_their_order_and_say_why_they_wait() {
         waiting[0].held.as_deref(),
         Some("It is sent when this turn ends")
     );
+}
+
+/// The chat was in Full access when the first was queued and is in Plan since.
+#[test]
+fn a_waiting_message_tells_where_its_modes_are_not_the_chats() {
+    let mut works = projection();
+    running(&mut works);
+    works["providerTurns"][LAST]["status"] = "running".into();
+    wait_in_line(&mut works, "same", 1, "as the chat is");
+    wait_in_line(&mut works, "builds", 2, "this builds");
+    wait_in_line(&mut works, "asks", 3, "this asks first");
+    works["thread"]["runtimeMode"] = "auto-accept-edits".into();
+    works["thread"]["interactionMode"] = "plan".into();
+    let modes = |runtime: &str, interaction: &str| json!({ "runtimeMode": runtime, "interactionMode": interaction });
+    works["attempts"][LAST]["startedModes"] = modes("auto-accept-edits", "default");
+    works["runs"][LAST]["activeAttemptId"] = works["attempts"][LAST]["id"].clone();
+    works["runs"][3]["modes"] = modes("full-access", "default");
+    works["runs"][4]["modes"] = modes("approval-required", "plan");
+    let chat = snapshot(works);
+    let waiting = queue(&chat, None, &[]);
+    let told: Vec<_> = waiting
+        .iter()
+        .map(|message| (message.runtime_mode, message.interaction_mode))
+        .collect();
+    let (builds, asks) = (
+        ProviderInteractionMode::Default,
+        RuntimeMode::ApprovalRequired,
+    );
+    assert_eq!(
+        told,
+        [(None, None), (None, Some(builds)), (Some(asks), None)]
+    );
+    // The turn builds and accepts edits, which is more than the last one is allowed.
+    let held: Vec<_> = waiting
+        .iter()
+        .map(|message| message.held.is_some())
+        .collect();
+    assert_eq!(held, [false, false, true]);
+    let next = |runtime_mode, interaction_mode| {
+        let modes = OrchestrationV2RunModes {
+            runtime_mode,
+            interaction_mode,
+        };
+        turn(&chat, Some(modes), None, 0).0.can_steer
+    };
+    assert!(next(RuntimeMode::FullAccess, builds));
+    assert!(!next(
+        RuntimeMode::FullAccess,
+        ProviderInteractionMode::Plan
+    ));
+}
+
+/// The plan of a message that was sent to plan can be agreed to in a chat that builds, until the
+/// next turn.
+#[test]
+fn a_plan_is_offered_after_a_message_that_was_to_plan() {
+    let mut chat = projection();
+    chat["thread"]["interactionMode"] = "default".into();
+    let run = chat["runs"][LAST].clone();
+    chat["plans"] = json!([{
+        "id": "plan", "threadId": run["threadId"], "runId": run["id"],
+        "nodeId": run["rootNodeId"], "status": "active", "kind": "proposed_plan",
+        "markdown": "# Limits",
+    }]);
+    let offered = |chat: &Value| !requests(&data(chat.clone()), &HashMap::new()).is_empty();
+    assert!(!offered(&chat));
+    chat["runs"][LAST]["modes"] =
+        json!({ "runtimeMode": "full-access", "interactionMode": "plan" });
+    assert!(offered(&chat));
 }
 
 #[test]

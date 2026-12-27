@@ -4,7 +4,7 @@ import { batch, cleanup, signal, untracked, type Signal } from "nsh";
 import { currentWindow } from "nsh/desktop";
 import { draft, setDraft } from "../../shell/api";
 import { newChat } from "../../shell/new-chat";
-import type { AgentRequest, Composing, ModelSelection, Question, QueuedEdit, Target } from "./data";
+import type { AgentRequest, Composing, Modes, ModelSelection, Question, QueuedEdit, Target } from "./data";
 import { EMPTY_ANSWER, TYPING_PAUSE, type AnswerDraft } from "./logic";
 
 /** By the chat that the unsent one will be, so they go with it when it is set aside. */
@@ -29,6 +29,8 @@ export interface Editing {
   before: QueuedEdit;
   /** The model it is to have. */
   selection: ModelSelection | null;
+  /** The modes it is to have; null where the server knows only those of the chat. */
+  modes: Modes | null;
 }
 
 export interface ComposerState {

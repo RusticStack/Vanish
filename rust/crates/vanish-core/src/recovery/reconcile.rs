@@ -112,6 +112,14 @@ pub(super) fn rewind_unaccepted(conn: &Connection, state: &mut State) -> Result<
         if !accepted.contains(&run.id) {
             run.status = RunStatus::Starting;
             run.started_at = None;
+            // It may have to wait once more, and then with what it was about to run in.
+            run.modes = run.modes.or_else(|| {
+                state
+                    .attempts
+                    .iter()
+                    .find(|attempt| Some(&attempt.id) == run.active_attempt_id.as_ref())?
+                    .started_modes
+            });
         }
     }
     Ok(())
