@@ -58,6 +58,16 @@ export class ThreadUsage {
   onChange(_listener: (used: ThreadUsed) => void): () => void { return none(); }
 }
 
+type Tone = "warning" | "error";
+export interface LimitRingHalf { left: number; tone?: Tone | null; resetsAt?: number | null }
+export interface LimitRing { provider: UsageProvider; account?: string | null; short?: LimitRingHalf | null; week?: LimitRingHalf | null }
+export class LimitRings {
+  constructor() {}
+  dispose(): void {}
+  now(): LimitRing[] { return real(); }
+  onChange(_listener: (rings: LimitRing[]) => void): () => void { return none(); }
+}
+
 interface UsageModule {
   allow(server: string, instance: string, allowed: boolean): Promise<void>;
   useReset(server: string, instance: string): Promise<string>;

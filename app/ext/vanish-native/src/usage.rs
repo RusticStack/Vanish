@@ -4,6 +4,7 @@
 //! said is kept while the app runs, so that coming back to the page shows it at once.
 
 mod chat;
+mod rings;
 mod shown;
 
 use std::cell::RefCell;
@@ -29,7 +30,8 @@ pub fn register(registry: &mut Registry) {
     registry
         .module::<Usage>()
         .class::<UsageView>()
-        .class::<chat::ThreadUsage>();
+        .class::<chat::ThreadUsage>()
+        .class::<rings::LimitRings>();
 }
 
 /// An answer is shown this long before a server is asked again.

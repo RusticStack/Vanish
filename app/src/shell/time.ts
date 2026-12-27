@@ -40,6 +40,10 @@ export function clockTime(at: number): string {
   });
 }
 
+/** The time of a day to come, with the weekday unless it is within a day: "14:05", "Tue 14:05". */
+export const dayTime = (at: number, now: number) =>
+  at - now < 24 * 3_600_000 ? clockTime(at) : `${new Date(at).toLocaleDateString(undefined, { weekday: "short" })} ${clockTime(at)}`;
+
 const steps: [number, string][] = [
   [365 * 86_400_000, "y"],
   [30 * 86_400_000, "mo"],

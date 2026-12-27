@@ -7,6 +7,7 @@ use indexmap::IndexMap;
 use vanish_contracts::{
     ServerProvider, ServerProviderAvailability, ServerProviderUsageLimits,
     ServerProviderUsageLimitsUnavailableReason as Reason, ServerProviderUsageWindow,
+    UsageLimitWindowKind,
 };
 
 use super::report::{ServerRow, ServerTone, Standing};
@@ -18,6 +19,7 @@ use crate::{Phase, ServerKey, ServerSnapshot};
 pub struct LimitWindow {
     pub id: String,
     pub label: String,
+    pub kind: UsageLimitWindowKind,
     pub used_percent: f64,
     pub resets_at: Option<i64>,
     /// How long it runs, when the program says so.
@@ -60,6 +62,7 @@ fn window(window: &ServerProviderUsageWindow) -> LimitWindow {
     LimitWindow {
         id: window.id.clone(),
         label: window.label.clone(),
+        kind: window.kind,
         used_percent: window.used_percent.clamp(0.0, 100.0),
         resets_at: window.resets_at.as_deref().and_then(millis),
         minutes: window.window_duration_mins,

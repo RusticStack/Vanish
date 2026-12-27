@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use vanish_contracts::{ServerConfig, UsageProviderKind, UsageSummary};
 
 use super::*;
+use crate::panel::limits::Tone;
 use crate::{ChatList, ConnectionStatus, Phase, ServerKey, ServerSnapshot};
 
 const CONFIG: &str = include_str!("../../tests/fixtures/server-config.json");
@@ -504,6 +505,51 @@ fn an_account_on_two_servers_is_one_row_with_the_newer_numbers() {
         limits(&[], None, &Asked::default()).standing,
         Standing::None
     );
+}
+
+#[test]
+fn a_ring_shows_the_account_of_a_vendor_that_is_closest_to_an_end() {
+    let window = |id: &str, kind: &str, used: f64| json!({ "id": id, "kind": kind, "label": id, "usedPercent": used });
+    let work = |name: &str, email: &str, windows: Value| {
+        let limits = json!({ "checkedAt": EARLY, "windows": windows });
+        let config = config(|config| with_account(config, "claudeAgent", name, email, limits));
+        server(name, config)
+    };
+    let calm = work(
+        "Work",
+        "sam@example.test",
+        json!([
+            window("seven_day_opus", "weekly", 99.0),
+            window("five_hour", "session", 40.0),
+            window("seven_day", "weekly", 81.4),
+        ]),
+    );
+    let half = |left, tone| {
+        Some(Half {
+            left,
+            tone,
+            resets_at: None,
+        })
+    };
+    let of_claude = |servers: &[Arc<ServerSnapshot>]| {
+        let mut all = rings(servers).into_iter();
+        all.find(|ring| ring.provider == UsageProviderKind::Claude)
+    };
+    let alone = of_claude(std::slice::from_ref(&calm)).unwrap();
+    assert_eq!((alone.account, alone.short), (None, half(60, Tone::Plain)));
+    assert_eq!(alone.week, half(19, Tone::Warning));
+
+    let late = work(
+        "Night",
+        "ada@example.test",
+        json!([window("five_hour", "session", 95.0)]),
+    );
+    let both = of_claude(&[calm, late]).unwrap();
+    assert_eq!((both.account.as_deref(), both.week), (Some("Night"), None));
+    assert_eq!(both.short, half(5, Tone::Error));
+
+    let silent = work("Work", "sam@example.test", json!([]));
+    assert_eq!(of_claude(&[silent]), None);
 }
 
 #[test]

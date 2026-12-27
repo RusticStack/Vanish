@@ -1,6 +1,6 @@
 // How much of the provider's limits and of the chat's context is used, and what the chat used so far.
 import { Text, untracked, View } from "nsh";
-import { chatKey, clockTime, navigate, setting, type ChatRef } from "../../shell/api";
+import { chatKey, dayTime, navigate, setting, type ChatRef } from "../../shell/api";
 import { dollars, tokens as figure } from "../../shell/figures";
 import { cx, focusRing, Icon, phone, ProviderIcon, tooltip } from "../../ui";
 import { followUsed, type LimitTone, type PanelContext, type PanelLimit, type PanelLimits, type ThreadUsed } from "./data";
@@ -26,15 +26,12 @@ function duration(ms: number) {
   return hours % 24 ? `${Math.floor(hours / 24)}d ${hours % 24}h` : `${Math.floor(hours / 24)}d`;
 }
 
-const clock = (time: number, now: number) =>
-  time - now < 24 * 3_600_000 ? clockTime(time) : `${new Date(time).toLocaleDateString(undefined, { weekday: "short" })} ${clockTime(time)}`;
-
 function explain(limit: PanelLimit) {
   const now = Date.now();
   return [
     `${limit.label}: ${shown(limit.left)}% ${word()}`,
     limit.pace != null && limit.timeLeft != null ? `${paces[limit.pace]} · ${limit.timeLeft}% of the window left` : null,
-    limit.resetsAt != null && limit.resetsAt > now ? `Resets in ${duration(limit.resetsAt - now)} · ${clock(limit.resetsAt, now)}` : null,
+    limit.resetsAt != null && limit.resetsAt > now ? `Resets in ${duration(limit.resetsAt - now)} · ${dayTime(limit.resetsAt, now)}` : null,
   ].filter(Boolean).join("\n");
 }
 

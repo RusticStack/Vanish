@@ -6,6 +6,7 @@ mod limits;
 mod merge;
 mod prices;
 mod report;
+mod rings;
 #[cfg(test)]
 mod tests;
 mod window;
@@ -24,6 +25,7 @@ pub use report::{
     Access, AccountRow, ModelRow, PeriodRow, ProviderRow, Reading, Report, ServerRow, ServerTone,
     Shown, Standing, Totals, report,
 };
+pub use rings::{Half, Ring, rings};
 pub use window::{Clock, Window};
 
 /// The providers whose history a server reads, in the order they are shown.

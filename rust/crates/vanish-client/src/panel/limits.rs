@@ -122,8 +122,17 @@ fn notice(reported: &Reported) -> Option<String> {
 
 /// Rounds halves up.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn percent(value: f64) -> u8 {
+pub(crate) fn percent(value: f64) -> u8 {
     (value.clamp(0.0, 100.0) + 0.5).floor() as u8
+}
+
+/// How close to its end a limit is, by what is left of it.
+pub(crate) const fn tone(left: u8) -> Tone {
+    match left {
+        0..=10 => Tone::Error,
+        11..=20 => Tone::Warning,
+        _ => Tone::Plain,
+    }
 }
 
 #[allow(clippy::cast_precision_loss)]
@@ -158,12 +167,9 @@ fn limit(window: &Window, now: i64) -> Limit {
         left,
         time_left,
         pace,
-        tone: if left <= 10 {
-            Tone::Error
-        } else if left <= 20 || runs_out {
-            Tone::Warning
-        } else {
-            Tone::Plain
+        tone: match tone(left) {
+            Tone::Plain if runs_out => Tone::Warning,
+            tone => tone,
         },
         resets_at,
     }

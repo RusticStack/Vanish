@@ -8,10 +8,11 @@ import { Button } from "../ui";
 import { Brand } from "./brand/Brand";
 import { runCommand } from "./commands";
 import { shortcutFor } from "./keys/engine";
-import { canGoBack, canGoForward, goBack, goForward, leaveUtility, navigate, route } from "./navigation";
+import { canGoBack, canGoForward, goBack, goForward, leaveUtility, route } from "./navigation";
 import { setting } from "./settings";
 import { Slot } from "./Slot";
 import { UpdateNotice } from "./UpdateNotice";
+import { UsageButton } from "./UsageButton";
 
 /** Toggle and brand: at the sidebar's top, or in the main bar while it is closed. */
 export function BrandCorner() {
@@ -39,9 +40,9 @@ function Footer() {
         when={utility()}
         else={
           <View class="flex-row items-center gap-1">
-            <Button variant="ghost" size="icon-sm" icon="settings" accessibilityLabel="Settings" hint="Settings" keys={shortcutFor("settings.open")} onPress={() => runCommand("settings.open")} />
+            <Button variant="ghost" size="icon-sm" icon="settings" accessibilityLabel="Settings" hint="Settings" hintSide="top" keys={shortcutFor("settings.open")} onPress={() => runCommand("settings.open")} />
             <If when={setting("usageInSidebar")}>
-              <Button variant="ghost" size="icon-sm" icon="chart-no-axes-column" accessibilityLabel="Usage" hint="Usage" keys={shortcutFor("usage.open")} onPress={() => navigate({ name: "usage" })} />
+              <UsageButton />
             </If>
           </View>
         }
