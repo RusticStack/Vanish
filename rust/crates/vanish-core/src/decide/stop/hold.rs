@@ -262,7 +262,7 @@ pub(super) fn hold_thread(
             queue::cancel_queued_run(plan, thread_id, &run.id)?;
             continue;
         }
-        if run.queue_held == Some(true) {
+        if run.queue_held == Some(true) && run.queue_held_for_run_id.is_none() {
             continue;
         }
         let meta = plan
@@ -271,6 +271,7 @@ pub(super) fn hold_thread(
             .instance(&run.provider_instance_id);
         let mut held = run.clone();
         held.queue_held = Some(true);
+        held.queue_held_for_run_id = None;
         plan.push(meta, EventBody::RunUpdated(Box::new(held)));
     }
     stop_watches(plan, &thread, now)?;

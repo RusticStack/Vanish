@@ -534,6 +534,14 @@ impl Pass<'_> {
             })
             .map(|message| &message.id)
             .collect();
+        let mut compaction = None;
+        for run in &runs.cut {
+            if records::message(self.conn, &run.user_message_id)?.is_some_and(|message| {
+                thread_state::is_compaction_command(&message.text, !message.attachments.is_empty())
+            }) {
+                compaction = Some(run.id.clone());
+            }
+        }
         let held: Vec<&'s OrchestrationV2Run> =
             runs.returned.iter().chain(&runs.queued).copied().collect();
         for (index, run) in held.into_iter().enumerate() {
@@ -547,7 +555,10 @@ impl Pass<'_> {
             }
             let mut next = run.clone();
             next.status = RunStatus::Queued;
-            next.queue_held = Some(true);
+            if next.queue_held != Some(true) {
+                next.queue_held = Some(true);
+                next.queue_held_for_run_id = compaction.clone();
+            }
             if !runs.returned.is_empty() {
                 next.queue_position = Some(Some(index as u64 + 1));
             }
@@ -1182,9 +1193,10 @@ pub(super) fn thread(
         if let Some(effect) = resend {
             runs.resent.push(run);
             outcome.resends.push(effect);
-        } else if message.is_some_and(is_users) {
+        } else if message.is_some_and(is_users) && run.restart_continuation_of_run_id.is_none() {
             runs.returned.push(run);
         } else {
+            // Also the user's `/compact` that a restart had sent again: it continues once more.
             cut_unstarted.push(run);
         }
     }

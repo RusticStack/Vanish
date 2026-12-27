@@ -81,3 +81,37 @@ async fn an_idle_thread_compacts_once_before_its_cache_expires() -> Outcome {
     }
     Ok(())
 }
+
+/// A restart cuts the compaction of an idle thread. It is done again only where the user's message
+/// waits for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cut_compaction_of_an_idle_thread_comes_again_for_a_message() -> Outcome {
+    for waits in [true, false] {
+        let settings = json!({ "idleCompaction": "beforeCacheExpires" });
+        let mut server = Server::new(settings).await?;
+        let (thread, turn) = server.working("chat").await?;
+        turn.fill_context(250_000, server.in_time(Duration::from_mins(60)))
+            .await;
+        turn.complete().await;
+        server.stays_quiet().await;
+        server.skip(Duration::from_mins(59));
+        assert_eq!(server.turn().await.text(), "/compact");
+        if waits {
+            server.write(&thread, "Go on.", json!({})).await?;
+        }
+        server.settled().await;
+        let mut server = server.crash().await.start().await?;
+        if waits {
+            let compaction = server.turn().await;
+            assert_eq!(compaction.text(), "/compact");
+            compaction.complete().await;
+            let next = server.turn().await;
+            assert_eq!(next.text(), "Go on.");
+            next.fill_context(1_000, server.in_time(Duration::from_mins(60)))
+                .await;
+            next.complete().await;
+        }
+        server.stays_quiet().await;
+    }
+    Ok(())
+}

@@ -9,12 +9,30 @@ use vanish_contracts::{
 };
 
 use super::plan::PlanBuilder;
-use super::thread_state;
+use super::{View, thread_state};
 use crate::model::{Command, EffectRequest, Error, EventBody, PendingEffect, ServerCommand};
 use crate::recovery::notes::continuation_start_retry_delay_ms;
 
+/// The runs a restart cut that `run` goes on from.
+fn continued_runs(
+    view: &View<'_>,
+    thread_id: &ThreadId,
+    run: &RunId,
+) -> Result<BTreeSet<RunId>, Error> {
+    let mut found = BTreeSet::new();
+    let mut next = Some(run.clone());
+    while let Some(id) = next.take() {
+        next = view
+            .run(thread_id, &id)?
+            .and_then(|run| run.restart_continuation_of_run_id)
+            .filter(|source| found.insert(source.clone()));
+    }
+    Ok(found)
+}
+
 /// A hold waits for a person to review what they queued. Nobody reviews messages from agents, the
-/// server or scheduled tasks, so a later completed run releases those unless it was stopped.
+/// server or scheduled tasks, so a later completed run releases those unless it was stopped. What
+/// a restart held behind a `/compact` only waits for that to be done.
 fn release_holds(
     plan: &mut PlanBuilder<'_>,
     thread_id: &ThreadId,
@@ -46,8 +64,14 @@ fn release_holds(
     if thread_state::worktree_pending(thread.worktree_path.as_deref(), &runs) {
         return Ok(());
     }
+    let compacted = continued_runs(view, thread_id, completed_run_id)?;
     let mut unattended = BTreeSet::<MessageId>::new();
     for run in &held {
+        let waited_for = run.queue_held_for_run_id.as_ref();
+        if waited_for.is_some_and(|id| compacted.contains(id)) {
+            unattended.insert(run.user_message_id.clone());
+            continue;
+        }
         let message: Option<OrchestrationV2ConversationMessage> =
             view.message(&run.user_message_id)?;
         if message.is_some_and(|message| {

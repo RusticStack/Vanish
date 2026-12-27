@@ -3205,6 +3205,10 @@ pub struct OrchestrationV2Run {
     pub queue_position: Option<Option<u64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queue_held: Option<bool>,
+    /// The `/compact` this hold waits for: a restart cut it and sends it again. A hold of Stop
+    /// has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queue_held_for_run_id: Option<RunId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub explicit_queue: Option<lit::True>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

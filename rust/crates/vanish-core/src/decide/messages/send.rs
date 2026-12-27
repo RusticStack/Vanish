@@ -83,7 +83,8 @@ pub(super) fn send(
     if matches!(
         command.idle_compaction,
         Some(OrchestrationV2IdleCompaction::BeforeCacheExpires)
-    ) {
+    ) && command.restart_continuation_of_run_id.is_none()
+    {
         let undelivered = view
             .open_delivery_messages(thread_id)?
             .iter()

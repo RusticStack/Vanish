@@ -1195,6 +1195,7 @@ fn new_run(
         status: RunStatus::Queued,
         queue_position: Some(None),
         queue_held: None,
+        queue_held_for_run_id: None,
         explicit_queue: None,
         steer_when_ready_run_id: None,
         requested_at: now,

@@ -1,13 +1,13 @@
 //! Going on by itself after a restart. A continuation starts a real agent turn, so every rule here
 //! only ever says no: when in doubt the user sends the next message.
 
-use serde_json::json;
+use serde_json::{Value, json};
 use vanish_contracts::{
     DateTimeUtc, OrchestrationV2AppThread, OrchestrationV2AppThreadForkedFrom as ForkedFrom,
     OrchestrationV2AppThreadLineageRelationshipToParent as Relationship,
-    OrchestrationV2NativeRefStrength as Strength, OrchestrationV2ProviderSession,
-    OrchestrationV2ProviderSessionStatus as SessionStatus, OrchestrationV2ProviderThread,
-    OrchestrationV2ProviderThreadStatus as ProviderThreadStatus,
+    OrchestrationV2IdleCompaction as IdleCompaction, OrchestrationV2NativeRefStrength as Strength,
+    OrchestrationV2ProviderSession, OrchestrationV2ProviderSessionStatus as SessionStatus,
+    OrchestrationV2ProviderThread, OrchestrationV2ProviderThreadStatus as ProviderThreadStatus,
     OrchestrationV2ProviderTurnStatus as TurnStatus, OrchestrationV2Run,
     OrchestrationV2RunStatus as RunStatus, OrchestrationV2TurnItem, ProjectId, RunId,
     ServerSettings, ThreadId,
@@ -328,10 +328,34 @@ fn next(
     if stop_requested(conn, &thread, source)? {
         return Ok(Next::Skip("stop-requested"));
     }
-    if reads::message(conn, &source.user_message_id)?
-        .is_some_and(|message| is_maintenance(&message))
+    if let Some(message) = reads::message(conn, &source.user_message_id)?
+        && is_maintenance(&message)
     {
-        return Ok(Next::Skip("maintenance-command"));
+        // One that was over, or that nothing waits for, is not worth another turn. The user signs
+        // out by themselves.
+        let again = thread_state::is_compaction_command(&message.text, false)
+            && !restart_note::is_note_source(source, &turns)
+            && (message.idle_compaction != Some(IdleCompaction::BeforeCacheExpires)
+                || runs.iter().any(|run| {
+                    run.queue_held == Some(true) && run.queue_held_for_run_id.is_some()
+                }));
+        if !again {
+            return Ok(Next::Skip("maintenance-command"));
+        }
+        return send(json!({
+            "type": "message.dispatch",
+            "commandId": format!("command:restart-continuation:{source_run_id}"),
+            "threadId": thread_id,
+            "messageId": message_id,
+            "text": message.text,
+            "attachments": [],
+            "modelSelection": source.model_selection,
+            "idleCompaction": message.idle_compaction,
+            "dispatchMode": { "type": "start_immediately" },
+            "createdBy": message.created_by,
+            "creationSource": "server",
+            "restartContinuationOfRunId": source_run_id,
+        }));
     }
     let attempts = reads::run_attempts(conn, thread_id)?;
     let (work, settled) = notes::restart_continuation_note(source, &runs, &turns, &attempts);
@@ -350,7 +374,7 @@ fn next(
         LossCause::ServerRestart if settled => "Vanish restarted and stopped background work",
         LossCause::ServerRestart => "Vanish restarted and resumed this turn",
     };
-    let command = serde_json::from_value(json!({
+    send(json!({
         "type": "message.dispatch",
         "commandId": format!("command:restart-continuation:{source_run_id}"),
         "threadId": thread_id,
@@ -369,7 +393,10 @@ fn next(
         "creationSource": "server",
         "restartContinuationOfRunId": source_run_id,
     }))
-    .map_err(|error| Error::StoredRecord {
+}
+
+fn send(command: Value) -> Result<Next, Error> {
+    let command = serde_json::from_value(command).map_err(|error| Error::StoredRecord {
         table: "command",
         cause: error.to_string(),
     })?;

@@ -110,3 +110,77 @@ async fn a_continuation_that_never_started_is_tried_again() -> Outcome {
     }
     Ok(())
 }
+
+/// A restart cuts a `/compact` that a message waits for: it is done again, and then the message
+/// goes out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_compaction_cut_by_a_restart_comes_again_before_what_waits() -> Outcome {
+    for crash in [false, true] {
+        let mut server = Server::new(json!({})).await?;
+        let (thread, turn) = server.working("chat").await?;
+        turn.complete().await;
+        server.write(&thread, "/compact", json!({})).await?;
+        let mut compaction = server.turn().await;
+        let behind = json!({ "dispatchMode": { "type": "queue_after_active" } });
+        server.write(&thread, "Go on.", behind).await?;
+        for _ in 0..2 {
+            assert_eq!(compaction.text(), "/compact");
+            server.settled().await;
+            let disk = match crash {
+                true => server.crash().await,
+                false => server.stop().await?,
+            };
+            server = disk.start().await?;
+            compaction = server.turn().await;
+            server.stays_quiet().await;
+        }
+        assert_eq!(compaction.text(), "/compact");
+        compaction.complete().await;
+        let next = server.turn().await;
+        assert_eq!(next.text(), "Go on.");
+        next.complete().await;
+        server.stays_quiet().await;
+    }
+    Ok(())
+}
+
+/// What Stop held waits for the user, also when it was a restart that had held it first.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_compaction_that_comes_again_lets_nothing_go_that_stop_held() -> Outcome {
+    let by_agent = json!({ "createdBy": "agent", "creationSource": "mcp" });
+    let behind = json!({ "dispatchMode": { "type": "queue_after_active" } });
+    for stop_first in [false, true] {
+        let mut server = Server::new(json!({})).await?;
+        let (thread, turn) = server.working("chat").await?;
+        let stop = json!({ "type": "thread.stop", "threadId": thread });
+        if stop_first {
+            server.write(&thread, "Go on.", behind.clone()).await?;
+            server.send(stop.clone()).await?;
+        } else {
+            turn.complete().await;
+        }
+        server.stays_quiet().await;
+        // The user's own would let the queue go.
+        server.write(&thread, "/compact", by_agent.clone()).await?;
+        server.turn().await;
+        if !stop_first {
+            server.write(&thread, "Go on.", behind.clone()).await?;
+        }
+        server.settled().await;
+        let mut server = server.crash().await.start().await?;
+        let mut turn = server.turn().await;
+        assert_eq!(turn.text(), "/compact");
+        if !stop_first {
+            server.send(stop).await?;
+            server.stays_quiet().await;
+            server.write(&thread, "Look.", by_agent.clone()).await?;
+            turn = server.turn().await;
+        }
+        turn.complete().await;
+        server.stays_quiet().await;
+        let stored = server.stored().await;
+        let waits = stored.runs.iter().find(|run| run["status"] == "queued");
+        assert_eq!(waits.expect("the message waits")["queueHeld"], true);
+    }
+    Ok(())
+}

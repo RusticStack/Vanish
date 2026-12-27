@@ -1057,6 +1057,7 @@ fn modes_end_work(
 fn hold(plan: &mut PlanBuilder<'_>, run: &OrchestrationV2Run) -> Result<(), Error> {
     let mut held = run.clone();
     held.queue_held = Some(true);
+    held.queue_held_for_run_id = None;
     let meta = plan
         .meta(&run.thread_id)?
         .run(&run.id)

@@ -42,7 +42,7 @@ The database gives its free space back to the disk by itself. `vanish doctor` sh
 
 ## Agents stop when the computer sleeps
 
-Turn on **Keep awake while agents work** in **Settings → Maintenance**. Closing the lid still puts the computer to sleep. **Continue threads after restarts** goes on with chats that a restart or a crash cut off.
+Turn on **Keep awake while agents work** in **Settings → Maintenance**. Closing the lid still puts the computer to sleep. **Continue threads after restarts** goes on with chats that a restart or a crash cut off. If that cut a `/compact`, it runs again, and then the messages that waited for it go out.
 
 ## Logs
 
