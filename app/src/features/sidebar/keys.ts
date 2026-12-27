@@ -54,10 +54,11 @@ function offered(): MenuState | null {
 /** Things to do with the chat in front that have no keys of their own; the palette lists them. */
 function menuCommands(): Command[] {
   const chat = () => untracked(chatInFront)!;
-  const project = () => {
+  const inFront = () => {
     const open = chatInFront();
-    return open ? findThread(open)?.projectId : undefined;
+    return open ? findThread(open) : undefined;
   };
+  const project = () => inFront()?.projectId;
   return [
     { id: "thread.ungroup", title: "Remove from group", icon: "ungroup", enabled: () => (offered()?.grouped ?? 0) > 0, run: () => void act([chat()], { verb: "ungroup" }) },
     { id: "thread.move", title: "Move to project…", icon: "folder-input", enabled: () => offered()?.canMove === true && offered()!.running === 0, run: () => askMove(chat()) },
@@ -68,10 +69,10 @@ function menuCommands(): Command[] {
     {
       id: "chat.newOnBranch",
       get title() {
-        return `New thread on ${offered()?.branch ?? "this branch"}`;
+        return `New thread on ${inFront()?.branch ?? "this branch"}`;
       },
       icon: "square-pen",
-      enabled: () => offered()?.branch != null,
+      enabled: () => inFront()?.branch != null,
       run: () => threadBeside(chat(), untracked(offered)!),
     },
     { id: "thread.copyBranch", title: "Copy branch name", icon: "copy", enabled: () => offered()?.branch != null, run: () => void copy(untracked(offered)!.branch!, "Branch") },

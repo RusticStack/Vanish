@@ -221,6 +221,7 @@ export function fixtureSidebar(): SidebarData {
     setOptions: options.set,
     menu: (chats) => {
       const threads = chats.flatMap((chat) => find(chat) ?? []);
+      if (!threads[0]) return null;
       const count = (test: (thread: Thread) => boolean) => threads.filter(test).length;
       return {
         count: threads.length,
@@ -235,14 +236,14 @@ export function fixtureSidebar(): SidebarData {
         grouped: 0,
         watching: count((thread) => thread.pullRequest?.state === "open"),
         groups: [],
-        title: threads[0]?.title ?? "",
-        branch: threads[0]?.branch ?? null,
+        title: threads[0].title,
+        branch: threads[0].branch,
         path: null,
-        worktree: threads[0] ? folder(threads[0]) : null,
+        worktree: folder(threads[0]),
         canMove: true,
         canMoveAway: true,
         canBecomeProject: false,
-        autoSettles: !excepted().has(keyOf(threads[0]!)),
+        autoSettles: !excepted().has(keyOf(threads[0])),
       };
     },
     details: (chat) => {

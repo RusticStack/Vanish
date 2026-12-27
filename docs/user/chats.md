@@ -82,6 +82,8 @@ When an agent starts a subagent and the window is wide enough, the **Subagents**
 
 An agent can also start whole chats when you ask it to. They stand in the chat list like any other, on a card in the answer that shows how they are doing, and in the list above the message field while they work.
 
+To start one yourself with the same folder, branch and model, press `Alt+N`, or choose **New thread on …** in the menu at the chat's title. Write its first message, and press `Ctrl+Enter` to start it in the background.
+
 ## Another model or account
 
 Change the model in the message field at any time. The next message uses it. This also works between Claude, Codex and Antigravity: the new agent gets what was said so far, shortened when it is long.

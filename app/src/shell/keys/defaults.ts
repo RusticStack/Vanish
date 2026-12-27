@@ -60,6 +60,7 @@ export const DEFAULT_KEYBINDINGS: readonly KeyRule[] = [
   { keys: "mod+shift+o", command: "chat.new", when: "!terminalFocus" },
   { keys: "mod+shift+n", command: "chat.newLocal", when: "!terminalFocus" },
   { keys: "mod+alt+n", command: "chat.newWithoutProject", when: "!terminalFocus" },
+  { keys: "alt+n", command: "chat.newOnBranch", when: "!terminalFocus" },
   { keys: "mod+f", command: "chat.find", when: "!terminalFocus && !previewFocus" },
   { keys: "mod+shift+m", command: "modelPicker.toggle", when: "!terminalFocus" },
   { keys: "mod+shift+h", command: "composer.host", when: "!terminalFocus" },

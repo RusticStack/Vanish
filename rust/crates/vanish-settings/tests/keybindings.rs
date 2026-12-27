@@ -56,11 +56,12 @@ fn defaults_and_compiled_rules_match_the_recording() {
         list.iter_mut().for_each(without_mac);
         rules
     };
-    // The list of subagents at work came after the recording, with its shortcut.
+    // These have a shortcut since after the recording: the list of subagents at work is new, and a
+    // second thread in the same folder had none.
     let ours = |mut rules: Value| {
         let list = rules.as_array_mut().unwrap();
         let before = list.len();
-        let new = ["thread.goToAgents"];
+        let new = ["thread.goToAgents", "chat.newOnBranch"];
         list.retain(|rule| !new.contains(&rule["command"].as_str().unwrap()));
         assert_eq!(list.len() + new.len(), before);
         rules

@@ -49,6 +49,7 @@ const names: Record<string, string> = {
   "thread.toggleRead": "Thread: Toggle Read/Unread",
   "thread.popout": "Thread: Pop Out into Window",
   "thread.goToAgents": "Thread: Go to Running Subagents",
+  "chat.newOnBranch": "Chat: New on This Branch",
 };
 
 const words = (text: string) =>
