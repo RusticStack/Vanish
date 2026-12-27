@@ -96,11 +96,15 @@ pub fn edit(
         return Vec::new();
     };
     let world = World::new(servers);
-    let changed = ThreadGroup {
+    let mut changed = ThreadGroup {
         id: group.to_owned(),
         name,
         icon,
     };
+    // With a name of its own it no longer stands below the thread that leads it.
+    if let Some(own) = group.strip_prefix(ThreadGroup::LED) {
+        own.clone_into(&mut changed.id);
+    }
     put(&world, &everyone(&world, group, |_| true), &changed)
 }
 
@@ -202,7 +206,7 @@ fn put(world: &World, chats: &[ChatKey], group: &ThreadGroup) -> Commands {
 mod tests {
     use serde_json::json;
 
-    use super::super::sample::{HOUR, NOW, at, chat, home, with_groups};
+    use super::super::sample::{HOUR, NOW, at, chat, home, led_by, with_groups};
     use super::super::{ListOptions, RowBody, build};
     use super::*;
 
@@ -271,6 +275,19 @@ mod tests {
         let plan = dissolve(&servers, "g");
         assert_eq!(threads(&plan.commands), ["one", "two", "old"]);
         assert!(plan.undo.is_empty());
+    }
+
+    #[test]
+    fn a_group_with_a_name_of_its_own_no_longer_stands_below_a_thread() {
+        let servers = [with_groups(home(&[(
+            "lead",
+            json!({ "group": led_by("lead") }),
+        )]))];
+        let commands = edit(&servers, "led-lead", "Release", None);
+        let [(_, ThreadCommand::SetGroup(Some(group)))] = &commands[..] else {
+            panic!("the group is changed");
+        };
+        assert_eq!((&*group.id, &*group.name), ("lead", "Release"));
     }
 
     #[test]

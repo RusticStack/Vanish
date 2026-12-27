@@ -26,6 +26,7 @@ pub mod snooze;
 mod sort;
 mod status;
 mod thread;
+mod workspaces;
 mod world;
 
 pub use act::{Act, Commands, Plan, act};

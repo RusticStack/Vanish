@@ -105,6 +105,8 @@ struct Line {
     row: side::Row,
     label: SharedString,
     providers: Providers,
+    /// The agents a folded line shows, for each status.
+    hidden: Vec<Providers>,
 }
 
 /// What the servers found in the messages for a query.
@@ -177,17 +179,30 @@ fn read(client: &Client) -> Rows<Line> {
             row: row.clone(),
             label: SharedString::default(),
             providers: Providers::empty(),
+            hidden: Vec::new(),
         };
-        if let side::RowBody::Thread(thread) = &row.body
-            && let Some(at) = single.or_else(|| {
-                servers
-                    .iter()
-                    .position(|server| server.key == thread.chat.server)
-            })
-        {
+        let own = match &row.body {
+            side::RowBody::Thread(thread) => Some(&thread.chat.server),
+            side::RowBody::Workspace(workspace) => Some(&workspace.server),
+            side::RowBody::Fold(fold) => Some(&fold.server),
+            _ => None,
+        };
+        let place = |server: &ServerKey| servers.iter().position(|known| known.key == *server);
+        if let Some(at) = own.and_then(|server| single.or_else(|| place(server))) {
             line.label = labels[at].clone();
-            line.providers =
-                Providers::from_config(servers[at].config.as_deref(), &thread.accounts);
+            let config = servers[at].config.as_deref();
+            match &row.body {
+                side::RowBody::Thread(thread) => {
+                    line.providers = Providers::from_config(config, &thread.accounts);
+                }
+                side::RowBody::Fold(fold) => {
+                    let hidden = fold.hidden.iter();
+                    line.hidden = hidden
+                        .map(|alike| Providers::from_config(config, &alike.accounts))
+                        .collect();
+                }
+                _ => {}
+            }
         }
         rows.insert(row.key.clone().into(), line);
     }
@@ -381,8 +396,10 @@ impl Sidebar {
 
     /// One row, or null when it is not in the list.
     pub fn row(key: String) -> Option<SidebarRow> {
-        ROWS.with(|rows| rows.row(&key))
-            .map(|line| SidebarRow::new(&line.row, line.label, line.providers.to_vec()))
+        ROWS.with(|rows| rows.row(&key)).map(|line| {
+            let hidden = line.hidden.iter().map(Providers::to_vec);
+            SidebarRow::new(&line.row, line.label, line.providers.to_vec(), hidden)
+        })
     }
 
     /// Hears how the list changes.
@@ -619,6 +636,19 @@ impl Sidebar {
             lower,
         };
         let order = drop::folder(&servers, &options, drag)?;
+        Some(order.into_iter().map(Into::into).collect())
+    }
+
+    /// The order of the workspaces after one was dropped on another, for `workspaceOrder`; null
+    /// where it cannot go.
+    pub fn drop_workspace(dragged: String, over: String, lower: bool) -> Option<Vec<SharedString>> {
+        let (options, list) = shown();
+        let drag = drop::Drag {
+            dragged: &dragged,
+            over: &over,
+            lower,
+        };
+        let order = drop::workspace(&options, &list, drag)?;
         Some(order.into_iter().map(Into::into).collect())
     }
 

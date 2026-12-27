@@ -7,6 +7,7 @@ export {
   BranchPicker,
   chatRepositories,
   clearWorkspaceChoice,
+  deleteWorktree,
   GitDialogs,
   GitHost,
   GitSection,

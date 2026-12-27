@@ -64,6 +64,7 @@ import icon_cog from "./icons/cog.svg";
 import icon_columns_2 from "./icons/columns-2.svg";
 import icon_compass from "./icons/compass.svg";
 import icon_copy from "./icons/copy.svg";
+import icon_corner_down_right from "./icons/corner-down-right.svg";
 import icon_corner_left_up from "./icons/corner-left-up.svg";
 import icon_corner_up_right from "./icons/corner-up-right.svg";
 import icon_cpu from "./icons/cpu.svg";
@@ -314,6 +315,7 @@ export const icons = {
   "columns-2": icon_columns_2,
   "compass": icon_compass,
   "copy": icon_copy,
+  "corner-down-right": icon_corner_down_right,
   "corner-left-up": icon_corner_left_up,
   "corner-up-right": icon_corner_up_right,
   "cpu": icon_cpu,

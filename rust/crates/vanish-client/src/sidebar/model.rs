@@ -35,9 +35,10 @@ pub struct ListOptions {
     pub settled_open: bool,
     /// How many settled threads an open shelf shows.
     pub settled_shown: usize,
-    /// Groups whose fold differs from how their section starts, as `collapse_key` names them.
+    /// Groups whose fold differs from how their section starts, and lines of a workspace that hide
+    /// what is below them, as `collapse_key` names them.
     pub toggled_groups: HashSet<Arc<str>>,
-    /// Threads under their project's heading; none lists cards.
+    /// Projects with their workspaces, and the threads in those; none lists cards.
     pub folders: Option<Folders>,
     /// Running threads get their own shelf.
     pub working_shelf: bool,
@@ -53,9 +54,11 @@ pub struct Folders {
     /// For `ProjectOrder::Manual`.
     pub manual: Vec<ProjectKey>,
     pub collapsed: HashSet<ProjectKey>,
-    /// Folders that show more than the first few threads.
-    pub shown_all: HashSet<ProjectKey>,
-    pub two_lines: bool,
+    /// Workspaces that someone put in an order. The others of a project stand above them, the one
+    /// with the last message first.
+    pub workspaces: Vec<Arc<str>>,
+    /// Workspaces and projects that show more than the first few threads.
+    pub shown_all: HashSet<Arc<str>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -86,9 +89,22 @@ pub struct Draft {
     pub key: Arc<str>,
     pub server: ServerKey,
     pub project: Option<Id>,
+    /// Where it will work.
+    pub place: DraftPlace,
     /// Its first line.
     pub preview: String,
     pub created_at: Millis,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum DraftPlace {
+    /// The project's own folder.
+    #[default]
+    Project,
+    /// The folder of a worktree that is there.
+    Worktree(String),
+    /// A worktree that is made when it is sent.
+    New,
 }
 
 /// The rows from top to bottom. Rows of a closed shelf, group or folder are left out.
@@ -120,7 +136,22 @@ pub struct Row {
     pub key: Arc<str>,
     /// The number of its jump shortcut, from 1.
     pub jump: Option<u8>,
+    /// How far in it stands: 1 below its project, 2 below its workspace or as a workspace that
+    /// another one started. No row stands further in.
+    pub depth: u8,
+    /// Its part of the card that shows where the user is.
+    pub card: Option<CardPart>,
     pub body: RowBody,
+}
+
+/// The rows of the open chat's workspace are drawn as one card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CardPart {
+    Top,
+    Middle,
+    Bottom,
+    /// The card has no other row.
+    Whole,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -128,11 +159,16 @@ pub enum RowBody {
     Draft(DraftRow),
     /// The line under the drafts.
     Divider,
+    /// The heading above the projects.
+    Projects,
+    Folder(FolderRow),
+    Workspace(Arc<WorkspaceRow>),
+    /// The line that folds the threads of a workspace, or the workspaces it started.
+    Fold(FoldRow),
     Thread(Arc<ThreadRow>),
     Group(GroupRow),
-    Folder(FolderRow),
     Shelf(ShelfRow),
-    /// Shows more rows: of a folder, or of the settled shelf.
+    /// Shows more rows: of a workspace, or of the settled shelf.
     More(MoreRow),
 }
 
@@ -152,11 +188,9 @@ pub enum Look {
     Card,
     /// One line, for the shelves.
     Slim,
-    /// One line under a project's heading.
+    /// One line in a project.
     Folder,
-    /// Two lines under a project's heading.
-    FolderTwoLines,
-    /// Under a thread group's heading.
+    /// Under a thread group's heading in the list of cards.
     Member,
 }
 
@@ -216,9 +250,74 @@ pub struct ThreadRow {
     pub subagents: u32,
     pub open: bool,
     pub can_snooze: bool,
-    /// `Look::Member` only.
+    /// The group whose heading it lists under.
     pub group: Option<Arc<str>>,
     pub last_in_group: bool,
+    /// The thread above it in the same workspace started it, or it was forked from that one.
+    pub started: bool,
+}
+
+/// A folder of a project in which threads work: its own, or a worktree.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorkspaceRow {
+    /// Stays the same, also after a restart.
+    pub workspace: Arc<str>,
+    pub project: ProjectKey,
+    pub server: ServerKey,
+    /// The project on that server.
+    pub project_id: Id,
+    pub path: String,
+    /// The project's own folder.
+    pub primary: bool,
+    pub name: String,
+    /// The branch it is on, as far as its threads know.
+    pub branch: Option<String>,
+    /// The branch where the name does not say it.
+    pub below: Option<String>,
+    pub this_machine: bool,
+    /// All its threads, also those it hides. Snoozed and settled ones list elsewhere.
+    pub threads: Vec<ChatKey>,
+    /// Their most urgent status.
+    pub status: RowStatus,
+    /// The last activity of its threads.
+    pub time: Option<Millis>,
+    /// The pull requests of its branch.
+    pub pull_requests: PullRequests,
+    /// The thread that a press opens: the one looked at last, else the newest.
+    pub opens: Option<ChatKey>,
+    /// The open chat is one of its threads.
+    pub open: bool,
+    /// One of its threads is pinned, which keeps it at the top of its project.
+    pub pinned: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FoldKind {
+    /// The threads of a workspace.
+    Agents,
+    /// The workspaces that threads of a workspace started.
+    Children,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FoldRow {
+    pub kind: FoldKind,
+    pub server: ServerKey,
+    /// What `ListOptions::toggled_groups` calls it.
+    pub collapse_key: Arc<str>,
+    pub collapsed: bool,
+    pub count: u32,
+    /// The threads it hides by their status, the most urgent first. Empty while they show.
+    pub hidden: Vec<Alike>,
+}
+
+/// Threads with the same status.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Alike {
+    pub status: RowStatus,
+    pub count: u32,
+    /// The accounts of the first few.
+    pub accounts: Vec<Id>,
 }
 
 /// The pull request a row names, and how many the thread has.
@@ -267,23 +366,20 @@ pub struct GroupRow {
     pub wakes_at: Option<Millis>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Dot {
-    Attention,
-    Failed,
-    Working,
-    Unread,
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct FolderRow {
     pub project: ProjectKey,
     pub title: Arc<str>,
     pub pinned: bool,
+    /// The place of chats without a project.
+    pub scratch: bool,
+    /// A new thread can have a worktree of its own there.
+    pub git: bool,
     pub collapsed: bool,
-    pub hidden: u32,
-    /// For the threads it hides.
-    pub dot: Option<Dot>,
+    /// Its threads, also those it hides. Snoozed and settled ones list elsewhere.
+    pub count: u32,
+    /// Their most urgent status, while collapsed.
+    pub status: RowStatus,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -298,9 +394,9 @@ pub struct ShelfRow {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct MoreRow {
-    /// None for the settled shelf.
-    pub project: Option<ProjectKey>,
+    /// What `Folders::shown_all` calls the workspace or project. None for the settled shelf.
+    pub place: Option<Arc<str>>,
     pub count: u32,
-    /// The folder shows all of them: the row folds it again.
+    /// All of them show: the row folds them again.
     pub less: bool,
 }

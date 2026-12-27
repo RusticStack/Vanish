@@ -10,6 +10,7 @@ import { becomeProject, copy, threadBeside } from "./menus";
 import { askMove } from "./move-dialog";
 import { switchRecent, useRecent } from "./recent";
 import { askSnooze } from "./snooze-dialog";
+import { foldAll, foldsAll } from "./state";
 import { lastUndo, undo, useUndoKeys } from "./undo";
 
 /** Rows show their number while Ctrl rests. */
@@ -133,11 +134,21 @@ export function useThreadCommands() {
     {
       id: "sidebar.folders",
       get title() {
-        return setting("boringSidebarEnabled") ? "Turn off boring sidebar" : "Turn on boring sidebar";
+        return setting("sidebarProjectFolders") ? "Show threads as one list" : "Show projects as folders";
       },
-      icon: "folder",
-      keywords: ["toggle boring sidebar", "group by project", "project folders"],
-      run: () => setSetting("boringSidebarEnabled", !untracked(() => setting("boringSidebarEnabled"))),
+      icon: "folder-tree",
+      keywords: ["group by project", "project folders", "flat list", "boring sidebar"],
+      run: () => setSetting("sidebarProjectFolders", !untracked(() => setting("sidebarProjectFolders"))),
+    },
+    {
+      id: "sidebar.foldAll",
+      get title() {
+        return foldsAll() === "unfold" ? "Unfold all projects" : "Fold all projects";
+      },
+      icon: "chevrons-down-up",
+      keywords: ["collapse", "expand", "project folders"],
+      enabled: () => foldsAll() !== null,
+      run: foldAll,
     },
     { id: "thread.regenerateTitle", title: "Regenerate thread title", icon: "sparkles", enabled: inThread, run: does({ verb: "retitle" }) },
     { id: "thread.archive", title: "Archive thread", icon: "archive", enabled: () => inThread() && thread()!.status !== "running", run: does({ verb: "archive" }) },

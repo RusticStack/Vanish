@@ -9,7 +9,7 @@ export interface SidebarChat {
 
 export type SidebarSection = "pinned" | "active" | "working" | "snoozed" | "settled";
 
-type SidebarLook = "card" | "slim" | "folder" | "folderTwoLines" | "member";
+type SidebarLook = "card" | "slim" | "folder" | "member";
 
 export type SidebarStatus = "none" | "connecting" | "reconnecting" | "offline" | "preparing" | "working" | "goal" | "waiting" | "approval" | "input" | "action" | "limited" | "failed" | "woke" | "done";
 
@@ -48,6 +48,45 @@ export interface SidebarThread {
   canSnooze: boolean;
   group?: string | null;
   lastInGroup: boolean;
+  started: boolean;
+}
+
+export interface SidebarWorkspace {
+  workspace: string;
+  project: string;
+  server: string;
+  projectId: string;
+  path: string;
+  primary: boolean;
+  name: string;
+  branch?: string | null;
+  below?: string | null;
+  serverLabel: string;
+  thisMachine: boolean;
+  threads: (SidebarChat)[];
+  status: SidebarStatus;
+  time?: number | null;
+  pullRequest?: SidebarPullRequest | null;
+  pullRequests: number;
+  opens?: SidebarChat | null;
+  open: boolean;
+  pinned: boolean;
+}
+
+type SidebarFoldKind = "agents" | "children";
+
+export interface SidebarFold {
+  kind: SidebarFoldKind;
+  collapseKey: string;
+  collapsed: boolean;
+  count: number;
+  hidden: (SidebarAlike)[];
+}
+
+interface SidebarAlike {
+  status: SidebarStatus;
+  count: number;
+  providers: (Provider)[];
 }
 
 export interface SidebarMark {
@@ -72,15 +111,15 @@ export interface SidebarGroup {
   wakesAt?: number | null;
 }
 
-type SidebarDot = "attention" | "failed" | "working" | "unread";
-
 export interface SidebarFolder {
   project: string;
   title: string;
   pinned: boolean;
+  scratch: boolean;
+  git: boolean;
   collapsed: boolean;
-  hidden: number;
-  dot?: SidebarDot | null;
+  count: number;
+  status: SidebarStatus;
 }
 
 type SidebarShelfKind = "working" | "snoozed" | "settled";
@@ -93,7 +132,7 @@ export interface SidebarShelf {
 }
 
 export interface SidebarMore {
-  project?: string | null;
+  place?: string | null;
   count: number;
   less: boolean;
 }
@@ -107,11 +146,17 @@ export interface SidebarDraft {
   open: boolean;
 }
 
-type SidebarRowKind = "thread" | "group" | "folder" | "shelf" | "more" | "draft" | "divider";
+type SidebarRowKind = "projects" | "folder" | "workspace" | "fold" | "thread" | "group" | "shelf" | "more" | "draft" | "divider";
+
+export type SidebarCardPart = "top" | "middle" | "bottom" | "whole";
 
 export interface SidebarRow {
   kind: SidebarRowKind;
   jump?: number | null;
+  depth: number;
+  card?: SidebarCardPart | null;
+  workspace?: SidebarWorkspace | null;
+  fold?: SidebarFold | null;
   thread?: SidebarThread | null;
   group?: SidebarGroup | null;
   folder?: SidebarFolder | null;
@@ -151,6 +196,8 @@ interface SidebarUnsent {
   key: string;
   server: string;
   projectId?: string | null;
+  worktree?: string | null;
+  newWorktree: boolean;
   preview: string;
   createdAt: number;
 }
@@ -171,11 +218,11 @@ export interface SidebarOptions {
   settledShown: number;
   toggledGroups: (string)[];
   byProject: boolean;
-  twoLines: boolean;
   projectOrder: SidebarProjectOrder;
   manualOrder: (string)[];
   collapsedProjects: (string)[];
-  expandedProjects: (string)[];
+  workspaceOrder: (string)[];
+  expanded: (string)[];
   workingShelf: boolean;
   grouping: SidebarGrouping;
   groupingRules: (SidebarGroupingRule)[];
@@ -421,6 +468,7 @@ interface SidebarModule {
   dropTarget(dragged: string, over: string, lower: boolean): SidebarDrop | null;
   drop(dragged: string, over: string, lower: boolean, step: number): Promise<void>;
   dropProject(dragged: string, over: string, lower: boolean): (string)[] | null;
+  dropWorkspace(dragged: string, over: string, lower: boolean): (string)[] | null;
   canSnoozeGroup(key: string): boolean;
   runGroup(key: string, verb: SidebarGroupVerb, until: number | null, step: number): Promise<void>;
   editGroup(key: string, name: string, icon?: SidebarMark | null): Promise<void>;
@@ -538,7 +586,7 @@ export const PullRequestChats: PullRequestChatsModule = { reference: () => null,
 export const Sidebar: SidebarModule = {
   keys: () => [], row: () => null, onChange: none, summary: () => ({ empty: "loading" }), onSummary: none, projects: () => [], onProjects: none,
   setOptions() {}, tick() {}, menu: () => null, details: () => null, snoozes: () => [], run: done, undo: done, next: () => null,
-  dropTarget: () => null, drop: done, dropProject: () => null, canSnoozeGroup: () => false, runGroup: done, editGroup: done, iconProblem: () => null, lookForPicture: done, pictureFailed() {},
+  dropTarget: () => null, drop: done, dropProject: () => null, dropWorkspace: () => null, canSnoozeGroup: () => false, runGroup: done, editGroup: done, iconProblem: () => null, lookForPicture: done, pictureFailed() {},
   search: () => [], recent: () => [], latest: () => null, searchProjects: () => [], rank: () => [], moveToProject: done, places: async () => [], moveAway: done, becomeProject: done, searchesMessages: () => false, searchMessages: async () => true, setProjectPinned: done,
 };
 

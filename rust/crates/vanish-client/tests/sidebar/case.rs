@@ -6,7 +6,7 @@ use std::sync::Arc;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use vanish_client::sidebar::{
-    Draft, Folders, GroupingMode, ListOptions, ProjectGrouping, ProjectOrder,
+    Draft, DraftPlace, Folders, GroupingMode, ListOptions, ProjectGrouping, ProjectOrder,
 };
 use vanish_client::{
     ChatKey, ChatList, ConnectionStatus, Id, Phase, ServerKey, ServerSnapshot, SyncStatus,
@@ -148,8 +148,9 @@ fn options(value: &Value) -> ListOptions {
             order: order(&folders["order"]),
             manual: all(&folders["manual"], id),
             collapsed: all(&folders["collapsed"], id),
-            shown_all: all(&folders["shownAll"], id),
-            two_lines: is(&folders["twoLines"]),
+            // Those are places in a workspace here.
+            shown_all: HashSet::new(),
+            workspaces: Vec::new(),
         }),
         working_shelf: is(&value["workingShelf"]),
         grouping: ProjectGrouping {
@@ -162,6 +163,7 @@ fn options(value: &Value) -> ListOptions {
             key: id(&draft["key"]),
             server: ServerKey::new(text(&draft["server"])),
             project: draft["project"].as_str().map(Into::into),
+            place: DraftPlace::Project,
             preview: text(&draft["preview"]).to_owned(),
             created_at: number(&draft["createdAt"]),
         }),

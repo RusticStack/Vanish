@@ -1,5 +1,7 @@
 //! What the list needs to know of one thread, read from its record once per build.
 
+use std::cell::OnceCell;
+
 use crate::contracts::{
     DateTimeUtc, OrchestrationV2AppThreadLineageRelationshipToParent as Relationship,
     OrchestrationV2AppThreadSettledOverride as SettledOverride,
@@ -83,6 +85,8 @@ pub(crate) struct Thread<'a> {
     pub moved_to: Option<Index>,
     /// No tag and no move hides it, though it may have no row of its own.
     pub visible: bool,
+    /// Its project's place on its server, once something asked for it.
+    pub project: OnceCell<Option<usize>>,
 }
 
 struct Task<'a> {
@@ -182,6 +186,7 @@ impl<'a> Thread<'a> {
             listed: false,
             moved_to: None,
             visible: false,
+            project: OnceCell::new(),
         }
     }
 
@@ -269,7 +274,7 @@ impl<'a> Thread<'a> {
         self.shell.created_at.epoch_millis()
     }
 
-    fn visited(&self) -> Option<Millis> {
+    pub fn visited(&self) -> Option<Millis> {
         millis(self.shell.last_visited_at.flatten())
     }
 

@@ -109,7 +109,7 @@ impl Sections {
         sort::sort_pinned(world, &mut self.pinned);
         sort::gather_groups(world, &mut self.pinned, false);
         if options.folders.is_some() {
-            // Folders show flat rows, so groups they do not show must not change the order.
+            // Each folder gathers the groups of its own threads.
             sort::sort_by_send(world, &mut self.active);
         } else {
             let order = active_order(options);

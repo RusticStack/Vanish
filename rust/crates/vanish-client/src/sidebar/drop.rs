@@ -16,8 +16,8 @@ use crate::contracts::{
 use crate::{Id, ServerSnapshot};
 
 use super::act::Plan;
-use super::model::{Folders, List, ListOptions, ProjectKey, ProjectOrder, Section};
-use super::projects::Directory;
+use super::model::{Folders, List, ListOptions, ProjectKey, Row, RowBody, Section};
+use super::projects::{Directory, NO_PROJECT};
 use super::sections::Sections;
 use super::world::World;
 
@@ -73,8 +73,9 @@ impl Verb {
 
 /// Where a drop would land; None where it would change nothing or is not possible.
 ///
-/// `list` is the one on screen, made with `options`. A list with folders has no places to drag a
-/// thread to, only projects: see [`move_to`].
+/// `list` is the one on screen, made with `options`. Projects order their threads by time, only
+/// pinned ones have places, in their workspace. All others are one place: `before` is then the
+/// project the thread goes back to. To another project a thread goes with [`move_to`].
 #[must_use]
 pub fn target(
     servers: &[ServerSnapshot],
@@ -104,18 +105,47 @@ fn resolve(
     list: &List,
     drag: Drag,
 ) -> Option<(Target, Plan)> {
-    if options.folders.is_some() {
-        return None;
-    }
+    let has_folders = options.folders.is_some();
     let world = World::new(servers);
-    let items = landing::items(&world, list);
+    let mut items = landing::items(&world, list);
+    let mut drag = drag;
+    if has_folders {
+        // Nothing stands above the projects.
+        if drag.over == PINNED_LABEL {
+            return None;
+        }
+        // Pinned threads have an order in their workspace, the others go by time.
+        let place = place_of(list, drag.dragged);
+        items.retain(|item| {
+            let in_place = |row: &&Arc<str>| place.iter().any(|own| own.key == **row);
+            item.is_row(drag.dragged)
+                || !item.is_in(Section::Active)
+                    && (!item.is_in(Section::Pinned)
+                        || item.key().is_some_and(|key| in_place(&key)))
+        });
+        let is_beside = items.iter().any(|item| item.is_row(drag.over));
+        let over = list.rows.iter().find(|row| *row.key == *drag.over);
+        if !is_beside && over.is_some_and(|row| is_in_folders(&row.body)) {
+            drag.over = ACTIVE_LABEL;
+            drag.lower = true;
+        }
+    }
     let landing = landing::landing(&items, drag)?;
     let directory = Directory::new(servers, &options.hidden_servers, &options.grouping);
     let scope = directory.scope(&options.scope, &options.grouping);
     let sections = Sections::new(&world, &directory, scope.as_ref(), options);
     let commands = plan::plan(&world, options, list, &items, &landing, &sections.grouped)?;
+    let before = if has_folders && landing.section == Section::Active {
+        let project = landing.thread.and_then(|index| {
+            let project = &directory.groups[directory.group_of(&world.threads[index])?];
+            Some(&*project.key)
+        });
+        folder_row(list, project.unwrap_or(NO_PROJECT))
+    } else {
+        landing.next.clone()
+    };
     let target = Target {
-        before: landing.next.clone(),
+        before,
         verb: Verb::new(landing.from, landing.section),
     };
     // Each key is made for the order the ones before it give.
@@ -134,6 +164,103 @@ fn resolve(
     Some((target, plan))
 }
 
+/// Whether a row stands for a project or for something in one.
+fn is_in_folders(body: &RowBody) -> bool {
+    let is_listed = |section| matches!(section, Section::Pinned | Section::Active);
+    match body {
+        RowBody::Folder(_) | RowBody::Workspace(_) | RowBody::Fold(_) => true,
+        RowBody::Thread(thread) => is_listed(thread.section),
+        RowBody::Group(group) => is_listed(group.section),
+        RowBody::More(more) => more.place.is_some(),
+        RowBody::Draft(_) | RowBody::Divider | RowBody::Projects | RowBody::Shelf(_) => false,
+    }
+}
+
+/// The rows of the workspace, or of the project without workspaces, that lists a row. Empty for a
+/// row of a shelf.
+fn place_of<'l>(list: &'l List, row: &str) -> &'l [Row] {
+    let is_heading = |row: &Row| {
+        matches!(
+            row.body,
+            RowBody::Folder(_) | RowBody::Workspace(_) | RowBody::Shelf(_)
+        )
+    };
+    let Some(at) = list.rows.iter().position(|other| *other.key == *row) else {
+        return &[];
+    };
+    let Some(first) = list.rows[..=at].iter().rposition(is_heading) else {
+        return &[];
+    };
+    if matches!(list.rows[first].body, RowBody::Shelf(_)) {
+        return &[];
+    }
+    let rest = &list.rows[first..];
+    let end = rest
+        .iter()
+        .skip(1)
+        .position(is_heading)
+        .map_or(rest.len(), |at| at + 1);
+    &rest[..end]
+}
+
+/// The order of the workspaces after one was dropped on another: `Folders::workspaces` from then
+/// on. None where it cannot go: a workspace stays in its project, below the one that started it,
+/// and the project's own folder and those with a pinned thread stay first.
+///
+/// `dragged` and `over` are row keys of workspaces in `list`, which was made with `options`.
+#[must_use]
+pub fn workspace(options: &ListOptions, list: &List, drag: Drag) -> Option<Vec<Arc<str>>> {
+    let arranged = &options.folders.as_ref()?.workspaces;
+    let row = |key: &str| list.rows.iter().position(|row| *row.key == *key);
+    let (from, over) = (row(drag.dragged)?, row(drag.over)?);
+    // What it can change places with.
+    let kind = |row: &Row| match &row.body {
+        RowBody::Workspace(it) => Some((row.depth, it.primary, it.pinned, it.project.clone())),
+        _ => None,
+    };
+    let own = kind(&list.rows[from])?;
+    let is_end = |row: &&Row| match &row.body {
+        RowBody::Workspace(_) => row.depth < own.0,
+        RowBody::Folder(_) | RowBody::Shelf(_) => true,
+        _ => false,
+    };
+    let start = list.rows[..from]
+        .iter()
+        .rposition(|row| is_end(&row))
+        .map_or(0, |at| at + 1);
+    let rest = list.rows[start..].iter().take_while(|row| !is_end(row));
+    let beside: Vec<&Row> = rest
+        .filter(|row| kind(row).as_ref() == Some(&own))
+        .collect();
+    let place = |at: usize| beside.iter().position(|row| row.key == list.rows[at].key);
+    let (from, over) = (place(from)?, place(over)?);
+    let to = (over + usize::from(drag.lower)).checked_sub(usize::from(from < over))?;
+    if own.1 || from == over || from == to {
+        return None;
+    }
+    let mut order: Vec<Arc<str>> = (beside.iter())
+        .filter_map(|row| match &row.body {
+            RowBody::Workspace(it) => Some(it.workspace.clone()),
+            _ => None,
+        })
+        .collect();
+    let moved = order.remove(from);
+    order.insert(to, moved);
+    let mut result: Vec<Arc<str>> = (arranged.iter())
+        .filter(|key| !order.contains(key))
+        .cloned()
+        .collect();
+    result.append(&mut order);
+    Some(result)
+}
+
+fn folder_row(list: &List, project: &str) -> Option<Arc<str>> {
+    let is_folder =
+        |body: &RowBody| matches!(body, RowBody::Folder(folder) if *folder.project == *project);
+    let row = list.rows.iter().find(|row| is_folder(&row.body))?;
+    Some(row.key.clone())
+}
+
 /// What [`ThreadsMoveWorkspace`](crate::contracts::methods::ThreadsMoveWorkspace) takes to move a
 /// thread to a project. The conversation goes along, files stay in their folder. None when one of
 /// the ids is not an id.
@@ -149,7 +276,8 @@ pub fn move_to(thread: &Id, project: &Id) -> Option<ThreadsMoveWorkspaceInput> {
 }
 
 /// The manual order of projects after a folder was dropped on another: `Folders::manual` from
-/// then on. None where it cannot go: pinned, open and archived projects do not mix.
+/// then on, whatever the order was before. None where it cannot go: pinned, open and archived
+/// projects do not mix, and the place of chats without a project stays last.
 ///
 /// `dragged` and `over` are row keys of folders.
 #[must_use]
@@ -159,12 +287,10 @@ pub fn folder(
     drag: Drag,
 ) -> Option<Vec<ProjectKey>> {
     let Folders { order, manual, .. } = options.folders.as_ref()?;
-    if *order != ProjectOrder::Manual {
-        return None;
-    }
     let world = World::new(servers);
     let directory = Directory::new(servers, &options.hidden_servers, &options.grouping);
-    let mut groups = directory.ordered(&world, ProjectOrder::Manual, manual);
+    let mut groups = directory.ordered(&world, *order, manual);
+    groups.retain(|group| !directory.groups[*group].scratch);
     let place = |row: &str| {
         let key = row.strip_prefix("folder:")?;
         groups
@@ -208,8 +334,10 @@ pub fn folder(
 mod tests {
     use serde_json::json;
 
-    use super::super::sample::{HOUR, NOW, at, chat, home, with_config, with_projects};
-    use super::super::{ProjectGrouping, RowBody, build};
+    use super::super::sample::{
+        HOUR, NOW, at, chat, home, led_by, with_config, with_groups, with_projects,
+    };
+    use super::super::{ProjectGrouping, ProjectOrder, build};
     use super::*;
     use crate::ThreadCommand;
 
@@ -264,6 +392,162 @@ mod tests {
         assert_eq!(order, expected);
         assert_eq!(drop("a", "b", false), None, "it is there already");
         assert_eq!(drop("a", "top", false), None, "pinned ones stay on top");
+    }
+
+    #[test]
+    fn a_folder_can_be_moved_out_of_any_order() {
+        let options = ListOptions {
+            now: NOW,
+            folders: Some(Folders::default()),
+            ..ListOptions::default()
+        };
+        let order = |options: &ListOptions| {
+            let rows = build(&servers(), options).rows.into_iter();
+            let folders = rows.filter_map(|row| match row.body {
+                RowBody::Folder(folder) => Some(folder.project),
+                _ => None,
+            });
+            folders.collect::<Vec<ProjectKey>>()
+        };
+        let before = order(&options);
+        let row = |at: usize| format!("folder:{}", before[at]);
+        let drag = Drag {
+            dragged: &row(3),
+            over: &row(1),
+            lower: false,
+        };
+        let manual = folder(&servers(), &options, drag).unwrap();
+        let moved = ListOptions {
+            folders: Some(Folders {
+                order: ProjectOrder::Manual,
+                manual,
+                ..Folders::default()
+            }),
+            ..options
+        };
+        let expected = [0, 3, 1, 2].map(|at| before[at].clone());
+        assert_eq!(order(&moved), expected);
+    }
+
+    #[test]
+    fn in_a_project_only_pinned_threads_have_places() {
+        let pinned = |project: &str, place: &str| json!({ "projectId": project, "pinnedAt": at(-HOUR), "pinOrderKey": place });
+        let threads = home(&[
+            ("first", pinned("a", "h")),
+            ("second", pinned("a", "p")),
+            ("elsewhere", pinned("b", "k")),
+            ("lead", json!({ "projectId": "a", "group": led_by("lead") })),
+            (
+                "below",
+                json!({ "projectId": "a", "group": led_by("lead") }),
+            ),
+            (
+                "settled",
+                json!({ "projectId": "a", "settledOverride": "settled", "settledAt": at(-HOUR) }),
+            ),
+        ]);
+        let projects = [("a", json!({})), ("b", json!({}))];
+        let servers = [with_groups(with_projects(threads, &projects))];
+        let options = ListOptions {
+            now: NOW,
+            folders: Some(Folders::default()),
+            ..ListOptions::default()
+        };
+        let list = build(&servers, &options);
+        let folder = |project| format!("folder:{}", key(project));
+        let drag = |dragged: &str, over: &str, lower: bool| {
+            let dragged = format!("home:{dragged}");
+            let drag = Drag {
+                dragged: &dragged,
+                over,
+                lower,
+            };
+            let target = target(&servers, &options, &list, drag)?;
+            Some((target, commands(&servers, &options, &list, drag).commands))
+        };
+
+        let (to, commands) = drag("first", "home:lead", true).unwrap();
+        assert_eq!(to.verb, Verb::Unpin);
+        assert_eq!(to.before.as_deref(), Some(&*folder("a")));
+        assert_eq!(commands, [(chat("first"), ThreadCommand::Unpin)]);
+
+        let (_, commands) = drag("second", "home:first", false).unwrap();
+        assert!(matches!(
+            &commands[..],
+            [(moved, ThreadCommand::ReorderPinned { .. })] if *moved == chat("second")
+        ));
+        let (to, _) = drag("lead", "home:first", true).unwrap();
+        assert_eq!(to.verb, Verb::Pin);
+        assert_eq!(
+            drag("lead", PINNED_LABEL, true),
+            None,
+            "nothing is above all projects"
+        );
+        assert_eq!(drag("lead", &folder("b"), true), None, "that is a move");
+        assert_eq!(drag("lead", "home:below", true), None, "they go by time");
+
+        let (_, commands) = drag("lead", "shelf:settled", true).unwrap();
+        assert_eq!(commands[0], (chat("lead"), ThreadCommand::Settle));
+    }
+
+    #[test]
+    fn a_workspace_is_put_in_an_order_among_its_equals() {
+        let tree = |name: &str, hours: i64| {
+            let then = at(-hours * HOUR);
+            json!({
+                "projectId": "a",
+                "worktreePath": format!("/trees/{name}"),
+                "createdAt": then,
+                "latestUserAuthoredMessageAt": then,
+            })
+        };
+        let mut pinned = tree("pinned", 1);
+        pinned["pinnedAt"] = json!(at(-HOUR));
+        let threads = home(&[
+            ("pinned", pinned),
+            ("one", tree("one", 2)),
+            ("two", tree("two", 3)),
+            ("three", tree("three", 4)),
+        ]);
+        let servers = [with_projects(threads, &[("a", json!({}))])];
+        let mut options = ListOptions {
+            now: NOW,
+            folders: Some(Folders::default()),
+            ..ListOptions::default()
+        };
+        let names = |options: &ListOptions| {
+            let rows = build(&servers, options).rows.into_iter();
+            let names = rows.filter_map(|row| match row.body {
+                RowBody::Workspace(it) => Some(it.name.clone()),
+                _ => None,
+            });
+            names.collect::<Vec<_>>()
+        };
+        assert_eq!(names(&options), ["pinned", "a", "one", "two", "three"]);
+        let drop = |options: &ListOptions, dragged: &str, over: &str| {
+            let (dragged, over) = (
+                format!("workspace:home:{dragged}"),
+                format!("workspace:home:{over}"),
+            );
+            let drag = Drag {
+                dragged: &dragged,
+                over: &over,
+                lower: false,
+            };
+            workspace(options, &build(&servers, options), drag)
+        };
+        for elsewhere in ["/trees/pinned", "/work/a"] {
+            assert_eq!(drop(&options, "/trees/three", elsewhere), None);
+            assert_eq!(drop(&options, elsewhere, "/trees/three"), None);
+        }
+        assert_eq!(
+            drop(&options, "/trees/one", "/trees/two"),
+            None,
+            "it is there already"
+        );
+        let order = drop(&options, "/trees/three", "/trees/one").unwrap();
+        options.folders.as_mut().unwrap().workspaces = order;
+        assert_eq!(names(&options), ["pinned", "a", "three", "one", "two"]);
     }
 
     #[test]

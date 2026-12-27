@@ -72,6 +72,13 @@ const besideOf = ({ server, projectId }: NewChat): Place => newIn({ server, proj
 /** The folder and branch chosen for those that are set aside. */
 const workspaces = new Map<string, WorkspaceChoice>();
 
+/** Where an unsent new chat will work: a worktree that is there, a new one, or neither for the project's own folder. */
+export function placeOfDraft(key: string): { worktree: string | null; newWorktree: boolean } {
+  const { server, projectId } = projectOfDraft(key);
+  const choice = workspaces.get(key) ?? (key === draftKey(newIn({ server, projectId })) ? workspaceChoice(server, projectId) : null);
+  return { worktree: choice?.worktreePath ?? null, newWorktree: choice?.mode === "worktree" && !choice.worktreePath };
+}
+
 async function setAside(at: NewChat) {
   if (!isUnsent(draftKey(newIn(at)))) return;
   const beside = besideOf(at);

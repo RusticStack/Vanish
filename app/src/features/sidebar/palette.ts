@@ -2,10 +2,10 @@
 import { effect, untracked, type Accessor } from "nsh";
 import { chatKey } from "../../shell/api";
 import type { PaletteItem } from "../../ui";
-import { openHit, openThread } from "./actions";
+import { openHit, openThread, startIn } from "./actions";
 import { ago } from "./clock";
 import { serversOf, sidebarData, type SearchHit } from "./data";
-import { findEntry, threadIn } from "./menus";
+import { findEntry } from "./menus";
 import { markOf } from "./project-badge";
 import { query as listQuery } from "./search";
 
@@ -84,5 +84,5 @@ export function openFound(id: string) {
   const latest = kind === "project" ? sidebarData().latest(key) : null;
   if (latest) return openThread(latest);
   const entry = findEntry(key);
-  if (entry) threadIn(entry);
+  if (entry) startIn(entry);
 }

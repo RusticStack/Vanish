@@ -1,6 +1,6 @@
 //! What a slot between two rows means: its section, its group, and the rows around it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::super::model::{List, RowBody, Section};
@@ -50,11 +50,23 @@ impl<'a> Item<'a> {
         matches!(self, Self::Thread { key: None, .. })
     }
 
-    fn key(&self) -> Option<&Arc<str>> {
+    pub(super) fn key(&self) -> Option<&Arc<str>> {
         match self {
             Self::Start(_) => None,
             Self::Heading { key, .. } => Some(key),
             Self::Thread { key, .. } => key.as_ref(),
+        }
+    }
+
+    pub(super) fn is_row(&self, row: &str) -> bool {
+        self.key().is_some_and(|key| **key == *row)
+    }
+
+    /// Whether it is a row of a section, not the mark where that starts.
+    pub(super) fn is_in(&self, wanted: Section) -> bool {
+        match self {
+            Self::Start(_) => false,
+            Self::Heading { section, .. } | Self::Thread { section, .. } => *section == wanted,
         }
     }
 }
@@ -72,11 +84,20 @@ pub(super) fn items<'a>(world: &World, list: &'a List) -> Vec<Item<'a>> {
             visible.insert(index, row.key.clone());
         }
     }
+    let headings: HashSet<(Section, &str)> = (list.rows.iter())
+        .filter_map(|row| match &row.body {
+            RowBody::Group(group) => Some((group.section, &*group.group)),
+            _ => None,
+        })
+        .collect();
     let mut own: [Vec<Item>; 5] = Default::default();
     let mut shelves = [false; 5];
     for row in &list.rows {
         match &row.body {
-            RowBody::Thread(thread) if thread.group.is_none() => {
+            RowBody::Thread(thread)
+                if (thread.group.as_ref())
+                    .is_none_or(|group| !headings.contains(&(thread.section, &**group))) =>
+            {
                 if let Some(index) = world.find(&thread.chat) {
                     own[thread.section as usize].push(Item::Thread {
                         key: Some(row.key.clone()),
@@ -138,7 +159,8 @@ pub(super) struct Landing<'a> {
     /// The threads of both sections as the drop orders them.
     pub pinned: Vec<Index>,
     pub active: Vec<Index>,
-    /// The group the dropped thread ends in.
+    /// The group whose heading it stands under, before and after the drop.
+    pub own: Option<&'a str>,
     pub group: Option<&'a str>,
     /// The threads whose keys the new keys lie between; an open end is None. Set when the section
     /// lists a group: a group has the place of its first member, so the rows next to the slot are
@@ -156,10 +178,7 @@ pub(super) struct Landing<'a> {
 
 /// The slot the pointer means, then what it gives.
 pub(super) fn landing<'a>(items: &[Item<'a>], drag: Drag) -> Option<Landing<'a>> {
-    let row = |key: &str| {
-        let is_row = |item: &Item| item.key().is_some_and(|own| **own == *key);
-        items.iter().position(is_row)
-    };
+    let row = |key: &str| items.iter().position(|item| item.is_row(key));
     let start = |section| items.iter().position(|item| *item == Item::Start(section));
     let from = row(drag.dragged)?;
     let over = match drag.over {
@@ -359,6 +378,7 @@ pub(super) fn land<'a>(
         section,
         pinned: threads_of(Section::Pinned),
         active: threads_of(Section::Active),
+        own,
         group,
         bounds,
         heir,

@@ -15,7 +15,7 @@ Vanish servers and every piece of their state, kept once. Plain Rust, no UI.
   snoozing wait on disk for a server that is away (`later.rs`).
 - Uploads of attachments over HTTP, three at a time for each server, with their progress
   (`composer/upload`).
-- The sidebar's logic (`src/sidebar`): rows, sections, order, groups, project folders, menus,
+- The sidebar's logic (`src/sidebar`): rows, sections, order, groups, projects with their workspaces, menus,
   drags, snooze times, hover cards and search, as pure functions over the snapshots.
 - What the file and diff panels show (`src/files`): the tree, text not yet saved and its conflicts,
   patches with their folds and gaps, comments that follow their lines, tables, archives, SQLite,

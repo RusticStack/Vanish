@@ -3,7 +3,7 @@
 import { untracked } from "nsh";
 import { chatKey, client, confirm, currentChat, findProject, findThread, navigate, route, setting, type ChatRef } from "../../shell/api";
 import { askedToFind } from "../../shell/find";
-import { askAboutWorktree } from "../../shell/git";
+import { askAboutWorktree, setWorkspaceChoice, type WorkspaceChoice } from "../../shell/git";
 import { openPalette } from "../../shell/Palette";
 import { discardMessage, openUnsent, startNewChat } from "../../shell/unsent";
 import { onePage, toast } from "../../ui";
@@ -150,17 +150,22 @@ export function startThread(server: string, projectId: string | null, prepare?: 
   void startNewChat({ server, projectId }, prepare);
 }
 
-/** Of a project on several servers, the one in use. */
-function startIn(project: ProjectEntry) {
+/** A new chat that will work there. */
+export const startAt = (server: string, projectId: string | null, workspace: Partial<WorkspaceChoice>) =>
+  startThread(server, projectId, () => setWorkspaceChoice(server, projectId, { branch: null, worktreePath: null, startFromOrigin: false, ...workspace }));
+
+/** Of a project on several servers, the one in use. `mode` says where the chat works, else the project's usual place. */
+export function startIn(project: ProjectEntry, mode?: WorkspaceChoice["mode"]) {
   const here = projectInUse();
   const member = project.members.find((one) => one.server === here?.server && one.id === here.projectId) ?? project.members[0];
-  if (member) startThread(member.server, member.id);
+  if (!member) return;
+  if (mode) startAt(member.server, member.id, { mode });
+  else startThread(member.server, member.id);
 }
 
 /** A new chat in the one project there is or that is shown; with several the palette asks. */
 export function newThreadIn() {
-  // The folders show every project, whatever was filtered in the other list.
-  const chosen = setting("boringSidebarEnabled") ? [] : untracked(scoped);
+  const chosen = untracked(scoped);
   const all = untracked(() => sidebarData().projects());
   const only = chosen.length === 1 ? chosen[0] : all.length === 1 ? all[0] : undefined;
   if (only) startIn(only);

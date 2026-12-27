@@ -15,28 +15,47 @@ use crate::case::read;
 
 const NOW: i64 = 1_800_000_000_000;
 const MINUTE: i64 = 60_000;
-const THREADS: i64 = 2_000;
-const PROJECTS: i64 = 60;
+
+/// How much there is to list.
+#[derive(Clone, Copy)]
+struct Size {
+    threads: i64,
+    projects: i64,
+    /// Each has two threads or more; the others work in their project's own folder.
+    worktrees: i64,
+    /// Nothing is settled or asleep.
+    all_open: bool,
+}
 
 fn at(from_now: i64) -> Value {
     json!(vanish_client::contracts::DateTimeUtc::from_epoch_millis(NOW + from_now).unwrap())
 }
 
 /// Mostly settled, as after months of use: 10 % open, a few of them pinned, running or in groups.
-fn thread(number: i64) -> Value {
+fn thread(number: i64, size: Size) -> Value {
     let mut thread: Value =
         serde_json::from_str(include_str!("../fixtures/thread-shell.json")).unwrap();
     let mut set = |name: &str, value: Value| thread[name] = value;
     let ago = -(number * 37 % 50_000 + 5) * MINUTE;
     set("id", json!(format!("thread-{number}")));
-    set("projectId", json!(format!("project-{}", number % PROJECTS)));
+    set(
+        "projectId",
+        json!(format!("project-{}", number % size.projects)),
+    );
     set(
         "title",
         json!(format!(
             "Fix the scroll position of list {number} after a resize"
         )),
     );
-    set("branch", json!(format!("vanish/fix-scroll-{number}")));
+    set("branch", json!("main"));
+    // Twice as many places as worktrees is a multiple of the projects, so that all threads of a
+    // worktree have the same one.
+    let place = number % (2 * size.worktrees);
+    if place < size.worktrees {
+        set("branch", json!(format!("vanish/fix-scroll-{place}")));
+        set("worktreePath", json!(format!("C:\\Trees\\{place}")));
+    }
     set("createdAt", at(ago - 60 * MINUTE));
     set("updatedAt", at(ago));
     set("latestUserMessageAt", at(ago - 10 * MINUTE));
@@ -46,6 +65,7 @@ fn thread(number: i64) -> Value {
     set("lastVisitedAt", at(ago + MINUTE));
     match number % 100 {
         0..10 => {}
+        _ if size.all_open => {}
         10..14 => {
             set("snoozedAt", at(ago));
             set("snoozedUntil", at((number + 5) * MINUTE));
@@ -91,7 +111,7 @@ fn project(number: i64) -> Value {
     project
 }
 
-fn server() -> ServerSnapshot {
+fn server(size: Size) -> ServerSnapshot {
     let config: Value =
         serde_json::from_str(include_str!("../fixtures/server-config.json")).unwrap();
     let id = |value: &Value| Id::from(value["id"].as_str().unwrap());
@@ -108,13 +128,13 @@ fn server() -> ServerSnapshot {
         chats: ChatList {
             status: SyncStatus::Live,
             threads: Arc::new(
-                (0..THREADS)
-                    .map(thread)
+                (0..size.threads)
+                    .map(|number| thread(number, size))
                     .map(|thread| (id(&thread), Arc::new(read(&thread))))
                     .collect(),
             ),
             projects: Arc::new(
-                (0..PROJECTS)
+                (0..size.projects)
                     .map(project)
                     .map(|project| (id(&project), Arc::new(read(&project))))
                     .collect(),
@@ -147,7 +167,32 @@ fn time(name: &str, mut run: impl FnMut() -> usize) {
 #[test]
 #[ignore = "prints times, best in release"]
 fn measure() {
-    let servers = [server()];
+    for size in [
+        Size {
+            threads: 2_000,
+            projects: 60,
+            worktrees: 600,
+            all_open: false,
+        },
+        Size {
+            threads: 500,
+            projects: 20,
+            worktrees: 150,
+            all_open: false,
+        },
+        Size {
+            threads: 500,
+            projects: 20,
+            worktrees: 150,
+            all_open: true,
+        },
+    ] {
+        measure_one(size);
+    }
+}
+
+fn measure_one(size: Size) {
+    let servers = [server(size)];
     let closed = ListOptions {
         now: NOW,
         open: Some(ChatKey {
@@ -181,7 +226,17 @@ fn measure() {
         folders: Some(Folders::default()),
         ..closed.clone()
     };
-    println!("{THREADS} threads in {PROJECTS} projects");
+    println!(
+        "\n{} threads in {} projects and {} worktrees, {}",
+        size.threads,
+        size.projects,
+        size.worktrees,
+        if size.all_open {
+            "all open"
+        } else {
+            "mostly settled"
+        },
+    );
     for (name, options) in [
         ("cards, shelves closed", &closed),
         ("shelves open, 100 settled", &open),

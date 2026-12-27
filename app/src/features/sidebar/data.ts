@@ -9,9 +9,11 @@ import { liveSidebar } from "./live-data";
 export type {
   ComposerHandoffPlace as ThreadPlace,
   SidebarAction as Action,
+  SidebarCardPart as CardPart,
   SidebarDetails as Details,
   SidebarDraft as DraftRow,
   SidebarDrop as DropTarget,
+  SidebarFold as FoldRow,
   SidebarFolder as FolderRow,
   SidebarGroup as GroupRow,
   SidebarGroupVerb as GroupVerb,
@@ -27,6 +29,7 @@ export type {
   SidebarStatus as RowStatus,
   SidebarThread as ThreadRow,
   SidebarVerb as Verb,
+  SidebarWorkspace as WorkspaceRow,
 } from "vanish-native";
 
 export interface SidebarData {
@@ -56,6 +59,8 @@ export interface SidebarData {
   drop(dragged: string, over: string, lower: boolean, step: number): Promise<void>;
   /** The order of the projects after such a drop, for `manualOrder`. */
   dropProject(dragged: string, over: string, lower: boolean): string[] | null;
+  /** The order of the workspaces after such a drop, for `workspaceOrder`. */
+  dropWorkspace(dragged: string, over: string, lower: boolean): string[] | null;
   /** `key` is the key of the group's row. */
   canSnoozeGroup(key: string): boolean;
   runGroup(key: string, verb: SidebarGroupVerb, until: number | null, step: number): Promise<void>;

@@ -1,14 +1,15 @@
 // Dragging a thread or a group: to another place, another section, or into a group; and a
-// project to another place. Rust says what a drop there means; a row draws the line where it
+// project or a workspace to another place. Rust says what a drop there means; a row draws the line where it
 // would land.
 import { computed, signal, Text, untracked, View } from "nsh";
-import { findThread, setting, type ChatRef } from "../../shell/api";
+import { findThread, type ChatRef } from "../../shell/api";
 import { provideDraggedChats } from "../../shell/composer";
 import { cx } from "../../ui";
 import { act, carryOut } from "./actions";
-import { rowKey, sidebarData, type DropTarget } from "./data";
+import { rowKey, sidebarData, type DropTarget, type Row } from "./data";
 import { askMove } from "./move-dialog";
-import { isSelected, selectedChats, setView } from "./state";
+import { arrange, arrangeWorkspaces } from "./project-order";
+import { isSelected, selectedChats } from "./state";
 
 interface Hover {
   dragged: string;
@@ -20,9 +21,14 @@ interface Hover {
 }
 
 const hover = signal<Hover | null>(null);
-/** The folder a dragged thread would move to. */
+/** The project or workspace a dragged thread would move to. */
 const into = signal<string | null>(null);
-export const takes = (key: string) => into() === key;
+/** The folder a thread goes back to when it leaves Pinned, Snoozed or Settled: the folder has its own order. */
+const back = computed(() => {
+  const before = hover()?.before;
+  return before != null && hover()!.verb !== "none" && kindOf(before) === "folder" ? before : null;
+});
+export const takes = (key: string) => into() === key || back() === key;
 
 // The dragged thread or group, a moment longer than it is over a row: between two rows it is over none.
 const carried = signal<string | null>(null);
@@ -88,7 +94,7 @@ export const dragging = () => hover() !== null || into() !== null || sweep() !==
 /** Where the line is drawn on a row, if on this one. */
 function edge(key: string): "before" | "after" | null {
   const at = hover();
-  if (!at) return null;
+  if (!at || back() !== null) return null;
   if (at.before !== null) return at.before === key ? "before" : null;
   return at.over === key ? "after" : null;
 }
@@ -108,25 +114,30 @@ interface Way {
 }
 
 const isKey = (value: unknown): value is string => typeof value === "string";
-const isFolder = (key: string) => untracked(() => sidebarData().row(key)).kind === "folder";
+/** What a row can change places with. */
+type Kind = "folder" | "workspace" | "thread";
+function kindOf(key: string): Kind {
+  const { kind } = untracked(() => sidebarData().row(key));
+  return kind === "folder" || kind === "workspace" ? kind : "thread";
+}
 
 // Threads can be dropped on a message too: one, a group, or all selected ones when the drag begins at one of them.
 provideDraggedChats((dragged) =>
   untracked(() => {
     if (!isKey(dragged)) return [];
-    const { thread, group } = sidebarData().row(dragged);
+    const { thread, group, workspace } = sidebarData().row(dragged);
     if (thread && !isSelected(dragged)) return [{ chat: { server: thread.server, thread: thread.thread }, title: thread.title }];
-    const chats = group?.members ?? (thread ? selectedChats() : []);
+    const chats = group?.members ?? workspace?.threads ?? (thread ? selectedChats() : []);
     return chats.map((chat) => ({ chat, title: sidebarData().row(rowKey(chat)).thread?.title ?? findThread(chat)?.title ?? "Thread" }));
   }),
 );
 
-function drag(key: () => string, folder: boolean, way: Way) {
+function drag(key: () => string, kind: Kind, way: Way) {
   return {
     get dragValue() {
       return key();
     },
-    canDrop: (value: unknown) => (isSweep(value) ? !folder : isKey(value) && value !== key() && isFolder(value) === folder),
+    canDrop: (value: unknown) => (isSweep(value) ? kind === "thread" : isKey(value) && value !== key() && kindOf(value) === kind),
     onDragOver: (event: { value: unknown; y: number; height: number }) => {
       if (isSweep(event.value)) return sweepTo(event.value, key());
       if (!isKey(event.value)) return;
@@ -139,7 +150,7 @@ function drag(key: () => string, folder: boolean, way: Way) {
     },
     onDragLeave: () => {
       if (untracked(hover)?.over === key()) hover.set(null);
-      if (!folder) carry(null, GAP);
+      if (kind === "thread") carry(null, GAP);
       // Outside the list letting go does nothing.
       if (untracked(sweep)?.to === key()) ending = setTimeout(() => sweep.set(null), GAP);
     },
@@ -166,16 +177,32 @@ const threads: Way = {
   },
 };
 
+/** The first row below all that a project or a workspace holds. */
+function below(heading: string): string | null {
+  const { keys, row } = sidebarData();
+  const all = keys();
+  const ends = ({ folder, shelf, workspace, depth }: Row) => folder != null || shelf != null || (workspace != null && depth <= row(heading).depth);
+  return all.slice(all.indexOf(heading) + 1).find((key) => ends(row(key))) ?? null;
+}
+
 const projects: Way = {
-  land: (dragged, over, lower) => (sidebarData().dropProject(dragged, over, lower) ? { before: lower ? null : over, verb: "none" } : null),
+  land: (dragged, over, lower) => (sidebarData().dropProject(dragged, over, lower) ? { before: lower ? below(over) : over, verb: "none" } : null),
   drop: (at) => {
     const order = sidebarData().dropProject(at.dragged, at.over, at.lower);
-    if (order) setView({ manualOrder: order });
+    if (order) arrange(order);
+  },
+};
+
+const workspaces: Way = {
+  land: (dragged, over, lower) => (sidebarData().dropWorkspace(dragged, over, lower) ? { before: lower ? below(over) : over, verb: "none" } : null),
+  drop: (at) => {
+    const order = sidebarData().dropWorkspace(at.dragged, at.over, at.lower);
+    if (order) arrangeWorkspaces(order);
   },
 };
 
 /** The drag props of a thread or a group. */
-export const rowDrag = (key: () => string) => drag(key, false, threads);
+export const rowDrag = (key: () => string) => drag(key, "thread", threads);
 
 const places = [
   { key: "label:pinned", section: "pinned", label: "Pinned" },
@@ -183,7 +210,7 @@ const places = [
 ] as const;
 
 function Place(props: { id: string; label: string }) {
-  const { dragValue: _, ...takes } = drag(() => props.id, false, threads);
+  const { dragValue: _, ...takes } = drag(() => props.id, "thread", threads);
   return (
     <View
       class={cx("min-h-9 flex-row items-center rounded-md border border-dashed px-2.5", hover()?.over === props.id ? "border-primary bg-sidebar-active" : "border-sidebar-border bg-sidebar")}
@@ -205,7 +232,7 @@ export function EmptyPlaces() {
       const data = sidebarData();
       const taken = new Set(data.keys().map((key) => {
         const row = data.row(key);
-        return row.thread?.section ?? row.group?.section;
+        return row.folder ? "active" : (row.thread?.section ?? row.group?.section);
       }));
       return places.filter((place) => !taken.has(place.section) && data.dropTarget(dragged, place.key, true));
     });
@@ -219,12 +246,12 @@ export function EmptyPlaces() {
   );
 }
 
-/** The thread of a dragged row, if the project of `folder` can take it. */
-function movable(dragged: unknown, folder: string): ChatRef | null {
+/** The thread of a dragged row, if the project that `heading` stands for or is in can take it. */
+function movable(dragged: unknown, heading: string): ChatRef | null {
   if (!isKey(dragged)) return null;
   return untracked(() => {
     const thread = sidebarData().row(dragged).thread;
-    const project = sidebarData().row(folder).folder?.project;
+    const project = projectOf(heading);
     if (!thread || !project || thread.project === project) return null;
     const chat = { server: thread.server, thread: thread.thread };
     const known = sidebarData().project(project)?.members.some((member) => member.server === chat.server);
@@ -233,29 +260,40 @@ function movable(dragged: unknown, folder: string): ChatRef | null {
   });
 }
 
-/** The drag props of a project. Its place changes only in the manual order; a thread dropped on it
- *  moves there, after a question. */
-export function folderDrag(key: () => string) {
-  const sorted = drag(key, true, projects);
-  const isManual = () => untracked(() => setting("sidebarProjectSortOrder")) === "manual";
+function projectOf(heading: string): string | null {
+  const { folder, workspace } = untracked(() => sidebarData().row(heading));
+  return folder?.project ?? workspace?.project ?? null;
+}
+
+/** The drag props of a project or a workspace. A thread of another project dropped on it moves to
+ *  this one, after a question; one of its own comes back from Pinned, Snoozed or Settled. */
+function headingDrag(key: () => string, kind: "folder" | "workspace", way: Way, stays: () => boolean) {
+  const sorted = drag(key, kind, way);
+  const listed = drag(key, "thread", threads);
+  const isThread = (value: unknown) => isKey(value) && kindOf(value) === "thread";
+  const comesBack = (value: unknown) => isKey(value) && isThread(value) && untracked(() => sidebarData().dropTarget(value, key(), true)) != null;
   return {
     get dragValue() {
-      return isManual() ? key() : undefined;
+      return stays() ? undefined : key();
     },
-    canDrop: (value: unknown) => (isManual() && sorted.canDrop(value)) || movable(value, key()) !== null,
+    canDrop: (value: unknown) => sorted.canDrop(value) || movable(value, key()) !== null || comesBack(value),
     onDragOver: (event: { value: unknown; y: number; height: number }) => {
-      if (isKey(event.value) && !isFolder(event.value)) into.set(key());
-      else sorted.onDragOver(event);
+      if (!isThread(event.value)) sorted.onDragOver(event);
+      else if (movable(event.value, key())) into.set(key());
+      else listed.onDragOver(event);
     },
     onDragLeave: () => {
       if (untracked(into) === key()) into.set(null);
-      sorted.onDragLeave();
+      listed.onDragLeave();
     },
     onDrop: (event: { value: unknown }) => {
-      if (untracked(into) !== key()) return sorted.onDrop();
+      if (untracked(into) !== key()) return (isThread(event.value) ? listed : sorted).onDrop();
       into.set(null);
       const chat = movable(event.value, key());
-      if (chat) askMove(chat, untracked(() => sidebarData().row(key()).folder?.project ?? null));
+      if (chat) askMove(chat, projectOf(key()));
     },
   };
 }
+
+export const folderDrag = (key: () => string) => headingDrag(key, "folder", projects, () => sidebarData().row(key()).folder?.scratch ?? false);
+export const workspaceDrag = (key: () => string) => headingDrag(key, "workspace", workspaces, () => sidebarData().row(key()).workspace?.primary ?? false);

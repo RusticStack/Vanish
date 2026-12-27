@@ -16,7 +16,8 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
 
 use flate2::read::GzDecoder;
-use serde_json::Value;
+use serde_json::{Value, json};
+use vanish_client::sidebar::snooze::INDEFINITE;
 
 use case::Case;
 
@@ -73,6 +74,65 @@ const NOT_SHOWN: [&str; 10] = [
     "snooze.customs",
 ];
 
+/// A closed group also says that a chat in it waits for something only the user can do, or that one
+/// woke. The original said nothing about either, so the group hid them.
+fn let_groups_say_more(ours: &Value, recorded: &mut Value) {
+    let rows = ours["rows"].as_array().unwrap().iter();
+    for (row, recorded) in rows.zip(recorded["rows"].as_array_mut().unwrap()) {
+        if row["kind"] == "group" && (row["status"] == "action" || row["status"] == "woke") {
+            recorded["status"] = row["status"].clone();
+        }
+    }
+}
+
+/// Leaves in the lists of a case with projects as folders what both have to say alike: every chat
+/// the original listed is still there and says the same. The rest is different on purpose, because
+/// here folders are the usual list and there they were being tried out:
+/// - a project lists its workspaces, and those their chats. A chat that a workspace hides is still
+///   one of its chats;
+/// - a pinned chat is in its project, also when that is closed;
+/// - every project has a folder, also without chats, and "No project" is the last one. It also has
+///   the chats of projects that are gone, which were not listed at all;
+/// - a chat that works or needs the user is not hidden behind "Show more";
+/// - unsent chats are in the project they are for, and groups in the workspace of their chats.
+fn keep_what_folders_share(ours: &mut Value, recorded: &mut Value) {
+    let rows = ours["rows"].as_array().unwrap();
+    let of_kind = |kind: &'static str| rows.iter().filter(move |row| row["kind"] == kind);
+    let members = |row: &Value| row["members"].as_array().unwrap().clone();
+    let is_closed = |row: &&Value| row["collapsed"] == true;
+    let mut hidden: Vec<Value> = of_kind("group")
+        .filter(is_closed)
+        .flat_map(members)
+        .collect();
+    hidden.extend(of_kind("workspace").flat_map(members));
+    let closed: Vec<&Value> = of_kind("folder").filter(is_closed).collect();
+    let is_in_closed = |row: &Value| {
+        closed.iter().any(|folder| match row["project"].as_str() {
+            Some(project) => folder["key"] == format!("folder:{project}"),
+            None => folder["title"] == "No project",
+        })
+    };
+    let alike = |row: &Value| {
+        let mut row = row.clone();
+        for own in ["look", "jump", "group", "lastInGroup"] {
+            row.as_object_mut().unwrap().remove(own);
+        }
+        row
+    };
+    let mut same = Vec::new();
+    let mut listed = Vec::new();
+    let threads = recorded["rows"].as_array().unwrap().iter();
+    for wanted in threads.filter(|row| row["kind"] == "thread") {
+        let row = rows.iter().find(|row| row["key"] == wanted["key"]);
+        if row.is_some() || !hidden.contains(&wanted["key"]) && !is_in_closed(wanted) {
+            same.push(row.map_or(Value::Null, alike));
+            listed.push(alike(wanted));
+        }
+    }
+    *ours = json!({ "rows": same });
+    *recorded = json!({ "rows": listed });
+}
+
 /// Per kind of difference: how many, and the first one.
 type Differences = BTreeMap<String, (u64, String)>;
 
@@ -80,10 +140,13 @@ fn compare(lines: &[String]) -> Differences {
     let mut different = Differences::new();
     for line in lines {
         let mut recorded: Value = serde_json::from_str(line).unwrap();
-        // A group does not say how many pull requests it has; a thread's keep their check.
         for row in recorded["list"]["rows"].as_array_mut().unwrap() {
+            // A group does not say how many pull requests it has; a thread's keep their check.
             if row["kind"] == "group" {
                 row.as_object_mut().unwrap().remove("pullRequests");
+            // A thread that sleeps without an end has no time to count down to.
+            } else if row["wakesAt"] == INDEFINITE {
+                row["wakesAt"] = Value::Null;
             }
         }
         let case = Case::read(&recorded);
@@ -91,8 +154,21 @@ fn compare(lines: &[String]) -> Differences {
         if let Some(early) = answer::changed_early(&case) {
             found.push(("changes_at".to_owned(), early));
         }
-        for (part, ours) in answer::all(&case) {
-            differences(part, &ours, &recorded[part], &mut found);
+        for (part, mut ours) in answer::all(&case) {
+            let mut wanted = recorded[part].clone();
+            if case.options.folders.is_some() {
+                match part {
+                    "list" => keep_what_folders_share(&mut ours, &mut wanted),
+                    // Chats can be dragged beside folders too, and the next chat is the next of
+                    // the new order.
+                    "drags" | "after" => continue,
+                    _ => {}
+                }
+            }
+            if part == "list" {
+                let_groups_say_more(&ours, &mut wanted);
+            }
+            differences(part, &ours, &wanted, &mut found);
         }
         found.retain(|(at, _)| !NOT_SHOWN.contains(&kind(at).as_str()));
         for (at, difference) in found {

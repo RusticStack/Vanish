@@ -8,6 +8,7 @@ use super::model::{ProjectGrouping, ProjectKey, PullRequestState};
 use super::model_name::{model_name, model_name_from_slug};
 use super::projects::Directory;
 use super::pull_requests::{self, Checks};
+use super::workspaces::last_folder;
 use super::world::World;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -122,16 +123,6 @@ pub fn details(
 
 fn has_text(text: &Option<String>) -> bool {
     text.as_ref().is_some_and(|text| !text.is_empty())
-}
-
-fn last_folder(path: &str) -> &str {
-    let is_separator = |mark| matches!(mark, '/' | '\\');
-    path.trim_end_matches(is_separator)
-        .rsplit(is_separator)
-        .next()
-        .map(str::trim)
-        .filter(|folder| !folder.is_empty())
-        .unwrap_or(path)
 }
 
 fn provider<'a>(config: &'a ServerConfig, account: &str) -> Option<&'a ServerProvider> {

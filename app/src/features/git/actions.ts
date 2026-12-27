@@ -78,11 +78,14 @@ export async function askAboutWorktree(chat: ChatRef): Promise<(() => Promise<vo
   const fate = await new Promise<WorktreeFate | null>((done) => gitDialog.set({ kind: "left", left, done }));
   if (!fate) return null;
   if (fate === "keep") return async () => {};
-  return async () => {
-    try {
-      await Git.removeWorktree(chat.server, project, left.path);
-    } catch (error) {
-      toast({ type: "error", title: "Failed to delete worktree", description: `Could not remove ${left.folder}. ${errorText(error)}` });
-    }
-  };
+  return () => deleteWorktree(chat.server, project, left.path, left.folder);
+}
+
+/** Deletes the folder of a worktree with everything that is not committed: ask first. Its branch stays. */
+export async function deleteWorktree(server: string, project: string, path: string, folder: string) {
+  try {
+    await Git.removeWorktree(server, project, path);
+  } catch (error) {
+    toast({ type: "error", title: "Failed to delete worktree", description: `Could not remove ${folder}. ${errorText(error)}` });
+  }
 }

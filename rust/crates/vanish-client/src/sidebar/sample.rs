@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use crate::contracts::DateTimeUtc;
+use crate::contracts::{DateTimeUtc, ThreadGroup, ThreadId};
 use crate::{
     ChatKey, ChatList, ConnectionStatus, Id, Phase, ProjectShell, ServerKey, ServerSnapshot,
     SyncStatus, ThreadShell,
@@ -100,6 +100,12 @@ pub(super) fn with_projects(
     });
     server.chats.projects = Arc::new(projects.collect());
     server
+}
+
+/// The group of the threads that `thread` started.
+pub(super) fn led_by(thread: &str) -> Value {
+    let id = ThreadGroup::led_by(&ThreadId::new(thread).unwrap());
+    json!({ "id": id, "name": "Lead" })
 }
 
 fn thread(id: &str) -> Value {

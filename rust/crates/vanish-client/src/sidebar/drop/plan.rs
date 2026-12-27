@@ -29,6 +29,7 @@ struct Planner<'a, 'l> {
     keys: Keys<'a>,
     /// The highest place in the target section; Active leaves room above for threads to come back.
     top: Option<String>,
+    in_folders: bool,
 }
 
 pub(super) fn plan(
@@ -79,6 +80,7 @@ pub(super) fn plan(
         active,
         keys,
         top: (!is_pinned).then(|| implied_text(options.now)),
+        in_folders: options.folders.is_some(),
     };
     match (&landing.thread, &landing.heading) {
         (Some(thread), _) => planner.thread(*thread, list),
@@ -191,11 +193,10 @@ impl Planner<'_, '_> {
     /// Snoozed or Settled keeps its group wherever it lands.
     fn regroup(&self, dragged: Index, list: &List) -> Option<Option<ThreadGroup>> {
         let thread = self.at(dragged);
-        let from = thread.group.map(|group| group.id.as_str());
         let to = self.landing.group;
         let has_groups = (self.world.servers[thread.server].config.as_ref())
             .is_some_and(|config| config.settings.thread_groups_enabled);
-        if to == from
+        if to == self.landing.own
             || !matches!(self.landing.from, Section::Pinned | Section::Active)
             || !has_groups
             || !self.can_write(dragged)
@@ -231,7 +232,12 @@ impl Planner<'_, '_> {
         if from == landing.section && landing.heir.is_none() && self.keeps_order() {
             return None;
         }
-        let mut writes = self.arrange(dragged, from)?;
+        let mut writes = if self.in_folders && landing.section == Section::Active {
+            // A folder has an order of its own: only what moves it there is left to do.
+            Vec::new()
+        } else {
+            self.arrange(dragged, from)?
+        };
         let mut commands = Vec::new();
         if landing.section == Section::Active {
             if thread.is_pinned() {
@@ -247,6 +253,9 @@ impl Planner<'_, '_> {
             }
             if from == Section::Snoozed {
                 commands.push((dragged, ThreadCommand::Unsnooze));
+            }
+            if self.in_folders && (commands.is_empty() || !self.can_write(dragged)) {
+                return None;
             }
         } else if from == Section::Pinned {
             if writes.is_empty() {

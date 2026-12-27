@@ -1,7 +1,7 @@
 // What the sidebar remembers on this device: what is folded, filtered and selected.
 import { batch, cleanup, computed, effect, keymap, signal, Storage, untracked } from "nsh";
 import { client, currentChat, draftKey, projectGrouping, route, setting, unsentChats, type ChatRef } from "../../shell/api";
-import { projectOfDraft } from "../../shell/unsent";
+import { placeOfDraft, projectOfDraft } from "../../shell/unsent";
 import { rowKey, sidebarData, type Options, type ProjectEntry } from "./data";
 import { rowsWillMove } from "./motion";
 
@@ -15,6 +15,7 @@ interface View {
   toggledGroups: string[];
   manualOrder: string[];
   collapsedProjects: string[];
+  workspaceOrder: string[];
 }
 
 const KEY = "vanish.sidebar";
@@ -27,6 +28,7 @@ const initial: View = {
   toggledGroups: [],
   manualOrder: [],
   collapsedProjects: [],
+  workspaceOrder: [],
 };
 
 const view = signal<View>(initial);
@@ -71,6 +73,24 @@ export function toggleProjectFolder(key: string) {
   setView({ collapsedProjects: toggled(untracked(view).collapsedProjects, key) });
 }
 
+// Reads no other row, so that a change of one does not ask all of them.
+const folders = () => sidebarData().keys().flatMap((key) => (key.startsWith("folder:") ? (sidebarData().row(key).folder ?? []) : []));
+
+/** What pressing "fold all" does now; null without anything to fold. */
+export const foldsAll = (): "fold" | "unfold" | null => {
+  const listed = folders();
+  return listed.length === 0 ? null : listed.some((folder) => !folder.collapsed) ? "fold" : "unfold";
+};
+
+/** Folds every project of the list, or opens them again when all are folded. */
+export function foldAll() {
+  const folds = untracked(foldsAll) === "fold";
+  const listed = untracked(folders).map((folder) => folder.project);
+  const others = untracked(view).collapsedProjects.filter((key) => !listed.includes(key));
+  rowsWillMove();
+  setView({ collapsedProjects: folds ? [...others, ...listed] : others });
+}
+
 export const toggleServer = (key: string) => setView({ hiddenServers: toggled(untracked(view).hiddenServers, key) });
 
 /** Shows one project, or with `add` takes it into or out of those shown. */
@@ -90,8 +110,9 @@ const SETTLED_MORE = 25;
 const settledShown = signal(SETTLED_FIRST);
 export const showMoreSettled = () => settledShown.update((count) => count + SETTLED_MORE);
 
-const expandedProjects = signal<readonly string[]>([]);
-export const toggleProjectRest = (key: string) => expandedProjects.update((list) => toggled(list, key));
+const expanded = signal<readonly string[]>([]);
+/** Shows all threads of a workspace, or of a project without any, and then the first few again. */
+export const toggleRest = (place: string) => expanded.update((list) => toggled(list, place));
 
 export function toggleShelf(section: "working" | "snoozed" | "settled") {
   rowsWillMove();
@@ -112,7 +133,7 @@ function openDraft(): string | null {
   return first ? draftKey({ chat: null, server: first.server, projectId: first.id }) : null;
 }
 
-const draftOf = ({ key, preview, startedAt }: ReturnType<typeof unsentChats>[number]): Options["drafts"][number] => ({ key, ...projectOfDraft(key), preview, createdAt: startedAt });
+const draftOf = ({ key, preview, startedAt }: ReturnType<typeof unsentChats>[number]): Options["drafts"][number] => ({ key, ...projectOfDraft(key), ...placeOfDraft(key), preview, createdAt: startedAt });
 
 /** Keeps the list on the user's choices while the caller lives. */
 export function useOptions() {
@@ -133,12 +154,12 @@ export function useOptions() {
       settledOpen: viewed("settledOpen"),
       settledShown: settledShown(),
       toggledGroups: viewed("toggledGroups"),
-      byProject: setting("boringSidebarEnabled"),
-      twoLines: setting("boringSidebarMultilineRows"),
+      byProject: setting("sidebarProjectFolders"),
       projectOrder: order(),
       manualOrder: viewed("manualOrder"),
       collapsedProjects: viewed("collapsedProjects"),
-      expandedProjects: [...expandedProjects()],
+      workspaceOrder: viewed("workspaceOrder"),
+      expanded: [...expanded()],
       workingShelf: setting("sidebarWorkingShelfEnabled"),
       ...projectGrouping(),
       drafts: unsentChats().map(draftOf),
@@ -169,6 +190,16 @@ export function toggleSelected(key: string) {
   selected.update((keys) => {
     const next = new Set(keys);
     if (!next.delete(key)) next.add(key);
+    return next;
+  });
+}
+
+/** Selects all of these, or none of them when they are all selected. */
+export function toggleAllSelected(keys: readonly string[]) {
+  selected.update((now) => {
+    const next = new Set(now);
+    const all = keys.every((key) => next.has(key));
+    for (const key of keys) all ? next.delete(key) : next.add(key);
     return next;
   });
 }

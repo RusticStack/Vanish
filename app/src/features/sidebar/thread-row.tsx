@@ -3,7 +3,7 @@
 import { signal, Text, untracked, View, type JSX } from "nsh";
 import { chatKey, client, focusRegion, hasUnsent, PullRequestBadge, setting, type ChatRef } from "../../shell/api";
 import { showTerminal } from "../../shell/terminals";
-import { Button, ContextMenu, cx, focusRing, HoverCard, Icon, Kbd, markBackground, Menu, onPhone, phone, ProviderIcon, Spinner } from "../../ui";
+import { Button, ContextMenu, cx, focusRing, HoverCard, Icon, Kbd, markBackground, Menu, onPhone, phone, ProviderIcon, providerLabels, Spinner } from "../../ui";
 import { act, discardDraft, openThread } from "./actions";
 import { ago, MINUTE, until, useClock } from "./clock";
 import { sidebarData, type ThreadRow } from "./data";
@@ -17,7 +17,7 @@ import { placed, rowPressed } from "./places";
 import { ProjectBadge } from "./project-badge";
 import { RenameField } from "./rename-field";
 import { clearSelection, isSelected, renaming, selectionSize, selectTo, toggleSelected } from "./state";
-import { StatusMark, statusWords } from "./status";
+import { StatusMark, StatusSlot, statusWords } from "./status";
 import { Swipe } from "./swipe";
 import { runningTerminals, terminalWords } from "./terminals";
 
@@ -32,10 +32,13 @@ const quiet = signal<string | null>(null);
 /** Something unsent stands in its message field. The open chat shows that itself. */
 const isUnsent = (row: ThreadRow) => !row.open && hasUnsent(chatKey(chatOf(row)));
 
+/** Its row is a line in a project: the state stands first there. */
+const inFolder = (row: ThreadRow) => row.look === "folder";
+
 /** What a row is called after its title: its state and project. */
 function words(row: ThreadRow) {
   const terminals = runningTerminals(chatOf(row));
-  return [statusWords(row.status), row.note, row.waitsForPullRequest ? "Snoozed until the PR changes" : null, row.projectTitle, row.pinned ? "Pinned" : null, isUnsent(row) ? "Unsent text" : null, terminals ? terminalWords(terminals.length) : null].filter(Boolean).join(", ");
+  return [statusWords(row.status), row.note, row.waitsForPullRequest ? "Snoozed until the PR changes" : null, row.started ? "Started by a thread above" : null, inFolder(row) && row.providers[0] ? providerLabels[row.providers[0]] : null, row.projectTitle, row.pinned ? "Pinned" : null, isUnsent(row) ? "Unsent text" : null, terminals ? terminalWords(terminals.length) : null].filter(Boolean).join(", ");
 }
 
 const isBusy = (row: ThreadRow) => row.status === "preparing" || row.status === "working" || row.status === "goal";
@@ -153,7 +156,7 @@ function End(props: LineProps) {
       <If when={props.pointed || snoozing() === props.id} else={
         <View class="shrink-0 flex-row items-center">
           <If when={sweptBy(props.id)} else={
-            <If when={props.row.status === "none"} else={<StatusMark status={props.row.status} since={props.row.statusSince} />}>
+            <If when={props.row.status === "none" || inFolder(props.row)} else={<StatusMark status={props.row.status} since={props.row.statusSince} />}>
               <Time row={props.row} />
             </If>
           }>
@@ -239,7 +242,7 @@ function Card(props: LineProps) {
   );
 }
 
-function PullRequests(props: { row: ThreadRow }) {
+export function PullRequests(props: { row: Pick<ThreadRow, "pullRequest" | "pullRequests"> }) {
   return (
     <If when={props.row.pullRequest}>
       {(pull) => (
@@ -258,12 +261,17 @@ function Line(props: LineProps) {
     <View class="w-full gap-0.5">
       <View class="min-h-5 flex-row items-center gap-1.5">
         <If when={alone()}><Mark row={props.row} class="opacity-60" /></If>
+        <If when={inFolder(props.row)}><StatusSlot status={props.row.status} /></If>
+        <If when={props.row.started}><Icon name="corner-down-right" size="xs" tone="sidebar-muted" class="-mr-0.5" /></If>
+        <If when={props.row.look !== "member" && setting("sidebarProjectFolders") ? props.row.providers[0] : null}>
+          {(provider) => <ProviderIcon provider={provider()} size="sm" class={alone() ? "opacity-60" : undefined} />}
+        </If>
         <Title id={props.id} row={props.row} />
         <If when={props.row.pinned}><Icon name="pin" size="xs" tone="sidebar-muted" /></If>
         <Marks row={props.row} />
         <End id={props.id} row={props.row} jump={props.jump} pointed={props.pointed} />
       </View>
-      <If when={props.row.look === "folderTwoLines" || props.row.look === "member"}>
+      <If when={props.row.look === "member"}>
         <View class="min-h-4 flex-row items-center gap-1.5">
           <Place row={props.row} />
           <PullRequests row={props.row} />
@@ -281,10 +289,13 @@ function groupTint(row: ThreadRow) {
 }
 
 const insets = onPhone()
-  ? { card: "px-4 py-2.5", slim: "min-h-12 px-4 py-1", folder: "min-h-12 py-1 pl-11 pr-4", folderTwoLines: "py-2 pl-11 pr-4", member: "py-2 pl-8 pr-4" }
-  : { card: "px-2.5 py-2", slim: "min-h-9 px-2.5 py-1", folder: "min-h-9 py-1 pl-9 pr-2.5", folderTwoLines: "py-1.5 pl-9 pr-2.5", member: "py-1.5 pl-6 pr-2.5" };
+  ? { card: "px-4 py-2.5", slim: "min-h-12 px-4 py-1", folder: "min-h-12 py-1 pr-4", member: "py-2 pl-8 pr-4" }
+  : { card: "px-2.5 py-2", slim: "min-h-9 px-2.5 py-1", folder: "min-h-7 py-0.5 pr-2.5", member: "py-1.5 pl-6 pr-2.5" };
 
-export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | null }): JSX.Element {
+/** Where a row of a project begins: its workspaces below the project's name, their lines a step further. */
+export const stepIn = (depth: number) => (depth === 0 ? undefined : depth === 1 ? (onPhone() ? "pl-3" : "pl-2") : onPhone() ? "pl-6" : "pl-5");
+
+export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | null; depth: number }): JSX.Element {
   const chat = () => chatOf(props.row);
   // Actions are made for the row under the pointer only, which leaves less to build for each row while scrolling.
   const pointed = signal(false);
@@ -307,9 +318,11 @@ export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | n
           trigger={
             <View
               class={cx(
-                "group my-0.5 justify-center rounded-md data-dragging:opacity-50",
+                "group justify-center rounded-md data-dragging:opacity-50",
+                !inFolder(props.row) && "my-0.5",
                 phone("active:bg-sidebar-active"),
                 insets[props.row.look],
+                stepIn(props.depth),
                 filesOver(props.id) ? "bg-sidebar-selected" : props.row.open ? "bg-sidebar-active" : isSelected(props.id) || sweptBy(props.id) ? "bg-sidebar-selected" : cx(groupTint(props.row), "hover:bg-sidebar-hover"),
                 props.row.recedes && isBusy(props.row) && "opacity-70 hover:opacity-100 focus-visible:opacity-100",
                 focusRing,

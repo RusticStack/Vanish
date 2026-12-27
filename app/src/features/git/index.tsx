@@ -1,5 +1,5 @@
 // Git in the app. The shell hands these to other features (../../shell/git).
-export { approveWorktreeCommands, askAboutWorktree } from "./actions";
+export { approveWorktreeCommands, askAboutWorktree, deleteWorktree } from "./actions";
 export { BaseBranchPicker, BranchPicker } from "./branch-picker";
 export { chatRepositories, keepRepositories } from "./data";
 export { GitDialogs, GitHost } from "./host";

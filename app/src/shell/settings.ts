@@ -78,9 +78,9 @@ export interface DeviceSettings {
   fontSizeCode: number;
   fontSizeTerminal: number;
   wordWrap: boolean;
-  /** The sidebar as folders of projects instead of one list. */
-  boringSidebarEnabled: boolean;
-  boringSidebarMultilineRows: boolean;
+  /** The list has projects with their workspaces and chats; off, it is one list of chats. An older `boringSidebarEnabled`
+   *  is not read: it was written as off with every other change, so that does not say that anybody chose it. */
+  sidebarProjectFolders: boolean;
   sidebarThreadGroupTint: boolean;
   /** Where links of chats and terminals open. */
   browserLinkTarget: "system" | "app";
@@ -164,8 +164,7 @@ export const deviceDefaults: DeviceSettings = {
   fontSizeCode: 13,
   fontSizeTerminal: 12,
   wordWrap: true,
-  boringSidebarEnabled: false,
-  boringSidebarMultilineRows: false,
+  sidebarProjectFolders: true,
   sidebarThreadGroupTint: false,
   browserLinkTarget: "system",
   browserDefaultViewport: null,

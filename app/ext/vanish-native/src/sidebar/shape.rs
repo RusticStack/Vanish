@@ -73,13 +73,12 @@ impl From<side::Section> for SidebarSection {
     }
 }
 
-/// Three lines, one line in a shelf, one or two under a project, or under a thread group.
+/// Three lines, one line in a shelf, one line in a project, or under a thread group.
 #[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
 pub enum SidebarLook {
     Card,
     Slim,
     Folder,
-    FolderTwoLines,
     Member,
 }
 
@@ -89,7 +88,6 @@ impl From<side::Look> for SidebarLook {
             side::Look::Card => Self::Card,
             side::Look::Slim => Self::Slim,
             side::Look::Folder => Self::Folder,
-            side::Look::FolderTwoLines => Self::FolderTwoLines,
             side::Look::Member => Self::Member,
         }
     }
@@ -217,6 +215,86 @@ pub struct SidebarThread {
     pub group: Option<SharedString>,
     /// The last of its group.
     pub last_in_group: bool,
+    /// The thread above it started it, or it was forked from that one.
+    pub started: bool,
+}
+
+/// A folder of a project in which threads work: its own, or a worktree.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SidebarWorkspace {
+    /// Stays the same, also after a restart.
+    pub workspace: SharedString,
+    /// The project's key.
+    pub project: SharedString,
+    /// The server it is on.
+    pub server: String,
+    /// The project's id on that server.
+    pub project_id: String,
+    /// The folder.
+    pub path: String,
+    /// It is the project's own folder.
+    pub primary: bool,
+    /// What it is called.
+    pub name: String,
+    /// The branch it is on.
+    pub branch: Option<String>,
+    /// The branch where the name does not say it.
+    pub below: Option<String>,
+    /// The server's name.
+    pub server_label: SharedString,
+    /// The server is this computer.
+    pub this_machine: bool,
+    /// All its threads, also those it hides.
+    pub threads: Vec<SidebarChat>,
+    /// Their most urgent status.
+    pub status: SidebarStatus,
+    /// Their last activity.
+    pub time: Option<f64>,
+    /// The pull request of its branch.
+    pub pull_request: Option<SidebarPullRequest>,
+    /// How many pull requests its branch has.
+    pub pull_requests: u32,
+    /// The thread that a press opens; null when it has none.
+    pub opens: Option<SidebarChat>,
+    /// The open chat is one of its threads.
+    pub open: bool,
+    /// One of its threads is pinned, which keeps it at the top of its project.
+    pub pinned: bool,
+}
+
+/// What a line of a workspace folds.
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum SidebarFoldKind {
+    /// Its threads.
+    Agents,
+    /// The workspaces that its threads started.
+    Children,
+}
+
+/// The line that folds the threads of a workspace, or the workspaces it started.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SidebarFold {
+    /// Which of them.
+    pub kind: SidebarFoldKind,
+    /// What the options call its fold.
+    pub collapse_key: SharedString,
+    /// They are folded away.
+    pub collapsed: bool,
+    /// How many there are.
+    pub count: u32,
+    /// The threads it hides by their status, the most urgent first.
+    pub hidden: Vec<SidebarAlike>,
+}
+
+/// Threads with the same status.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SidebarAlike {
+    /// What they say.
+    pub status: SidebarStatus,
+    /// How many there are.
+    pub count: u32,
+    /// The agents of the first few.
+    pub providers: Vec<Provider>,
 }
 
 /// The icon someone chose.
@@ -306,15 +384,6 @@ pub struct SidebarGroup {
     pub wakes_at: Option<f64>,
 }
 
-/// What the threads a folder hides want.
-#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
-pub enum SidebarDot {
-    Attention,
-    Failed,
-    Working,
-    Unread,
-}
-
 /// The heading of a project.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SidebarFolder {
@@ -324,12 +393,16 @@ pub struct SidebarFolder {
     pub title: SharedString,
     /// Kept at the top.
     pub pinned: bool,
+    /// The place of threads without a project.
+    pub scratch: bool,
+    /// A new thread can have a worktree of its own there.
+    pub git: bool,
     /// Its threads are folded away.
     pub collapsed: bool,
-    /// How many threads it hides.
-    pub hidden: u32,
-    /// What the threads it hides want.
-    pub dot: Option<SidebarDot>,
+    /// How many threads it has, also those it hides.
+    pub count: u32,
+    /// Their most urgent status, while collapsed.
+    pub status: SidebarStatus,
 }
 
 /// The parts of the list that fold.
@@ -356,8 +429,8 @@ pub struct SidebarShelf {
 /// Shows more rows.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SidebarMore {
-    /// Null for the settled shelf.
-    pub project: Option<SharedString>,
+    /// The key of the workspace or the project; null for the settled shelf.
+    pub place: Option<SharedString>,
     /// How many are hidden.
     pub count: u32,
     /// All are shown: the row folds them again.
@@ -384,13 +457,37 @@ pub struct SidebarDraft {
 /// What a row is.
 #[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
 pub enum SidebarRowKind {
+    Projects,
+    Folder,
+    Workspace,
+    Fold,
     Thread,
     Group,
-    Folder,
     Shelf,
     More,
     Draft,
     Divider,
+}
+
+/// The part of a row in the card that shows where the user is.
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum SidebarCardPart {
+    Top,
+    Middle,
+    Bottom,
+    /// The card has no other row.
+    Whole,
+}
+
+impl From<side::CardPart> for SidebarCardPart {
+    fn from(part: side::CardPart) -> Self {
+        match part {
+            side::CardPart::Top => Self::Top,
+            side::CardPart::Middle => Self::Middle,
+            side::CardPart::Bottom => Self::Bottom,
+            side::CardPart::Whole => Self::Whole,
+        }
+    }
 }
 
 /// One line of the list. Exactly the part that `kind` names is there.
@@ -400,6 +497,14 @@ pub struct SidebarRow {
     pub kind: SidebarRowKind,
     /// The number of its jump shortcut.
     pub jump: Option<u32>,
+    /// How far in it stands: below its project 1, below its workspace 2.
+    pub depth: u32,
+    /// Its part in the card around the open chat's workspace.
+    pub card: Option<SidebarCardPart>,
+    /// A folder in which threads of a project work.
+    pub workspace: Option<SidebarWorkspace>,
+    /// The line that folds what is below a workspace.
+    pub fold: Option<SidebarFold>,
     /// A thread.
     pub thread: Option<SidebarThread>,
     /// The heading of a thread group.
@@ -436,23 +541,50 @@ fn thread(row: &side::ThreadRow, label: SharedString, providers: Vec<Provider>) 
         waits_for_pull_request: row.waits_for_pull_request,
         note: row.note.clone(),
         pinned: row.pinned,
-        pull_request: row
-            .pull_requests
-            .shown
-            .as_ref()
-            .map(|shown| SidebarPullRequest {
-                number: number(shown.number),
-                url: shown.url.clone(),
-                state: Some(standing(row.pull_requests.state)),
-                checks: row.pull_requests.checks.map(Into::into),
-            }),
+        pull_request: named(&row.pull_requests),
         pull_requests: row.pull_requests.count,
         subagents: row.subagents,
         open: row.open,
         can_snooze: row.can_snooze,
         group: row.group.clone().map(Into::into),
         last_in_group: row.last_in_group,
+        started: row.started,
     }
+}
+
+fn workspace(row: &side::WorkspaceRow, label: SharedString) -> SidebarWorkspace {
+    SidebarWorkspace {
+        workspace: row.workspace.clone().into(),
+        project: row.project.clone().into(),
+        server: row.server.to_string(),
+        project_id: row.project_id.to_string(),
+        path: row.path.clone(),
+        primary: row.primary,
+        name: row.name.clone(),
+        branch: row.branch.clone(),
+        below: row.below.clone(),
+        server_label: label,
+        this_machine: row.this_machine,
+        threads: row.threads.iter().map(SidebarChat::from).collect(),
+        status: row.status.into(),
+        time: row.time.map(millis),
+        pull_request: named(&row.pull_requests),
+        pull_requests: row.pull_requests.count,
+        opens: row.opens.as_ref().map(SidebarChat::from),
+        open: row.open,
+        pinned: row.pinned,
+    }
+}
+
+/// The pull request a row names.
+fn named(pull_requests: &side::PullRequests) -> Option<SidebarPullRequest> {
+    let shown = pull_requests.shown.as_ref()?;
+    Some(SidebarPullRequest {
+        number: number(shown.number),
+        url: shown.url.clone(),
+        state: Some(standing(pull_requests.state)),
+        checks: pull_requests.checks.map(Into::into),
+    })
 }
 
 #[allow(clippy::cast_precision_loss)]
@@ -461,11 +593,21 @@ fn number(number: u64) -> f64 {
 }
 
 impl SidebarRow {
-    /// `label` and `providers` are for a thread's row.
-    pub fn new(row: &side::Row, label: SharedString, providers: Vec<Provider>) -> Self {
+    /// `label` is for a workspace and a thread, `providers` for a thread, `hidden` for the threads
+    /// that a line folds.
+    pub fn new(
+        row: &side::Row,
+        label: SharedString,
+        providers: Vec<Provider>,
+        hidden: impl IntoIterator<Item = Vec<Provider>>,
+    ) -> Self {
         let mut made = Self {
             kind: SidebarRowKind::Divider,
             jump: row.jump.map(u32::from),
+            depth: row.depth.into(),
+            card: row.card.map(Into::into),
+            workspace: None,
+            fold: None,
             thread: None,
             group: None,
             folder: None,
@@ -475,6 +617,30 @@ impl SidebarRow {
         };
         match &row.body {
             side::RowBody::Divider => {}
+            side::RowBody::Projects => made.kind = SidebarRowKind::Projects,
+            side::RowBody::Workspace(row) => {
+                made.kind = SidebarRowKind::Workspace;
+                made.workspace = Some(workspace(row, label));
+            }
+            side::RowBody::Fold(row) => {
+                made.kind = SidebarRowKind::Fold;
+                made.fold = Some(SidebarFold {
+                    kind: match row.kind {
+                        side::FoldKind::Agents => SidebarFoldKind::Agents,
+                        side::FoldKind::Children => SidebarFoldKind::Children,
+                    },
+                    collapse_key: row.collapse_key.clone().into(),
+                    collapsed: row.collapsed,
+                    count: row.count,
+                    hidden: (row.hidden.iter().zip(hidden))
+                        .map(|(alike, providers)| SidebarAlike {
+                            status: alike.status.into(),
+                            count: alike.count,
+                            providers,
+                        })
+                        .collect(),
+                });
+            }
             side::RowBody::Thread(row) => {
                 made.kind = SidebarRowKind::Thread;
                 made.thread = Some(thread(row, label, providers));
@@ -501,14 +667,11 @@ impl SidebarRow {
                     project: row.project.clone().into(),
                     title: row.title.clone().into(),
                     pinned: row.pinned,
+                    scratch: row.scratch,
+                    git: row.git,
                     collapsed: row.collapsed,
-                    hidden: row.hidden,
-                    dot: row.dot.map(|dot| match dot {
-                        side::Dot::Attention => SidebarDot::Attention,
-                        side::Dot::Failed => SidebarDot::Failed,
-                        side::Dot::Working => SidebarDot::Working,
-                        side::Dot::Unread => SidebarDot::Unread,
-                    }),
+                    count: row.count,
+                    status: row.status.into(),
                 });
             }
             side::RowBody::Shelf(row) => {
@@ -527,7 +690,7 @@ impl SidebarRow {
             side::RowBody::More(row) => {
                 made.kind = SidebarRowKind::More;
                 made.more = Some(SidebarMore {
-                    project: row.project.clone().map(Into::into),
+                    place: row.place.clone().map(Into::into),
                     count: row.count,
                     less: row.less,
                 });
@@ -726,6 +889,10 @@ pub struct SidebarUnsent {
     pub server: String,
     /// The project's id on that server.
     pub project_id: Option<String>,
+    /// The worktree it will work in, when that is there already.
+    pub worktree: Option<String>,
+    /// It gets a worktree of its own when it is sent.
+    pub new_worktree: bool,
     /// Its first line.
     pub preview: String,
     /// Epoch milliseconds.
@@ -751,20 +918,21 @@ pub struct SidebarOptions {
     pub settled_open: bool,
     /// How many settled threads an open shelf shows.
     pub settled_shown: u32,
-    /// Groups whose fold differs from how their section starts.
+    /// Groups whose fold differs from how their section starts, and the folded lines of
+    /// workspaces.
     pub toggled_groups: Vec<String>,
-    /// Threads under their project's heading instead of cards.
+    /// Projects with their workspaces and threads instead of cards.
     pub by_project: bool,
-    /// Two lines for each thread under a project.
-    pub two_lines: bool,
     /// The order of the projects.
     pub project_order: SidebarProjectOrder,
     /// The order someone made.
     pub manual_order: Vec<String>,
     /// Projects whose threads are folded away.
     pub collapsed_projects: Vec<String>,
-    /// Projects that show all their threads.
-    pub expanded_projects: Vec<String>,
+    /// Workspaces in the order someone made.
+    pub workspace_order: Vec<String>,
+    /// Workspaces, and projects without any, that show all their threads.
+    pub expanded: Vec<String>,
     /// Running threads get their own shelf.
     pub working_shelf: bool,
     /// Which checkouts are one project.
@@ -797,8 +965,10 @@ impl SidebarOptions {
                 order: self.order(),
                 manual: self.manual(),
                 collapsed: keys(&self.collapsed_projects),
-                shown_all: keys(&self.expanded_projects),
-                two_lines: self.two_lines,
+                workspaces: (self.workspace_order.iter())
+                    .map(|key| key.as_str().into())
+                    .collect(),
+                shown_all: keys(&self.expanded),
             }),
             working_shelf: self.working_shelf,
             grouping: project_grouping(self.grouping, &self.grouping_rules),
@@ -809,6 +979,11 @@ impl SidebarOptions {
                     key: draft.key.as_str().into(),
                     server: ServerKey::new(draft.server.as_str()),
                     project: draft.project_id.as_deref().map(Into::into),
+                    place: match &draft.worktree {
+                        _ if draft.new_worktree => side::DraftPlace::New,
+                        Some(worktree) => side::DraftPlace::Worktree(worktree.clone()),
+                        None => side::DraftPlace::Project,
+                    },
                     preview: draft.preview.clone(),
                     created_at: whole(draft.created_at),
                 })
@@ -846,11 +1021,11 @@ impl Default for SidebarOptions {
             settled_shown: 10,
             toggled_groups: Vec::new(),
             by_project: false,
-            two_lines: false,
             project_order: SidebarProjectOrder::Updated,
             manual_order: Vec::new(),
             collapsed_projects: Vec::new(),
-            expanded_projects: Vec::new(),
+            workspace_order: Vec::new(),
+            expanded: Vec::new(),
             working_shelf: false,
             grouping: SidebarGrouping::Repository,
             grouping_rules: Vec::new(),

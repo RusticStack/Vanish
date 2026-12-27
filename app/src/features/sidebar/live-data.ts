@@ -10,7 +10,7 @@ const PAUSE = 200;
 const DAY = 86_400_000;
 
 /** For a row that left before it was ever drawn: it has no part, so nothing of it shows. */
-const LEFT: SidebarRow = { kind: "thread" };
+const LEFT: SidebarRow = { kind: "thread", depth: 0 };
 
 /** Each project by its key. A change of one, such as its picture, redraws only what shows it. */
 function projectsByKey() {
@@ -85,6 +85,7 @@ export function liveSidebar(): SidebarData {
     dropTarget: Sidebar.dropTarget,
     drop: Sidebar.drop,
     dropProject: Sidebar.dropProject,
+    dropWorkspace: Sidebar.dropWorkspace,
     canSnoozeGroup: Sidebar.canSnoozeGroup,
     runGroup: Sidebar.runGroup,
     editGroup: Sidebar.editGroup,

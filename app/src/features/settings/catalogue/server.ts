@@ -477,22 +477,6 @@ export const labs = page("labs", [
     title: "Beta",
     entries: [
       {
-        id: "boring-sidebar",
-        title: "Boring sidebar (group by project)",
-        description: "Show threads in a folder for each project. Pinned threads stay on top, snoozed and settled ones at the bottom.",
-        terms: "folders tree classic",
-        kind: "switch",
-        device: "boringSidebarEnabled",
-      },
-      {
-        id: "boring-sidebar-multiline",
-        title: "Two-line folder rows",
-        description: "Show the threads in those folders on two lines: the title, then the branch and other details.",
-        terms: "boring sidebar multiline branch details",
-        kind: "switch",
-        device: "boringSidebarMultilineRows",
-      },
-      {
         id: "thread-popout-windows",
         title: "Thread pop-out windows",
         description: "Let a thread open in its own window, from its title or its right-click menu.",

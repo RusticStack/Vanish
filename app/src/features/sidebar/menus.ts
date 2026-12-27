@@ -1,19 +1,21 @@
 // The menus of a thread, a group and a project folder. They read their state when they open.
 import { Clipboard, untracked } from "nsh";
-import { attempt, chatKey, draftKey, findThread, prompt, setting, shortcutFor, type ChatRef } from "../../shell/api";
+import { attempt, chatKey, confirm, draftKey, findThread, prompt, runCommand, setting, shortcutFor, type ChatRef } from "../../shell/api";
 import { setDraftGroup } from "../../shell/draft-group";
-import { setWorkspaceChoice } from "../../shell/git";
+import { editorEntries, openInEditor, preferredEditor } from "../../shell/files";
+import { deleteWorktree } from "../../shell/git";
 import { commandEntry } from "../../shell/menu";
 import { askPlace } from "../../shell/moved";
 import { popOut } from "../../shell/popout";
 import { openProjectSettings } from "../../shell/project-settings";
 import { onPhone, toast, type MenuEntry } from "../../ui";
-import { act, agreed, carryOut, startThread } from "./actions";
-import { rowKey, sidebarData, type DraftRow, type FolderRow, type GroupRow, type GroupVerb, type MenuState, type ProjectEntry, type ThreadRow, type Verb } from "./data";
+import { act, agreed, carryOut, startAt, startIn, startThread } from "./actions";
+import { rowKey, sidebarData, type DraftRow, type FolderRow, type GroupRow, type GroupVerb, type MenuState, type ProjectEntry, type ThreadRow, type Verb, type WorkspaceRow } from "./data";
 import { askGroup } from "./group-dialog";
 import { askMove } from "./move-dialog";
+import { arrange, arrangeWorkspaces, moved, neighbor, workspaceNeighbor } from "./project-order";
 import { askSnooze } from "./snooze-dialog";
-import { chosen, renaming, toggleGroup, toggleSelected } from "./state";
+import { chosen, foldAll, foldsAll, renaming, toggleGroup, toggleProjectFolder, toggleSelected, viewed } from "./state";
 
 export async function copy(text: string, what: string) {
   const written = await Clipboard.writeText(text).catch(() => "failed" as const);
@@ -82,9 +84,7 @@ export const becomeProject = (chat: ChatRef) => attempt("Could not make a projec
 /** A new chat in the folder and on the branch of this one. */
 export function threadBeside(chat: ChatRef, state: MenuState) {
   const projectId = untracked(() => findThread(chat))?.projectId ?? null;
-  startThread(chat.server, projectId, () =>
-    setWorkspaceChoice(chat.server, projectId, { mode: "local", branch: state.branch ?? null, worktreePath: state.worktree ?? null, startFromOrigin: false }),
-  );
+  startAt(chat.server, projectId, { mode: "local", branch: state.branch ?? null, worktreePath: state.worktree ?? null });
 }
 
 /** The menu of the chat on screen, at its title. It has more than its row in the list. */
@@ -224,11 +224,6 @@ function placesOf(row: GroupRow) {
 export const findEntry = (key: string | null | undefined): ProjectEntry | undefined =>
   key == null ? undefined : sidebarData().project(key);
 
-export function threadIn(project: ProjectEntry) {
-  const member = project.members[0];
-  if (member) startThread(member.server, member.id);
-}
-
 export function projectSettings(project: ProjectEntry) {
   const member = project.members[0];
   if (member) openProjectSettings(member.server, member.id);
@@ -249,14 +244,86 @@ export function projectEntries(row: DraftRow): MenuEntry[] {
   ];
 }
 
-export function folderEntries(row: FolderRow): MenuEntry[] {
-  const project = untracked(() => findEntry(row.project));
-  if (!project) return [];
-  const path = project.members[0]?.path;
+/** Starts a chat in a project, with a worktree of its own where there can be one; null for an archived project, which takes no new ones. */
+export function startInFolder(row: FolderRow): (() => void) | null {
+  if (row.scratch) return () => runCommand("chat.newWithoutProject");
+  const project = findEntry(row.project);
+  return project ? () => startIn(project, row.git ? "worktree" : "local") : null;
+}
+
+/** Starts another chat where those of a workspace work. */
+export function startInWorkspace(row: WorkspaceRow): (() => void) | null {
+  if (!findEntry(row.project)) return null;
+  return () => startAt(row.server, row.projectId, { mode: "local", branch: row.branch ?? null, worktreePath: row.primary ? null : row.path });
+}
+
+/** The threads are only put away: their next message makes the worktree again from its branch. */
+async function removeWorktree(row: WorkspaceRow) {
+  const { length } = row.threads;
+  const threads = length === 0 ? "" : ` ${length === 1 ? "Its thread is" : `Its ${length} threads are`} archived.`;
+  const agreed = await confirm({
+    title: `Delete the worktree “${row.name}”?`,
+    description: `${row.path} is deleted, with every change that is not committed. Its branch stays.${threads}`,
+    confirmLabel: "Delete worktree",
+    destructive: true,
+  });
+  if (!agreed) return;
+  if (length > 0 && !(await carryOut(row.threads, "archive", (step) => sidebarData().run(row.threads, { verb: "archive" }, step)))) return;
+  await deleteWorktree(row.server, row.projectId, row.path, row.name);
+}
+
+/** `key` is the key of the workspace's row. */
+export function workspaceEntries(key: string, row: WorkspaceRow): MenuEntry[] {
+  const start = untracked(() => startInWorkspace(row));
+  const editor = untracked(() => preferredEditor(row.server));
+  const editors = untracked(() => editorEntries(row.server, row.path));
+  const chats = row.threads;
+  const state = untracked(() => (chats.length > 0 ? sidebarData().menu(chats) : null));
+  const settles = state !== null;
+  const running = (state?.running ?? 0) > 0;
+  const [above, below] = untracked(() => [workspaceNeighbor(key, -1), workspaceNeighbor(key, 1)]);
+  const arranged = untracked(() => moved(row.project));
+  const folds = untracked(() => sidebarData().row(`agents:${row.workspace}`).fold);
+  const places: MenuEntry[] = [
+    above && { label: "Move up", icon: "arrow-up", onSelect: () => arrangeWorkspaces(above) },
+    below && { label: "Move down", icon: "arrow-down", onSelect: () => arrangeWorkspaces(below) },
+    arranged.length > 0 && { label: "Sort workspaces by activity", icon: "undo-2", onSelect: () => arrangeWorkspaces(viewed("workspaceOrder").filter((other) => !arranged.includes(other))) },
+    folds && { label: folds.collapsed ? "Show agents" : "Fold agents", icon: folds.collapsed ? "chevron-down" : "chevron-right", onSelect: () => toggleGroup(folds.collapseKey) },
+  ];
+  const ends: MenuEntry[] = [
+    settles && { label: times("Settle", chats.length), icon: "circle-check", onSelect: () => void act(chats, { verb: "settle" }) },
+    settles && { label: times("Archive", chats.length), icon: "archive", disabled: running, onSelect: () => void act(chats, { verb: "archive" }) },
+    !row.primary && { label: "Delete worktree…", icon: "trash-2", destructive: true, disabled: running, onSelect: () => void removeWorktree(row) },
+  ];
   return [
-    { label: "New thread", icon: "square-pen", onSelect: () => threadIn(project) },
+    start && { label: "New thread here", icon: "square-pen", onSelect: start },
+    editor && { label: `Open in ${editor.name}`, icon: "square-arrow-out-up-right", onSelect: () => void openInEditor(row.server, row.path, editor) },
+    editors.length > 1 && { label: "Open with", icon: "square-arrow-out-up-right", items: editors },
+    { label: "Copy path", icon: "copy", onSelect: () => void copy(row.path, "Path") },
+    row.branch != null && { label: "Copy branch", icon: "git-branch", onSelect: () => void copy(row.branch!, "Branch") },
+    ...(places.some(Boolean) ? (["separator", ...places] as const) : []),
+    ...(ends.some(Boolean) ? (["separator", ...ends] as const) : []),
+  ];
+}
+
+/** `key` is the key of the folder's row. */
+export function folderEntries(key: string, row: FolderRow): MenuEntry[] {
+  const project = untracked(() => findEntry(row.project));
+  const start = untracked(() => startInFolder(row));
+  const path = project?.members[0]?.path;
+  const [above, below] = untracked(() => [neighbor(key, -1), neighbor(key, 1)]);
+  const all = untracked(foldsAll);
+  return [
+    start && row.git && { label: "New workspace", icon: "folder-git-2", onSelect: start },
+    start && { label: "New thread", icon: "square-pen", onSelect: project ? () => startIn(project, "local") : start },
     path !== undefined && { label: "Copy path", icon: "copy", onSelect: () => void copy(path, "Path") },
-    { label: row.pinned ? "Unpin project" : "Pin project", icon: row.pinned ? "pin-off" : "pin", onSelect: () => void pinProject(row.project, !row.pinned) },
-    { label: "Project settings", icon: "settings", onSelect: () => projectSettings(project) },
+    project && { label: row.pinned ? "Unpin project" : "Pin project", icon: row.pinned ? "pin-off" : "pin", onSelect: () => void pinProject(row.project, !row.pinned) },
+    above && { label: "Move up", icon: "arrow-up", onSelect: () => arrange(above) },
+    below && { label: "Move down", icon: "arrow-down", onSelect: () => arrange(below) },
+    "separator",
+    { label: row.collapsed ? "Unfold" : "Fold", icon: row.collapsed ? "chevron-down" : "chevron-right", onSelect: () => toggleProjectFolder(row.project) },
+    all && { label: all === "fold" ? "Fold all projects" : "Unfold all projects", icon: all === "fold" ? "chevrons-down-up" : "chevrons-up-down", onSelect: foldAll },
+    project && "separator",
+    project && { label: "Project settings", icon: "settings", onSelect: () => projectSettings(project) },
   ];
 }

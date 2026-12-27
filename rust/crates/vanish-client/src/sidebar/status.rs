@@ -1,6 +1,6 @@
 //! What rows, group headings and folders say about their threads.
 
-use super::model::{Dot, Millis, RowStatus};
+use super::model::{Millis, RowStatus};
 use super::thread::{Standing, Thread};
 
 /// The status part of a row.
@@ -55,51 +55,41 @@ pub(crate) fn display(thread: &Thread, now: Millis, open: bool) -> Display {
     }
 }
 
-/// The most urgent status among the threads of a closed group. A connection problem leaves the
-/// heading its count.
-pub(crate) fn of_group<'t, 'a: 't>(threads: impl Iterator<Item = &'t Thread<'a>>) -> RowStatus {
-    let mut best: Option<(u8, RowStatus)> = None;
-    for thread in threads {
-        let standing = thread.standing();
-        let rank = match standing {
-            Standing::Input => 0,
-            Standing::Approval => 1,
-            Standing::Limited => 2,
-            Standing::Failed => 3,
-            Standing::Preparing | Standing::Working => 4,
-            Standing::Waiting => 5,
-            Standing::Ready if thread.is_unread() => 6,
-            _ => continue,
-        };
-        if best.is_none_or(|(least, _)| rank < least) {
-            best = Some((rank, shown(standing, thread).unwrap_or(RowStatus::Done)));
-        }
-    }
-    best.map_or(RowStatus::None, |(_, status)| status)
+/// How soon a thread wants the user's eye, 0 first, and what it says about that. At rest and with
+/// a connection problem it says nothing.
+pub(crate) fn urgency(thread: &Thread, now: Millis) -> (u8, RowStatus) {
+    let standing = thread.standing();
+    let rank = match standing {
+        Standing::Input => 0,
+        Standing::Approval => 1,
+        Standing::Action => 2,
+        Standing::Limited => 3,
+        Standing::Failed => LAST_NEED,
+        Standing::Preparing | Standing::Working => 5,
+        Standing::Waiting => 6,
+        Standing::Ready if thread.is_woke(now) => return (7, RowStatus::Woke),
+        Standing::Ready if thread.is_unread() => return (8, RowStatus::Done),
+        _ => return (9, RowStatus::None),
+    };
+    (rank, shown(standing, thread).unwrap_or(RowStatus::None))
 }
 
-/// The dot of a folder for the threads it hides.
-pub(crate) fn dot<'t, 'a: 't>(threads: impl Iterator<Item = &'t Thread<'a>>) -> Option<Dot> {
-    let mut dot = None;
-    for thread in threads {
-        let next = match thread.standing() {
-            Standing::Input | Standing::Action | Standing::Approval | Standing::Limited => {
-                return Some(Dot::Attention);
-            }
-            Standing::Failed => Dot::Failed,
-            Standing::Preparing | Standing::Working | Standing::Waiting => Dot::Working,
-            Standing::Ready if thread.is_unread() => Dot::Unread,
-            _ => continue,
-        };
-        let rank = |dot: Dot| match dot {
-            Dot::Attention => 0,
-            Dot::Failed => 1,
-            Dot::Working => 2,
-            Dot::Unread => 3,
-        };
-        if dot.is_none_or(|dot| rank(next) < rank(dot)) {
-            dot = Some(next);
-        }
-    }
-    dot
+/// The last rank of a thread that does not go on without the user.
+const LAST_NEED: u8 = 4;
+
+pub(crate) fn needs_user(thread: &Thread) -> bool {
+    // Whether it woke has a later rank than any need.
+    urgency(thread, Millis::MIN).0 <= LAST_NEED
+}
+
+/// The most urgent status among the threads that a closed group or folder hides, or that work in
+/// one folder.
+pub(crate) fn of_group<'t, 'a: 't>(
+    threads: impl Iterator<Item = &'t Thread<'a>>,
+    now: Millis,
+) -> RowStatus {
+    let most_urgent = threads
+        .map(|thread| urgency(thread, now))
+        .min_by_key(|(rank, _)| *rank);
+    most_urgent.map_or(RowStatus::None, |(_, status)| status)
 }

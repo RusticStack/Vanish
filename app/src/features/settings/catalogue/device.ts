@@ -51,6 +51,14 @@ export const general = page("general", [
     title: onPhone() ? "List of chats" : "Sidebar",
     entries: [
       {
+        id: "project-folders",
+        title: "Projects as folders",
+        description: "List each project with its workspaces and their threads. Off, all threads are in one list.",
+        terms: "group by project workspaces worktrees boring sidebar tree flat classic",
+        kind: "switch",
+        device: "sidebarProjectFolders",
+      },
+      {
         id: "project-grouping",
         title: "Project grouping",
         description: "Show the same repository on several servers as one project.",
@@ -71,7 +79,7 @@ export const general = page("general", [
       {
         id: "project-order",
         title: "Project order",
-        description: onPhone() ? "Choose how projects are ordered where you pick one." : "Choose how projects are ordered in the sidebar's project picker and the command palette.",
+        description: "Choose how projects are ordered, as folders and where you pick one. Moving a folder changes this to Manual.",
         terms: "sort manual created recent",
         kind: "choice",
         device: "sidebarProjectSortOrder",

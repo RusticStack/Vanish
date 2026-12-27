@@ -3,6 +3,7 @@ import { signal } from "nsh";
 import type { FixtureClient } from "../../fixtures";
 import { client, type ChatRef, type Thread } from "../../shell/api";
 import { rowKey, type Action, type Options, type PullRequestLink, type Row, type RowStatus, type Section, type SidebarData, type ThreadRow, type Verb } from "./data";
+import { dropWorkspace, levels, type InventedProject, type InventedWorkspace } from "./fixture-levels";
 
 const inverse: Partial<Record<Verb, Verb>> = { settle: "unsettle", snooze: "wake", unpin: "pin", archive: "unarchive" };
 
@@ -36,6 +37,8 @@ export function fixtureSidebar(): SidebarData {
   const projectKey = (thread: Thread) => (thread.projectId == null ? null : `${thread.server}/${thread.projectId}`);
   const sectionOf = (thread: Thread): Section =>
     snoozed().has(keyOf(thread)) ? "snoozed" : thread.settled ? "settled" : thread.pinned ? "pinned" : "active";
+  const look = (section: Section): ThreadRow["look"] =>
+    section === "snoozed" || section === "settled" ? "slim" : options()?.byProject ? "folder" : "card";
   const title = (thread: Thread) => client().projects().find((item) => item.server === thread.server && item.id === thread.projectId)?.title ?? null;
   const present = () => threads().filter((thread) => !archived().has(keyOf(thread)));
   const rowOf = (thread: Thread): ThreadRow => {
@@ -44,7 +47,7 @@ export function fixtureSidebar(): SidebarData {
     return {
       server: thread.server,
       thread: thread.id,
-      look: section === "snoozed" || section === "settled" ? "slim" : "card",
+      look: look(section),
       section,
       title: thread.title,
       retitling: false,
@@ -69,7 +72,40 @@ export function fixtureSidebar(): SidebarData {
       canSnooze: section !== "settled",
       group: null,
       lastInGroup: false,
+      started: false,
     };
+  };
+  /** The projects in the order the options ask for; without one, as the client has them. */
+  const ordered = (now: Options | null) => {
+    const place = (key: string) => now?.manualOrder.indexOf(key) ?? -1;
+    const list = projects();
+    return now?.projectOrder === "manual" ? list.sort((a, b) => (place(a.key) >>> 0) - (place(b.key) >>> 0)) : list;
+  };
+  /** The project's own folder, then a workspace for every worktree. */
+  const workspaces = (project: ReturnType<typeof projects>[number], threads: Thread[]): InventedWorkspace[] => {
+    const at = project.members[0]!;
+    const place = { server: at.server, projectId: at.id };
+    const trees = [...new Set(threads.flatMap((thread) => folder(thread) ?? []))];
+    return [
+      { ...place, path: at.path, branch: "main", threads: threads.filter((thread) => folder(thread) === null).map(rowOf) },
+      ...trees.map((path) => {
+        const own = threads.filter((thread) => folder(thread) === path);
+        return { ...place, path, name: own[0]!.branch!, branch: own[0]!.branch, threads: own.map(rowOf) };
+      }),
+    ];
+  };
+  const folders = (threads: Thread[], now: Options): InventedProject[] => {
+    const list = ordered(now).filter((project) => now.scope.length === 0 || now.scope.includes(project.key));
+    const loose = threads.filter((thread) => projectKey(thread) === null).map(rowOf);
+    return [
+      ...[...list.filter((project) => project.pinned), ...list.filter((project) => !project.pinned)].map((project) => ({
+        key: project.key,
+        title: project.title,
+        pinned: project.pinned,
+        workspaces: workspaces(project, threads.filter((thread) => projectKey(thread) === project.key)),
+      })),
+      ...(loose.length > 0 ? [{ key: "no-project", title: "No project", pinned: false, workspaces: null, threads: loose }] : []),
+    ];
   };
   const cached = {
     options: undefined as Options | null | undefined,
@@ -110,19 +146,23 @@ export function fixtureSidebar(): SidebarData {
       .sort((a, b) => b.updatedAt - a.updatedAt);
     const of = (section: Section) => shown.filter((thread) => sectionOf(thread) === section);
     let jump = 0;
-    const number = () => (++jump <= 9 ? jump : null);
-    const add = (thread: Thread) => made.set(keyOf(thread), { kind: "thread", jump: number(), thread: rowOf(thread) });
-    for (const { key, server, projectId, preview } of [...(now?.drafts ?? [])].sort((a, b) => b.createdAt - a.createdAt)) {
-      made.set(`draft:${key}`, { kind: "draft", jump: number(), draft: { draft: key, server, projectId, project: projectId && `${server}/${projectId}`, preview, open: now?.openDraft === key } });
+    const put = (key: string, row: Row) => made.set(key, row.thread || row.draft ? { ...row, jump: ++jump <= 9 ? jump : null } : row);
+    const add = (thread: Thread) => put(keyOf(thread), { kind: "thread", depth: 0, thread: rowOf(thread) });
+    if (now?.byProject) {
+      for (const [key, row] of levels(folders([...of("pinned"), ...of("active")], now), now)) put(key, row);
+    } else {
+      for (const { key, server, projectId, preview } of [...(now?.drafts ?? [])].sort((a, b) => b.createdAt - a.createdAt)) {
+        put(`draft:${key}`, { kind: "draft", depth: 0, draft: { draft: key, server, projectId, project: projectId && `${server}/${projectId}`, preview, open: now?.openDraft === key } });
+      }
+      if (made.size > 0) made.set("drafts", { kind: "divider", depth: 0 });
+      of("pinned").forEach(add);
+      of("active").forEach(add);
     }
-    if (made.size > 0) made.set("drafts", { kind: "divider" });
-    of("pinned").forEach(add);
-    of("active").forEach(add);
     for (const section of ["snoozed", "settled"] as const) {
       const threads = of(section);
       const open = section === "snoozed" ? now?.snoozedOpen : now?.settledOpen;
       if (threads.length === 0) continue;
-      made.set(`shelf:${section}`, { kind: "shelf", shelf: { section, count: threads.length, open: open ?? true, first: ![...made.values()].some((row) => row.kind === "shelf") } });
+      made.set(`shelf:${section}`, { kind: "shelf", depth: 0, shelf: { section, count: threads.length, open: open ?? true, first: ![...made.values()].some((row) => row.kind === "shelf") } });
       if (open ?? true) threads.forEach(add);
     }
     cached.options = now;
@@ -172,7 +212,7 @@ export function fixtureSidebar(): SidebarData {
   };
   return {
     keys,
-    row: (key) => rows().get(key) ?? { kind: "divider" },
+    row: (key) => rows().get(key) ?? { kind: "divider", depth: 0 },
     summary: () => ({
       empty: rows().size > 0 ? null : client().projects().length === 0 ? "noProjects" : (options()?.scope.length ?? 0) > 0 ? "noneInScope" : "noThreads",
     }),
@@ -234,7 +274,7 @@ export function fixtureSidebar(): SidebarData {
     run,
     next: (parked) => {
       const gone = new Set(parked.map(rowKey));
-      const list = keys().filter((key) => rows().get(key)?.thread?.look === "card");
+      const list = keys().filter((key) => ["pinned", "active"].includes(rows().get(key)?.thread?.section ?? ""));
       const at = list.findIndex((key) => gone.has(key));
       const to = [...list.slice(at + 1), ...list.slice(0, Math.max(at, 0)).reverse()].find((key) => !gone.has(key));
       const thread = to ? rows().get(to)?.thread : null;
@@ -242,7 +282,15 @@ export function fixtureSidebar(): SidebarData {
     },
     dropTarget: () => null,
     drop: async () => {},
-    dropProject: () => null,
+    dropProject: (dragged, over, lower) => {
+      const key = (row: string) => row.slice("folder:".length);
+      const list = ordered(options()).map((project) => project.key);
+      if (!list.includes(key(dragged)) || !list.includes(key(over))) return null;
+      const rest = list.filter((other) => other !== key(dragged));
+      rest.splice(rest.indexOf(key(over)) + (lower ? 1 : 0), 0, key(dragged));
+      return rest.join() === list.join() ? null : rest;
+    },
+    dropWorkspace: (dragged, over, lower) => dropWorkspace(rows(), options()?.workspaceOrder ?? [], dragged, over, lower),
     canSnoozeGroup: () => false,
     runGroup: async () => {},
     editGroup: async () => {},

@@ -1,6 +1,6 @@
 // The list of projects and threads.
 import { cleanup, computed, List, Text, untracked, View, type Bounds, type JSX, type ListRef } from "nsh";
-import { focusWithin, registerRegion } from "../../shell/api";
+import { focusWithin, registerRegion, setting } from "../../shell/api";
 import { Button, onePage, onPhone, Skeleton } from "../../ui";
 import { addProject } from "./add-project";
 import { sidebarData } from "./data";
@@ -73,6 +73,9 @@ function useShelfPush() {
   };
 }
 
+/** The usual height of a row in a list with folders; the other list has cards. */
+const FOLDER_ROW = onPhone() ? 52 : 36;
+
 function Threads(props: { onList: (list: ListRef | null) => void }) {
   let list: ListRef | null = null;
   const push = useShelfPush();
@@ -88,7 +91,7 @@ function Threads(props: { onList: (list: ListRef | null) => void }) {
         }}
         each={sidebarData().keys()}
         keyExtractor={(key) => key}
-        estimatedItemSize={78}
+        estimatedItemSize={setting("sidebarProjectFolders") ? FOLDER_ROW : 78}
         class="min-h-0 flex-1"
         // The last row can go above a phone's round button.
         contentClass={onePage() ? "px-1 pb-24 pt-2" : "px-2 pb-2"}

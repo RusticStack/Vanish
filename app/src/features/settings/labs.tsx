@@ -1,14 +1,9 @@
 // What is still being tried out, each behind its own switch.
-import { setting } from "../../shell/api";
 import { serverBound } from "./bound";
 import { CataloguePage } from "./page";
 
 export function LabsPage() {
   const workflows = serverBound("workflowsEnabled");
   // A row that only refines another one shows with it.
-  const needs: Record<string, () => boolean> = {
-    "boring-sidebar-multiline": () => setting("boringSidebarEnabled"),
-    "workflow-skipped-runs": () => workflows.value() === true,
-  };
-  return <CataloguePage page="labs" scoped="servers" hidden={(entry) => needs[entry.id]?.() === false} />;
+  return <CataloguePage page="labs" scoped="servers" hidden={(entry) => entry.id === "workflow-skipped-runs" && workflows.value() !== true} />;
 }

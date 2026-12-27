@@ -1,6 +1,6 @@
 // Above the list: search, which projects and servers it shows, and a new thread.
 import { computed, signal, Text, untracked, View, type InputRef } from "nsh";
-import { client, shiftHeld, shortcutFor } from "../../shell/api";
+import { client, setSetting, setting, shiftHeld, shortcutFor } from "../../shell/api";
 import { Button, focusKeys, Popover, SearchInput } from "../../ui";
 import { newThread, newThreadIn } from "./actions";
 import { Choice } from "./choice";
@@ -10,7 +10,7 @@ import { projectSettings } from "./menus";
 import { ProjectBadge } from "./project-badge";
 import { ProjectList, type ProjectChoice } from "./project-list";
 import { openPicked, pickBy, query, searchFocus, setQuery } from "./search";
-import { scoped, scopeTo, toggleServer, viewed } from "./state";
+import { foldAll, foldsAll, scoped, scopeTo, toggleServer, viewed } from "./state";
 
 /** Two of the projects shown, the second laid over the first. */
 function ScopeMarks() {
@@ -27,7 +27,7 @@ function ScopeMarks() {
   );
 }
 
-/** Which projects and servers the list shows. */
+/** Which projects and servers the list shows, and how. */
 export function ScopeMenu() {
   const open = signal(false);
   const close = () => open.set(false);
@@ -60,7 +60,7 @@ export function ScopeMenu() {
       padding="none"
       align="start"
       class="w-72 p-1"
-      title="Which chats to show"
+      title="What the list shows"
       onClosed={adding.onClosed}
       trigger={
           <Button
@@ -70,7 +70,7 @@ export function ScopeMenu() {
             selected={scoped().length > 0}
             expanded={open()}
             accessibilityLabel={scoped().length > 0 ? `Shown: ${scoped().map((project) => project.title).join(", ")}` : "Filter threads"}
-            hint="Filter by project"
+            hint="Filter and layout"
           >
             {scoped().length > 0 ? <ScopeMarks /> : undefined}
           </Button>
@@ -87,6 +87,11 @@ export function ScopeMenu() {
             )}
           </Each>
         </View>
+      </If>
+      <View class="my-1 h-px bg-border" />
+      <Choice icon="folder-tree" label="Projects as folders" chosen={setting("sidebarProjectFolders")} onPress={() => { close(); setSetting("sidebarProjectFolders", !untracked(() => setting("sidebarProjectFolders"))); }} />
+      <If when={foldsAll()}>
+        {(does) => <Choice icon={does() === "fold" ? "chevrons-down-up" : "chevrons-up-down"} label={does() === "fold" ? "Fold all projects" : "Unfold all projects"} onPress={() => { close(); foldAll(); }} />}
       </If>
     </Popover>
     <If when={filtered()}><View class="pointer-events-none absolute right-0.5 top-0.5 size-1.5 rounded-full bg-warning" /></If>

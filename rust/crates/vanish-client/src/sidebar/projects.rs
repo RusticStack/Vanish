@@ -16,7 +16,7 @@ use super::world::World;
 
 /// The key of the group for chats without a project. No repository can have it.
 pub const NO_PROJECT: &str = "\0no-project";
-const NO_PROJECT_TITLE: &str = "No project";
+pub(crate) const NO_PROJECT_TITLE: &str = "No project";
 
 /// One project of the filter menu, the new-chat choice and the palette.
 #[derive(Debug, Clone, PartialEq)]
@@ -176,8 +176,8 @@ impl<'a> Directory<'a> {
             return None;
         }
         let projects = &self.servers[thread.server].chats.projects;
-        let place = projects.get_index_of(thread.shell.project_id.as_str())?;
-        Some((thread.server, place))
+        let find = || projects.get_index_of(thread.shell.project_id.as_str());
+        Some((thread.server, (*thread.project.get_or_init(find))?))
     }
 
     pub fn group_at(&self, place: Place) -> Option<usize> {

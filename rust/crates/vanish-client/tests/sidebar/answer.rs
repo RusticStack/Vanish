@@ -6,8 +6,8 @@ use vanish_client::sidebar::drop::{self, Drag};
 use vanish_client::sidebar::search::{self, Messages};
 use vanish_client::sidebar::snooze::{self, Clock, Zone};
 use vanish_client::sidebar::{
-    Commands, Dot, List, ListOptions, Look, Plan, PullRequestState, Row, RowBody, RowStatus,
-    Section, ThreadRow, after_parking, build, menu, projects,
+    Commands, List, ListOptions, Look, Plan, PullRequestState, Row, RowBody, RowStatus, Section,
+    ThreadRow, after_parking, build, menu, projects,
 };
 use vanish_client::{ChatKey, ServerKey, ThreadCommand};
 
@@ -111,14 +111,15 @@ fn row(row: &Row) -> Value {
             "title": *folder.title,
             "pinned": folder.pinned,
             "collapsed": folder.collapsed,
-            "hidden": folder.hidden,
-            "dot": folder.dot.map(|dot| match dot {
-                Dot::Attention => "attention",
-                Dot::Failed => "failed",
-                Dot::Working => "working",
-                Dot::Unread => "unread",
-            }),
+            "count": folder.count,
+            "status": status(folder.status),
         }),
+        RowBody::Projects => json!({ "kind": "projects" }),
+        RowBody::Workspace(workspace) => json!({
+            "kind": "workspace",
+            "members": workspace.threads.iter().map(key).collect::<Vec<_>>(),
+        }),
+        RowBody::Fold(_) => json!({ "kind": "fold" }),
         RowBody::Shelf(shelf) => json!({
             "kind": "shelf",
             "count": shelf.count,
@@ -140,7 +141,6 @@ fn thread(row: &ThreadRow) -> Value {
             Look::Card => "card",
             Look::Slim => "slim",
             Look::Folder => "folder",
-            Look::FolderTwoLines => "folder-two-lines",
             Look::Member => "member",
         },
         "section": section(row.section),

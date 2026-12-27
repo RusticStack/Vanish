@@ -5,10 +5,12 @@ import { open, test, type OpenOptions } from "nsh/test";
 const SLOW = 180_000;
 const SHOTS = ".nsh/test";
 const settings = (more: object = {}) => ({ "vanish.settings": JSON.stringify({ introSeen: true, ...more }) });
+/** One list instead of folders, which shows more of each thread. */
+const flat = { sidebarProjectFolders: false };
 const start = (options: OpenOptions = {}) => open("./sample-app.tsx", { platform: "windows", width: 1100, height: 1080, storage: settings(), ...options });
 
 test("every state as cards", async () => {
-  const app = await start();
+  const app = await start({ storage: settings(flat) });
   await app.waitFor("role:button[Refactor the event queue]");
   await app.screenshot(`${SHOTS}/states-cards.png`);
   await app.hover("role:button[Add rate limits to the public routes]");
@@ -30,10 +32,31 @@ test("the notice about a short computer", async () => {
   await app.screenshot(`${SHOTS}/heavy-chat.png`);
 }, SLOW);
 
-test("projects as folders", async () => {
-  const app = await start({ storage: settings({ boringSidebarEnabled: true, boringSidebarMultilineRows: true }) });
+test("projects with their workspaces and agents", async () => {
+  const app = await start();
   await app.waitFor("role:button[Refactor the event queue]");
-  await app.screenshot(`${SHOTS}/states-folders.png`);
+  await app.screenshot(`${SHOTS}/projects.png`);
+  await app.press("role:button[Write the migration notes]");
+  await app.press("role:button[4 agents]");
+  await app.press("role:button[1 child]");
+  await app.waitFor("role:button[port-the-retry-logic]", { state: "gone" });
+  await app.hover("role:button[paper-lantern, primary]");
+  await app.wait(400);
+  await app.screenshot(`${SHOTS}/projects-agents-folded.png`);
+  await app.rightClick("role:button[refactor/queue]");
+  await app.waitFor("role:menuitem[Delete worktree…]");
+  await app.wait(300);
+  await app.screenshot(`${SHOTS}/projects-workspace-menu.png`);
+  await app.keyboard.press("escape");
+  await app.waitFor("role:menuitem[Delete worktree…]", { state: "gone" });
+  await app.rightClick("role:button[paper-lantern]");
+  await app.waitFor("role:menuitem[Fold all projects]");
+  await app.wait(300);
+  await app.screenshot(`${SHOTS}/projects-menu.png`);
+  await app.press("role:menuitem[Fold all projects]");
+  await app.waitFor("role:button[Write the setup guide]", { state: "gone" });
+  await app.wait(400);
+  await app.screenshot(`${SHOTS}/projects-folded.png`);
 }, SLOW);
 
 test("the filter, and the dialogs", async () => {
@@ -59,7 +82,7 @@ test("the filter, and the dialogs", async () => {
 }, SLOW);
 
 test("a group's dialog, and a new thread in it", async () => {
-  const app = await start({ height: 780 });
+  const app = await start({ height: 780, storage: settings(flat) });
   await app.rightClick("role:button[Release 2.0]");
   await app.press("role:menuitem[Edit group…]");
   await app.waitFor("role:dialog[Edit group]");

@@ -28,7 +28,7 @@ const statusLooks: Record<Exclude<RowStatus, "none">, Look> = {
   approval: { label: "Approval", icon: "shield-alert-filled", ...warning },
   input: { label: "Input", icon: "circle-help-filled", ...question },
   action: { label: "Needs you", icon: "user-alert-filled", ...question },
-  limited: { label: "Limited", icon: "circle-alert-filled", ...warning },
+  limited: { label: "Limited", icon: "hourglass", ...warning },
   failed: { label: "Failed", icon: "circle-alert-filled", text: "text-destructive-foreground", tint: "tint-destructive-foreground" },
   woke: { label: "Woke", icon: "alarm-clock-filled", ...info },
   done: { label: "Done", icon: "circle-check-filled", text: "text-success-foreground", tint: "tint-success-foreground" },
@@ -72,6 +72,17 @@ export function StatusMark(props: { status: RowStatus; since?: number | null; ic
         </View>
       )}
     </If>
+  );
+}
+
+/** The state before a name. At rest a small dot keeps the names below each other. */
+export function StatusSlot(props: { status: RowStatus }) {
+  return (
+    <View class="w-3.5 shrink-0 items-center justify-center">
+      <If when={props.status !== "none"} else={<View class="size-1.5 rounded-full bg-sidebar-label/60" />}>
+        <StatusMark status={props.status} iconOnly />
+      </If>
+    </View>
   );
 }
 

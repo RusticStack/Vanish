@@ -5,23 +5,29 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use crate::contracts::{
-    OrchestrationV2PendingBackgroundTask as BackgroundTask, ProjectIconOverride,
+    OrchestrationV2PendingBackgroundTask as BackgroundTask, ProjectIconOverride, ThreadGroup,
 };
-use crate::{Id, ServerSnapshot, SyncStatus, ThreadShell};
+use crate::{Id, ProjectShell, ServerSnapshot, SyncStatus, ThreadShell};
 
 use super::model::{
-    DraftRow, Empty, FolderRow, Folders, GroupRow, List, ListOptions, Look, Millis, MoreRow,
-    PullRequests, Row, RowBody, RowStatus, Section, ShelfRow, ThreadRow,
+    Alike, CardPart, Draft, DraftPlace, DraftRow, Empty, FoldKind, FoldRow, FolderRow, Folders,
+    GroupRow, List, ListOptions, Look, Millis, MoreRow, PullRequests, Row, RowBody, RowStatus,
+    Section, ShelfRow, ThreadRow, WorkspaceRow,
 };
-use super::projects::Directory;
+use super::projects::{Directory, NO_PROJECT, NO_PROJECT_TITLE};
 use super::sections::{Sections, soonest};
 use super::snooze::{INDEFINITE, snooze_news};
 use super::thread::Thread;
+use super::workspaces::{self, Threads, Workspace};
 use super::world::{Index, World};
 use super::{pull_requests, status};
 
-/// How many threads of a folder show before "Show more".
-const FOLDER_PREVIEW: usize = 6;
+/// How many threads of a workspace show before "Show more"; one with others below it counts once.
+const PREVIEW: usize = 6;
+/// From this many on a line above the threads of a workspace folds them.
+const FOLDS_FROM: usize = 3;
+/// How many threads with one status a folded line shows by their agent.
+const AGENTS_SHOWN: usize = 3;
 const EARLIER_ACCOUNTS: usize = 2;
 
 /// The rows of the sidebar, from top to bottom.
@@ -44,29 +50,48 @@ pub fn build(servers: &[ServerSnapshot], options: &ListOptions) -> List {
         icons: None,
         account_ids: HashMap::new(),
         key_buf: String::new(),
-        rows: Vec::with_capacity(sections.pinned.len() + sections.active.len() + 8),
+        rows: Vec::with_capacity(match &options.folders {
+            // Projects, workspaces and folded lines stand between the threads.
+            Some(_) => {
+                2 * (sections.pinned.len() + sections.active.len() + directory.groups.len()) + 8
+            }
+            None => sections.pinned.len() + sections.active.len() + 8,
+        }),
+        arranged: (options.folders.iter())
+            .flat_map(|folders| folders.workspaces.iter().enumerate())
+            .map(|(place, key)| (&**key, place))
+            .collect(),
         jumps: 0,
+        depth: 0,
         changes_at: sections.changes_at,
     };
-    let has_drafts = builder.drafts(scope.as_ref());
-    let folders = options
-        .folders
-        .as_ref()
-        .map(|folders| builder.folders(folders, scope.as_ref(), &sections.active));
-
+    let drafts = builder.drafts(scope.as_ref());
+    let has_drafts = !drafts.is_empty();
     let in_sight = sections.pinned.len()
         + sections.active.len()
         + sections.working.len()
         + sections.snoozed.len();
-    let has_folders = folders.as_ref().is_some_and(|folders| !folders.is_empty());
-    if has_folders || in_sight + sections.settled.len() > 0 {
-        builder.section(Section::Pinned, &sections.pinned, true, &[]);
-        match folders {
-            Some(folders) => folders
-                .into_iter()
-                .for_each(|folder| builder.folder(folder)),
-            None => builder.section(Section::Active, &sections.active, true, &[]),
+    let mut has_folders = false;
+    if let Some(folders) = &options.folders {
+        let folders = builder.folders(folders, scope.as_ref(), &sections, &drafts);
+        has_folders = !folders.is_empty();
+        if has_folders {
+            builder.push("projects", RowBody::Projects);
         }
+        for folder in folders {
+            builder.folder(&folder);
+        }
+    } else {
+        for (draft, group) in &drafts {
+            builder.draft(draft, *group);
+        }
+        if has_drafts {
+            builder.push("divider", RowBody::Divider);
+        }
+        builder.section(Section::Pinned, &sections.pinned, true, &[]);
+        builder.section(Section::Active, &sections.active, true, &[]);
+    }
+    if has_folders || in_sight + sections.settled.len() > 0 {
         builder.shelves(&sections);
     }
 
@@ -119,17 +144,49 @@ struct Builder<'a> {
     /// Reusable buffer for formatting row keys directly into `Arc<str>`.
     key_buf: String,
     rows: Vec<Row>,
+    /// Where someone put a workspace.
+    arranged: HashMap<&'a str, usize>,
     jumps: u8,
+    /// How far in the next row stands.
+    depth: u8,
     changes_at: Option<Millis>,
 }
 
-/// A project's threads, and which of them show.
-struct Folder {
-    group: usize,
-    collapsed: bool,
-    shown: Vec<Index>,
-    hidden: Vec<Index>,
-    can_show_less: bool,
+/// A project with its threads and unsent chats.
+struct Folder<'a> {
+    /// None for the threads without a project while no server has a place for them.
+    group: Option<usize>,
+    threads: Threads,
+    drafts: Vec<&'a Draft>,
+}
+
+/// Which threads of a workspace show.
+#[derive(Clone, Copy, PartialEq)]
+enum Shows {
+    All,
+    /// The open one, so that the user sees where they are, and those that need the user.
+    Urgent,
+    /// The open one.
+    Open,
+}
+
+/// The threads and unsent chats of one workspace, or of one project without workspaces.
+struct Lines<'l, 'a> {
+    /// What the row that shows more of them is named after.
+    kind: &'static str,
+    key: &'l str,
+    project: Option<usize>,
+    threads: &'l Threads,
+    drafts: &'l [&'a Draft],
+}
+
+/// Where rows stand in the list.
+#[derive(Clone, Copy)]
+struct Spot<'p> {
+    section: Section,
+    look: Look,
+    /// The workspace or the project that lists them; none for a section of the whole list.
+    place: Option<&'p str>,
 }
 
 impl<'a> Builder<'a> {
@@ -152,13 +209,13 @@ impl<'a> Builder<'a> {
         self.key_from_buf()
     }
 
-    fn folder_row_key(&mut self, project_key: &str, more: bool) -> Arc<str> {
+    fn place_row_key(&mut self, kind: &str, place: &str, more: bool) -> Arc<str> {
         self.key_buf.clear();
-        if more {
-            let _ = write!(self.key_buf, "folder:{project_key}:more");
-        } else {
-            let _ = write!(self.key_buf, "folder:{project_key}");
-        }
+        let _ = write!(
+            self.key_buf,
+            "{kind}:{place}{}",
+            if more { ":more" } else { "" }
+        );
         self.key_from_buf()
     }
 
@@ -168,9 +225,13 @@ impl<'a> Builder<'a> {
         self.key_from_buf()
     }
 
-    fn group_row_key(&mut self, section: &str, id: &str) -> Arc<str> {
+    fn group_row_key(&mut self, spot: Spot, id: &str) -> Arc<str> {
         self.key_buf.clear();
-        let _ = write!(self.key_buf, "group:{section}:{id}");
+        let _ = write!(self.key_buf, "group:{}:{id}", name(spot.section));
+        // A group can have threads in several workspaces.
+        if let Some(place) = spot.place {
+            let _ = write!(self.key_buf, ":{place}");
+        }
         self.key_from_buf()
     }
 
@@ -208,16 +269,17 @@ impl<'a> Builder<'a> {
         self.rows.push(Row {
             key: key.into(),
             jump,
+            depth: self.depth,
+            card: None,
             body,
         });
     }
 
-    fn drafts(&mut self, scope: Option<&HashSet<usize>>) -> bool {
-        let mut drafts: Vec<(&super::Draft, Option<usize>)> = self
-            .options
-            .drafts
-            .iter()
-            .filter(|draft| !self.options.hidden_servers.contains(&draft.server))
+    /// The unsent chats and the projects they are for, the newest first.
+    fn drafts(&self, scope: Option<&HashSet<usize>>) -> Vec<(&'a Draft, Option<usize>)> {
+        let options = self.options;
+        let mut drafts: Vec<(&Draft, Option<usize>)> = (options.drafts.iter())
+            .filter(|draft| !options.hidden_servers.contains(&draft.server))
             .map(|draft| {
                 let servers = self.world.servers;
                 let group = draft.project.as_ref().and_then(|project| {
@@ -234,132 +296,426 @@ impl<'a> Builder<'a> {
             })
             .collect();
         drafts.sort_by_key(|(draft, _)| std::cmp::Reverse(draft.created_at));
-        for (draft, group) in &drafts {
-            let project = group.map(|group| &self.directory.groups[group]);
-            let key = self.draft_row_key(&draft.key);
-            self.push(
-                key,
-                RowBody::Draft(DraftRow {
-                    draft: draft.key.clone(),
-                    server: draft.server.clone(),
-                    project: project
-                        .filter(|project| !project.scratch)
-                        .map(|project| project.key.clone()),
-                    project_id: draft.project.clone(),
-                    preview: draft.preview.clone(),
-                    open: self.options.open_draft.as_ref() == Some(&draft.key),
-                }),
-            );
-        }
-        if !drafts.is_empty() {
-            self.push("divider", RowBody::Divider);
-        }
-        !drafts.is_empty()
+        drafts
     }
 
+    fn draft(&mut self, draft: &Draft, group: Option<usize>) {
+        let project = group.map(|group| &self.directory.groups[group]);
+        let key = self.draft_row_key(&draft.key);
+        self.push(
+            key,
+            RowBody::Draft(DraftRow {
+                draft: draft.key.clone(),
+                server: draft.server.clone(),
+                project: project
+                    .filter(|project| !project.scratch)
+                    .map(|project| project.key.clone()),
+                project_id: draft.project.clone(),
+                preview: draft.preview.clone(),
+                open: self.is_open(draft),
+            }),
+        );
+    }
+
+    fn is_open(&self, draft: &Draft) -> bool {
+        self.options.open_draft.as_ref() == Some(&draft.key)
+    }
+
+    /// Every project, also one without threads: a new one starts there. Archived ones only while
+    /// they have something.
     fn folders(
         &self,
         folders: &Folders,
         scope: Option<&HashSet<usize>>,
-        active: &[Index],
-    ) -> Vec<Folder> {
+        sections: &Sections,
+        drafts: &[(&'a Draft, Option<usize>)],
+    ) -> Vec<Folder<'a>> {
+        let projects = &self.directory.groups;
+        let empty = |group| Folder {
+            group,
+            threads: Threads::default(),
+            drafts: Vec::new(),
+        };
+        let mut own: Vec<Folder> = (0..projects.len())
+            .map(|group| empty(Some(group)))
+            .collect();
+        let scratch = projects.iter().position(|project| project.scratch);
+        let mut loose = empty(scratch);
+        let is_loose = |group: &usize| !projects[*group].scratch;
+        for (is_pinned, list) in [(true, &sections.pinned), (false, &sections.active)] {
+            for &index in list {
+                let group = self.directory.group_of(&self.world.threads[index]);
+                let folder = match group.filter(is_loose) {
+                    Some(group) => &mut own[group],
+                    None => &mut loose,
+                };
+                let threads = &mut folder.threads;
+                if is_pinned {
+                    &mut threads.pinned
+                } else {
+                    &mut threads.others
+                }
+                .push(index);
+            }
+        }
+        for (draft, group) in drafts {
+            match group.filter(is_loose) {
+                Some(group) => own[group].drafts.push(draft),
+                None => loose.drafts.push(draft),
+            }
+        }
+        let has = |folder: &Folder| folder.threads.len() + folder.drafts.len() > 0;
         let order = self
             .directory
             .ordered(self.world, folders.order, &folders.manual);
-        let mut groups = self.directory.pickable(&order);
+        let mut listed = self.directory.pickable(&order);
         match scope {
-            Some(scope) => groups.retain(|group| scope.contains(group)),
-            // An archived project keeps a folder for its active threads, below the rest.
-            None => groups.extend(
-                order
-                    .iter()
-                    .filter(|group| self.directory.groups[**group].archived),
+            Some(scope) => listed.retain(|project| scope.contains(project)),
+            None => listed.extend(
+                (order.iter())
+                    .filter(|project| projects[**project].archived && has(&own[**project])),
             ),
         }
-        let mut threads: Vec<Vec<Index>> = vec![Vec::new(); self.directory.groups.len()];
-        for &index in active {
-            if let Some(group) = self.directory.group_of(&self.world.threads[index]) {
-                threads[group].push(index);
-            }
+        listed.retain(|project| !projects[*project].scratch);
+        let is_asked_for =
+            scope.is_some_and(|scope| scratch.is_some_and(|scratch| scope.contains(&scratch)));
+        let mut own: Vec<Option<Folder>> = own.into_iter().map(Some).collect();
+        let mut all: Vec<Folder> = (listed.into_iter())
+            .filter_map(|project| own[project].take())
+            .collect();
+        if has(&loose) || is_asked_for {
+            loose.threads.gather(self.world);
+            all.push(loose);
         }
-        groups
-            .into_iter()
-            .filter_map(|at| {
-                let group = &self.directory.groups[at];
-                let threads = std::mem::take(&mut threads[at]);
-                // One the user pinned or filtered to can start a thread while it has none.
-                let is_kept = scope.is_some() || (group.pinned && !group.archived);
-                if threads.is_empty() && !is_kept {
-                    return None;
-                }
-                let collapsed = folders.collapsed.contains(&group.key);
-                let show_all = !collapsed && folders.shown_all.contains(&group.key);
-                let preview = if collapsed { 0 } else { FOLDER_PREVIEW };
-                let hides =
-                    |(at, index): (usize, &Index)| at >= preview && Some(*index) != self.open;
-                let has_hidden = threads.iter().enumerate().any(hides);
-                let (shown, hidden) = if show_all || !has_hidden {
-                    (threads, Vec::new())
-                } else {
-                    let (hidden, shown): (Vec<_>, Vec<_>) = threads
-                        .iter()
-                        .enumerate()
-                        .partition(|(at, index)| hides((*at, *index)));
-                    let plain = |list: Vec<(usize, &Index)>| {
-                        list.into_iter().map(|(_, index)| *index).collect()
-                    };
-                    (plain(shown), plain(hidden))
-                };
-                Some(Folder {
-                    group: at,
-                    collapsed,
-                    shown,
-                    hidden,
-                    can_show_less: show_all && has_hidden,
-                })
-            })
-            .collect()
+        all
     }
 
-    fn folder(&mut self, folder: Folder) {
-        let group = &self.directory.groups[folder.group];
-        let two_lines = (self.options.folders.as_ref()).is_some_and(|folders| folders.two_lines);
-        let hidden = count(folder.hidden.len());
-        let threads = folder
-            .hidden
-            .iter()
-            .map(|&index| &self.world.threads[index]);
-        let key = self.folder_row_key(&group.key, false);
+    fn folder(&mut self, folder: &Folder<'a>) {
+        let (world, directory) = (self.world, self.directory);
+        let Some(folders) = &self.options.folders else {
+            return;
+        };
+        let project = folder.group.map(|group| &directory.groups[group]);
+        let own = project.filter(|project| !project.scratch);
+        let project_key = project.map_or_else(|| NO_PROJECT.into(), |project| project.key.clone());
+        let collapsed = folders.collapsed.contains(&project_key);
+        let threads = || folder.threads.all().map(|index| &world.threads[index]);
+        let has_branch =
+            |thread: &Thread| thread.shell.branch.is_some() || thread.shell.worktree_path.is_some();
+        let is_repository =
+            |shell: &ProjectShell| matches!(shell.repository_identity, Some(Some(_)));
+        let key = self.place_row_key("folder", &project_key, false);
         self.push(
             key,
             RowBody::Folder(FolderRow {
-                project: group.key.clone(),
-                title: group.title.clone(),
-                pinned: group.pinned,
-                collapsed: folder.collapsed,
-                hidden,
-                dot: status::dot(threads),
+                project: project_key.clone(),
+                title: project.map_or_else(|| NO_PROJECT_TITLE.into(), |it| it.title.clone()),
+                pinned: own.is_some_and(|project| project.pinned),
+                scratch: own.is_none(),
+                git: own.is_some_and(|project| {
+                    project
+                        .members
+                        .iter()
+                        .any(|(_, shell, _)| is_repository(shell))
+                        || threads().any(has_branch)
+                }),
+                collapsed,
+                count: count(folder.threads.len()),
+                status: if collapsed {
+                    status::of_group(threads(), self.options.now)
+                } else {
+                    RowStatus::None
+                },
             }),
         );
-        let look = if two_lines {
-            Look::FolderTwoLines
-        } else {
-            Look::Folder
+        self.depth = 1;
+        let shows = if collapsed { Shows::Open } else { Shows::All };
+        let Some(group) = folder.group.filter(|_| own.is_some()) else {
+            let lines = Lines {
+                kind: "folder",
+                key: &project_key,
+                project: folder.group,
+                threads: &folder.threads,
+                drafts: &folder.drafts,
+            };
+            self.lines(&lines, shows);
+            self.depth = 0;
+            return;
         };
-        for &index in &folder.shown {
-            self.thread(index, Section::Active, look, None);
+        // One that is to get a worktree of its own is in no workspace yet.
+        let (new, placed): (Vec<&Draft>, Vec<&Draft>) =
+            (folder.drafts.iter()).partition(|draft| draft.place == DraftPlace::New);
+        for draft in new {
+            if shows == Shows::All || self.is_open(draft) {
+                self.draft(draft, folder.group);
+            }
         }
-        if folder.can_show_less || (!folder.collapsed && hidden > 0) {
-            let key = self.folder_row_key(&group.key, true);
+        let threads = &folder.threads;
+        for workspace in
+            workspaces::of_project(world, directory, group, threads, &placed, &self.arranged)
+        {
+            self.workspace(group, &workspace, 1, shows);
+        }
+        self.depth = 0;
+    }
+
+    /// Whether one of its threads or unsent chats shows.
+    fn has_visible(&self, workspace: &Workspace, shows: Shows) -> bool {
+        shows == Shows::All
+            || workspace
+                .threads
+                .all()
+                .any(|index| self.is_shown(index, shows))
+            || workspace.drafts.iter().any(|draft| self.is_open(draft))
+    }
+
+    fn is_shown(&self, index: Index, shows: Shows) -> bool {
+        shows == Shows::All
+            || Some(index) == self.open
+            || shows == Shows::Urgent && status::needs_user(&self.world.threads[index])
+    }
+
+    /// A workspace, its threads, and the workspaces that they started.
+    fn workspace(&mut self, project: usize, workspace: &Workspace<'a>, depth: u8, shows: Shows) {
+        if self.has_visible(workspace, shows) {
+            let first = self.rows.len();
+            self.depth = depth;
+            let row = self.workspace_row(project, workspace);
+            let open = row.open;
+            let key = self.place_row_key("workspace", &workspace.key, false);
+            self.push(key, RowBody::Workspace(Arc::new(row)));
+            self.depth = 2;
+            let mut lines = shows;
+            if shows == Shows::All
+                && workspace.threads.len() >= FOLDS_FROM
+                && self.fold_row(FoldKind::Agents, workspace)
+            {
+                lines = Shows::Urgent;
+            }
+            let own = Lines {
+                kind: "workspace",
+                key: &workspace.key,
+                project: Some(project),
+                threads: &workspace.threads,
+                drafts: &workspace.drafts,
+            };
+            self.lines(&own, lines);
+            if open {
+                let card = &mut self.rows[first..];
+                let last = card.len() - 1;
+                for (at, row) in card.iter_mut().enumerate() {
+                    row.card = Some(match at {
+                        _ if last == 0 => CardPart::Whole,
+                        0 => CardPart::Top,
+                        _ if at == last => CardPart::Bottom,
+                        _ => CardPart::Middle,
+                    });
+                }
+            }
+        }
+        let mut children = shows;
+        if shows == Shows::All && !workspace.children.is_empty() {
+            self.depth = 2;
+            if self.fold_row(FoldKind::Children, workspace) {
+                children = Shows::Urgent;
+            }
+        }
+        for child in &workspace.children {
+            self.workspace(project, child, 2, children);
+        }
+    }
+
+    fn workspace_row(&self, project: usize, workspace: &Workspace<'a>) -> WorkspaceRow {
+        let world = self.world;
+        let project = &self.directory.groups[project];
+        let threads = || workspace.threads.all().map(|index| &world.threads[index]);
+        let is_primary = workspace.is_primary();
+        let branch = workspace.branch(world);
+        let title = || {
+            let projects = &world.servers[workspace.server].chats.projects;
+            let place = projects.get_index_of(workspace.project.id.as_str())?;
+            self.directory.title_at((workspace.server, place))
+        };
+        let opens = (workspace.threads.all()).max_by_key(|&index| {
+            (
+                world.threads[index].visited(),
+                world.threads[index].created(),
+            )
+        });
+        WorkspaceRow {
+            workspace: workspace.key.clone(),
+            project: project.key.clone(),
+            server: world.servers[workspace.server].key.clone(),
+            project_id: workspace.project.id.as_str().into(),
+            path: workspace.path.to_owned(),
+            primary: is_primary,
+            name: if is_primary {
+                title().unwrap_or(&project.title).to_string()
+            } else {
+                workspace.name(world)
+            },
+            branch: branch.map(str::to_owned),
+            below: branch.filter(|_| is_primary).map(str::to_owned),
+            this_machine: world.servers[workspace.server].this_machine,
+            threads: workspace
+                .threads
+                .all()
+                .map(|index| world.key(index))
+                .collect(),
+            status: status::of_group(threads(), self.options.now),
+            time: threads().map(Thread::activity).max(),
+            pull_requests: threads()
+                .filter(|thread| thread.shell.branch.as_deref() == branch)
+                .map(|thread| pull_requests::of_thread(thread.shell))
+                .find(|found| found.shown.is_some())
+                .unwrap_or_else(PullRequests::default),
+            opens: opens.map(|index| world.key(index)),
+            open: self
+                .open
+                .is_some_and(|open| workspace.threads.all().any(|index| index == open))
+                || workspace.drafts.iter().any(|draft| self.is_open(draft)),
+            pinned: !workspace.threads.pinned.is_empty(),
+        }
+    }
+
+    /// The line that folds the threads of a workspace, or those it started. Says whether it hides
+    /// them now.
+    fn fold_row(&mut self, kind: FoldKind, workspace: &Workspace<'a>) -> bool {
+        let (name, number, threads): (_, _, Vec<Index>) = match kind {
+            FoldKind::Agents => {
+                let threads = &workspace.threads;
+                ("agents", threads.len(), threads.all().collect())
+            }
+            FoldKind::Children => {
+                let children = &workspace.children;
+                let threads = children.iter().flat_map(|child| child.threads.all());
+                ("children", children.len(), threads.collect())
+            }
+        };
+        let key = self.place_row_key(name, &workspace.key, false);
+        let collapsed = self.options.toggled_groups.contains(&key);
+        let hidden = if collapsed {
+            self.alike(&threads)
+        } else {
+            Vec::new()
+        };
+        self.push(
+            key.clone(),
+            RowBody::Fold(FoldRow {
+                kind,
+                server: self.world.servers[workspace.server].key.clone(),
+                collapse_key: key,
+                collapsed,
+                count: count(number),
+                hidden,
+            }),
+        );
+        collapsed
+    }
+
+    /// The threads by what they say, the most urgent first.
+    fn alike(&mut self, threads: &[Index]) -> Vec<Alike> {
+        let world = self.world;
+        let mut found: Vec<(u8, Alike)> = Vec::new();
+        for &index in threads {
+            let thread = &world.threads[index];
+            let (rank, status) = status::urgency(thread, self.options.now);
+            let account = self.intern_account(account(thread));
+            let at = match found.iter().position(|(_, alike)| alike.status == status) {
+                Some(at) => at,
+                None => {
+                    let accounts = Vec::new();
+                    found.push((
+                        rank,
+                        Alike {
+                            status,
+                            count: 0,
+                            accounts,
+                        },
+                    ));
+                    found.len() - 1
+                }
+            };
+            let (best, alike) = &mut found[at];
+            *best = rank.min(*best);
+            alike.count += 1;
+            if alike.accounts.len() < AGENTS_SHOWN {
+                alike.accounts.push(account);
+            }
+        }
+        found.sort_by_key(|(rank, _)| *rank);
+        found.into_iter().map(|(_, alike)| alike).collect()
+    }
+
+    /// The unsent chats and the threads of one place, and the row that shows more of them.
+    fn lines(&mut self, lines: &Lines, shows: Shows) {
+        let Lines {
+            key: place,
+            threads,
+            ..
+        } = *lines;
+        for draft in lines.drafts {
+            if shows == Shows::All || self.is_open(draft) {
+                self.draft(draft, lines.project);
+            }
+        }
+        let folders = self.options.folders.as_ref();
+        let has_all = folders.is_some_and(|folders| folders.shown_all.contains(place));
+        let others = &threads.others;
+        let room = PREVIEW.saturating_sub(threads.pinned.len());
+        let first = (shows == Shows::All && others.len() > room)
+            .then(|| self.preview(others, room))
+            .filter(|first| first.len() < others.len());
+        let is_cut = first.is_some();
+        let first = first.filter(|_| !has_all);
+        let hidden = first.as_ref().map_or(0, |first| others.len() - first.len());
+        for (section, list) in [
+            (Section::Pinned, &threads.pinned),
+            (Section::Active, first.as_ref().unwrap_or(others)),
+        ] {
+            let spot = Spot {
+                section,
+                look: Look::Folder,
+                place: Some(place),
+            };
+            if shows == Shows::All {
+                self.rows(spot, list, true, &[]);
+            } else {
+                let shown: Vec<Index> = (list.iter().copied())
+                    .filter(|index| self.is_shown(*index, shows))
+                    .collect();
+                self.rows(spot, &shown, false, &[]);
+            }
+        }
+        if is_cut {
+            let key = self.place_row_key(lines.kind, place, true);
             self.push(
                 key,
                 RowBody::More(MoreRow {
-                    project: Some(group.key.clone()),
-                    count: hidden,
-                    less: folder.can_show_less,
+                    place: Some(place.into()),
+                    count: count(hidden),
+                    less: has_all,
                 }),
             );
         }
+    }
+
+    /// The threads that show at first: the first few, the open one, and every one with something
+    /// to tell.
+    fn preview(&self, threads: &[Index], room: usize) -> Vec<Index> {
+        let group = |index: Index| self.world.threads[index].group.map(|group| &group.id);
+        let is_needed = |&index: &Index| {
+            let thread = &self.world.threads[index];
+            Some(index) == self.open
+                || status::display(thread, self.options.now, false).status != RowStatus::None
+        };
+        threads
+            .chunk_by(|left, right| group(*left).is_some() && group(*left) == group(*right))
+            .enumerate()
+            .filter(|(at, together)| *at < room || together.iter().any(is_needed))
+            .flat_map(|(_, together)| together)
+            .copied()
+            .collect()
     }
 
     fn shelves(&mut self, sections: &Sections) {
@@ -401,7 +757,7 @@ impl<'a> Builder<'a> {
                     self.push(
                         "shelf:settled:more",
                         RowBody::More(MoreRow {
-                            project: None,
+                            place: None,
                             count: hidden,
                             less: false,
                         }),
@@ -420,6 +776,15 @@ impl<'a> Builder<'a> {
             Section::Snoozed | Section::Settled => Look::Slim,
             _ => Look::Card,
         };
+        let spot = Spot {
+            section,
+            look,
+            place: None,
+        };
+        self.rows(spot, list, with_groups, all);
+    }
+
+    fn rows(&mut self, spot: Spot, list: &[Index], with_groups: bool, all: &[Index]) {
         let world = self.world;
         let group_of = |index: Index| world.threads[index].group.filter(|_| with_groups);
         let group_counts = (all.len() > list.len()).then(|| {
@@ -442,26 +807,31 @@ impl<'a> Builder<'a> {
                     let is_partial = group_counts.as_ref().is_some_and(|counts| {
                         counts.get(group.id.as_str()).copied().unwrap_or(0) > run.len()
                     });
-                    self.group(section, group, run, is_partial);
+                    if self.options.folders.is_some() && workspaces::is_led(&world.threads[run[0]])
+                    {
+                        // Beside folders these need no heading: they stand below the first.
+                        let has_first = workspaces::leads(&world.threads[run[0]]);
+                        for (at, &index) in run.iter().enumerate() {
+                            let started = has_first && at > 0 && spot.place.is_some();
+                            self.thread(index, spot, None, started);
+                        }
+                    } else {
+                        self.group(spot, group, run, is_partial);
+                    }
                 }
-                None => self.thread(run[0], section, look, None),
+                None => self.thread(run[0], spot, None, false),
             }
         }
     }
 
-    fn group(
-        &mut self,
-        section: Section,
-        group: &'a crate::contracts::ThreadGroup,
-        members: &[Index],
-        partial: bool,
-    ) {
+    fn group(&mut self, spot: Spot, group: &'a ThreadGroup, members: &[Index], partial: bool) {
+        let section = spot.section;
         let world = self.world;
         let threads = || members.iter().map(|&index| &world.threads[index]);
-        // Snoozed and Settled hold threads set aside, so their groups start closed. Pinned,
-        // Active and Working never list the same group together: they share its fold.
-        let starts_collapsed = matches!(section, Section::Snoozed | Section::Settled);
         let id: Arc<str> = group.id.as_str().into();
+        // Snoozed and Settled hold threads set aside, so their groups start closed. Pinned, Active
+        // and Working never list the same group together: they share its fold.
+        let starts_collapsed = matches!(section, Section::Snoozed | Section::Settled);
         let collapse_key: Arc<str> = if starts_collapsed {
             format!("{}:{id}", name(section)).into()
         } else {
@@ -473,7 +843,7 @@ impl<'a> Builder<'a> {
             section == Section::Snoozed && threads().all(|thread| thread.snoozed_until() == wake)
         });
         let icon = self.icon(&group.id).or(group.icon.as_ref()).cloned();
-        let key = self.group_row_key(name(section), &id);
+        let key = self.group_row_key(spot, &id);
         self.push(
             key,
             RowBody::Group(GroupRow {
@@ -487,13 +857,21 @@ impl<'a> Builder<'a> {
                 collapsed,
                 active: self.open.is_some_and(|open| members.contains(&open)),
                 status: if collapsed {
-                    status::of_group(threads())
+                    status::of_group(threads(), self.options.now)
                 } else {
                     RowStatus::None
                 },
                 wakes_at,
             }),
         );
+        let spot = Spot {
+            look: if spot.place.is_some() {
+                spot.look
+            } else {
+                Look::Member
+            },
+            ..spot
+        };
         for (at, &index) in members.iter().enumerate() {
             if collapsed && Some(index) != self.open {
                 continue;
@@ -503,7 +881,7 @@ impl<'a> Builder<'a> {
                 is_last: collapsed || at + 1 == members.len(),
                 shares_wake: wakes_at.is_some(),
             };
-            self.thread(index, section, Look::Member, Some(place));
+            self.thread(index, spot, Some(place), false);
         }
     }
 
@@ -526,7 +904,8 @@ impl<'a> Builder<'a> {
         icons.get(group).copied()
     }
 
-    fn thread(&mut self, index: Index, section: Section, look: Look, member: Option<Member>) {
+    fn thread(&mut self, index: Index, spot: Spot, member: Option<Member>, started: bool) {
+        let Spot { section, look, .. } = spot;
         let world = self.world;
         let thread = &world.threads[index];
         let shell = thread.shell;
@@ -584,13 +963,14 @@ impl<'a> Builder<'a> {
                 can_snooze,
                 group: member.map(|member| member.group),
                 last_in_group,
+                started,
                 chat,
             })),
         );
     }
 }
 
-/// A row's place under its group's heading.
+/// A row's place in its group.
 struct Member {
     group: Arc<str>,
     is_last: bool,
@@ -658,9 +1038,9 @@ fn subagents(thread: &Thread) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{Value, json};
 
-    use super::super::sample::{HOUR, NOW, at, chat, home, with_projects};
+    use super::super::sample::{HOUR, NOW, at, chat, home, led_by, with_groups, with_projects};
     use super::super::{GroupingMode, ProjectGrouping, projects};
     use super::*;
 
@@ -725,6 +1105,431 @@ mod tests {
         news["snoozedUntil"] = json!(at(-60_000));
         news["lastVisitedAt"] = json!(at(0));
         assert_eq!(row(news).note, None);
+    }
+
+    /// With projects as folders.
+    fn as_folders() -> ListOptions {
+        ListOptions {
+            now: NOW,
+            folders: Some(Folders::default()),
+            ..ListOptions::default()
+        }
+    }
+
+    /// The thread's last turn failed, and nobody has opened it since.
+    fn unseen_failure(mut fields: Value) -> Value {
+        fields["status"] = json!("failed");
+        fields["lastVisitedAt"] = json!(at(-9 * HOUR));
+        fields
+    }
+
+    /// Fields of a thread of the project "app" that was made and written to hours ago.
+    fn made(hours: i64) -> Value {
+        let then = at(-hours * HOUR);
+        json!({ "projectId": "app", "createdAt": then, "latestUserAuthoredMessageAt": then })
+    }
+
+    /// The same for one in a worktree.
+    fn in_worktree(worktree: &str, branch: &str, hours: i64) -> Value {
+        let mut fields = made(hours);
+        fields["worktreePath"] = json!(format!("/trees/{worktree}"));
+        fields["branch"] = json!(branch);
+        fields
+    }
+
+    fn started_by(thread: &str, mut fields: Value) -> Value {
+        fields["group"] = led_by(thread);
+        fields
+    }
+
+    fn pinned(mut fields: Value) -> Value {
+        fields["pinnedAt"] = json!(at(-HOUR));
+        fields
+    }
+
+    fn app(threads: &[(&str, Value)]) -> ServerSnapshot {
+        with_groups(with_projects(home(threads), &[("app", json!({}))]))
+    }
+
+    /// The rows as a user reads them, each as far in as it stands. A workspace is in square
+    /// brackets. What a row hides stands behind it.
+    fn read(server: &ServerSnapshot, options: &ListOptions) -> Vec<String> {
+        let list = build(std::slice::from_ref(server), options);
+        let hides = |collapsed: bool, count: u32, status: RowStatus| match (collapsed, status) {
+            (false, _) => String::new(),
+            (true, RowStatus::None) => format!(" ({count})"),
+            (true, status) => format!(" ({count}, {status:?})"),
+        };
+        let text = |row: &Row| match &row.body {
+            RowBody::Projects => "Projects".to_owned(),
+            RowBody::Folder(row) => {
+                format!(
+                    "{}/{}",
+                    row.title,
+                    hides(row.collapsed, row.count, row.status)
+                )
+            }
+            RowBody::Workspace(row) => match &row.below {
+                Some(below) => format!("[{} on {below}]", row.name),
+                None => format!("[{}]", row.name),
+            },
+            RowBody::Fold(row) => {
+                let hidden = row.hidden.iter();
+                let hidden: Vec<String> = hidden
+                    .map(|alike| format!("{} {:?}", alike.count, alike.status))
+                    .collect();
+                let hidden = if row.collapsed {
+                    format!(" ({})", hidden.join(", "))
+                } else {
+                    String::new()
+                };
+                format!("{} {:?}{hidden}", row.count, row.kind)
+            }
+            RowBody::Thread(row) => {
+                format!("{}{}", if row.started { "> " } else { "" }, row.title)
+            }
+            RowBody::Group(row) => {
+                let count = count(row.members.len());
+                format!("{}:{}", row.name, hides(row.collapsed, count, row.status))
+            }
+            RowBody::Shelf(row) => format!("{:?} {}", row.section, row.count),
+            RowBody::More(row) => format!("{} more", row.count),
+            RowBody::Draft(row) => format!("Draft {}", row.preview),
+            RowBody::Divider => "Divider".to_owned(),
+        };
+        let rows = list.rows.iter();
+        rows.map(|row| "  ".repeat(row.depth.into()) + &text(row))
+            .collect()
+    }
+
+    /// The rows between the heading and the shelves.
+    fn read_projects(server: &ServerSnapshot, options: &ListOptions) -> Vec<String> {
+        let mut rows = read(server, options);
+        assert_eq!(rows.remove(0), "Projects");
+        rows.retain(|row| !row.starts_with("Settled ") && !row.starts_with("Snoozed "));
+        rows
+    }
+
+    fn project_key(server: &ServerSnapshot) -> crate::sidebar::ProjectKey {
+        let servers = std::slice::from_ref(server);
+        let order = super::super::ProjectOrder::Updated;
+        let entries = projects(servers, &ProjectGrouping::default(), order, &[]);
+        entries[0].key.clone()
+    }
+
+    #[test]
+    fn every_project_has_a_folder_and_a_place_to_start() {
+        let project = |hours: i64, archived: bool| {
+            json!({
+                "updatedAt": at(-hours * HOUR),
+                "archivedAt": archived.then(|| at(-hours * HOUR)),
+            })
+        };
+        let threads = home(&[
+            ("one", json!({ "projectId": "app" })),
+            ("old", json!({ "projectId": "archived" })),
+            ("lost", json!({ "projectId": "gone" })),
+        ]);
+        let server = with_projects(
+            threads,
+            &[
+                ("empty", project(1, false)),
+                ("app", project(9, false)),
+                ("archived", project(1, true)),
+                ("archived without threads", project(1, true)),
+            ],
+        );
+        let expected = [
+            "Projects",
+            "empty/",
+            "  [empty]",
+            "app/",
+            "  [app]",
+            "    one",
+            "archived/",
+            "  [archived]",
+            "    old",
+            "No project/",
+            "  lost",
+            "Settled 0",
+        ];
+        assert_eq!(read(&server, &as_folders()), expected);
+    }
+
+    #[test]
+    fn a_project_has_a_card_for_its_folder_and_for_each_worktree() {
+        let mut main = made(9);
+        main["branch"] = json!("main");
+        let server = app(&[
+            ("main", main),
+            ("unnamed", in_worktree("a", "vanish/0a1b2c3d", 5)),
+            ("second there", in_worktree("a", "vanish/0a1b2c3d", 1)),
+            ("named", in_worktree("b", "vanish/fix-login", 4)),
+            ("detached", {
+                let mut fields = in_worktree("c", "", 6);
+                fields["branch"] = json!(null);
+                fields
+            }),
+            ("pinned", pinned(in_worktree("d", "feature/pins", 8))),
+        ]);
+        let expected = [
+            "app/",
+            // A pinned thread takes its workspace to the top.
+            "  [feature/pins]",
+            "    pinned",
+            "  [app on main]",
+            "    main",
+            // The others go by the last message. A branch that is only a number says nothing: the
+            // title of the thread it was made for does.
+            "  [unnamed]",
+            "    second there",
+            "    unnamed",
+            "  [fix-login]",
+            "    named",
+            "  [c]",
+            "    detached",
+        ];
+        assert_eq!(read_projects(&server, &as_folders()), expected);
+    }
+
+    #[test]
+    fn a_workspace_leaves_with_its_last_thread() {
+        let settled = |mut fields: Value| {
+            fields["settledOverride"] = json!("settled");
+            fields["settledAt"] = json!(at(-HOUR));
+            fields
+        };
+        let server = app(&[
+            ("done", settled(in_worktree("a", "vanish/done", 5))),
+            ("open", in_worktree("b", "vanish/open", 5)),
+            ("done too", settled(in_worktree("b", "vanish/open", 5))),
+        ]);
+        let expected = ["app/", "  [app]", "  [open]", "    open"];
+        assert_eq!(read_projects(&server, &as_folders()), expected);
+    }
+
+    #[test]
+    fn a_closed_folder_says_what_its_threads_want() {
+        let server = app(&[
+            ("rests", pinned(made(1))),
+            ("asks", unseen_failure(in_worktree("a", "vanish/a", 2))),
+            ("read", in_worktree("b", "vanish/b", 3)),
+        ]);
+        let mut options = as_folders();
+        let folders = options.folders.as_mut().unwrap();
+        folders.collapsed.insert(project_key(&server));
+        let rows = read_projects(&server, &options);
+        assert_eq!(
+            rows,
+            ["app/ (3, Failed)"],
+            "a pinned thread does not open it"
+        );
+        options.open = Some(chat("read"));
+        let rows = read_projects(&server, &options);
+        assert_eq!(rows, ["app/ (3, Failed)", "  [b]", "    read"]);
+    }
+
+    #[test]
+    fn from_three_threads_on_a_line_folds_them() {
+        let two = [("a", made(1)), ("b", made(2))];
+        let expected = ["app/", "  [app]", "    a", "    b"];
+        assert_eq!(read_projects(&app(&two), &as_folders()), expected);
+
+        let server = app(&[
+            ("a", made(1)),
+            ("b", made(2)),
+            ("asks", unseen_failure(made(3))),
+            ("open", made(4)),
+        ]);
+        let mut options = as_folders();
+        options.open = Some(chat("open"));
+        let rows = read_projects(&server, &options);
+        assert_eq!(rows[2..4], ["    4 Agents", "    a"]);
+
+        let list = build(std::slice::from_ref(&server), &options);
+        let folds = |row: &Row| match &row.body {
+            RowBody::Fold(fold) => Some(fold.collapse_key.clone()),
+            _ => None,
+        };
+        options.toggled_groups = list.rows.iter().filter_map(folds).collect();
+        let expected = [
+            "app/",
+            "  [app]",
+            "    4 Agents (1 Failed, 3 None)",
+            // Never behind it: what needs the user, and where they are.
+            "    asks",
+            "    open",
+        ];
+        assert_eq!(read_projects(&server, &options), expected);
+    }
+
+    #[test]
+    fn what_wants_the_user_is_never_behind_show_more() {
+        let names: Vec<String> = (0..9).map(|index| format!("t{index}")).collect();
+        let mut threads: Vec<(&str, Value)> = (names.iter().zip(1..))
+            .map(|(name, hours)| (name.as_str(), made(hours)))
+            .collect();
+        threads[7].1 = unseen_failure(threads[7].1.take());
+        let rows = read_projects(&app(&threads), &as_folders());
+        let expected = [
+            "app/",
+            "  [app]",
+            "    9 Agents",
+            "    t0",
+            "    t1",
+            "    t2",
+            "    t3",
+            "    t4",
+            "    t5",
+            "    t7",
+            "    2 more",
+        ];
+        assert_eq!(rows, expected);
+    }
+
+    #[test]
+    fn threads_an_agent_started_stand_below_it_or_in_workspaces_below_its_own() {
+        let mut named = made(9);
+        named["group"] = json!({ "id": "g", "name": "Release" });
+        let server = app(&[
+            ("second", started_by("lead", made(1))),
+            ("lead", started_by("lead", made(4))),
+            ("first", started_by("lead", made(3))),
+            ("other", named),
+            (
+                "apart",
+                started_by("lead", in_worktree("a", "vanish/apart", 2)),
+            ),
+            // What a child starts stands beside the child: no row stands further in.
+            (
+                "deeper",
+                started_by("lead", in_worktree("b", "vanish/deeper", 1)),
+            ),
+        ]);
+        let mut options = as_folders();
+        let expected = [
+            "app/",
+            "  [app]",
+            "    4 Agents",
+            "    lead",
+            "    > first",
+            "    > second",
+            "    Release:",
+            "    other",
+            "    2 Children",
+            "    [deeper]",
+            "    deeper",
+            "    [apart]",
+            "    apart",
+        ];
+        assert_eq!(read_projects(&server, &options), expected);
+
+        let list = build(std::slice::from_ref(&server), &options);
+        let children = |row: &Row| match &row.body {
+            RowBody::Fold(fold) if fold.kind == FoldKind::Children => {
+                Some(fold.collapse_key.clone())
+            }
+            _ => None,
+        };
+        options.toggled_groups = list.rows.iter().filter_map(children).collect();
+        let rows = read_projects(&server, &options);
+        assert_eq!(rows.last().unwrap(), "    2 Children (2 None)");
+
+        // The list of cards has a heading for every group.
+        let cards = ListOptions {
+            folders: None,
+            ..options
+        };
+        assert!(read(&server, &cards).contains(&"Lead:".to_owned()));
+    }
+
+    #[test]
+    fn threads_whose_first_one_is_elsewhere_stand_alone() {
+        let mut lead = started_by("lead", made(4));
+        lead["settledOverride"] = json!("settled");
+        lead["settledAt"] = json!(at(-HOUR));
+        let server = app(&[
+            ("lead", lead),
+            ("here", started_by("lead", made(3))),
+            (
+                "apart",
+                started_by("lead", in_worktree("a", "vanish/apart", 2)),
+            ),
+        ]);
+        let expected = ["app/", "  [app]", "    here", "  [apart]", "    apart"];
+        assert_eq!(read_projects(&server, &as_folders()), expected);
+    }
+
+    #[test]
+    fn an_unsent_chat_stands_where_it_will_work() {
+        let server = app(&[("one", in_worktree("a", "vanish/one", 3))]);
+        let draft = |name: &str, place: DraftPlace| Draft {
+            key: name.into(),
+            server: server.key.clone(),
+            project: Some("app".into()),
+            place,
+            preview: name.to_owned(),
+            created_at: NOW,
+        };
+        let mut options = as_folders();
+        options.drafts = vec![
+            draft("here", DraftPlace::Project),
+            draft("there", DraftPlace::Worktree("/trees/a".to_owned())),
+            draft("new", DraftPlace::New),
+        ];
+        let expected = [
+            "app/",
+            "  Draft new",
+            "  [app]",
+            "    Draft here",
+            "  [one]",
+            "    Draft there",
+            "    one",
+        ];
+        assert_eq!(read_projects(&server, &options), expected);
+        let folders = options.folders.as_mut().unwrap();
+        folders.collapsed.insert(project_key(&server));
+        options.open_draft = Some("there".into());
+        let expected = ["app/ (1)", "  [one]", "    Draft there"];
+        assert_eq!(read_projects(&server, &options), expected);
+    }
+
+    #[test]
+    fn the_rows_of_the_open_workspace_are_one_card() {
+        let server = app(&[
+            ("lead", started_by("lead", in_worktree("a", "vanish/a", 3))),
+            ("beside", in_worktree("a", "vanish/a", 2)),
+            ("child", started_by("lead", in_worktree("b", "vanish/b", 1))),
+        ]);
+        let mut options = as_folders();
+        options.open = Some(chat("beside"));
+        let list = build(std::slice::from_ref(&server), &options);
+        let cards = list.rows.iter().filter_map(|row| row.card);
+        let expected = [CardPart::Top, CardPart::Middle, CardPart::Bottom];
+        assert_eq!(cards.collect::<Vec<_>>(), expected);
+        let workspace = list.rows.iter().find_map(|row| match &row.body {
+            RowBody::Workspace(it) if it.open => Some(it.clone()),
+            _ => None,
+        });
+        let workspace = workspace.unwrap();
+        assert_eq!(workspace.threads, [chat("beside"), chat("lead")]);
+        assert_eq!(workspace.branch.as_deref(), Some("vanish/a"));
+    }
+
+    #[test]
+    fn a_workspace_opens_the_thread_looked_at_last() {
+        let visited = |hours: i64, seen: i64| {
+            let mut fields = made(hours);
+            fields["lastVisitedAt"] = json!(at(-seen * HOUR));
+            fields
+        };
+        let server = app(&[("newer", visited(1, 2)), ("seen", visited(9, 1))]);
+        let list = build(&[server], &as_folders());
+        let opens = list.rows.iter().find_map(|row| match &row.body {
+            RowBody::Workspace(it) => it.opens.clone(),
+            _ => None,
+        });
+        assert_eq!(opens, Some(chat("seen")));
     }
 
     #[test]
