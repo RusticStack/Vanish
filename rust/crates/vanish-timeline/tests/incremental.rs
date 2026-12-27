@@ -543,6 +543,74 @@ fn long_chats_match_from_scratch() {
     println!("{steps} updates checked");
 }
 
+/// A thought grows in place inside the rows of its turn. When an earlier turn changes, those rows
+/// are used again, and have to hold the text that came since.
+#[test]
+fn a_streaming_thought_keeps_its_text_when_an_earlier_turn_changes() {
+    let chats: Vec<Value> = recordings().into_iter().map(|(_, chat)| chat).collect();
+    let mut seen = 0;
+    for pair in chats.windows(2) {
+        let mut chat = common::join(pair);
+        let Some(run) = chat["runs"].as_array_mut().unwrap().last_mut() else {
+            continue;
+        };
+        run["status"] = "running".into();
+        run["completedAt"] = Value::Null;
+        let run = run["id"].clone();
+        let rows = chat["visibleTurnItems"].as_array().unwrap();
+        let earlier = rows
+            .iter()
+            .find(|row| row["item"]["type"] == "command_execution" && row["item"]["runId"] != run);
+        let Some(mut earlier) = earlier.cloned() else {
+            continue;
+        };
+        let mut thought = rows.last().unwrap().clone();
+        thought["sourceItemId"] = "thought".into();
+        let ordinal = thought["item"]["ordinal"].as_u64().unwrap() + 1;
+        thought["item"] = serde_json::json!({
+            "id": "thought", "threadId": thought["item"]["threadId"], "runId": run,
+            "nodeId": null, "providerThreadId": null, "providerTurnId": null,
+            "nativeItemRef": null, "parentItemId": null, "ordinal": ordinal, "status": "running",
+            "title": null, "startedAt": earlier["item"]["startedAt"], "completedAt": null,
+            "updatedAt": earlier["item"]["updatedAt"], "type": "reasoning", "text": "First",
+            "streaming": true,
+        });
+        let projection: Projection = serde_json::from_value(chat.clone()).unwrap();
+        let mut model = Model {
+            settings: Settings::default(),
+            client: ClientState::default(),
+            view: View::default(),
+            items: rows.iter().cloned().map(Recorded::new).collect(),
+            context: ChatContext::from_projection(&projection),
+        };
+        model.upsert(thought.clone());
+        let mut timeline = model.fresh();
+
+        timeline.append_text("thought", " and second");
+        thought["item"]["text"] = "First and second".into();
+        model.upsert(thought);
+        let shows = |timeline: &Timeline| {
+            timeline.rows().iter().any(|row| {
+                matches!(&row.kind, RowKind::WorkLive(live) if live.thought.as_ref().is_some_and(|line| line.contains("second")))
+            })
+        };
+        seen += usize::from(shows(&timeline));
+
+        earlier["item"]["ordinal"] = (earlier["item"]["ordinal"].as_u64().unwrap() + 1).into();
+        model.upsert(earlier.clone());
+        let before = timeline.rows().to_vec();
+        let update = timeline.upsert_item(decode(&earlier));
+        check(
+            &model,
+            &timeline,
+            &before,
+            &update,
+            "an earlier turn changes",
+        );
+    }
+    assert!(seen > 0, "no thought was live");
+}
+
 /// The server's find names a message by its message id, everything else by its item's.
 #[test]
 fn a_message_is_found_by_its_own_id_also_inside_a_fold() {

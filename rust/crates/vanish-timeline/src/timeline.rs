@@ -102,6 +102,8 @@ struct Segment {
     entries: Vec<Entry>,
     key: SegmentKey,
     built: Built,
+    /// An entry was changed in place, and `built` still holds its rows from before.
+    outdated: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -954,6 +956,7 @@ impl Timeline {
         self.segments[seg_idx].entries[se].source = updated;
         self.segments[seg_idx].entries[se].created_at = self.entries[entry_idx].created_at;
         self.segments[seg_idx].entries[se].kind = Kind::Work(new_work);
+        self.segments[seg_idx].outdated = true;
         if let RowKind::WorkLive(live) = &mut Arc::make_mut(&mut self.rows[row_idx]).kind {
             live.entries[entry_pos] = Arc::clone(&new_entry);
             if is_current {
@@ -1137,6 +1140,7 @@ impl Timeline {
         self.entries[entry_idx].kind = Kind::Work(Arc::clone(&new_work));
         self.segments[seg_idx].entries[se].source = updated;
         self.segments[seg_idx].entries[se].kind = Kind::Work(new_work);
+        self.segments[seg_idx].outdated = true;
         if let RowKind::WorkLive(live) = &mut Arc::make_mut(&mut self.rows[row_idx]).kind {
             live.entries[entry_pos] = Arc::clone(&new_entry);
             if is_current {
@@ -1609,6 +1613,7 @@ impl Timeline {
                 seg.built = built;
                 seg.entries = entries_copy;
                 seg.key = key;
+                seg.outdated = false;
             }
         } else {
             self.build_segments(unsettled.as_deref());
@@ -1736,6 +1741,7 @@ impl Timeline {
             };
             let previous = entries.first().and_then(|first| cached.remove(&first.id));
             if let Some(previous) = previous
+                && !previous.outdated
                 && previous.key == key
                 && previous.entries.len() == entries.len()
                 && previous.entries.iter().zip(entries).all(|(a, b)| a.same(b))
@@ -1748,6 +1754,7 @@ impl Timeline {
                 built: rows::build(entries, &chat),
                 entries: entries.to_vec(),
                 key,
+                outdated: false,
             });
         }
         self.tail_entry_start = self
