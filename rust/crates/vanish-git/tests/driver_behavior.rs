@@ -13,6 +13,7 @@ use std::time::Duration;
 use driver_support::driver;
 use support::{run, write, write_hook};
 use tokio_util::sync::CancellationToken;
+use vanish_git::branches::SwitchRefInput;
 use vanish_git::refs::ListRefsInput;
 use vanish_git::worktree::{
     CreateWorktreeInput, CreateWorktreeOptions, RemoveWorktreeInput, WorktreeProgress,
@@ -121,6 +122,24 @@ async fn cancel_during_checkout(driver: &GitDriver, cwd: &Path, root: &Path) {
         run(&worktree, &["branch", "--show-current"]),
         "vanish/cancel\n"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hook_that_prints_megabytes_does_not_stop_a_switch() {
+    let (_base, root) = repository();
+    let repo = root.join("repo");
+    run(&repo, &["branch", "other"]);
+    let hook = "#!/bin/sh\nyes 'a line of a hook' | head -c 1100000 >&2\n";
+    write_hook(&repo, ".git/hooks/post-checkout", hook);
+    let switch = SwitchRefInput {
+        cwd: repo,
+        ref_name: "other".to_owned(),
+    };
+    let switched = driver(&root)
+        .switch_ref(&switch, &CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(switched.ref_name.as_deref(), Some("other"));
 }
 
 #[tokio::test(flavor = "multi_thread")]

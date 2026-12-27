@@ -745,9 +745,11 @@ impl GitDriver {
         // A stale ref must not turn into a path checkout that discards local edits.
         let mut args = checkout.clone();
         args.push("--");
-        // Killing a checkout midway leaves a half-updated working tree, so no timeout.
+        // Killing a checkout midway leaves a half-updated working tree, so no timeout, and no end
+        // when its hook prints a lot.
         let mut cmd = Cmd::new("GitVcsDriver.switchRef.checkout", cwd, args)
             .no_timeout()
+            .truncate()
             .allow_failure();
         // Creating a branch writes its upstream; Git also guesses a remote branch for a
         // missing name.

@@ -17,9 +17,11 @@ use case::{Case, answer, driver, git, push_state};
 use serde_json::{Value, json};
 use support::{Recording, commit_all, remove, run, try_run, write, write_hook};
 use tokio_util::sync::CancellationToken;
+use vanish_git::GitFailureReason;
 use vanish_git::commit::{CommitOptions, CommitStage, PatchDetail};
 use vanish_git::error::OutputStream;
 use vanish_git::exec::CommandProgress;
+use vanish_git::push::PushState;
 use vanish_git::status::Status;
 
 /// A repository on `main` with a few files and an identity of its own.
@@ -567,6 +569,58 @@ async fn check_push(recording: &Recording, context: &str, setup: impl Fn(&Path),
         .await;
     case.answer_without("push", answer(pushed), &["pushRemote"]);
     case.state("push");
+}
+
+/// Prints more than any limit of ours on `bytes`.
+fn noisy(bytes: usize, end: &str) -> String {
+    format!("yes 'a line of a hook' | head -c {bytes} >&2\n{end}\n")
+}
+
+#[tokio::test]
+async fn hooks_may_print_as_much_as_they_like() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(directory.path()).unwrap();
+    with_remote(&root);
+    let work = root.join("work");
+    let (driver, cancel) = (driver(), CancellationToken::new());
+
+    hook(&work, "pre-commit", &noisy(17 << 20, "exit 0"));
+    write(&work, "b.txt", "more\n");
+    let options = CommitOptions {
+        stage: Some(CommitStage {
+            file_paths: None,
+            unverified: false,
+        }),
+        timeout: Duration::from_secs(600),
+        ..CommitOptions::default()
+    };
+    let committed = driver.commit(&work, "more", "", options, &cancel).await;
+    let sha = committed.unwrap().commit_sha;
+
+    let state = PushState {
+        branch: Some("main".to_owned()),
+        has_upstream: true,
+        upstream_ref: Some("origin/main".to_owned()),
+        ahead_count: 1,
+        ..PushState::default()
+    };
+    let tip = || run(&root.join("remote.git"), &["rev-parse", "main"]);
+    // A hook that says no is still named as what stopped the push.
+    hook(&work, "pre-push", &noisy(1_100_000, "exit 1"));
+    let refused = driver.push_current_branch(&work, &state, None, None, &cancel);
+    let refused = refused.await.unwrap_err();
+    let reason = refused.command_error().and_then(|error| error.reason);
+    assert_eq!(
+        reason,
+        Some(GitFailureReason::PushHookFailed),
+        "{refused:?}"
+    );
+    assert_ne!(tip().trim(), sha);
+
+    hook(&work, "pre-push", &noisy(1_100_000, "exit 0"));
+    let pushed = driver.push_current_branch(&work, &state, None, None, &cancel);
+    pushed.await.unwrap();
+    assert_eq!(tip().trim(), sha);
 }
 
 #[tokio::test]

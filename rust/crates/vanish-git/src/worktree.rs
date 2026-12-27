@@ -1215,11 +1215,12 @@ impl GitDriver {
             repository,
             args,
         )
-        .no_timeout();
+        .no_timeout()
+        .truncate();
         let Some(progress) = progress else {
             return self.exec(cmd, cancel).await.map(drop);
         };
-        let cmd = cmd.env("LANGUAGE", "C").truncate();
+        let cmd = cmd.env("LANGUAGE", "C");
         let (mut out, mut err) = (Lines::default(), Lines::default());
         let mut emit = |line: &str| progress(WorktreeProgress::SubmoduleLine(line.to_owned()));
         let mut sink = |stream: OutputStream, chunk: &[u8]| match stream {

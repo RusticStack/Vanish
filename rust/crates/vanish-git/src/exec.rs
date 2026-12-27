@@ -152,8 +152,10 @@ impl Call {
         self
     }
 
+    /// The hooks of a push may print without bound, which must not stop it.
     pub(crate) fn pushes(mut self) -> Self {
         self.pushes = true;
+        self.limit = Limit::Keep;
         self
     }
 

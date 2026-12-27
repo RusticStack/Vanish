@@ -789,6 +789,7 @@ impl<H: StackedHost> Action<'_, H> {
                     self.cwd,
                     ["checkout", "-b", name.as_str(), "--"],
                 )
+                .truncate_at(1_000_000)
                 .timeout(None);
                 self.driver
                     .run(call, self.cancel)

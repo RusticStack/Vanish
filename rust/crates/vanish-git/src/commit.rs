@@ -985,8 +985,9 @@ impl CommitDriver {
             if !body.is_empty() {
                 args.extend(["-m", body]);
             }
+            // Stopping it at the limit would end the hooks halfway.
             let mut call = Call::new("GitVcsDriver.commit.commit", cwd, args)
-                .max_output(METADATA_MAX_OUTPUT_BYTES)
+                .truncate_at(METADATA_MAX_OUTPUT_BYTES)
                 .timeout(Some(options.timeout));
             if let Some(selection) = &selection {
                 call = call
