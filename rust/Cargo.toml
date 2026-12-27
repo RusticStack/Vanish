@@ -29,7 +29,7 @@ incremental = false
 # Our own crates small, what they use fast: a third less program in a third of the time, and no
 # slower in chats, diffs and search.
 [profile.release]
-opt-level = "s"
+opt-level = "z"
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
@@ -37,6 +37,31 @@ strip = "symbols"
 trim-paths = "object"
 
 [profile.release.package."*"]
+opt-level = "z"
+
+# Hot UI, framing, JSON, and workspace crates stay at "s" so size drops without slowing chats or RPC.
+[profile.release.package.vanish-timeline]
+opt-level = "s"
+
+[profile.release.package.vanish-rpc]
+opt-level = "s"
+
+[profile.release.package.vanish-workspace]
+opt-level = "s"
+
+[profile.release.package.vanish-git]
+opt-level = "s"
+
+[profile.release.package.vanish-ansi]
+opt-level = "s"
+
+[profile.release.package.serde_json]
+opt-level = 3
+
+[profile.release.package.tokio]
+opt-level = "s"
+
+[profile.release.package.vanish-contracts]
 opt-level = "s"
 
 # Keep compute-hot database, search, compression, and media codecs optimized for speed.
