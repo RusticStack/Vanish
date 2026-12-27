@@ -107,6 +107,11 @@ server_commands! {
         #[serde(skip_serializing_if = "Option::is_none")]
         after_push: Option<bool>,
     }
+    /// Wakes a thread that sleeps until one of its pull requests changes.
+    ThreadPullRequestSnoozeEnd("thread.pull-request-snooze.end", thread_id) {
+        thread_id: ThreadId,
+        news: String,
+    }
     ThreadPullRequestWatchSync("thread.pull-request-watch.sync", thread_id) {
         thread_id: ThreadId,
         #[serde(flatten)]

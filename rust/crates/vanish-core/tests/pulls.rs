@@ -4,13 +4,18 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde_json::json;
+use serde_json::{Value, json};
+use vanish_contracts::OrchestrationV2Command;
+use vanish_core::dispatch::CommandSink as _;
 use vanish_core::model::Clock as _;
+use vanish_core::testing::decode;
 use vanish_github::model::CheckStatus;
 
 mod chats;
 use chats::fake::{Fake, check_run, detail_routes, reference};
-use chats::{MINUTE, checkout, command, counted, link, merged, pull, server, start, thread, write};
+use chats::{
+    MINUTE, START, checkout, command, counted, link, merged, pull, server, start, thread, write,
+};
 
 const REPOSITORIES: [&str; 4] = ["o/r", "o/web", "me/tool", "team/api"];
 
@@ -261,6 +266,161 @@ async fn a_watch_that_was_put_away_goes_on_when_its_chat_comes_back() {
     server.send("thread.archive", "thread:1", json!({})).await;
     server.send("thread.unarchive", "thread:1", json!({})).await;
     assert!(server.link("thread:1").await["watch"].is_null());
+}
+
+const UNTIL_CHANGE: &str = "9999-12-31T23:59:59.001Z";
+
+/// A comment as the batched read answers it for a chat that waits for one.
+fn commented(mut pull: Value, login: &str, at: &str) -> Value {
+    pull["updatedAt"] = json!(at);
+    pull["latestComments"] = json!({ "nodes": [{
+        "id": "comment:1", "author": { "login": login }, "body": "Please rename this",
+        "createdAt": at, "lastEditedAt": null, "isMinimized": false,
+    }] });
+    pull
+}
+
+#[tokio::test]
+async fn a_chat_sleeps_until_its_pull_request_changes_also_after_a_restart() {
+    let mut server = server(vec![
+        thread("thread:1", json!({ "pullRequests": [link("o/r", 1)] })),
+        thread("thread:2", json!({ "pullRequests": [link("o/web", 2)] })),
+    ])
+    .await;
+    // Said before the user put the chat to sleep, so it is no news.
+    let one = commented(pull("o/r", 1), "someone", "2026-01-01T00:00:30Z");
+    server.world(&[("o/r", one.clone()), ("o/web", pull("o/web", 2))]);
+    server.quiet().await;
+    server.after(MINUTE).await;
+    assert_eq!(server.fake.count("fragment Latest"), 0);
+    let until = json!({ "snoozedUntil": UNTIL_CHANGE });
+    server
+        .send("thread.snooze", "thread:1", until.clone())
+        .await;
+    assert_eq!(server.after(15 * MINUTE).await, 1, "one request, as before");
+    assert_eq!(server.fake.count("fragment Latest"), 1);
+
+    let fake = Fake {
+        github: server.fake.restarted(),
+        dir: std::mem::replace(&mut server.fake.dir, tempfile::tempdir().unwrap()),
+    };
+    let (store, clock) = (server.store.clone(), Arc::clone(&server.clock));
+    drop(server);
+    let mut server = start(store, clock, fake).await;
+    // The ids before are in the store.
+    server.commands = 1;
+    // The user's own words wake nobody.
+    let own = commented(pull("o/r", 1), "agent", "2026-01-01T00:17:00Z");
+    server.world(&[("o/r", own), ("o/web", pull("o/web", 2))]);
+    server.quiet().await;
+    let sleeping = server.thread("thread:1").await;
+    assert_eq!(json!(sleeping.snoozed_until), json!(UNTIL_CHANGE));
+
+    let said = commented(pull("o/r", 1), "someone", "2026-01-01T00:20:00Z");
+    server.world(&[("o/r", said), ("o/web", pull("o/web", 2))]);
+    assert_eq!(server.after(15 * MINUTE).await, 1);
+    let woken = json!(server.thread("thread:1").await);
+    assert_eq!(woken["snoozeNews"]["text"], "#1: new comment");
+    assert_eq!(woken["snoozeNews"]["at"], woken["snoozedUntil"]);
+    assert_eq!(woken["snoozedUntil"], json!(server.clock.now()));
+    assert!(json!(server.thread("thread:2").await)["snoozeNews"].is_null());
+
+    // It can sleep again, until the end.
+    server
+        .send("thread.snooze", "thread:1", until.clone())
+        .await;
+    server.world(&[
+        ("o/r", merged(one, "2026-01-01T00:40:00Z")),
+        ("o/web", pull("o/web", 2)),
+    ]);
+    server.after(15 * MINUTE).await;
+    let woken = json!(server.thread("thread:1").await);
+    assert_eq!(woken["snoozeNews"]["text"], "#1: merged");
+    // Nothing is left that could wake it.
+    let command = json!({
+        "type": "thread.snooze", "commandId": "command:late", "threadId": "thread:1",
+        "snoozedUntil": UNTIL_CHANGE,
+    });
+    let command: OrchestrationV2Command = decode(&command, "command").unwrap();
+    let refused = server.dispatcher.dispatch(command.into()).await;
+    let reason = format!("{:?}", refused.err());
+    assert!(reason.contains("no open pull request"), "{reason}");
+}
+
+#[tokio::test]
+async fn how_a_pull_request_is_at_the_first_reading_wakes_nobody() {
+    let group = json!({ "id": "group-1", "name": "Later" });
+    let mut server = server(vec![
+        thread(
+            "thread:1",
+            json!({
+                "pullRequests": [link("o/r", 1)], "group": group,
+                "snoozedAt": START, "snoozedUntil": UNTIL_CHANGE,
+            }),
+        ),
+        thread("thread:2", json!({})),
+    ])
+    .await;
+    let state = |mergeable: &str| {
+        let mut pull = pull("o/r", 1);
+        pull["mergeable"] = json!(mergeable);
+        pull
+    };
+    for mergeable in ["CONFLICTING", "MERGEABLE"] {
+        server.world(&[("o/r", state(mergeable))]);
+        server.after(15 * MINUTE).await;
+        let sleeping = server.thread("thread:1").await;
+        assert_eq!(json!(sleeping.snoozed_until), json!(UNTIL_CHANGE));
+    }
+
+    // Nothing would ever wake a chat without a pull request that sleeps with this one.
+    server.settings.set(&json!({ "threadGroupsEnabled": true }));
+    let joins = json!({ "group": group });
+    server.send("thread.group.set", "thread:2", joins).await;
+    let joined = json!(server.thread("thread:2").await);
+    assert_eq!(joined["group"]["id"], "group-1");
+    assert!(joined["snoozedUntil"].is_null(), "{joined}");
+
+    server.world(&[("o/r", state("CONFLICTING"))]);
+    server.after(15 * MINUTE).await;
+    let woken = json!(server.thread("thread:1").await);
+    assert_eq!(woken["snoozeNews"]["text"], "#1: merge conflict");
+}
+
+#[tokio::test]
+async fn the_agent_of_a_sleeping_chat_is_not_told_what_wakes_it() {
+    let mut server = server(vec![thread("thread:1", json!({}))]).await;
+    let check = |status: &str, conclusion: Option<&str>| {
+        detail_routes(vec![check_run("build", status, conclusion)], Vec::new())
+    };
+    server.fake.routes(check("IN_PROGRESS", None)).unwrap();
+    server.world(&[("o/r", counted(pull("o/r", 1), "IN_PROGRESS", "aaaaaaa"))]);
+    server.watch("thread:1", None).await;
+    server.quiet().await;
+    let until = json!({ "snoozedUntil": UNTIL_CHANGE });
+    server
+        .send("thread.snooze", "thread:1", until.clone())
+        .await;
+    server
+        .fake
+        .routes(check("COMPLETED", Some("FAILURE")))
+        .unwrap();
+    server.world(&[("o/r", counted(pull("o/r", 1), "FAILURE", "aaaaaaa"))]);
+    server.after(MINUTE).await;
+    let woken = json!(server.thread("thread:1").await);
+    assert_eq!(woken["snoozeNews"]["text"], "#1: checks failed");
+    server.after(5 * MINUTE).await;
+    assert!(server.told("thread:1").await.is_empty());
+
+    // Its watch goes on, and ends with the pull request.
+    assert!(server.link("thread:1").await["watch"].is_object());
+    server.send("thread.snooze", "thread:1", until).await;
+    server.world(&[("o/r", merged(pull("o/r", 1), "2026-01-01T00:08:00Z"))]);
+    server.after(5 * MINUTE).await;
+    let woken = json!(server.thread("thread:1").await);
+    assert_eq!(woken["snoozeNews"]["text"], "#1: merged");
+    assert!(server.link("thread:1").await["watch"].is_null());
+    assert!(server.told("thread:1").await.is_empty());
 }
 
 #[tokio::test]

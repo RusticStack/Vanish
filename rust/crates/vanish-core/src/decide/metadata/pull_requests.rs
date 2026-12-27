@@ -13,7 +13,9 @@ use vanish_contracts::{
     ThreadPullRequestWatch, ThreadPullRequestWatchAwaitingBaseline as Baseline, lit,
 };
 
-use crate::decide::pull_requests::{legacy_link, links_of, same_pull_request, snapshot_ends_watch};
+use crate::decide::pull_requests::{
+    asleep_until_change, legacy_link, links_of, same_pull_request, snapshot_ends_watch,
+};
 use crate::decide::thread_change::{Change, queued_message};
 use crate::decide::{PlanBuilder, limit_recovery, messages, thread_state};
 use crate::model::{Error, EventBody, PullRequestWake, PullRequestWatchRead};
@@ -617,6 +619,7 @@ pub(super) fn sync_watches(
             )
     };
     let inactive = thread.archived_at.is_some()
+        || asleep_until_change(thread).is_some()
         || change.is_settled()
         || thread.settled_at.is_some()
         || matches!(

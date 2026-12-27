@@ -6,9 +6,10 @@ use vanish_contracts::{
     OrchestrationV2PendingBackgroundTask as Task,
     OrchestrationV2PendingRuntimeRequestSummaryKind as RequestKind,
     OrchestrationV2ShellThreadStatus as ShellStatus, OrchestrationV2ThreadShell,
-    ProjectIconOverride, ThreadGroup,
+    ProjectIconOverride, ThreadGroup, UNTIL_PULL_REQUEST_CHANGES,
 };
 
+use crate::decide::pull_requests::has_unfinished;
 use crate::decide::text::is_monogram;
 use crate::decide::thread_change::Change;
 use crate::decide::{PlanBuilder, settlement, thread_state};
@@ -123,7 +124,11 @@ fn joined_sleep(
                 .iter()
                 .any(|task| needs_user(task).is_some())
     });
-    if !quiet || settlement::snooze_blocker(plan, &change.thread_id)?.is_some() {
+    let waits_for_nothing = latest
+        .is_some_and(|until| until.epoch_millis() == UNTIL_PULL_REQUEST_CHANGES)
+        && !has_unfinished(thread);
+    if !quiet || waits_for_nothing || settlement::snooze_blocker(plan, &change.thread_id)?.is_some()
+    {
         return Ok(None);
     }
     Ok(latest)

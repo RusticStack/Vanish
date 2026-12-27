@@ -28,6 +28,9 @@ pub(super) struct Target {
     pub pull: PullRef,
     pub link: ThreadPullRequestLink,
     pub watch: ThreadPullRequestWatch,
+    /// The chat sleeps until the pull request changes: the news wake it for the user, and its
+    /// agent does not run.
+    pub asleep: bool,
 }
 
 /// Names one watch: a watch that starts again is another one.
@@ -151,9 +154,10 @@ impl PullRequests {
         held: &mut Vec<Held>,
     ) {
         for target in targets {
-            if self
-                .agents
-                .ended_by_agent(&target.thread_id, target.pull.number)
+            if target.asleep
+                || self
+                    .agents
+                    .ended_by_agent(&target.thread_id, target.pull.number)
             {
                 self.record(target, target.read(None, None)).await;
             } else {
@@ -229,24 +233,34 @@ impl PullRequests {
                 }
                 continue;
             }
+            let wake = watch::message(
+                target.pull.number,
+                &target.link.url,
+                &pull.base_branch,
+                report.next.head_sha.as_deref(),
+                &report,
+            );
+            // An ending watch keeps what this read saw, so watching again starts from it.
+            let read = if report.exhausted {
+                target.read(None, Some(next))
+            } else {
+                target.read(Some(next), None)
+            };
+            if target.asleep {
+                let is_change = |change: &Change| !matches!(change, Change::NoChecks { .. });
+                if report.changes.iter().any(is_change) {
+                    self.end_snooze(&target.thread_id, wake.summary).await;
+                }
+                self.record(target, read).await;
+                continue;
+            }
             held.push(Held {
-                wake: watch::message(
-                    target.pull.number,
-                    &target.link.url,
-                    &pull.base_branch,
-                    report.next.head_sha.as_deref(),
-                    &report,
-                ),
+                wake,
                 includes_remarks: report
                     .changes
                     .iter()
                     .any(|change| matches!(change, Change::Remarks(_))),
-                // An ending watch keeps what this read saw, so watching again starts from it.
-                read: if report.exhausted {
-                    target.read(None, Some(next))
-                } else {
-                    target.read(Some(next), None)
-                },
+                read,
                 target: target.clone(),
             });
         }
@@ -278,6 +292,11 @@ impl PullRequests {
                 summary: format!("#{number}: stopped watching, could not read it"),
             }
         };
+        if target.asleep {
+            self.end_snooze(&target.thread_id, wake.summary).await;
+            self.end(target).await;
+            return;
+        }
         let held = Held {
             read: target.read(None, None),
             target: target.clone(),
@@ -427,6 +446,7 @@ impl PullRequests {
                     pull: linked.pull.clone(),
                     link: linked.link.clone(),
                     watch: watch.clone(),
+                    asleep: chat.asleep_since.is_some(),
                 });
             }
         }

@@ -129,6 +129,7 @@ fn route(command: &Command) -> Planner {
             | S::ThreadProjectAdoptFolder { .. }
             | S::ThreadPullRequestWatchChecksReopen { .. }
             | S::ThreadPullRequestWatchSync { .. } => metadata::decide,
+            S::ThreadPullRequestSnoozeEnd { .. } => settlement::decide,
             S::RunOutputSubmit { .. } | S::CheckpointRollbackFail { .. } => runs::decide,
             S::RuntimeRequestDeliveryFail { .. }
             | S::SecretRequestRecord { .. }

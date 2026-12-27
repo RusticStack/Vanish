@@ -256,6 +256,44 @@ fn active_at(remark: &Comment) -> &str {
     remark.edited_at.as_deref().unwrap_or(&remark.created_at)
 }
 
+/// Whether somebody else than `own` wrote it, and it says something.
+pub(crate) fn is_from_others(remark: &Comment, own: Option<&str>) -> bool {
+    let author = remark.author.as_ref().map(|author| author.login.as_str());
+    let is_own = match (author, own) {
+        (Some(author), Some(own)) => author.to_lowercase() == own.to_lowercase(),
+        (author, own) => author == own,
+    };
+    !is_own && !is_acknowledgement(remark)
+}
+
+/// What the remarks written after `since` amount to, in a few words.
+#[must_use]
+pub fn said_since(remarks: &[Comment], since: i64) -> Option<&'static str> {
+    // GitHub's times are whole seconds.
+    let since = since.div_euclid(1000) * 1000;
+    let fresh: Vec<&Comment> = remarks
+        .iter()
+        .filter(|remark| time::parse_ms(active_at(remark)).is_some_and(|at| at >= since))
+        .collect();
+    let is_there = |verdict| {
+        let mut verdicts = fresh.iter().map(|remark| remark.review_state.as_deref());
+        verdicts.any(|state| state == Some(verdict))
+    };
+    Some(if is_there("CHANGES_REQUESTED") {
+        "changes requested"
+    } else if is_there("APPROVED") {
+        "approved"
+    } else if is_there("COMMENTED") {
+        "new review"
+    } else {
+        match fresh.len() {
+            0 => return None,
+            1 => "new comment",
+            _ => "new comments",
+        }
+    })
+}
+
 /// Compares a reading with what was last told. `remarks` is `None` when comments could not be
 /// read.
 #[must_use]

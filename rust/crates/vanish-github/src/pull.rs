@@ -13,7 +13,7 @@ use crate::model::{
     ReviewDecision, State,
 };
 use crate::value::{count, flag, list, nodes, owned, text, trimmed};
-use crate::watch::{Fingerprint, WatchReading};
+use crate::watch::{Fingerprint, WatchReading, is_from_others};
 use crate::{checks, repo};
 
 /// Pull requests asked for in one request.
@@ -177,6 +177,9 @@ pub struct PullRequest {
     /// What a watch compares to see whether there is anything new to read.
     #[serde(skip)]
     pub fingerprint: Fingerprint,
+    /// What others said last, when [`GitHub::pull_requests_with_remarks`] was asked for it.
+    #[serde(skip)]
+    pub remarks: Vec<Comment>,
 }
 
 /// One pull request read in full: its state and every check.
@@ -207,6 +210,9 @@ impl Detail {
 pub(crate) const FIELDS: &str = "fragment Pull on PullRequest{number title url state isDraft mergeable reviewDecision updatedAt mergedAt closedAt headRefName baseRefName headRefOid isCrossRepository headRepository{nameWithOwner}headRepositoryOwner{login}author{login}mergedBy{login}mergeCommit{oid}latestReviews(first:20){nodes{state isMinimized}}commits(last:1){nodes{commit{statusCheckRollup{state contexts{checkRunCountsByState{state count}statusContextCountsByState{state count}}}}}}}";
 
 const WATCHED: &str = "fragment Watched on PullRequest{comments(first:100 orderBy:{field:UPDATED_AT direction:DESC}){totalCount nodes{lastEditedAt}}reviews(last:100){totalCount nodes{lastEditedAt}}reviewThreads{totalCount}mergeQueueRemovals:timelineItems(itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT])@include(if:$mergeQueue){filteredCount}}";
+
+/// A review with line comments alone has no words of its own; so has an answer to one.
+const LATEST: &str = "fragment Latest on PullRequest{latestComments:comments(first:10 orderBy:{field:UPDATED_AT direction:DESC}){nodes{id author{login}body createdAt lastEditedAt isMinimized}}latestRemarks:reviews(last:10){nodes{id author{login}body state submittedAt lastEditedAt isMinimized}}}";
 
 const DETAIL: &str = "query($owner:String!$name:String!$number:Int!$required:Boolean!$detailed:Boolean!$mergeQueue:Boolean!$after:String){viewer{login}repository(owner:$owner name:$name){pullRequest(number:$number){...Pull mergeQueueRemovals:timelineItems(last:1 itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT])@include(if:$mergeQueue){nodes{...on RemovedFromMergeQueueEvent{id createdAt reason}}}page:commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100 after:$after)@include(if:$detailed){pageInfo{hasNextPage endCursor}nodes{...CheckContext}}}}}}}}}fragment CheckContext on StatusCheckRollupContext{__typename...on StatusContext{context state targetUrl createdAt description isRequired(pullRequestNumber:$number)@include(if:$required)}...on CheckRun{name status conclusion startedAt completedAt detailsUrl isRequired(pullRequestNumber:$number)@include(if:$required)checkSuite{workflowRun{event runNumber workflow{id name}}}}}";
 
@@ -344,19 +350,49 @@ pub(crate) fn decode(host: &str, repository: &str, pull: &Value) -> PullRequest 
             .get("mergeCommit")
             .and_then(|commit| trimmed(commit, "oid")),
         fingerprint: fingerprint(pull),
+        remarks: Vec::new(),
     }
 }
 
-/// One query with an alias per pull request.
-fn batch(refs: &[&PullRef]) -> (String, Value) {
+/// What others than the one who asks said last, from a `Latest` fragment.
+fn latest_remarks(pull: &Value, viewer: Option<&str>) -> Vec<Comment> {
+    let shown = |node: &&Value| !flag(node, "isMinimized");
+    let comments = nodes(pull, "latestComments")
+        .filter(shown)
+        .map(|node| comment(node, CommentKind::IssueComment, owned(node, "createdAt")));
+    let reviews = nodes(pull, "latestRemarks").filter(shown).map(|node| {
+        let review = comment(node, CommentKind::Review, owned(node, "submittedAt"));
+        let state = trimmed(node, "state");
+        let is_silent = state.as_deref() == Some("COMMENTED") && review.body.trim().is_empty();
+        Comment {
+            review_state: state.filter(|_| !is_silent),
+            ..review
+        }
+    });
+    let author = login(pull, "author");
+    let own = viewer.or(author.as_deref());
+    comments
+        .chain(reviews)
+        .filter(|remark| is_from_others(remark, own))
+        .collect()
+}
+
+/// One query with an alias per pull request. `with_remarks` says of which it asks what was said
+/// last.
+fn batch(refs: &[&PullRef], with_remarks: &HashSet<PullRef>) -> (String, Value) {
     let mut declared = String::new();
     let mut fields = String::new();
     let mut variables = Map::new();
     for (i, reference) in refs.iter().enumerate() {
         let (owner, name) = reference.owner_name();
         declared.push_str(&format!("$o{i}:String!$n{i}:String!$p{i}:Int!"));
+        let latest = if with_remarks.contains(*reference) {
+            " ...Latest"
+        } else {
+            ""
+        };
         fields.push_str(&format!(
-            "r{i}:repository(owner:$o{i} name:$n{i}){{pullRequest(number:$p{i}){{...Pull ...Watched}}}}"
+            "r{i}:repository(owner:$o{i} name:$n{i}){{pullRequest(number:$p{i}){{...Pull ...Watched{latest}}}}}"
         ));
         variables.insert(format!("o{i}"), owner.into());
         variables.insert(format!("n{i}"), name.into());
@@ -364,9 +400,18 @@ fn batch(refs: &[&PullRef]) -> (String, Value) {
     }
     let host = refs.first().map_or("", |reference| &reference.host);
     variables.insert("mergeQueue".into(), has_merge_queue(host).into());
+    // GitHub refuses a fragment that nothing uses.
+    let latest = if refs
+        .iter()
+        .any(|reference| with_remarks.contains(*reference))
+    {
+        LATEST
+    } else {
+        ""
+    };
     (
         format!(
-            "query({declared}$mergeQueue:Boolean!){{viewer{{login}}{fields}}}{FIELDS}{WATCHED}"
+            "query({declared}$mergeQueue:Boolean!){{viewer{{login}}{fields}}}{FIELDS}{WATCHED}{latest}"
         ),
         Value::Object(variables),
     )
@@ -458,9 +503,8 @@ fn assemble(
     checks
 }
 
-/// Comments, reviews and line comments of a `pullRequest` node.
-fn remarks_of(pull: &Value, dismissals: &BTreeMap<String, String>, out: &mut Vec<Comment>) {
-    let said = |node: &Value, kind, created_at: String| Comment {
+fn comment(node: &Value, kind: CommentKind, created_at: String) -> Comment {
+    Comment {
         id: owned(node, "id"),
         kind,
         author: login(node, "author").map(|login| Actor { login }),
@@ -469,12 +513,16 @@ fn remarks_of(pull: &Value, dismissals: &BTreeMap<String, String>, out: &mut Vec
         edited_at: trimmed(node, "lastEditedAt"),
         url: trimmed(node, "url"),
         ..Comment::default()
-    };
+    }
+}
+
+/// Comments, reviews and line comments of a `pullRequest` node.
+fn remarks_of(pull: &Value, dismissals: &BTreeMap<String, String>, out: &mut Vec<Comment>) {
     let shown = |node: &&Value| !flag(node, "isMinimized");
     out.extend(
         nodes(pull, "comments")
             .filter(shown)
-            .map(|node| said(node, CommentKind::IssueComment, owned(node, "createdAt"))),
+            .map(|node| comment(node, CommentKind::IssueComment, owned(node, "createdAt"))),
     );
     for review in nodes(pull, "reviews").filter(shown) {
         let state = trimmed(review, "state");
@@ -486,7 +534,7 @@ fn remarks_of(pull: &Value, dismissals: &BTreeMap<String, String>, out: &mut Vec
         let Some(submitted) = trimmed(review, "submittedAt").filter(|_| verdict || !silent) else {
             continue;
         };
-        let mut remark = said(review, CommentKind::Review, submitted);
+        let mut remark = comment(review, CommentKind::Review, submitted);
         // A dismissed review with no words of its own shows why it was dismissed.
         if state.as_deref() == Some("DISMISSED")
             && without_html_comments(&remark.body).trim().is_empty()
@@ -503,7 +551,7 @@ fn remarks_of(pull: &Value, dismissals: &BTreeMap<String, String>, out: &mut Vec
         };
         out.extend(nodes(thread, "comments").filter(shown).map(|node| Comment {
             path: Some(path.clone()),
-            ..said(node, CommentKind::ReviewComment, owned(node, "createdAt"))
+            ..comment(node, CommentKind::ReviewComment, owned(node, "createdAt"))
         }));
     }
 }
@@ -527,6 +575,15 @@ impl GitHub {
     /// the linked pull requests of all chats go in together. Each pull request has its own
     /// outcome, so one in a deleted repository fails alone.
     pub async fn pull_requests(&self, refs: &[PullRef]) -> Vec<Result<PullRequest>> {
+        self.pull_requests_with_remarks(refs, &HashSet::new()).await
+    }
+
+    /// The same, and in the same requests what others said last on those in `with_remarks`.
+    pub async fn pull_requests_with_remarks(
+        &self,
+        refs: &[PullRef],
+        with_remarks: &HashSet<PullRef>,
+    ) -> Vec<Result<PullRequest>> {
         let mut out: Vec<Option<Result<PullRequest>>> = refs.iter().map(|_| None).collect();
         let mut hosts: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
         for (index, reference) in refs.iter().enumerate() {
@@ -535,7 +592,7 @@ impl GitHub {
         for (host, indexes) in hosts {
             for chunk in indexes.chunks(BATCH) {
                 let asked: Vec<&PullRef> = chunk.iter().map(|&i| &refs[i]).collect();
-                let (query, variables) = batch(&asked);
+                let (query, variables) = batch(&asked, with_remarks);
                 match self.graphql(host, &query, variables).await {
                     Err(error) => {
                         for &i in chunk {
@@ -543,6 +600,7 @@ impl GitHub {
                         }
                     }
                     Ok((data, errors)) => {
+                        let viewer = login(&data, "viewer");
                         for (alias, &i) in chunk.iter().enumerate() {
                             let key = format!("r{alias}");
                             // An error without a path belongs to the whole request.
@@ -558,9 +616,10 @@ impl GitHub {
                                 .and_then(|repository| repository.get("pullRequest"))
                                 .filter(|pull| !pull.is_null());
                             out[i] = Some(match pull {
-                                Some(pull) if own.is_empty() => {
-                                    Ok(decode(host, &refs[i].repository, pull))
-                                }
+                                Some(pull) if own.is_empty() => Ok(PullRequest {
+                                    remarks: latest_remarks(pull, viewer.as_deref()),
+                                    ..decode(host, &refs[i].repository, pull)
+                                }),
                                 None if own.is_empty() => Err(Error::PullRequestMissing),
                                 _ => Err(answer_error(host, &own)),
                             });

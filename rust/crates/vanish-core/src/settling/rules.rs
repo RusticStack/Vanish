@@ -209,6 +209,11 @@ fn settles(facts: &Facts<'_>, pull: &ThreadPullRequestSnapshot, on_merge: bool) 
     if facts.shell.status == Status::Failed {
         return false;
     }
+    // The chat came back to tell the user of this end.
+    let news = facts.thread.snooze_news.as_ref().and_then(Option::as_ref);
+    if news.is_some_and(|news| news.at.epoch_millis() >= ended) {
+        return false;
+    }
     let kept_active = facts.thread.settled_override == Some(Settled::Active);
     let snoozed_at = facts.thread.snoozed_at.flatten().filter(|_| kept_active);
     ended >= facts.thread.created_at.epoch_millis()
@@ -611,6 +616,26 @@ mod tests {
             Some(-HOUR)
         );
         chat["status"] = json!("completed");
+        assert_eq!(
+            settled(judge(&chat, Some(&merged), rules(None))),
+            Some(-HOUR)
+        );
+    }
+
+    #[test]
+    fn a_chat_that_came_back_with_the_merge_stays_for_the_user() {
+        let mut chat = shell(json!({
+            "latestRunCompletedAt": at(-HOUR), "snoozedAt": at(-HOUR), "snoozedUntil": at(-1_000),
+        }));
+        let merged = ended("merged", -60_000);
+        assert_eq!(
+            settled(judge(&chat, Some(&merged), rules(None))),
+            Some(-HOUR)
+        );
+        chat["snoozeNews"] = json!({ "at": at(-1_000), "text": "#42: merged" });
+        assert_eq!(judge(&chat, Some(&merged), rules(None)), Verdict::Wait);
+        // It told of a comment, and the merge came later.
+        chat["snoozeNews"] = json!({ "at": at(-120_000), "text": "#42: new comment" });
         assert_eq!(
             settled(judge(&chat, Some(&merged), rules(None))),
             Some(-HOUR)

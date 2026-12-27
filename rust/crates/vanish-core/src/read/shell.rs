@@ -1409,6 +1409,7 @@ pub(crate) fn derive(
     if stored.get("group").is_some_and(|group| !group.is_null()) {
         copy(&mut row, &["group"]);
     }
+    copy(&mut row, &["snoozeNews"]);
     put(&mut row, "latestRunId", &latest.as_ref().map(|run| &run.id))?;
     put(
         &mut row,

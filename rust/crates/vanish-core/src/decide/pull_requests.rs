@@ -8,6 +8,7 @@ use vanish_contracts::{
     OrchestrationV2ConversationMessage, OrchestrationV2Notification,
     OrchestrationV2NotificationSource, PullRequestState, ThreadLinkedPullRequest,
     ThreadPullRequestLink, ThreadPullRequestLinkSource, ThreadPullRequestSnapshot,
+    UNTIL_PULL_REQUEST_CHANGES,
 };
 
 /// What names one pull request: any casing, any spacing.
@@ -73,6 +74,35 @@ pub fn links_of(thread: &OrchestrationV2AppThread) -> Cow<'_, [ThreadPullRequest
         Some(Some(linked)) => Cow::Owned(vec![legacy_link(linked)]),
         _ => Cow::Borrowed(&[]),
     }
+}
+
+/// Since when the thread sleeps until one of its pull requests changes, in milliseconds.
+#[must_use]
+pub fn asleep_until_change(thread: &OrchestrationV2AppThread) -> Option<i64> {
+    let until = thread.snoozed_until.flatten()?.epoch_millis();
+    let since = thread.snoozed_at.flatten().unwrap_or(thread.updated_at);
+    (until == UNTIL_PULL_REQUEST_CHANGES).then(|| since.epoch_millis())
+}
+
+/// Whether the thread has a pull request that can still change. Only those are read.
+#[must_use]
+pub fn has_unfinished(thread: &OrchestrationV2AppThread) -> bool {
+    let is_unfinished = |snapshot: Option<&ThreadPullRequestSnapshot>| {
+        snapshot.is_none_or(|snapshot| snapshot.state == PullRequestState::Open)
+    };
+    let links = links_of(thread);
+    let mut visible = links
+        .iter()
+        .filter(|link| link.source != ThreadPullRequestLinkSource::StackDismissed)
+        .peekable();
+    // A link hides the pull request of the branch.
+    if visible.peek().is_some() {
+        return visible.any(|link| is_unfinished(link.snapshot.as_ref()));
+    }
+    let branch = thread.branch_pull_request.as_ref();
+    branch
+        .and_then(Option::as_ref)
+        .is_some_and(|branch| is_unfinished(branch.snapshot.as_ref()))
 }
 
 /// The thread's link to the pull request, ignoring one the user removed from a stack.

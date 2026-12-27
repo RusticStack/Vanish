@@ -478,7 +478,16 @@ impl PullRequests {
     async fn pass(self, started: i64, work: Vec<Work>) -> Passed {
         let ended = self.agents.done();
         let pulls: Vec<PullRef> = work.iter().map(|work| work.pull.clone()).collect();
-        let answers = self.github.pull_requests(&pulls).await;
+        // A chat that waits for a comment costs a field of the query, not a request.
+        let with_remarks = work
+            .iter()
+            .filter(|work| !work.sleepers.is_empty())
+            .map(|work| work.pull.clone())
+            .collect();
+        let answers = self
+            .github
+            .pull_requests_with_remarks(&pulls, &with_remarks)
+            .await;
         let mut held = Vec::new();
         let mut ended_branches = Vec::new();
         let mut outcomes = Vec::new();
@@ -505,6 +514,12 @@ impl PullRequests {
                     continue;
                 }
             };
+            // First, so that a server that ends in between finds the news again.
+            for sleeper in &work.sleepers {
+                if let Some(news) = links::news(&pull, sleeper.known.as_ref(), sleeper.since) {
+                    self.end_snooze(&sleeper.thread_id, news).await;
+                }
+            }
             self.store_state(&work, &pull, &mut ended_branches).await;
             let mut plan = Plan {
                 detail: false,
@@ -668,6 +683,19 @@ impl PullRequests {
                 outcome.failures = 0;
             }
         }
+    }
+
+    async fn end_snooze(&self, thread_id: &ThreadId, news: String) {
+        self.dispatched("a sleeping thread was not woken", async {
+            let id = format!("server:pr-snooze:{thread_id}:{}", self.new_id("snooze"));
+            self.dispatch(ServerCommand::ThreadPullRequestSnoozeEnd {
+                command_id: command_id(&id)?,
+                thread_id: thread_id.clone(),
+                news,
+            })
+            .await
+        })
+        .await;
     }
 
     /// Writes a reading to the links and the branch it belongs to, where it says something new.

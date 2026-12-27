@@ -235,6 +235,7 @@ fn forked_thread(
     thread.unsettled_at = Some(None);
     thread.snoozed_until = Some(None);
     thread.snoozed_at = Some(None);
+    thread.snooze_news = None;
     thread.last_snooze_wake_at = Some(None);
     thread.limit_recovery = Some(None);
     thread.rollback_failure = Some(None);

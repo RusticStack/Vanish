@@ -3,7 +3,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use vanish_contracts::{ThreadId, ThreadLinkedPullRequest, ThreadPullRequestLink};
+use vanish_contracts::{
+    ThreadId, ThreadLinkedPullRequest, ThreadPullRequestLink, ThreadPullRequestSnapshot,
+};
 use vanish_github::pull::PullRef;
 use vanish_github::watch::Seen;
 
@@ -41,6 +43,15 @@ fn sooner(at: &mut Option<i64>, other: i64) {
     *at = Some(at.map_or(other, |at| at.min(other)));
 }
 
+/// A chat that sleeps until the pull request changes.
+pub(super) struct Sleeper {
+    pub thread_id: ThreadId,
+    /// In milliseconds.
+    pub since: i64,
+    /// What the chat has of it.
+    pub known: Option<ThreadPullRequestSnapshot>,
+}
+
 /// One pull request to read, with everything the reading is for.
 pub(super) struct Work {
     pub pull: PullRef,
@@ -48,6 +59,7 @@ pub(super) struct Work {
     pub links: Vec<(ThreadId, ThreadPullRequestLink)>,
     pub branches: Vec<(ThreadId, ThreadLinkedPullRequest)>,
     pub watches: Vec<Target>,
+    pub sleepers: Vec<Sleeper>,
     /// Absent when a watch joined since.
     pub seen: Option<(Seen, HashSet<WatchKey>)>,
     pub failures: u32,
@@ -314,6 +326,24 @@ impl Tracker {
                 (*branch == pull).then(|| (chat.id.clone(), reference.clone()))
             })
             .collect();
+        let sleepers = self
+            .chats
+            .iter()
+            .filter_map(|chat| {
+                let since = chat.asleep_since?;
+                let link = chat.links.iter().find(|linked| linked.pull == pull);
+                let known = match (link, &chat.branch) {
+                    (Some(linked), _) => &linked.link.snapshot,
+                    (None, Some((branch, reference))) if *branch == pull => &reference.snapshot,
+                    _ => return None,
+                };
+                Some(Sleeper {
+                    thread_id: chat.id.clone(),
+                    since,
+                    known: known.clone(),
+                })
+            })
+            .collect();
         let memory = self.pulls.entry(pull.clone()).or_default();
         let covered = memory
             .seen
@@ -325,6 +355,7 @@ impl Tracker {
             links,
             branches,
             watches,
+            sleepers,
             seen: memory.seen.take().filter(|_| covered),
             failures: memory.failures,
         }

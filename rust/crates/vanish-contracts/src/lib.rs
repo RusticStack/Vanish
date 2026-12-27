@@ -20,6 +20,7 @@ mod peers;
 mod quit;
 mod read;
 mod rpc;
+mod snooze;
 pub mod types;
 mod wire;
 
@@ -34,5 +35,6 @@ pub use orca::*;
 pub use peers::*;
 pub use quit::*;
 pub use rpc::{Rpc, RpcKind};
+pub use snooze::*;
 pub use types::{DateTimeUtc, DurationMillis, EffectOption, Empty, JsonText, Never, Redacted};
 pub use wire::shell::{compact_shell_project_row, compact_shell_thread_row};

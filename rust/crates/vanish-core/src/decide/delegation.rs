@@ -195,6 +195,7 @@ pub(crate) fn subagent_child_thread(
         settled_at: None,
         snoozed_until: Some(None),
         snoozed_at: Some(None),
+        snooze_news: None,
         pinned_at: Some(None),
         pin_order_key: Some(None),
         auto_settle_disabled_at: Some(None),

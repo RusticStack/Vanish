@@ -9,8 +9,9 @@ use vanish_contracts::{
 use vanish_db::rusqlite::{Connection, params};
 use vanish_github::model::{ChecksState, Mergeability, ReviewDecision, State};
 use vanish_github::pull::{PullRef, PullRequest};
+use vanish_github::watch::said_since;
 
-use crate::decide::pull_requests::{legacy_link, links_of};
+use crate::decide::pull_requests::{asleep_until_change, legacy_link, links_of};
 use crate::decide::thread_state::is_subagent_lineage;
 use crate::model::Error;
 use crate::store::reads;
@@ -63,6 +64,8 @@ pub(super) struct Linked {
 pub(super) struct Chat {
     pub id: ThreadId,
     pub is_subagent: bool,
+    /// Since when it sleeps until one of its pull requests changes, in milliseconds.
+    pub asleep_since: Option<i64>,
     pub moving: Option<Moving>,
     pub links: Vec<Linked>,
     /// The pull request found for the branch. A link hides it.
@@ -71,12 +74,13 @@ pub(super) struct Chat {
 
 impl Chat {
     fn of(conn: &Connection, thread: &OrchestrationV2AppThread) -> Result<Self, Error> {
+        let asleep_since = asleep_until_change(thread);
         let mut links = Vec::new();
         for link in links_of(thread).iter() {
             if link.source != ThreadPullRequestLinkSource::StackDismissed {
                 links.push(Linked {
                     pull: pull_ref(link),
-                    idle: is_idle_copy(conn, thread, link, 0)?,
+                    idle: asleep_since.is_none() && is_idle_copy(conn, thread, link, 0)?,
                     link: link.clone(),
                 });
             }
@@ -97,6 +101,7 @@ impl Chat {
         Ok(Self {
             id: thread.id.clone(),
             is_subagent: is_subagent_lineage(&thread.lineage),
+            asleep_since,
             moving: match thread.handoff {
                 Some(OrchestrationV2ThreadHandoff::Departing(_)) => Some(Moving::Departing),
                 Some(OrchestrationV2ThreadHandoff::Departed(_)) => Some(Moving::Departed),
@@ -279,6 +284,48 @@ pub(super) fn snapshot(
         mergeability: Some(mergeability),
         rebase_required: None,
     }
+}
+
+/// What a reading has for a chat that sleeps since `since` until its pull request changes: what
+/// is new compared with `known`, and what others said since then. The first reading of an open
+/// one only shows how it is.
+pub(super) fn news(
+    pull: &PullRequest,
+    known: Option<&ThreadPullRequestSnapshot>,
+    since: i64,
+) -> Option<String> {
+    let was_open = known.is_none_or(|known| known.state == PullRequestState::Open);
+    let mut changes = Vec::new();
+    match pull.state {
+        State::Merged if was_open => changes.push("merged"),
+        State::Closed if was_open => changes.push("closed"),
+        State::Merged | State::Closed => {}
+        State::Open => {
+            changes.extend(said_since(&pull.remarks, since));
+            let checks_were = known.map(|known| known.checks_state.flatten());
+            match (pull.checks_state, checks_were) {
+                (Some(ChecksState::Failing), Some(before))
+                    if before != Some(PullRequestChecksState::Failing) =>
+                {
+                    changes.push("checks failed");
+                }
+                (Some(ChecksState::Passing), Some(before))
+                    if before != Some(PullRequestChecksState::Passing) =>
+                {
+                    changes.push("checks passed");
+                }
+                _ => {}
+            }
+            if pull.mergeability == Mergeability::Conflicting
+                && known.is_some_and(|known| {
+                    known.mergeability != Some(PullRequestMergeability::Conflicting)
+                })
+            {
+                changes.push("merge conflict");
+            }
+        }
+    }
+    (!changes.is_empty()).then(|| format!("#{}: {}", pull.number, changes.join(", ")))
 }
 
 /// Whether two readings say the same, whenever they were made. What is absent and what is null

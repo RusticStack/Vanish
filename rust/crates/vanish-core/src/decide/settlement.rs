@@ -13,15 +13,17 @@ use vanish_contracts::{
     OrchestrationV2ProviderFailureClass as FailureClass, OrchestrationV2ProviderTurn,
     OrchestrationV2Run, OrchestrationV2RunStatus as RunStatus, OrchestrationV2SubagentOrigin,
     OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus as ItemStatus, RunId, ThreadId,
+    ThreadSnoozeNews,
 };
 
 use super::background::Background;
 use super::delegation::Disposal;
 use super::limit_recovery::{self, Step};
 use super::metadata::{put_away_watches, resume_watches};
+use super::pull_requests::{asleep_until_change, has_unfinished};
 use super::thread_change::Change;
 use super::{PlanBuilder, delegation, queue, requests, thread_state};
-use crate::model::{Command, EffectStatus, Error};
+use crate::model::{Command, EffectStatus, Error, ServerCommand};
 use crate::recovery::notes;
 use crate::store::reads;
 
@@ -30,8 +32,16 @@ use crate::store::reads;
 const QUEUED_TURN_START_GRACE: Duration = Duration::from_secs(2 * 60);
 
 pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<(), Error> {
-    let Command::Client(client) = command else {
-        return Ok(());
+    let client = match command {
+        Command::Client(client) => client,
+        Command::Server(server) => {
+            return match server.as_ref() {
+                ServerCommand::ThreadPullRequestSnoozeEnd { news, .. } => {
+                    end_pull_request_snooze(plan, &Change::of(plan, command)?, news)
+                }
+                _ => Ok(()),
+            };
+        }
     };
     let now = plan.decision().now;
     let change = Change::of(plan, command)?;
@@ -83,6 +93,9 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
             }
             thread.snoozed_until = Some(Some(until));
             thread.snoozed_at = Some(Some(now));
+            if asleep_until_change(&thread).is_some() && !has_unfinished(&thread) {
+                return Err(change.refuse_thread("has no open pull request to wait for."));
+            }
             thread.limit_recovery = Some(thread.limit_recovery.flatten().map(|mut recovery| {
                 recovery.snooze = Some(false);
                 recovery
@@ -111,6 +124,26 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
         _ => return Ok(()),
     };
     change.commit(plan, kind, thread)
+}
+
+/// The snooze ends now, as one whose time has come. No event when the thread is awake already.
+fn end_pull_request_snooze(
+    plan: &mut PlanBuilder<'_>,
+    change: &Change,
+    news: &str,
+) -> Result<(), Error> {
+    if asleep_until_change(&change.thread).is_none() {
+        return Ok(());
+    }
+    let now = plan.decision().now;
+    let mut thread = (*change.thread).clone();
+    thread.snoozed_until = Some(Some(now));
+    thread.snooze_news = Some(Some(ThreadSnoozeNews {
+        at: now,
+        text: news.to_owned(),
+    }));
+    thread.updated_at = now;
+    change.commit(plan, ThreadEvent::ThreadUnsnoozed, thread)
 }
 
 fn queued_message_of(

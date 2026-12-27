@@ -360,6 +360,12 @@ pub struct OrchestrationV2AppThread {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
+    pub snooze_news: Option<Option<ThreadSnoozeNews>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
     pub last_snooze_wake_at: Option<Option<DateTimeUtc>>,
     #[serde(
         default,
@@ -884,6 +890,12 @@ pub struct OrchestrationV2ThreadShell {
         deserialize_with = "de::some"
     )]
     pub snoozed_at: Option<Option<DateTimeUtc>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub snooze_news: Option<Option<ThreadSnoozeNews>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -6711,6 +6723,12 @@ pub struct OrchestrationV2ThreadShellPatch {
         deserialize_with = "de::some"
     )]
     pub snoozed_at: Option<Option<DateTimeUtc>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub snooze_news: Option<Option<ThreadSnoozeNews>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

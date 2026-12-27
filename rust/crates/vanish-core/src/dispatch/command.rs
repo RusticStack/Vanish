@@ -724,6 +724,7 @@ fn may_change_nothing(command: &Command) -> bool {
             command,
             ServerCommand::ThreadBackgroundWorkSettle { .. }
                 | ServerCommand::ThreadPullRequestWatchChecksReopen { .. }
+                | ServerCommand::ThreadPullRequestSnoozeEnd { .. }
                 | ServerCommand::ThreadInterruptUnresponsive { .. }
                 | ServerCommand::DelegatedTaskFinalize { .. }
                 | ServerCommand::DelegatedTaskDeliverySettle { .. }

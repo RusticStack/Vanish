@@ -64,6 +64,13 @@ pub struct ExecutionEnvironmentCapabilities {
     /// Each message runs with the modes it was sent with.
     #[serde(default, deserialize_with = "de_null_default_bool")]
     pub message_modes: bool,
+    /// A thread can sleep until one of its pull requests changes.
+    #[serde(
+        default,
+        skip_serializing_if = "std::ops::Not::not",
+        deserialize_with = "de_null_default_bool"
+    )]
+    pub pull_request_snooze: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]

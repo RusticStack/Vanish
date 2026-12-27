@@ -8,7 +8,7 @@ use common::{Fake, Test, check_run, detail_routes, kind, pull, reference};
 use serde_json::{Value, json};
 use vanish_github::model::{CheckStatus, State};
 use vanish_github::pull::PullRef;
-use vanish_github::watch::{Seen, WatchState, end_message, evaluate, plan_read};
+use vanish_github::watch::{Seen, WatchState, end_message, evaluate, plan_read, said_since};
 use vanish_github::{Error, GhProgram, GitHub, interactive};
 
 fn watch() -> WatchState {
@@ -104,6 +104,53 @@ async fn a_deleted_repository_and_a_missing_pull_request_fail_alone() -> Test {
             .contains("Could not resolve to a Repository")
     );
     assert!(matches!(found[2], Err(Error::PullRequestMissing)));
+    Ok(())
+}
+
+#[tokio::test]
+async fn what_others_said_last_comes_with_the_same_request() -> Test {
+    let fake = Fake::new()?;
+    let node = |login: &str, at: &str, fields: Value| {
+        let mut node = json!({
+            "id": at, "author": { "login": login }, "body": "Hello", "lastEditedAt": null,
+            "isMinimized": false, "createdAt": at, "submittedAt": at,
+        });
+        for (name, value) in fields.as_object().into_iter().flatten() {
+            node[name] = value.clone();
+        }
+        node
+    };
+    let mut first = pull(1, "feature", "aaaaaaa");
+    first["latestComments"] = json!({ "nodes": [
+        node("Agent", "2026-01-01T09:00:00Z", json!({})),
+        node("spam", "2026-01-01T08:00:00Z", json!({ "isMinimized": true })),
+        node("ada", "2026-01-01T01:00:00Z", json!({ "lastEditedAt": "2026-01-01T03:00:00Z" })),
+    ] });
+    // A line comment comes as a review without words.
+    let silent = json!({ "state": "COMMENTED", "body": "" });
+    first["latestRemarks"] = json!({ "nodes": [
+        node("ada", "2026-01-01T02:00:00Z", json!({ "state": "APPROVED" })),
+        node("ada", "2026-01-01T04:00:00Z", silent),
+    ] });
+    fake.world(json!({ "o/r": { "1": first, "2": pull(2, "other", "bbbbbbb") } }))?;
+    let refs = [reference("o/r", 1), reference("o/r", 2)];
+    let asked = refs[..1].iter().cloned().collect();
+    let found = fake.github.pull_requests_with_remarks(&refs, &asked).await;
+    assert_eq!(fake.calls().len(), 1);
+    assert_eq!(fake.calls()[0].matches("...Latest").count(), 1);
+    let [first, second] = &found[..] else {
+        panic!("{found:?}");
+    };
+    assert!(second.as_ref().is_ok_and(|pull| pull.remarks.is_empty()));
+    let remarks = &first.as_ref().map_err(ToString::to_string)?.remarks;
+    let since = |hour: i64| said_since(remarks, 1_767_225_601_000 + hour * 3_600_000);
+    assert_eq!(since(1), Some("approved"));
+    assert_eq!(since(2), Some("new comments"));
+    assert_eq!(since(3), Some("new comment"));
+    assert_eq!(since(4), None, "only the user's own and a hidden one");
+
+    fake.github.pull_requests(&refs).await;
+    assert!(!fake.calls()[1].contains("Latest on PullRequest"));
     Ok(())
 }
 

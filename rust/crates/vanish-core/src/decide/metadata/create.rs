@@ -108,6 +108,7 @@ pub(crate) fn new_thread(
         unsettled_at: None,
         snoozed_until: Some(None),
         snoozed_at: Some(None),
+        snooze_news: None,
         last_snooze_wake_at: None,
         limit_recovery: None,
         pinned_at: None,
