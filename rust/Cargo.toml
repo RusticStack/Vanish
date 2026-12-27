@@ -64,6 +64,12 @@ opt-level = "s"
 [profile.release.package.vanish-contracts]
 opt-level = "s"
 
+[profile.release.package.vanish-client]
+opt-level = "s"
+
+[profile.release.package.vanish-core]
+opt-level = "s"
+
 # Keep compute-hot database, search, compression, and media codecs optimized for speed.
 [profile.release.package.libsqlite3-sys]
 opt-level = 3
