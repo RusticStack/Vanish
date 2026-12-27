@@ -101,7 +101,7 @@ export function FileExplorer(props: {
         },
       local && { label: revealLabel(props.place.windows), icon: "folder-open", onSelect: () => void reveal(props.at.server, whole) },
       editors.length > 0 && { label: "Open with", icon: "square-arrow-out-up-right", items: editors },
-      ...(folder ? [] : copyEntries(props.at.server, props.place.path ?? "", path)),
+      ...(folder ? [] : copyEntries(props.at.server, props.place.path ?? "", path, local)),
       { label: "Copy path", icon: "copy", onSelect: () => void copyText(whole, "path") },
       { label: "Copy mention", icon: "copy", onSelect: () => void copyText(mention, "mention") },
       {

@@ -2,6 +2,14 @@
 //! What they know lives in `vanish_client::files`; here it is asked for, kept up to date and
 //! handed to TSX.
 
+#[cfg(any(windows, target_os = "linux"))]
+mod clipboard;
+#[cfg(not(any(windows, target_os = "linux")))]
+mod clipboard {
+    pub fn copy(_: &std::path::Path) -> Result<(), String> {
+        Err("Files cannot be copied on this device.".to_owned())
+    }
+}
 mod comparison;
 mod explorer;
 mod folder;

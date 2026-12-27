@@ -26,6 +26,10 @@ vanish-launch = { path = "../../../rust/crates/vanish-launch" }
 vanish-machines = { path = "../../../rust/crates/vanish-machines" }
 vanish-timeline = { path = "../../../rust/crates/vanish-timeline" }
 
+# A file itself on the clipboard (src/files/clipboard.rs). Without the feature it would not reach KDE.
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
+
 # A picture of a window (src/snapshots.rs).
 [target.'cfg(windows)'.dependencies]
 xcap = "0.11"

@@ -267,6 +267,12 @@ impl Files {
         Ok(super::as_url(kind, &bytes))
     }
 
+    /// Puts a file of this computer on the clipboard: the file itself, not its path or its text.
+    pub async fn copy(path: String) -> Result<(), String> {
+        let copied = blocking(move || super::clipboard::copy(path.as_ref())).await;
+        copied.map_err(|error| error.to_string())?
+    }
+
     /// A Mermaid diagram as an image. The error says why there is none.
     pub async fn diagram(source: String) -> Result<String, String> {
         let drawn = blocking(move || diagram::draw(&source)).await;

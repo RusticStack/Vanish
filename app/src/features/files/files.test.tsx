@@ -168,6 +168,41 @@ test("a picture opens over the app, and its menu copies it", async () => {
   await app.waitFor("role:dialog[logo.png]");
 });
 
+test("a file itself is copied from the chat, the tree, its tab and its picture", async () => {
+  const app = await start({ rightPanelWidth: 900 });
+  const copied = async () => {
+    await app.waitFor("role:menuitem[Copy file]");
+    await app.press("role:menuitem[Copy file]");
+    await app.waitFor("File copied");
+    await app.press("label:Dismiss");
+    await app.waitUntil(() => !app.shows("File copied"));
+  };
+  await app.rightClick("math.ts · L12");
+  await copied();
+  await pick(app, "logo.png");
+  await app.waitFor("id:picture");
+  await app.rightClick("id:picture");
+  await copied();
+  await app.rightClick("role:tab[logo.png]");
+  await copied();
+  await app.keyboard.press("ctrl+k");
+  await app.waitFor("role:dialog[Command palette]");
+  await app.type("label:Commands", "copy file");
+  await app.waitFor("Copy file path");
+  await app.press("role:option[Copy file]");
+  await app.waitFor("File copied");
+  await app.press("label:Dismiss");
+  await app.waitUntil(() => !app.shows("File copied"));
+  await app.press("role:treeitem[README.md]");
+  await app.rightClick("role:treeitem[README.md]");
+  await copied();
+  // A folder has no copy.
+  await app.press("role:treeitem[src]");
+  await app.rightClick("role:treeitem[src]");
+  await app.waitFor("role:menuitem[Copy path]");
+  expect(app.shows("role:menuitem[Copy file]")).toBe(false);
+});
+
 test("text is searched in all files and opens at its line", async () => {
   const app = await start();
   await app.keyboard.press("ctrl+shift+f");

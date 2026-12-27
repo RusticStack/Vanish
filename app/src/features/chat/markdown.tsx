@@ -3,7 +3,7 @@ import { cleanup, Clipboard, computed, effect, signal, View, type ClipboardWrite
 import { TextView, type TextViewClasses, type TextViewDocument, type TextViewInline, type TextViewRange, type TextViewRef, type TextViewTable } from "nsh/base";
 import { ChatLinks, type ChatPromptContext, type ChatSize } from "vanish-native";
 import { setting } from "../../shell/api";
-import { fullPath, openFavorite, openFile, relativePath, revealIn, revealLabelOf, saveCopyOf } from "../../shell/files";
+import { copyFileOf, fullPath, openFavorite, openFile, relativePath, revealIn, revealLabelOf, saveCopyOf } from "../../shell/files";
 import { Button, cx, Menu, toast } from "../../ui";
 import { assetAt, type Asset } from "./assets";
 import { extensions } from "./chip-text";
@@ -149,6 +149,7 @@ const buildMenu = (reveal: string | null) => [
   { id: "outside", label: "Open in your browser", linkSchemes: ["http", "https"] },
   { id: "panel", label: "Open in side panel", linkSchemes: ["path", "file"] },
   { id: "editor", label: "Open in editor", linkSchemes: ["path", "file"] },
+  ...(reveal ? [{ id: "copyFile", label: "Copy file", linkSchemes: ["path", "file"] }] : []),
   { id: "save", label: "Save a copy…", linkSchemes: ["path", "file"] },
   { id: "copyLink", label: "Copy link" },
   { id: "copyRelative", label: "Copy relative path", linkSchemes: ["path", "file"] },
@@ -216,6 +217,7 @@ export function Markdown(props: {
     if (!file) return;
     if (id === "panel") void openFile(props.view.chat, file.path, { ...placeOf(file), in: "panel" });
     if (id === "editor") void openFavorite(props.view.chat, file.path, placeOf(file));
+    if (id === "copyFile") copyFileOf(props.view.chat, file.path)?.();
     if (id === "save") void saveCopyOf(props.view.chat, file.path);
     if (id === "copyRelative") await Clipboard.writeText(relativePath(props.view.chat, file.path) ?? (await fullPath(props.view.chat, file.path)));
     if (id === "reveal") revealIn(props.view.chat, file.path);

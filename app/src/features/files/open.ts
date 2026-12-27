@@ -110,8 +110,12 @@ export function saveCopy(server: string, folder: string, path: string) {
   return attempt("Could not save the file", saveAs(fileName(path), (target) => Files.save(server, folder, path, target)));
 }
 
+/** Puts the file itself on the clipboard, for a folder, a mail or a chat. It has to be a file of this computer. */
+export const copyFile = (path: string) => attempt("Could not copy the file", Files.copy(path).then(() => void toast({ type: "success", title: "File copied" })));
+
 /** What to do with a copy of a file. */
-export const copyEntries = (server: string, folder: string, path: string): MenuEntry[] => [
+export const copyEntries = (server: string, folder: string, path: string, local = false): MenuEntry[] => [
+  local && { label: "Copy file", icon: "copy", onSelect: () => void copyFile(wholePath(folder, path)) },
   { label: "Save a copy…", icon: "download", onSelect: () => void saveCopy(server, folder, path) },
   onPhone() && {
     label: "Share…",
@@ -124,6 +128,12 @@ export const copyEntries = (server: string, folder: string, path: string): MenuE
 export function saveCopyOf(chat: ChatRef | null, path: string) {
   const at = workspaceOf(chat);
   return saveCopy(at.server, folderNow(at).path ?? "", path);
+}
+
+/** Copies a file of a chat itself; null for one on another computer. */
+export function copyFileOf(chat: ChatRef | null, path: string) {
+  const folder = folderNow(workspaceOf(chat));
+  return folder.local ? () => void copyFile(wholePath(folder.path ?? "", path)) : null;
 }
 
 const FILE_MANAGER = "file-manager";
@@ -230,7 +240,7 @@ export function fileMenu(chat: ChatRef | null, path: string, place: FilePlace = 
     /\.html?$/i.test(path) && { label: "Open in integrated browser", icon: "globe", onSelect: () => void openPage(at.server, folder.path ?? "", path) },
     editors.length > 0 && { label: "Open with", icon: "square-arrow-out-up-right", items: editors },
     folder.local && { label: revealLabel(folder.windows), icon: "folder-open", onSelect: () => void reveal(at.server, whole) },
-    ...copyEntries(at.server, folder.path ?? "", path),
+    ...copyEntries(at.server, folder.path ?? "", path, folder.local),
     !isAbsolute(relative) && { label: "Copy relative path", icon: "copy", onSelect: () => void copyText(place.line ? `${relative}:${place.line}` : relative, "relative path") },
     { label: "Copy full path", icon: "copy", onSelect: () => void copyText(whole, "full path") },
   ];

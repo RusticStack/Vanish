@@ -14,7 +14,7 @@ import { MarkdownView } from "./markdown";
 import { AudioView, VideoView } from "./media";
 import { NotebookView } from "./notebook";
 import { LoadingFile, NoPreview, ReadFailure } from "./notices";
-import { copyText, type FilePlace, type Workspace } from "./open";
+import { copyFile, copyText, type FilePlace, type Workspace } from "./open";
 import { fileName, isAbsolute } from "./paths";
 import { isRendered, setRendered as remember, type Rendered } from "./state";
 import { TableView } from "./table";
@@ -75,6 +75,8 @@ export function FileContent(props: {
   folder?: string;
   /** Its whole path, for the message that it cannot be read. */
   whole: string;
+  /** It lies on this computer. */
+  local?: boolean;
   hint?: string;
   /** Whether its text takes the keyboard as it appears. */
   takesFocus?: () => boolean;
@@ -101,6 +103,7 @@ export function FileContent(props: {
     props.folder !== undefined && !isAbsolute(path) && { label: "Copy relative path", icon: "copy", onSelect: () => void copyText(path, "relative path") },
     { label: "Save image", icon: "download", onSelect: () => props.onSave() },
     { label: "Copy image", icon: "image", onSelect: () => void attempt("Could not copy image", copyPicture(shown)) },
+    props.local && { label: "Copy file", icon: "copy", onSelect: () => void copyFile(props.whole) },
   ];
   const body = () => {
     const view = props.look.view();

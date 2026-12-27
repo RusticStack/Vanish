@@ -16,7 +16,7 @@ import { followSide, SideThreadHeader } from "./family";
 import { command, registerCommands, runCommand } from "./commands";
 import { focusWithin, provideKeyContext } from "./keys/context";
 import { shortcutFor } from "./keys/engine";
-import { fullPath, openNewDiff } from "./files";
+import { copyFileOf, fullPath, openNewDiff } from "./files";
 import { activateSurface, closeSurfaces, isUnsaved, keepSurface, moveSurface, openSurface, panel, panelChat, surfaceKinds, type Surface, type SurfaceKind } from "./panels";
 import { registerRegion } from "./regions";
 import { Reply } from "./Reply";
@@ -100,8 +100,10 @@ function tabMenu(id: string): MenuEntry[] {
     const path = await fullPath(panelChat(), surface.resource!);
     if ((await Clipboard.writeText(path)) === "failed") toast({ type: "error", title: "Failed to copy path" });
   };
+  const copyFile = surface.kind === "file" ? copyFileOf(panelChat(), surface.resource!) : null;
   return [
     surface.preview && { label: "Keep open", onSelect: () => keepSurface(id) },
+    copyFile && { label: "Copy file", onSelect: copyFile },
     surface.kind === "file" && { label: "Copy path", onSelect: () => void copyPath() },
     { label: "Close", onSelect: () => closeSurfaces([id]) },
     { label: "Close others", disabled: all.length < 2, onSelect: () => closeSurfaces(all.filter((item) => item.id !== id).map((item) => item.id)) },

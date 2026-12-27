@@ -3,7 +3,7 @@ import { Clipboard, computed, effect, linkedSignal, openUrl } from "nsh";
 import { ChatFeed, type ChatAddress, type ChatAssetKind } from "vanish-native";
 import { attempt, chatKey, client, saveAs, shareAs } from "../../shell/api";
 import { copyReference } from "../../shell/copy";
-import { fullPath, openFile, relativePath } from "../../shell/files";
+import { copyFileOf, fullPath, openFile, relativePath } from "../../shell/files";
 import { onPhone, toast, type MenuEntry } from "../../ui";
 import { once, type ChatView } from "./view";
 import { openWeb } from "./web";
@@ -155,6 +155,7 @@ async function copyPicture(view: ChatView, asset: Asset) {
 export function mediaMenu(view: ChatView, asset: Asset): MenuEntry[] {
   const what = asset.media ?? "image";
   const inside = asset.kind === "file" ? relativePath(view.chat, asset.at) : null;
+  const copyFile = asset.kind === "file" ? copyFileOf(view.chat, asset.at) : null;
   return [
     asset.kind === "file" && { label: "Copy full path", icon: "copy", onSelect: () => void fullPath(view.chat, asset.at).then((path) => copyReference(path, "Full path")) },
     asset.kind === "web" && isWebPage.test(asset.at) && { label: "Copy URL", icon: "copy", onSelect: () => void copyReference(asset.at, "URL") },
@@ -164,5 +165,6 @@ export function mediaMenu(view: ChatView, asset: Asset): MenuEntry[] {
     { label: `Save ${what}`, icon: "download", onSelect: () => void attempt(`Could not save ${what}`, save(view, asset)) },
     onPhone() && { label: `Share ${what}`, icon: "share-2", onSelect: () => void attempt(`Could not share ${what}`, shareAs(fileName(asset), copyTo(view, asset))) },
     !asset.media && { label: "Copy image", icon: "image", onSelect: () => void attempt("Could not copy image", copyPicture(view, asset)) },
+    copyFile && { label: "Copy file", icon: "copy", onSelect: copyFile },
   ];
 }

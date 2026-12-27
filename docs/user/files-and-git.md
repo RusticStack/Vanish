@@ -12,6 +12,8 @@ Vanish also shows Markdown, tables (CSV, TSV), images, sound, video, notebooks, 
 
 `Ctrl+O` opens the file you look at, or the chat's folder, in your editor.
 
+Right-click a file in the tree, its tab, a link to it or its picture for more. **Copy file**, also in the command palette, copies the file itself, so that you can paste it into a folder, a mail or another chat. It is there for files on the computer you sit at. For files on another computer, use **Save a copy…**.
+
 ## Review changes
 
 `Ctrl+D` opens the diff. Choose what it compares:

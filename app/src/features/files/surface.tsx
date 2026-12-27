@@ -78,6 +78,7 @@ export function FileSurface(props: {
       place={props.place}
       folder={folder() ?? ""}
       whole={whole()}
+      local={place().local}
       hint={outside() ? undefined : `Workspace folder: ${folder()}. Check the link's path or locate the file in Files.`}
       takesFocus={() => {
         const now = focusNext;
