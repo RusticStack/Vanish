@@ -994,7 +994,7 @@ impl Actor {
             message::build(
                 Prompt {
                     text: &text,
-                    user_text: after_units(&message.text, input.inline_context_length),
+                    user_text: input.user_text(),
                     attachments: &message.attachments,
                     attachments_dir: &config.attachments_dir,
                     skills: skills.as_ref(),
@@ -2649,18 +2649,6 @@ pub(super) fn new_thread(
         created_at: now,
         updated_at: now,
     }
-}
-
-/// The text after its first `units` UTF-16 units.
-fn after_units(text: &str, units: usize) -> &str {
-    let mut seen = 0;
-    for (at, c) in text.char_indices() {
-        if seen >= units {
-            return &text[at..];
-        }
-        seen += c.len_utf16();
-    }
-    ""
 }
 
 async fn apply_model(query: &mut Query, model: &CompiledModel) -> ProviderResult<()> {

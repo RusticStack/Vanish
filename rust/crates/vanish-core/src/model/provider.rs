@@ -196,6 +196,21 @@ pub struct TurnInput {
     pub runtime_policy: RuntimePolicy,
 }
 
+impl TurnInput {
+    /// What the user wrote, without the handoff context before it.
+    #[must_use]
+    pub fn user_text(&self) -> &str {
+        let mut seen = 0;
+        for (at, c) in self.message.text.char_indices() {
+            if seen >= self.inline_context_length {
+                return &self.message.text[at..];
+            }
+            seen += c.len_utf16();
+        }
+        ""
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct SteerInput {
     pub run_id: RunId,

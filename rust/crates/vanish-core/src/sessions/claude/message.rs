@@ -2,15 +2,14 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
 
-use regex::Regex;
 use serde_json::{Value, json};
 use vanish_claude::message::{Attachment, AttachmentBudget, AttachmentKind, UserMessage};
 use vanish_contracts::ChatAttachment;
 
 use crate::model::{ProviderError, ProviderErrorKind};
 use crate::sessions::attachments::{attachment_path, text_with_attachment_paths};
+use crate::sessions::mentions::mentions;
 
 /// A skill the app found for the thread's folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,27 +17,6 @@ pub struct Skill {
     pub path: String,
     /// Claude's own Skill tool refuses it.
     pub user_invocation_only: bool,
-}
-
-/// `$name` in prose. The trailing boundary is checked by hand.
-#[allow(
-    clippy::expect_used,
-    reason = "the pattern is a constant; a test compiles it"
-)]
-static MENTION: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?:^|\s|[\p{P}\p{S}&&[\x{3000}-\x{303F}\x{FF00}-\x{FFEF}،؛؟۔]])[*~]*(\p{Sc}([a-zA-Z0-9][a-zA-Z0-9_-]*(?::[a-zA-Z0-9_-]+)*))",
-    )
-    .expect("constant pattern")
-});
-
-fn ends_here(rest: &str) -> bool {
-    let rest = rest.trim_start_matches([
-        '*', '~', '.', ',', ';', ':', '!', '?', '…', ')', ']', '}', '"', '\'', '’', '”', '»', '`',
-    ]);
-    rest.chars().next().is_none_or(|c| {
-        c.is_whitespace() || matches!(c, '\u{3000}'..='\u{303f}' | '\u{ff00}'..='\u{ffef}' | '،' | '؛' | '؟' | '۔')
-    })
 }
 
 struct Mention<'a> {
@@ -57,19 +35,14 @@ struct Dispatch {
 
 /// Claude expands a skill only when `/name` starts the last text block.
 fn dispatch(prompt: &str, skills: &HashMap<String, Skill>, from: usize) -> Option<Dispatch> {
-    let mentions: Vec<Mention<'_>> = MENTION
-        .captures_iter(prompt)
-        .filter_map(|found| {
-            let token = found.get(1)?;
-            let name = found.get(2)?.as_str();
-            if token.start() < from || !ends_here(&prompt[token.end()..]) {
-                return None;
-            }
+    let mentions: Vec<Mention<'_>> = mentions(prompt)
+        .filter(|(at, _)| at.start >= from)
+        .filter_map(|(at, name)| {
             Some(Mention {
                 name,
                 skill: skills.get(name)?,
-                start: token.start(),
-                end: token.end(),
+                start: at.start,
+                end: at.end,
             })
         })
         .collect();
@@ -109,7 +82,7 @@ fn dispatch(prompt: &str, skills: &HashMap<String, Skill>, from: usize) -> Optio
 
 /// Whether the text may name a skill, so the app's skills are worth loading.
 pub(super) fn mentions_skill(text: &str) -> bool {
-    MENTION.is_match(text)
+    mentions(text).next().is_some()
 }
 
 pub(super) fn calls_skill(text: &str, skills: &HashMap<String, Skill>) -> bool {

@@ -103,7 +103,7 @@ pub(super) struct State {
     pub shared: Arc<Shared>,
     thread_id: ThreadId,
     session_id: ProviderSessionId,
-    cwd: PathBuf,
+    pub cwd: PathBuf,
     /// `None` once it exited or was stopped; the next turn starts another.
     agent: Option<Agent>,
     pub info: SessionInfo,

@@ -16,6 +16,7 @@ use crate::sessions::instructions::{
     runtime_instructions,
 };
 use crate::sessions::mcp::McpSession;
+use crate::sessions::mentions::mentions;
 
 const DEFAULT_MODE: &str = "## Vanish interaction mode: Default
 
@@ -45,9 +46,42 @@ fn text_block(text: &str) -> Value {
     json!({"type": "text", "text": text})
 }
 
+/// The skills the user chose in `text`, as the commands of the agent, and the rest of the text.
+/// The agent reads commands only from the very start of a prompt, one after the other. A mention
+/// further on stays where it is as well, for the sense of the sentence, and so does one with no
+/// words after it, because a prompt needs some.
+///
+/// `from`: where the words of the user begin.
+pub(super) fn skill_commands(
+    text: &str,
+    from: usize,
+    is_skill: impl Fn(&str) -> bool,
+) -> (String, &str) {
+    let mut names: Vec<&str> = Vec::new();
+    let mut rest = text;
+    for (at, name) in mentions(text) {
+        if at.start < from || !is_skill(name) {
+            continue;
+        }
+        if !names.contains(&name) {
+            names.push(name);
+        }
+        let before = text.len() - rest.len();
+        let after = &text[at.end..];
+        let words_follow = after.starts_with(char::is_whitespace) && !after.trim().is_empty();
+        if text[before..at.start].trim().is_empty() && words_follow {
+            rest = after;
+        }
+    }
+    let commands: Vec<String> = names.iter().map(|name| format!("/{name}")).collect();
+    (commands.join(" "), rest.trim_start())
+}
+
 /// A message with its files, ready to be sent.
 #[derive(Debug, Default)]
 pub(super) struct Message {
+    /// Commands that open the prompt, before anything of ours.
+    commands: String,
     /// The text with the paths of the attachments.
     text: String,
     attachments: Vec<Value>,
@@ -58,7 +92,7 @@ pub(super) struct Message {
 
 /// Reads the attachments. The error text is for the user.
 pub(super) async fn message(
-    text: &str,
+    (commands, text): (String, &str),
     attachments: &[ChatAttachment],
     dir: &Path,
     info: &SessionInfo,
@@ -103,6 +137,7 @@ pub(super) async fn message(
         .await
         .map_err(|error| error.to_string())?;
     Ok(Message {
+        commands,
         text,
         // The first is the text, which the instructions go around.
         attachments: blocks.split_off(1),
@@ -177,14 +212,17 @@ impl Memory {
         };
         let instructions = news(message.instructions, &self.instructions);
         let runtime = news(message.runtime, &self.runtime);
-        let mut blocks = vec![match &instructions {
-            Some(instructions) => text_block(&format!(
+        let text = match &instructions {
+            Some(instructions) => format!(
                 "<vanish_instructions>\n{instructions}\n</vanish_instructions>\n\n\
                  <user_request>\n{}\n</user_request>",
                 message.text
-            )),
-            None => text_block(&message.text),
-        }];
+            ),
+            None => message.text,
+        };
+        let mut blocks = vec![text_block(
+            format!("{} {text}", message.commands).trim_start(),
+        )];
         blocks.extend(message.attachments);
         blocks.extend(runtime.as_deref().map(text_block));
         let delivery = Delivery {
@@ -229,6 +267,27 @@ mod tests {
             slash_command: is_slash_command(text),
             ..Message::default()
         }
+    }
+
+    #[test]
+    fn chosen_skills_become_the_first_words() {
+        let chosen =
+            |text, from| skill_commands(text, from, |name| ["review", "ship"].contains(&name));
+        let both = "/review /ship".to_owned();
+        assert_eq!(
+            chosen("$review $ship it, $review", 0),
+            (both, "it, $review")
+        );
+        let one = |rest| ("/review".to_owned(), rest);
+        assert_eq!(chosen("$review ", 0), one("$review "));
+        assert_eq!(chosen("$review: all", 0), one("$review: all"));
+        // The chat went on from another agent, whose words come first.
+        let handoff = "Earlier: $ship\n\n$review it";
+        assert_eq!(chosen(handoff, 16), one(handoff));
+        assert_eq!(
+            chosen("for $5 or $other", 0),
+            (String::new(), "for $5 or $other")
+        );
     }
 
     #[test]

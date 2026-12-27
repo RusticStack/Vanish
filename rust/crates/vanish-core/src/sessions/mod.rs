@@ -11,6 +11,7 @@ pub mod instructions;
 mod machine;
 pub mod mcp;
 mod media;
+mod mentions;
 pub mod notification;
 pub(crate) mod orphans;
 pub mod presentation;

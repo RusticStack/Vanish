@@ -34,6 +34,7 @@ mod tools;
 mod turns;
 mod usage;
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
@@ -79,6 +80,12 @@ pub trait AcpHost: McpSessions + 'static {
     /// may be what the chat itself chose: `agy` reports those the same way.
     fn session_changed(&self, cwd: &Path, info: &SessionInfo) {
         let _ = (cwd, info);
+    }
+
+    /// The names of the skills a chat in `cwd` offers, which a message names as `$name`.
+    fn skills<'a>(&'a self, cwd: &'a Path) -> BoxFuture<'a, HashSet<String>> {
+        let _ = cwd;
+        Box::pin(std::future::ready(HashSet::new()))
     }
 }
 

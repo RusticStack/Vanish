@@ -3,7 +3,7 @@
 //! An adapter belongs to an id of the settings, not to an account: it asks for the account each
 //! time a chat opens, so a changed account is used from the next chat on.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -238,6 +238,21 @@ impl AcpHost for Link {
         {
             self.providers.show_antigravity(&self.account);
         }
+    }
+
+    fn skills<'a>(&'a self, cwd: &'a Path) -> BoxFuture<'a, HashSet<String>> {
+        Box::pin(async move {
+            let Some(antigravity) = self.account.antigravity() else {
+                return HashSet::new();
+            };
+            match antigravity.scan(cwd).await {
+                Ok((skills, _)) => skills.into_iter().map(|skill| skill.name).collect(),
+                Err(error) => {
+                    tracing::warn!(%error, "could not read the skills of a chat");
+                    HashSet::new()
+                }
+            }
+        })
     }
 }
 

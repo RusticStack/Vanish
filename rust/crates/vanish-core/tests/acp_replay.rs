@@ -6,7 +6,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -605,6 +605,10 @@ impl AcpHost for Host {
 
     fn attachments_dir(&self) -> PathBuf {
         PathBuf::from("/rec/attachments")
+    }
+
+    fn skills<'a>(&'a self, _: &'a Path) -> BoxFuture<'a, HashSet<String>> {
+        Box::pin(async { HashSet::from(["review".to_owned(), "hidden".to_owned()]) })
     }
 }
 
@@ -1593,6 +1597,48 @@ fn a_message_for_a_turn_that_just_ended_is_declined() {
     });
     let kind = refused.map(|steered| steered.map_err(|error| error.kind));
     assert_eq!(kind, Ok(Err(ProviderErrorKind::SteerDeclined)));
+}
+
+/// `agy` runs a skill only when `/name` opens the prompt, and the composer writes `$name`. An agent's
+/// `$name` is as likely a variable, `plan` is a command but no skill, and `agy` hides `hidden`.
+#[test]
+fn a_skill_the_user_chose_opens_the_prompt_as_a_command() {
+    let (name, recorded) = recording()
+        .into_iter()
+        .find(|(name, _)| name.contains("a compaction the user asks for"))
+        .expect("a recorded test");
+    let text = "$review the $plan and $hidden";
+    for (author, text, sent) in [
+        ("user", text, "/review the $plan and $hidden"),
+        ("user", "Now $review it", "/review Now $review it"),
+        ("agent", text, text),
+    ] {
+        let mut rows = recorded.clone();
+        let commands = rows
+            .iter_mut()
+            .find(|row| row["params"]["update"]["sessionUpdate"] == "available_commands_update")
+            .expect("the commands");
+        commands["params"]["update"]["availableCommands"] =
+            json!([{ "name": "compact" }, { "name": "plan" }, { "name": "review" }]);
+        let last = |rows: &[Value], method: &str| {
+            let found = rows.iter().rposition(|row| row["m"] == method);
+            found.expect("a recorded call")
+        };
+        let turn = last(&rows, "startTurn");
+        let message = &mut rows[turn]["args"][0]["message"];
+        let before = std::mem::replace(&mut message["text"], text.into());
+        message["createdBy"] = author.into();
+        let prompt = last(&rows, "prompt");
+        let block = &mut rows[prompt]["args"][0]["prompt"][0]["text"];
+        let (command, words) = match sent.strip_prefix("/review ") {
+            Some(words) => ("/review ", words),
+            None => ("", sent),
+        };
+        let words = text_of(block).replace(&text_of(&before), words);
+        *block = format!("{command}{words}").into();
+        let played = runtime().block_on(repeat(&name, &rows));
+        assert_eq!(played, Ok(()), "{author}: {text}");
+    }
 }
 
 /// Tests whose recorded behavior the bridge leaves out on purpose, by a part of the name.

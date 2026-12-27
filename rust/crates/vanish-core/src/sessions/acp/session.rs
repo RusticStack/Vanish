@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use vanish_acp::{Error, SessionInfo};
+use vanish_acp::Error;
 use vanish_contracts::{
     ModelSelection, OrchestrationV2Actor, OrchestrationV2CreationSource,
     OrchestrationV2ProviderRef, OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn,
@@ -12,16 +12,17 @@ use vanish_contracts::{
 };
 
 use super::Shared;
-use super::input::{self, is_compaction};
+use super::input::{self, is_compaction, is_slash_command, skill_commands};
 use super::open::{ConnectError, connect, failed, new_thread};
 use super::process::{Closed, Handle};
 use super::settings::{self, Setting, Source, session_options};
 use super::state::{State, SteerRefusal, Stop};
 use crate::model::{
     BoxFuture, ForkInput, ProviderError, ProviderErrorKind, ProviderResult, ProviderSession,
-    RequestAnswer, RollbackTarget, RuntimePolicy, SteerInput, TurnInput,
+    RequestAnswer, RollbackTarget, RuntimePolicy, SteerInput, TurnInput, TurnMessage,
 };
 use crate::sessions::mcp::McpSession;
+use crate::sessions::mentions::mentions;
 
 /// How long the agent may take to end a turn after a Stop.
 const STOP_CONFIRM: Duration = Duration::from_secs(10);
@@ -63,12 +64,12 @@ fn is_continuation(turn: &TurnInput) -> bool {
         && origin.creation_source == OrchestrationV2CreationSource::Provider
 }
 
-fn names_compact(info: &SessionInfo) -> bool {
-    info.commands
+fn lists(commands: &Value, name: &str) -> bool {
+    commands
         .as_array()
         .into_iter()
         .flatten()
-        .any(|command| command["name"] == "compact")
+        .any(|command| command["name"] == name)
 }
 
 fn native_id(thread: &OrchestrationV2ProviderThread) -> Option<String> {
@@ -227,14 +228,10 @@ impl AcpSession {
             let source = native_id(&turn.provider_thread).map_or(Source::New, Source::Resume);
             self.reconnect(policy, mcp.as_ref(), source).await?;
         }
-        if is_compaction(&turn.message.text, &turn.message.attachments) {
-            if let Some(known) = self.with(State::commands_known).await? {
-                // Without an answer in time the check below finds nothing.
-                let _ = tokio::time::timeout(COMMANDS, known).await;
-            }
-            if !self.with(|state| names_compact(&state.info)).await? {
-                return Err(Fault::NoCompaction);
-            }
+        if is_compaction(&turn.message.text, &turn.message.attachments)
+            && !lists(&self.commands().await?, "compact")
+        {
+            return Err(Fault::NoCompaction);
         }
         let configured = self.configure(&turn.model_selection, policy).await;
         if configured.is_err() && !running {
@@ -243,8 +240,9 @@ impl AcpSession {
         }
         configured?;
         let info = self.with(|state| state.info.clone()).await?;
+        let text = self.chosen_skills(&turn.message, turn.user_text()).await?;
         let message = input::message(
-            &turn.message.text,
+            text,
             &turn.message.attachments,
             &self.shared.host.attachments_dir(),
             &info,
@@ -261,6 +259,43 @@ impl AcpSession {
         self.with(move |state| state.begin(turn, message))
             .await?
             .map_err(Fault::Text)
+    }
+
+    /// The commands the agent lists. A new session does so a moment after it opened.
+    async fn commands(&self) -> Result<Value, Closed> {
+        if let Some(known) = self.with(State::commands_known).await? {
+            // Without an answer in time there are none.
+            let _ = tokio::time::timeout(COMMANDS, known).await;
+        }
+        self.with(|state| state.info.commands.clone()).await
+    }
+
+    /// The skills the user chose in the message, as commands of the agent, and the rest of its
+    /// text. `user_text` is the end of the text that the user wrote.
+    async fn chosen_skills<'a>(
+        &self,
+        message: &'a TurnMessage,
+        user_text: &str,
+    ) -> Result<(String, &'a str), Closed> {
+        let text = message.text.as_str();
+        let unchanged = (String::new(), text);
+        // Another agent's `$name` is as likely a variable.
+        if message.origin.created_by != OrchestrationV2Actor::User
+            || is_slash_command(user_text)
+            || mentions(user_text).next().is_none()
+        {
+            return Ok(unchanged);
+        }
+        let cwd = self.with(|state| state.cwd.clone()).await?;
+        let skills = self.shared.host.skills(&cwd).await;
+        if !mentions(user_text).any(|(_, name)| skills.contains(name)) {
+            return Ok(unchanged);
+        }
+        let commands = self.commands().await?;
+        let from = text.len() - user_text.len();
+        Ok(skill_commands(text, from, |name| {
+            skills.contains(name) && lists(&commands, name)
+        }))
     }
 
     async fn run_turn(&self, turn: TurnInput) -> ProviderResult<()> {
@@ -285,8 +320,9 @@ impl AcpSession {
     async fn send_steer(&self, input: SteerInput) -> Result<(), SteerRefusal> {
         let fault = |fault: Closed| SteerRefusal::Failed(fault.to_string());
         let info = self.with(|state| state.info.clone()).await.map_err(fault)?;
+        let text = self.chosen_skills(&input.message, &input.message.text);
         let message = input::message(
-            &input.message.text,
+            text.await.map_err(fault)?,
             &input.message.attachments,
             &self.shared.host.attachments_dir(),
             &info,
