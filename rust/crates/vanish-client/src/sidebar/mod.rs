@@ -19,7 +19,7 @@ mod pins;
 mod projects;
 mod pull_requests;
 #[cfg(test)]
-mod sample;
+pub(crate) mod sample;
 pub mod search;
 mod sections;
 pub mod snooze;

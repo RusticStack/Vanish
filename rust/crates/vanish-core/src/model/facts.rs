@@ -174,8 +174,8 @@ pub struct Facts {
 /// Threads and state only the dispatcher knows, given to one decision.
 #[derive(Debug, Clone, Default)]
 pub struct DecideContext {
-    /// Live threads a command cascades to, read under their locks: side chats and subagents for
-    /// a delete, side chats for an archive or unarchive.
+    /// Live threads a delete, archive or unarchive cascades to, read under their locks: side
+    /// chats and subagents.
     pub cascade: Vec<ThreadId>,
     /// A run the restart left stopping, which this command finishes.
     pub pending_restart_stop: Option<RunId>,

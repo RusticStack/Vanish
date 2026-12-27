@@ -15,10 +15,9 @@ pub(crate) fn cascade(view: &View<'_>, command: &Command) -> Result<Vec<ThreadId
         return Ok(Vec::new());
     };
     match client.as_ref() {
-        OrchestrationV2Command::ThreadArchive(_) | OrchestrationV2Command::ThreadUnarchive(_) => {
-            side_chats(view, command.thread_id())
-        }
-        OrchestrationV2Command::ThreadDelete(_) => nested(view, command.thread_id()),
+        OrchestrationV2Command::ThreadArchive(_)
+        | OrchestrationV2Command::ThreadUnarchive(_)
+        | OrchestrationV2Command::ThreadDelete(_) => nested(view, command.thread_id()),
         _ => Ok(Vec::new()),
     }
 }

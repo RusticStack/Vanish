@@ -13,10 +13,10 @@ use crate::{
 use super::model::Millis;
 
 pub(super) const NOW: Millis = 1_800_000_000_000;
-pub(super) const HOUR: Millis = 3_600_000;
+pub(crate) const HOUR: Millis = 3_600_000;
 
 /// A date this far from now.
-pub(super) fn at(from_now: Millis) -> DateTimeUtc {
+pub(crate) fn at(from_now: Millis) -> DateTimeUtc {
     DateTimeUtc::from_epoch_millis(NOW + from_now).unwrap()
 }
 
@@ -28,7 +28,7 @@ pub(super) fn chat(thread: &str) -> ChatKey {
 }
 
 /// A connected server "home". A thread is at rest, with the given fields in place of its own.
-pub(super) fn home(threads: &[(&str, Value)]) -> ServerSnapshot {
+pub(crate) fn home(threads: &[(&str, Value)]) -> ServerSnapshot {
     let threads = threads.iter().map(|(id, fields)| {
         let mut shell = thread(id);
         for (name, value) in fields.as_object().unwrap() {

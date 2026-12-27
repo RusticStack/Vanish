@@ -1,6 +1,6 @@
-//! `thread.archive` and `thread.unarchive`, for a thread and its side chats.
+//! `thread.archive` and `thread.unarchive`, for a thread, its side chats and its subagents.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use vanish_contracts::{
     CommandId, NodeId, OrchestrationV2DomainEventThreadArchivedType as ThreadEvent,
@@ -19,6 +19,8 @@ use crate::decide::{PlanBuilder, delegation, requests};
 use crate::model::{Command, EffectRequest, Error, EventBody};
 use crate::store::reads;
 
+/// Names the commands of what goes along, as it did when only side chats went.
+const ALONG: &str = "side-chat";
 /// What the item of a run says while its workspace is prepared.
 const WORKSPACE_PREPARATION_INPUT: &str = "Preparing workspace";
 
@@ -53,19 +55,24 @@ pub(super) fn archive(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<(
         ));
     }
     archive_one(plan, &change)?;
+    let mut staying: HashSet<&ThreadId> = HashSet::new();
     for id in &plan.decision().context.cascade {
-        let Some(side_chat) = cascaded(plan, command, "side-chat", id)? else {
+        let Some(held) = cascaded(plan, command, ALONG, id)? else {
             continue;
         };
-        // A busy side chat stays, and does not keep its parent from being archived.
-        if side_chat.thread.archived_at.is_none() && !has_running_tasks(plan, id)? {
-            archive_one(plan, &side_chat)?;
+        // A busy one stays with all that works for it, and does not keep its parent from being
+        // archived.
+        let parent = held.thread.lineage.parent_thread_id.as_ref();
+        if parent.is_some_and(|parent| staying.contains(parent)) || has_running_tasks(plan, id)? {
+            staying.insert(id);
+        } else if held.thread.archived_at.is_none() {
+            archive_one(plan, &held)?;
         }
     }
     Ok(())
 }
 
-/// Brings back the thread and the side chats its archive took, not those archived before it.
+/// Brings back the thread and what its archive took along, not what was archived before it.
 pub(super) fn unarchive(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<(), Error> {
     let change = Change::of(plan, command)?;
     let Some(archived_at) = change.thread.archived_at else {
@@ -73,13 +80,10 @@ pub(super) fn unarchive(plan: &mut PlanBuilder<'_>, command: &Command) -> Result
     };
     unarchive_one(plan, &change)?;
     for id in &plan.decision().context.cascade {
-        if let Some(side_chat) = cascaded(plan, command, "side-chat", id)?
-            && side_chat
-                .thread
-                .archived_at
-                .is_some_and(|at| at >= archived_at)
+        if let Some(held) = cascaded(plan, command, ALONG, id)?
+            && held.thread.archived_at.is_some_and(|at| at >= archived_at)
         {
-            unarchive_one(plan, &side_chat)?;
+            unarchive_one(plan, &held)?;
         }
     }
     Ok(())

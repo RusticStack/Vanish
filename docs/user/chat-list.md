@@ -21,7 +21,7 @@ To change several chats at once, click them with `Ctrl` or `Shift` held and righ
 | --- | --- |
 | **Snooze** | The chat sleeps until the time you pick, then comes back marked **Woke**. |
 | **Settle** (`Ctrl+Shift+S`) | The chat counts as done and moves to **Settled**. |
-| **Archive** | The chat leaves the list. Find it in **Settings → Archive**, where **Unarchive** brings it back. You cannot archive a chat while its agent works. |
+| **Archive** | The chat leaves the list. Find it in **Settings → Archive**, where **Unarchive** brings it back. Its side chats and the chats of its subagents go and come back with it. You cannot archive a chat while its agent works. |
 | **Delete…** | The chat is gone for good. If only this chat uses its worktree, Vanish asks whether to delete that too. |
 
 For 5 seconds you can take back a settle, a snooze, an unpin, an archive or a discarded draft, also of a whole group: use the notice or `Ctrl+Z`.

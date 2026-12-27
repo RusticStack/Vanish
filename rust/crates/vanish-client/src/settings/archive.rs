@@ -2,9 +2,12 @@
 //!
 //! They are not part of a client's live state. The page asks for them and lets go of them.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use vanish_contracts::{OrchestrationV2ArchivedShellSnapshot, ProjectIconOverride};
+use vanish_contracts::{
+    DateTimeUtc, OrchestrationV2AppThreadLineageRelationshipToParent as Relationship,
+    OrchestrationV2ArchivedShellSnapshot, OrchestrationV2ThreadShell, ProjectIconOverride,
+};
 
 /// What one server has archived, no more of each thread than the page needs.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -39,8 +42,12 @@ impl Archived {
     /// Keeps what the page needs of the server's answer.
     #[must_use]
     pub fn read(snapshot: OrchestrationV2ArchivedShellSnapshot) -> Self {
+        let along = with_their_parent(&snapshot.threads);
         let mut threads: HashMap<String, Vec<Thread>> = HashMap::new();
         for thread in snapshot.threads {
+            if along.contains(thread.id.as_str()) {
+                continue;
+            }
             let created_at = thread.created_at.epoch_millis();
             let of_project = threads
                 .entry(thread.project_id.as_str().to_owned())
@@ -86,6 +93,25 @@ impl Archived {
             of_project.retain(|kept| kept.id != thread);
         }
     }
+}
+
+/// The subagents and side chats that went into the archive with their chat. They come back with it,
+/// so they need no line of their own.
+fn with_their_parent(threads: &[OrchestrationV2ThreadShell]) -> HashSet<String> {
+    let archived: HashMap<&str, Option<DateTimeUtc>> = threads
+        .iter()
+        .map(|thread| (thread.id.as_str(), thread.archived_at))
+        .collect();
+    let goes_along = |thread: &&OrchestrationV2ThreadShell| {
+        let lineage = &thread.lineage;
+        let belongs = lineage.side_chat == Some(true)
+            || lineage.relationship_to_parent == Some(Relationship::Subagent);
+        let parent = lineage.parent_thread_id.as_ref();
+        let parent = parent.and_then(|parent| archived.get(parent.as_str()));
+        belongs && parent.is_some_and(|parent| thread.archived_at >= *parent)
+    };
+    let along = threads.iter().filter(goes_along);
+    along.map(|thread| thread.id.as_str().to_owned()).collect()
 }
 
 /// One server in view.
@@ -180,7 +206,10 @@ pub fn rows(places: &[Place<'_>], project: Option<&str>, query: &str) -> (Vec<Ro
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{Value, json};
+
     use super::*;
+    use crate::sidebar::sample::{HOUR, at, home};
 
     fn thread(id: &str, title: &str, archived_at: i64) -> Thread {
         Thread {
@@ -238,6 +267,62 @@ mod tests {
         assert_eq!(ids("api"), ["api", "b", "a"]);
         assert!(ids("api page").is_empty());
         assert_eq!(found(&archived, "page", "").1, 3);
+    }
+
+    #[test]
+    fn what_went_along_with_a_chat_has_no_line_of_its_own() {
+        let (early, late) = (at(-2 * HOUR), at(-HOUR));
+        let below = |parent: &str, more: Value| {
+            let mut lineage = json!({ "parentThreadId": parent, "rootThreadId": "chat" });
+            for (name, value) in more.as_object().unwrap() {
+                lineage[name] = value.clone();
+            }
+            lineage
+        };
+        let subagent = || json!({ "relationshipToParent": "subagent" });
+        let side_chat = json!({ "relationshipToParent": "fork", "sideChat": true });
+        let fork = json!({ "relationshipToParent": "fork" });
+        let server = home(&[
+            ("chat", json!({ "archivedAt": late })),
+            (
+                "agent",
+                json!({ "archivedAt": late, "lineage": below("chat", subagent()) }),
+            ),
+            (
+                "its agent",
+                json!({ "archivedAt": late, "lineage": below("agent", subagent()) }),
+            ),
+            (
+                "side",
+                json!({ "archivedAt": late, "lineage": below("chat", side_chat) }),
+            ),
+            (
+                "fork",
+                json!({ "archivedAt": late, "lineage": below("chat", fork) }),
+            ),
+            (
+                "earlier",
+                json!({ "archivedAt": early, "lineage": below("chat", subagent()) }),
+            ),
+            (
+                "of a live one",
+                json!({ "archivedAt": late, "lineage": below("gone", subagent()) }),
+            ),
+        ]);
+        let threads = server.chats.threads.values();
+        let archived = Archived::read(OrchestrationV2ArchivedShellSnapshot {
+            schema_version: 1,
+            snapshot_sequence: 1,
+            projects: Vec::new(),
+            threads: threads.map(|thread| (**thread).clone()).collect(),
+            compact_shell: None,
+            id_table: None,
+        });
+        let mut listed: Vec<&str> = (archived.threads.values().flatten())
+            .map(|thread| thread.id.as_str())
+            .collect();
+        listed.sort_unstable();
+        assert_eq!(listed, ["chat", "earlier", "fork", "of a live one"]);
     }
 
     #[test]
