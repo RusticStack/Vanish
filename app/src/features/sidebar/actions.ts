@@ -91,7 +91,13 @@ export async function carryOut(chats: readonly ChatRef[], verb: Verb | null, sen
 export async function act(chats: ChatRef[], action: Action) {
   if (chats.length === 0 || !(await agreed(chats, action.verb))) return;
   const cleanups: (() => Promise<void>)[] = [];
-  if (action.verb === "delete") for (const chat of chats) cleanups.push(await askAboutWorktree(chat));
+  if (action.verb === "delete") {
+    for (const chat of chats) {
+      const cleanUp = await askAboutWorktree(chat);
+      if (!cleanUp) return;
+      cleanups.push(cleanUp);
+    }
+  }
   const done = carryOut(chats, action.verb, (step) => sidebarData().run(chats, action, step));
   clearSelection();
   if (!(await done)) return;

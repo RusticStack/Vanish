@@ -5,7 +5,7 @@ import { useOwnWindow, windowOf } from "../../ui";
 import { gitDialog, closeGitDialog, type GitDialog } from "./actions";
 import { CommitDialog } from "./commit-dialog";
 import { begin } from "./data";
-import { ApprovalQuestion, DefaultBranchQuestion } from "./questions";
+import { ApprovalQuestion, DefaultBranchQuestion, LeftWorktreeQuestion } from "./questions";
 
 function folderOf(place: GitPlace) {
   const checkout = new Checkout(place);
@@ -48,6 +48,7 @@ export function GitDialogs() {
         const shown: GitDialog = dialog();
         if (shown.kind === "commit") return <CommitDialog place={shown.place} folder={folderOf(shown.place)} onClose={closeGitDialog} />;
         if (shown.kind === "question") return <DefaultBranchQuestion ask={shown} />;
+        if (shown.kind === "left") return <LeftWorktreeQuestion ask={shown} />;
         return <ApprovalQuestion ask={shown} />;
       }}
     </Each>

@@ -1,14 +1,18 @@
 // What the buttons, the menus and the questions do, and what they say when it fails.
 import { signal, untracked } from "nsh";
 import { Git, type GitActionKind, type GitPlace, type GitQuestion, type GitRun, type WorktreeCommand, type LeftWorktree } from "vanish-native";
-import { confirm, findProject, findThread, setDraft, type ChatRef } from "../../shell/api";
+import { findProject, findThread, setDraft, type ChatRef } from "../../shell/api";
 import { toast } from "../../ui";
 import { errorText } from "./data";
 
 export type GitDialog =
   | { kind: "commit"; place: GitPlace }
   | { kind: "question"; place: GitPlace; run: GitRun; question: GitQuestion }
-  | { kind: "approve"; name: string; commands: readonly WorktreeCommand[]; done: (approved: boolean) => void };
+  | { kind: "approve"; name: string; commands: readonly WorktreeCommand[]; done: (approved: boolean) => void }
+  | { kind: "left"; left: LeftWorktree; done: (answer: WorktreeFate | null) => void };
+
+/** What becomes of a worktree when its last chat is deleted. */
+export type WorktreeFate = "delete" | "keep";
 
 export const gitDialog = signal<GitDialog | null>(null);
 export const closeGitDialog = () => gitDialog.set(null);
@@ -65,22 +69,15 @@ export async function approveWorktreeCommands(server: string, project: string): 
 
 /**
  * Before a chat is deleted: asks about the worktree that only this chat uses. What it returns
- * is called once the chat is gone.
+ * is called once the chat is gone. Null: the user backed out, and the chat stays too.
  */
-export async function askAboutWorktree(chat: ChatRef): Promise<() => Promise<void>> {
+export async function askAboutWorktree(chat: ChatRef): Promise<(() => Promise<void>) | null> {
   const left: LeftWorktree | null = await Git.leftWorktree(chat.server, chat.thread).catch(() => null);
   const project = untracked(() => findThread(chat))?.projectId;
-  const agreed =
-    left !== null &&
-    !!project &&
-    (await confirm({
-      title: "Delete the worktree too?",
-      description: `This thread is the only one linked to this worktree:\n${left.folder}${left.uncommitted ? "\nIts uncommitted changes will be lost." : ""}`,
-      confirmLabel: "Delete worktree",
-      cancelLabel: "Keep worktree",
-      destructive: true,
-    }));
-  if (!agreed) return async () => {};
+  if (!left || !project) return async () => {};
+  const fate = await new Promise<WorktreeFate | null>((done) => gitDialog.set({ kind: "left", left, done }));
+  if (!fate) return null;
+  if (fate === "keep") return async () => {};
   return async () => {
     try {
       await Git.removeWorktree(chat.server, project, left.path);

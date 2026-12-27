@@ -36,6 +36,8 @@ How the messages are written is in **Settings → Source control → Commit mess
 
 A worktree is a second copy of your project on its own branch. A chat with **New worktree** changes only its own copy. **Settings → Worktrees** says how branches are named, where the copies are kept and which ones are deleted by themselves. The branch of a deleted worktree stays. **Keep worktrees with local changes**, under **Advanced**, sets which local files protect a worktree from this.
 
+When you delete the last chat of a worktree, Vanish asks whether the worktree goes too. **Cancel** deletes neither the chat nor the worktree.
+
 A project can also be a folder with several repositories. A new worktree then gets a copy of each repository you choose, all on the chat's branch.
 
 ## Pull requests

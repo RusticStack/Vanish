@@ -206,7 +206,14 @@ test("deleting a thread asks once more about a worktree nobody else uses", async
   await app.rightClick("role:button[Refactor the event queue]");
   await app.press("role:menuitem[Delete…]");
   await app.press("role:alertdialog >> role:button[Delete]");
-  await app.press("role:alertdialog[Delete the worktree too?] >> role:button[Keep worktree]");
+  // Backing out here leaves the chat as well.
+  await app.waitFor("role:dialog[Delete the worktree too?]");
+  await app.keyboard.press("escape");
+  await app.waitFor("role:dialog[Delete the worktree too?]", { state: "gone" });
+  await app.rightClick("role:button[Refactor the event queue]");
+  await app.press("role:menuitem[Delete…]");
+  await app.press("role:alertdialog >> role:button[Delete]");
+  await app.press("role:dialog[Delete the worktree too?] >> role:button[Keep worktree]");
   await app.waitFor("role:button[Refactor the event queue]", { state: "gone" });
 });
 

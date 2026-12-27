@@ -385,6 +385,11 @@ test("the last chat of a worktree asks what becomes of it", async () => {
   const app = await scene();
   await app.press("role:button[Delete chat]");
   await app.waitFor("Delete the worktree too?");
+  // Escape and Cancel delete neither the worktree nor the chat.
+  await app.keyboard.press("escape");
+  await app.waitFor("Still there");
+  await app.waitFor("id:left-worktree", { state: "gone" });
+  await app.press("role:button[Delete chat]");
   await app.press("role:button[Keep worktree]");
   await app.waitFor("Deleted");
   expect(await sent(app)).toEqual([]);

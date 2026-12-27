@@ -29,7 +29,7 @@ function Scene() {
         </View>
         <View class="flex-row gap-2">
           <Button variant="outline" size="sm" label="Send" onPress={() => void approveWorktreeCommands("local", "harbor").then((may) => said.set(may ? "Sent" : "Not sent"))} />
-          <Button variant="outline" size="sm" label="Delete chat" onPress={() => void askAboutWorktree(queue).then((after) => after()).then(() => said.set("Deleted"))} />
+          <Button variant="outline" size="sm" label="Delete chat" onPress={() => void askAboutWorktree(queue).then((after) => (after ? after().then(() => said.set("Deleted")) : said.set("Still there")))} />
           <BaseBranchPicker server="local" projectId="harbor" value={base()} onChange={base.set} />
         </View>
         <Text class="text-sm text-muted-foreground">{said()}</Text>

@@ -1,9 +1,9 @@
-// The two questions Git asks: before pushing to the default branch, and before a project may run
-// its own commands for worktrees.
+// The questions Git asks: before pushing to the default branch, before a project may run its own
+// commands for worktrees, and before the last chat of a worktree is deleted.
 import { Text, View } from "nsh";
 import type { WorktreeCommand } from "vanish-native";
 import { Button, Dialog, ScrollArea } from "../../ui";
-import { closeGitDialog, runNow, type GitDialog } from "./actions";
+import { closeGitDialog, runNow, type GitDialog, type WorktreeFate } from "./actions";
 
 export function DefaultBranchQuestion(props: { ask: Extract<GitDialog, { kind: "question" }> }) {
   const go = (newBranch: boolean) => {
@@ -74,5 +74,33 @@ export function ApprovalQuestion(props: { ask: Extract<GitDialog, { kind: "appro
         )}
       </Each>
     </Dialog>
+  );
+}
+
+export function LeftWorktreeQuestion(props: { ask: Extract<GitDialog, { kind: "left" }> }) {
+  const answer = (fate: WorktreeFate | null) => {
+    const { done } = props.ask;
+    closeGitDialog();
+    done(fate);
+  };
+  const left = () => props.ask.left;
+  return (
+    <Dialog
+      open
+      size="lg"
+      title="Delete the worktree too?"
+      description={`This thread is the only one linked to this worktree:\n${left().folder}${left().uncommitted ? "\nIts uncommitted changes will be lost." : ""}`}
+      onOpenChange={(open) => {
+        if (!open) answer(null);
+      }}
+      testID="left-worktree"
+      footer={
+        <>
+          <Button variant="outline" label="Cancel" onPress={() => answer(null)} />
+          <Button variant="outline" label="Keep worktree" onPress={() => answer("keep")} />
+          <Button variant="destructive" label="Delete worktree" onPress={() => answer("delete")} />
+        </>
+      }
+    />
   );
 }
