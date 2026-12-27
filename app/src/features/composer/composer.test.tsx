@@ -371,6 +371,21 @@ test("beside a wide panel the footer gives way, and what it lost is in one menu"
   expect(app.shows("id:permissions")).toBe(false);
 });
 
+test("the open meter says what fills the context, or why that is not known", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.press("role:button[Context 31% full]");
+  await app.waitFor("orchard/CLAUDE.md");
+  const told = app.texts();
+  expect(told.slice(told.indexOf("61k of 200k tokens") + 1).slice(0, 8)).toEqual(["Messages", "36k", "System tools", "13k", "MCP tools", "6k", "github", "4k"]);
+  await app.keyboard.press("escape");
+  await app.waitFor("MCP tools", { state: "gone" });
+  await change(app, { thread: "queue", set: { parts: null } });
+  await app.press("role:button[Context 31% full]");
+  await app.waitFor("What fills it is known only while the agent's program runs. It starts with your next message.");
+  expect(app.texts().includes("MCP tools")).toBe(false);
+});
+
 test("without a connection nothing is sent and the text stays", async () => {
   const app = await start();
   await openChat(app, "Refactor the event queue");

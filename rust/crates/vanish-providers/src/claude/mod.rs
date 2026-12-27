@@ -304,6 +304,18 @@ impl ClaudeAccount {
         Ok(chat)
     }
 
+    /// How much of a model's context Claude Code fills before it compacts, when the user chose it.
+    /// `started_with` are the settings of [`Self::chat`].
+    pub(crate) fn compact_window(
+        &self,
+        started_with: &Map<String, Value>,
+        cwd: Option<&Path>,
+    ) -> Option<u64> {
+        let name = "autoCompactWindow";
+        let chosen = started_with.get(name).cloned();
+        chosen.or_else(|| self.sources.setting(cwd, name))?.as_u64()
+    }
+
     /// How long Claude Code keeps a subagent's prompt cached, when the user chose it.
     pub(crate) fn subagent_cache(&self, cwd: Option<&Path>) -> Option<String> {
         let known = |value: &str| matches!(value, "5m" | "1h").then(|| value.to_owned());

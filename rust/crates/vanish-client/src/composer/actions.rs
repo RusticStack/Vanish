@@ -6,6 +6,7 @@ use vanish_contracts::{
     ThreadHandoffOptionsOutput, methods,
 };
 
+use super::context::{ContextPart, shown_part};
 use super::notices::{Action, MOVE_NOTICE};
 use super::send::{base, resume};
 use super::wire::{Reply, call, dispatch, run, send_command};
@@ -164,6 +165,17 @@ pub fn mode_limits(
             (limit.mode, why)
         });
         Ok(limits.collect())
+    })
+}
+
+/// What fills the context of a chat's agent, the largest first; `None` while none runs.
+pub fn context_parts(client: &Client, chat: ChatKey) -> Reply<Option<Vec<ContextPart>>> {
+    let input = json!({ "threadId": &*chat.thread });
+    run(client, move |core| async move {
+        let found = call::<methods::GetContextParts>(&core, &chat.server, &input, true).await?;
+        Ok(found
+            .parts
+            .map(|parts| parts.into_iter().map(shown_part).collect()))
     })
 }
 

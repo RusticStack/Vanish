@@ -88,6 +88,7 @@ export function nativeComposing(target: Target): Composing {
     leastBusy: () => rust.leastBusy(),
     history: (before) => rust.history(before),
     modeLimits: () => rust.modeLimits(),
+    contextParts: async () => (await rust.contextParts()) as Sent<Awaited<ReturnType<Composer["contextParts"]>>>,
     filesOf,
     attach: async (files) => rust.attach(...(await readAll(files))),
     detach: (id) => rust.detach(id),

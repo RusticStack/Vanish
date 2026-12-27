@@ -493,6 +493,7 @@ fn bridge(
     if let Some(claude) = account.claude() {
         let config = ClaudeConfig {
             instance_id: id,
+            auto_compact_window: claude.compact_window(&chat.settings, cwd),
             claude: claude.worker().clone(),
             account: claude.account().clone(),
             executable: claude.executable(),

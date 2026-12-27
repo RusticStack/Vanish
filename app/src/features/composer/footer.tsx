@@ -4,9 +4,9 @@ import { Button as Press } from "nsh/base";
 import { FileDialog } from "nsh/desktop";
 import { Haptics } from "nsh/mobile";
 import { OtherApps } from "vanish-native";
-import { Button, cx, focusRing, Icon, Menu, onPhone, phone, Popover, press, Progress, Spinner, Switch, toast, tooltip, type IconName, type IconTone } from "../../ui";
+import { Button, cx, focusRing, Icon, Menu, onPhone, phone, Popover, press, Progress, ScrollArea, Spinner, Switch, toast, tooltip, type IconName, type IconTone } from "../../ui";
 import { attempt, registerCommands, shortcutFor } from "../../shell/api";
-import type { Composing, NewFile, RuntimeMode, UsageWindow } from "./data";
+import type { Composing, ContextPart, NewFile, RuntimeMode, UsageWindow } from "./data";
 import { tokenText, untilText } from "./logic";
 import { allowsMore, instanceOf, interactionModes, runtimeModes } from "./modes";
 import { hasKeys } from "./state";
@@ -209,7 +209,7 @@ export function MoreMenu(props: ModesProps & { plan: boolean; permissions: boole
   registerCommands([
     { id: "composer.plan", title: "Switch between build and plan", icon: "list-todo", enabled: plan, run: () => switchPlan(props) },
     { id: "composer.mode", title: "Choose permissions", icon: "shield", enabled: () => props.permissions, run: toggle },
-    { id: "composer.usage", title: "Show usage limits", icon: "gauge", enabled: () => props.usage && meterOf(props.data).shown(), run: toggle },
+    { id: "composer.usage", title: "Show context and usage limits", icon: "gauge", enabled: () => props.usage && meterOf(props.data).shown(), run: toggle },
   ], hasKeys(props.data));
   return (
     <Popover
@@ -247,7 +247,7 @@ export function MoreMenu(props: ModesProps & { plan: boolean; permissions: boole
       </If>
       <If when={props.usage && meterOf(props.data).shown()}>
         <View class="mx-2 my-1 h-px bg-border" />
-        <View class="p-2"><Usage data={props.data} /></View>
+        <View class="p-2"><Usage data={props.data} open={open()} low /></View>
       </If>
     </Popover>
   );
@@ -289,7 +289,51 @@ function meterOf(data: Composing) {
   };
 }
 
-function Usage(props: { data: Composing }) {
+function PartLine(props: { name: string; tokens: number; within?: boolean }) {
+  return (
+    <View class={cx("flex-row items-center justify-between gap-3", props.within && "pl-3")}>
+      <Text class={cx("min-w-0 flex-1 truncate text-xs", props.within ? "text-muted-foreground" : "text-popover-foreground")}>{props.name}</Text>
+      <Text class="text-xs text-muted-foreground">{tokenText(props.tokens)}</Text>
+    </View>
+  );
+}
+
+/** What fills the context. The agent is asked each time the meter opens, and only then. `low`: it shares its place with a menu. */
+function ContextParts(props: { data: Composing; open: boolean; low?: boolean }) {
+  const parts = signal<readonly ContextPart[]>([]);
+  const note = signal<string | null>("Asking the agent what fills it…");
+  effect(() => {
+    if (!props.open) return;
+    void props.data.contextParts().then(
+      (found) => {
+        parts.set(found ?? []);
+        note.set(found ? null : "What fills it is known only while the agent's program runs. It starts with your next message.");
+      },
+      () => note.set("The agent did not say what fills it."),
+    );
+  });
+  return (
+    <>
+      <If when={note()}>{(text) => <Text class="text-xs text-muted-foreground">{text()}</Text>}</If>
+      <If when={!note()}>
+        <ScrollArea class={cx(props.low ? "max-h-28" : "max-h-56", phone(props.low ? "max-h-36" : "max-h-96"))} contentClass="gap-1">
+          <Each of={parts()} key={(part) => part.name}>
+            {(part) => (
+              <>
+                <PartLine name={part().name} tokens={part().tokens} />
+                <Each of={part().items.map((item, at) => ({ ...item, at }))} key={(item) => item.at}>
+                  {(item) => <PartLine within name={item().name} tokens={item().tokens} />}
+                </Each>
+              </>
+            )}
+          </Each>
+        </ScrollArea>
+      </If>
+    </>
+  );
+}
+
+function Usage(props: { data: Composing; open: boolean; low?: boolean }) {
   const { context, percent, limits } = meterOf(props.data);
   return (
     <View class="gap-3">
@@ -303,6 +347,7 @@ function Usage(props: { data: Composing }) {
               </Text>
             </View>
             <If when={percent() !== null}><Progress accessibilityLabel="Context" value={percent() ?? 0} tone={tone(percent() ?? 0)} /></If>
+            <If when={used().tellsParts}><View class="gap-1 pt-1"><ContextParts data={props.data} open={props.open} low={props.low} /></View></If>
           </View>
         )}
       </If>
@@ -314,9 +359,9 @@ function Usage(props: { data: Composing }) {
 }
 
 export function UsageMeter(props: { data: Composing; words: boolean }) {
-  const { percent, limits, shown, worst, summary } = meterOf(props.data);
+  const { percent, shown, worst, summary } = meterOf(props.data);
   const open = signal(false);
-  registerCommands([{ id: "composer.usage", title: "Show usage limits", icon: "gauge", enabled: () => limits().length > 0, run: () => open.set(true) }], hasKeys(props.data));
+  registerCommands([{ id: "composer.usage", title: "Show context and usage limits", icon: "gauge", enabled: shown, run: () => open.set(true) }], hasKeys(props.data));
   return (
     <If when={shown()}>
       <Popover
@@ -332,7 +377,7 @@ export function UsageMeter(props: { data: Composing; words: boolean }) {
           </Button>
         }
       >
-        <Usage data={props.data} />
+        <Usage data={props.data} open={open()} />
       </Popover>
     </If>
   );

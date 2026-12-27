@@ -27,16 +27,16 @@ use tokio::sync::{mpsc, oneshot};
 use vanish_contracts::{
     DateTimeUtc, ModelSelection, OrchestrationV2ApprovalCapabilities,
     OrchestrationV2CheckpointCapabilities, OrchestrationV2ContextCapabilities,
-    OrchestrationV2IdentityCapabilities, OrchestrationV2NativeRefStrength as Strength,
-    OrchestrationV2PlanningCapabilities, OrchestrationV2ProviderCapabilities,
-    OrchestrationV2ProviderSession, OrchestrationV2ProviderSessionStatus,
-    OrchestrationV2ProviderThread, OrchestrationV2ProviderThreadStatus,
-    OrchestrationV2ProviderTurn, OrchestrationV2RuntimePolicyCapabilities,
-    OrchestrationV2RuntimePolicyCapabilitiesEnforcement, OrchestrationV2SessionCapabilities,
-    OrchestrationV2StreamingCapabilities, OrchestrationV2SubagentCapabilities,
-    OrchestrationV2ThreadCapabilities, OrchestrationV2ToolCapabilities,
-    OrchestrationV2TurnCapabilities, ProviderDriverKind, ProviderInstanceId, ProviderThreadId,
-    ProviderTurnId, ThreadId,
+    OrchestrationV2ContextPart, OrchestrationV2IdentityCapabilities,
+    OrchestrationV2NativeRefStrength as Strength, OrchestrationV2PlanningCapabilities,
+    OrchestrationV2ProviderCapabilities, OrchestrationV2ProviderSession,
+    OrchestrationV2ProviderSessionStatus, OrchestrationV2ProviderThread,
+    OrchestrationV2ProviderThreadStatus, OrchestrationV2ProviderTurn,
+    OrchestrationV2RuntimePolicyCapabilities, OrchestrationV2RuntimePolicyCapabilitiesEnforcement,
+    OrchestrationV2SessionCapabilities, OrchestrationV2StreamingCapabilities,
+    OrchestrationV2SubagentCapabilities, OrchestrationV2ThreadCapabilities,
+    OrchestrationV2ToolCapabilities, OrchestrationV2TurnCapabilities, ProviderDriverKind,
+    ProviderInstanceId, ProviderThreadId, ProviderTurnId, ThreadId,
 };
 
 pub use message::Skill;
@@ -76,6 +76,8 @@ pub struct ClaudeConfig {
     pub plugins: Vec<PathBuf>,
     pub append_system_prompt: Option<String>,
     pub subagent_prompt_cache_ttl: Option<String>,
+    /// How much of a model's context the program fills before it compacts, when the user chose it.
+    pub auto_compact_window: Option<u64>,
     /// Ask the user before an old, long conversation is compacted on resume.
     pub resume_compaction: bool,
 }
@@ -457,6 +459,12 @@ impl ProviderSession for ClaudeSession {
         Box::pin(async move { needed.await.unwrap_or(false) })
     }
 
+    fn context_parts(
+        &self,
+    ) -> BoxFuture<'_, ProviderResult<Option<Vec<OrchestrationV2ContextPart>>>> {
+        self.ask(Command::ContextParts)
+    }
+
     fn has_pending_background_work(&self) -> BoxFuture<'_, bool> {
         let pending = self.pending_work.load(Ordering::Relaxed);
         Box::pin(async move { pending })
@@ -559,6 +567,7 @@ fn capabilities() -> OrchestrationV2ProviderCapabilities {
             supports_delta_handoff: true,
             supports_full_thread_handoff: true,
             max_recommended_handoff_chars: None,
+            reports_parts: Some(true),
         },
         checkpointing: OrchestrationV2CheckpointCapabilities {
             app_can_checkpoint_filesystem: true,

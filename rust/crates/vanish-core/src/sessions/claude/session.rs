@@ -17,13 +17,14 @@ use vanish_claude::event::{
     Status, Subagent, TodoStatus, ToolCall,
 };
 use vanish_claude::message::AttachmentBudget;
-use vanish_claude::{Control, PermissionMode, RESUME_PROMPT, SessionStart};
+use vanish_claude::{ContextUsage, Control, PermissionMode, RESUME_PROMPT, SessionStart};
 use vanish_contracts::{
     DateTimeUtc, ModelSelection, OrchestrationV2Actor, OrchestrationV2AppThread,
-    OrchestrationV2CreationSource, OrchestrationV2PlanStep, OrchestrationV2PlanStepStatus,
-    OrchestrationV2ProviderThread, OrchestrationV2ProviderThreadForkedFrom,
-    OrchestrationV2ProviderThreadNativeMetadata,
+    OrchestrationV2ContextPart, OrchestrationV2ContextPartItem, OrchestrationV2CreationSource,
+    OrchestrationV2PlanStep, OrchestrationV2PlanStepStatus, OrchestrationV2ProviderThread,
+    OrchestrationV2ProviderThreadForkedFrom, OrchestrationV2ProviderThreadNativeMetadata,
     OrchestrationV2ProviderThreadNativeMetadataClaudeAttachmentBudget,
+    OrchestrationV2ProviderThreadNativeMetadataClaudeContextWindow as ClaudeContextWindow,
     OrchestrationV2ProviderThreadStatus, OrchestrationV2ProviderTurn, ProviderDriverKind,
     ProviderSessionId, ProviderTurnId, ThreadId,
 };
@@ -86,6 +87,7 @@ pub(super) enum Command {
     ReconnectMcpServer(String, Answer<()>),
     AwaitTasks(Vec<String>, bool, bool, Answer<Vec<String>>),
     NeedsOwnTurn(String, Answer<bool>),
+    ContextParts(Answer<Option<Vec<OrchestrationV2ContextPart>>>),
 }
 
 /// The running `claude` process.
@@ -574,6 +576,10 @@ impl Actor {
                 let needed = self.turn.is_some() && self.names_skill(&text).await;
                 let _ = answer.send(Ok(needed));
             }
+            Command::ContextParts(answer) => {
+                let result = self.context_parts().await;
+                let _ = answer.send(result);
+            }
             Command::AwaitTasks(ids, awaited, needs_user_action, answer) => {
                 let now = self.now();
                 let matched = self
@@ -703,7 +709,9 @@ impl Actor {
             && (query.model == model || apply_model(query, &model).await.is_ok())
         {
             let opened = config.permission_mode.unwrap_or(query.launch.policy.mode);
-            return leave_plan_mode(query, opened).await;
+            leave_plan_mode(query, opened).await?;
+            self.expect_window(&model, false);
+            return Ok(());
         }
         if let Some(query) = &self.query
             && self.would_end_work(&query.launch, &launch)
@@ -735,6 +743,7 @@ impl Actor {
             .map_err(|cause| error(ProviderErrorKind::OpenSession, cause.to_string()))?;
         session.attachments = self.budget;
         let check_mcp = !launch.mcp_servers.is_empty();
+        self.expect_window(&model, true);
         self.query = Some(Query {
             session,
             launch,
@@ -2011,7 +2020,50 @@ impl Actor {
                 item_identity_version: None,
                 claude_attachment_budget: None,
                 claude_earlier_sessions: None,
+                claude_context_window: None,
             })
+    }
+
+    /// What is known without asking: the user's setting, else what the program said of this model.
+    fn expect_window(&mut self, model: &CompiledModel, new_process: bool) {
+        let set = self.shared.config.auto_compact_window;
+        let metadata = self.record.native_metadata.as_ref();
+        let kept = metadata.and_then(|metadata| metadata.claude_context_window.as_ref());
+        let same_model = kept.is_some_and(|kept| kept.model == model.api_model);
+        if same_model && (set.is_none() || !new_process) || kept.is_none() && set.is_none() {
+            return;
+        }
+        self.metadata().claude_context_window = set.map(|tokens| ClaudeContextWindow {
+            model: model.api_model.clone(),
+            tokens: tokens.min(model.context_window.unwrap_or(tokens)),
+        });
+    }
+
+    /// What fills the context, from a program that runs already. It costs no request to the model.
+    async fn context_parts(&mut self) -> ProviderResult<Option<Vec<OrchestrationV2ContextPart>>> {
+        let Some(query) = &self.query else {
+            return Ok(None);
+        };
+        let model = query.model.api_model.clone();
+        let found = ContextUsage::read(&self.control(Control::ContextUsage).await?);
+        let window = found
+            .window
+            .map(|tokens| ClaudeContextWindow { model, tokens });
+        if window.is_some() && self.metadata().claude_context_window != window {
+            self.metadata().claude_context_window = window;
+            self.thread_update(None);
+        }
+        let parts = found.parts.into_iter().map(|part| {
+            let items = part.items.into_iter();
+            OrchestrationV2ContextPart {
+                name: part.name,
+                tokens: part.tokens,
+                items: items
+                    .map(|(name, tokens)| OrchestrationV2ContextPartItem { name, tokens })
+                    .collect(),
+            }
+        });
+        Ok(Some(parts.collect()))
     }
 
     /// Goes on with a turn that no longer fits the model's context: compacts the conversation
@@ -2330,7 +2382,9 @@ impl Actor {
         self.selection = selection;
         match &mut self.query {
             Some(query) if query.model != model && query.model.applies_live(&model) => {
-                apply_model(query, &model).await
+                apply_model(query, &model).await?;
+                self.expect_window(&model, false);
+                Ok(())
             }
             // The next turn starts a process with it.
             _ => Ok(()),
@@ -2534,6 +2588,7 @@ impl Actor {
             metadata.claude_attachment_budget = counted
                 .map(stored)
                 .or_else(|| old.and_then(|m| m.claude_attachment_budget.clone()));
+            metadata.claude_context_window = old.and_then(|m| m.claude_context_window.clone());
         }
         Ok(record)
     }
@@ -2588,6 +2643,7 @@ pub(super) fn new_thread(
             item_identity_version: None,
             claude_attachment_budget: None,
             claude_earlier_sessions: None,
+            claude_context_window: None,
         }),
         goal: None,
         created_at: now,

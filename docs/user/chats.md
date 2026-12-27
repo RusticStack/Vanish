@@ -66,6 +66,8 @@ When a plan is ready, press **Implement** or **Implement in a new chat**, or wri
 
 ## Long chats
 
+The gauge in the message field shows how full the agent's memory of the chat is; where there is little room it is in the menu **…**. Press it for the numbers and the limits of your plan. Claude Code also says there what fills it: messages, tools, each MCP server and each memory file. It is asked only when you open the gauge and only while its program runs, and that uses nothing of your plan. How much Claude Code fills before it shortens the chat can be less than the model holds. The gauge measures against that as soon as it is known: from your settings, or from Claude Code once you have opened the gauge.
+
 Agents shorten a long conversation by themselves. `/compact` does it at once. If a conversation with Claude Code has grown too large for a message, Vanish has it shortened once and sends the message again.
 
 ## Go back

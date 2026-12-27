@@ -82,6 +82,16 @@ export interface UsageWindow {
 export interface ContextUse {
   usedTokens: number;
   maxTokens: number | null;
+  /** The agent can say what fills it. */
+  tellsParts: boolean;
+}
+
+/** Something that fills the context, such as the agent's tools. */
+export interface ContextPart {
+  name: string;
+  tokens: number;
+  /** What it is made of, where the agent says so. */
+  items: readonly { name: string; tokens: number }[];
 }
 
 type TurnPhase = "idle" | "starting" | "running" | "stopping";
@@ -386,6 +396,8 @@ export interface Composing extends Files {
   dismissNextPrompt(): void;
   notices(): readonly Notice[];
   context(): ContextUse | null;
+  /** What fills the context, the largest first; null while no agent runs that could say it. */
+  contextParts(): Promise<readonly ContextPart[] | null>;
   /** How many tokens the next message would send again although the provider forgot them: worth
    *  summarizing first. Null when it is not. */
   compaction(): number | null;

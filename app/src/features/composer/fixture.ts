@@ -7,6 +7,7 @@ import type {
   ApprovalDecision,
   Attachment,
   Composing,
+  ContextPart,
   ContextUse,
   Files,
   Goal,
@@ -27,6 +28,13 @@ import type {
   Turn,
 } from "./data";
 
+const contextParts: readonly ContextPart[] = [
+  { name: "Messages", tokens: 36_400, items: [] },
+  { name: "System tools", tokens: 13_250, items: [] },
+  { name: "MCP tools", tokens: 6_300, items: [{ name: "github", tokens: 4_100 }, { name: "orchard-notes", tokens: 2_200 }] },
+  { name: "Memory files", tokens: 2_900, items: [{ name: "orchard/CLAUDE.md", tokens: 2_100 }, { name: ".claude/CLAUDE.md", tokens: 800 }] },
+  { name: "Skills", tokens: 2_150, items: [] },
+];
 const HOUR = 3_600_000;
 const NOW = Date.UTC(2026, 11, 23, 12, 0, 0);
 
@@ -314,6 +322,7 @@ interface FixtureComposing extends Composing {
     goal: Signal<Goal | null>;
     notices: Signal<readonly Notice[]>;
     context: Signal<ContextUse | null>;
+    parts: Signal<readonly ContextPart[] | null>;
     compaction: Signal<number | null>;
     attachments: Signal<readonly Attachment[]>;
     runtimeMode: Signal<RuntimeMode>;
@@ -368,16 +377,16 @@ function start(target: Target): Partial<Record<"turn" | "requests" | "queue" | "
         turn: running,
         queue: [queued("q1", "Then run the whole suite twice"), queued("q2", "And write down which tests were slow")],
         goal: { title: "Pursuing goal", objective: "The upload test passes 50 times in a row", progress: "48k / 200k tokens · 6m · 3 checks", active: true, canResume: false, canClear: true },
-        context: { usedTokens: 48_200, maxTokens: 272_000 },
+        context: { usedTokens: 48_200, maxTokens: 272_000, tellsParts: false },
       };
     case "limits":
-      return { turn: running, requests: [asks.command(chat), asks.edit(chat)], context: { usedTokens: 141_000, maxTokens: 200_000 } };
+      return { turn: running, requests: [asks.command(chat), asks.edit(chat)], context: { usedTokens: 141_000, maxTokens: 200_000, tellsParts: false } };
     case "theme":
-      return { turn: running, requests: [asks.question(chat)], context: { usedTokens: 22_000, maxTokens: 200_000 } };
+      return { turn: running, requests: [asks.question(chat)], context: { usedTokens: 22_000, maxTokens: 200_000, tellsParts: false } };
     case "seed":
       return { turn: { ...idle, canResume: true } };
     default:
-      return chat ? { context: { usedTokens: 61_000, maxTokens: 200_000 } } : {};
+      return chat ? { context: { usedTokens: 61_000, maxTokens: 200_000, tellsParts: true } } : {};
   }
 }
 
@@ -396,6 +405,7 @@ function create(target: Target): FixtureComposing {
     goal: signal((from.goal as Goal | undefined) ?? null),
     notices: signal<readonly Notice[]>([]),
     context: signal((from.context as ContextUse | undefined) ?? null),
+    parts: signal<readonly ContextPart[] | null>(contextParts),
     compaction: signal<number | null>(null),
     attachments: signal<readonly Attachment[]>([]),
     runtimeMode: signal<RuntimeMode>("full-access"),
@@ -526,6 +536,7 @@ function create(target: Target): FixtureComposing {
       return `${name} (saved in \`key-2\`; read it inside commands and never print it)`;
     },
     modeLimits: async () => [],
+    contextParts: async () => set.parts(),
     skillText: async (name) => `Do what ${name} says.`,
     pastedChat: () => null,
     onlyKey: (text) => {

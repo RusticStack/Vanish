@@ -145,6 +145,8 @@ SearchThread = "orchestration.searchThread", Unary, OrchestrationV2SearchThreadI
 GetArchivedShellSnapshot = "orchestration.getArchivedShellSnapshot", Unary, OrchestrationV2GetArchivedShellSnapshotInput => OrchestrationV2ArchivedShellSnapshot, OrchestrationV2GetShellSnapshotError;
 GetThreadFamily = "orchestration.getThreadFamily", Unary, OrchestrationV2GetThreadFamilyInput => OrchestrationV2ThreadFamily, OrchestrationV2GetShellSnapshotError;
 GetThreadTitles = "orchestration.getThreadTitles", Unary, OrchestrationV2GetThreadTitlesInput => IndexMap<ThreadId, String>, OrchestrationV2GetShellSnapshotError;
+/// Asks the agent's running program; no parts when none runs.
+GetContextParts = "orchestration.getContextParts", Unary, OrchestrationV2GetContextPartsInput => OrchestrationV2GetContextPartsResult, OrchestrationV2GetThreadProjectionError;
 GetThreadProjection = "orchestration.getThreadProjection", Unary, OrchestrationV2GetThreadProjectionInput => OrchestrationV2ThreadProjection, OrchestrationV2GetThreadProjectionError;
 LaunchThread = "orchestration.launchThread", Unary, OrchestrationV2ThreadLaunchInput => OrchestrationV2ThreadLaunchResult, OrchestrationV2ThreadLaunchError;
 SubscribeShell = "orchestration.subscribeShell", Stream, OrchestrationV2SubscribeShellInput => OrchestrationV2ShellStreamItem, OrchestrationV2GetShellSnapshotError;

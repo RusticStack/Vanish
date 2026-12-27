@@ -35,11 +35,13 @@ mod words;
 mod tests;
 
 pub use actions::{
-    GoalStep, act, answer_handoff, change_goal, dismiss, find_files, handoff_options, mode_limits,
-    set_favorite, skill_text,
+    GoalStep, act, answer_handoff, change_goal, context_parts, dismiss, find_files,
+    handoff_options, mode_limits, set_favorite, skill_text,
 };
 pub use answers::AnswerBook;
-pub use context::{CompactionOffer, ContextUse, compaction_offer, context_use};
+pub use context::{
+    CompactionOffer, ContextPart, ContextUse, compaction_offer, context_use, tells_context_parts,
+};
 pub use files::{
     CapturedWindow, FileKind, FileText, Intake, MAX_ATTACHMENTS, MAX_PICTURES, NewFile, Prepared,
     ServerPlace, discard, file_text, prepare,

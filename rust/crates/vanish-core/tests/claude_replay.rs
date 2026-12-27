@@ -166,6 +166,7 @@ fn config(claude: &vanish_claude::Claude) -> ClaudeConfig {
         plugins: Vec::new(),
         append_system_prompt: None,
         subagent_prompt_cache_ttl: None,
+        auto_compact_window: None,
         resume_compaction: false,
     }
 }
@@ -899,6 +900,7 @@ impl Scripted {
     ) -> (Run, OrchestrationV2ProviderThread) {
         let mut config = config(&worker());
         let history = format!("{}/{HISTORY}", policy["cwd"].as_str().unwrap());
+        config.auto_compact_window = policy["autoCompactWindow"].as_u64();
         let variables = config.account.base_env.get_or_insert_default();
         variables.insert("VANISH_HISTORY".into(), history);
         let account = format!("{}/{ACCOUNT}", policy["cwd"].as_str().unwrap());
@@ -947,6 +949,18 @@ impl Scripted {
         let rewound = rewound.await.unwrap();
         self.seen.provider_thread = Some(rewound.clone());
         rewound
+    }
+
+    /// How much of which model's context the program is known to fill before it compacts.
+    fn window(&self) -> Option<(&str, u64)> {
+        let metadata = self
+            .seen
+            .provider_thread
+            .as_ref()?
+            .native_metadata
+            .as_ref()?;
+        let window = metadata.claude_context_window.as_ref()?;
+        Some((&window.model, window.tokens))
     }
 
     fn native_id(&self) -> Option<String> {
@@ -1360,6 +1374,31 @@ async fn a_turn_that_ends_at_a_refused_call_waits_for_the_user() {
         );
         assert_eq!(notices, if waits { vec![expected] } else { vec![] });
     }
+}
+
+/// Claude is asked only while its program runs. The window it names counts for the chat from then
+/// on; without its word, the user's own setting does.
+#[tokio::test]
+async fn a_running_program_says_what_fills_its_context() {
+    let (mut chat, mut policy) = Scripted::open().await;
+    assert_eq!(chat.run.session.context_parts().await.unwrap(), None);
+    chat.turn(&policy, "echo first").await;
+    assert_eq!(chat.window(), None);
+
+    let parts = chat.run.session.context_parts().await.unwrap().unwrap();
+    let told: Vec<_> = parts.iter().map(|p| (p.name.as_str(), p.tokens)).collect();
+    assert_eq!(told, [("Messages", 900), ("Memory files", 100)]);
+    let update = chat.run.updates.recv().await.unwrap().unwrap();
+    chat.seen.apply(update);
+    assert_eq!(chat.window(), Some((Scripted::MODEL, 400_000)));
+    chat.restart(&policy).await;
+    chat.turn(&policy, "echo second").await;
+    assert_eq!(chat.window(), Some((Scripted::MODEL, 400_000)));
+
+    policy["autoCompactWindow"] = json!(300_000);
+    chat.restart(&policy).await;
+    chat.turn(&policy, "echo third").await;
+    assert_eq!(chat.window(), Some((Scripted::MODEL, 300_000)));
 }
 
 /// Claude Code reports a subagent as completed each time it stops, also while it waits for a

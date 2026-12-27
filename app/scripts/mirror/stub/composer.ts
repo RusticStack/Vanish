@@ -96,6 +96,18 @@ interface ComposerProvider {
 interface ComposerContextUse {
   usedTokens: number;
   maxTokens?: number | null;
+  tellsParts: boolean;
+}
+
+interface ComposerContextItem {
+  name: string;
+  tokens: number;
+}
+
+interface ComposerContextPart {
+  name: string;
+  tokens: number;
+  items: (ComposerContextItem)[];
 }
 
 type ComposerTurnPhase = "idle" | "starting" | "running" | "stopping";
@@ -432,6 +444,7 @@ export class Composer {
   leastBusy: () => Promise<string | null> = async () => null;
   history: (before: number) => Promise<string | null> = async () => null;
   modeLimits: () => Promise<(ComposerModeLimit)[]> = async () => [];
+  contextParts: () => Promise<(ComposerContextPart)[] | null> = async () => null;
   attach: (files: (ComposerFile)[], resize: boolean) => Promise<string> = idle;
   detach: (id: string) => void = () => {};
   retryAttachment: (id: string) => void = () => {};

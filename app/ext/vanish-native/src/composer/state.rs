@@ -729,9 +729,11 @@ impl Shared {
         }
         if let Some(data) = data {
             self.parts.goal.set(logic::goal(data).map(Into::into));
-            self.parts
-                .context
-                .set(logic::context_use(data).map(Into::into));
+            self.parts.context.set(
+                logic::context_use(data).map(|context| {
+                    ComposerContextUse::of(context, logic::tells_context_parts(data))
+                }),
+            );
             if let (Some(config), Some(selection)) = (config, &selection) {
                 let offer = logic::compaction_offer(data, config, selection, at);
                 next.push(offer.from);

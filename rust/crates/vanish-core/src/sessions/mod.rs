@@ -27,12 +27,14 @@ mod trim;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
+use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot};
 use vanish_contracts::{
-    OrchestrationV2ContextHandoff, OrchestrationV2DomainEventProviderSessionAttachedType,
-    OrchestrationV2ProviderSession, OrchestrationV2ProviderThread, ProviderDriverKind,
-    ProviderInstanceId, ProviderSessionId, ProviderThreadId, RunId, RuntimeMode, ThreadId,
+    OrchestrationV2ContextHandoff, OrchestrationV2ContextPart,
+    OrchestrationV2DomainEventProviderSessionAttachedType, OrchestrationV2ProviderSession,
+    OrchestrationV2ProviderThread, ProviderDriverKind, ProviderInstanceId, ProviderSessionId,
+    ProviderThreadId, RunId, RuntimeMode, ThreadId,
 };
 use vanish_git::driver::GitDriver;
 
@@ -59,6 +61,8 @@ use crate::streams::Live;
 
 /// Names the thread in the environment of its agent's processes, for the search for local servers.
 const THREAD_ENV: &str = "VANISH_THREAD_ID";
+/// How long an agent may take to say what fills its context.
+const CONTEXT_ANSWER: Duration = Duration::from_secs(5);
 
 /// What [`Sessions::open`] gives back.
 #[derive(Clone)]
@@ -689,6 +693,42 @@ impl Sessions {
         let entry = registry.sessions.get(&key(session_id, thread_id))?;
         let _ = entry.commands.send(Command::Touch);
         Some(Arc::clone(&entry.session))
+    }
+
+    /// What fills the context of the thread's agent; `None` when none runs or it cannot tell.
+    ///
+    /// # Errors
+    ///
+    /// When the store cannot be read or the agent does not answer.
+    pub async fn context_parts(
+        &self,
+        thread_id: &ThreadId,
+    ) -> Result<Option<Vec<OrchestrationV2ContextPart>>, Error> {
+        let id = thread_id.clone();
+        let session_id = self
+            .shared
+            .env
+            .store
+            .read(move |conn| {
+                let active =
+                    reads::thread(conn, &id)?.and_then(|thread| thread.active_provider_thread_id);
+                let Some(active) = active else {
+                    return Ok(None);
+                };
+                Ok(reads::provider_thread(conn, &active)?
+                    .and_then(|thread| thread.provider_session_id))
+            })
+            .await?;
+        let Some(session_id) = session_id else {
+            return Ok(None);
+        };
+        let Some(session) = self.get(&session_id, thread_id).await else {
+            return Ok(None);
+        };
+        tokio::time::timeout(CONTEXT_ANSWER, session.context_parts())
+            .await
+            .map_err(|_| ProviderError::new(Kind::Protocol, "no answer in time"))?
+            .map_err(Into::into)
     }
 
     #[must_use]

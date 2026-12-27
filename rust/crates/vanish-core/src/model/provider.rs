@@ -12,8 +12,9 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 use vanish_contracts::{
     ChatAttachment, CommandId, DateTimeUtc, MessageId, ModelSelection, NodeId,
-    OrchestrationV2AppThread, OrchestrationV2ConversationMessage, OrchestrationV2ExecutionNode,
-    OrchestrationV2Notification, OrchestrationV2PendingBackgroundTask, OrchestrationV2PlanArtifact,
+    OrchestrationV2AppThread, OrchestrationV2ContextPart, OrchestrationV2ConversationMessage,
+    OrchestrationV2ExecutionNode, OrchestrationV2Notification,
+    OrchestrationV2PendingBackgroundTask, OrchestrationV2PlanArtifact,
     OrchestrationV2ProviderCapabilities, OrchestrationV2ProviderFailure,
     OrchestrationV2ProviderRetry, OrchestrationV2ProviderSession, OrchestrationV2ProviderThread,
     OrchestrationV2ProviderTurn, OrchestrationV2RunStatus, OrchestrationV2RuntimeRequest,
@@ -341,6 +342,13 @@ pub trait ProviderSession: Send + Sync {
     fn needs_own_turn(&self, text: String) -> BoxFuture<'_, bool> {
         let _ = text;
         Box::pin(async { false })
+    }
+
+    /// What fills the context, the largest first; `None` when no program runs or it cannot tell.
+    fn context_parts(
+        &self,
+    ) -> BoxFuture<'_, ProviderResult<Option<Vec<OrchestrationV2ContextPart>>>> {
+        done(None)
     }
 
     fn has_pending_background_work(&self) -> BoxFuture<'_, bool> {

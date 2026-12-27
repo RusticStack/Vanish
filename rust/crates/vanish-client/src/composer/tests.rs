@@ -8,6 +8,7 @@ use vanish_contracts::{
     DateTimeUtc, OrchestrationV2RunModes, ProviderInteractionMode, RuntimeMode,
 };
 
+use super::context::shown_part;
 use super::visible_text::visible_text;
 use super::*;
 use crate::chat::ChatData;
@@ -334,6 +335,53 @@ fn a_summary_replaces_what_was_measured_before_it() {
         "usedTokens": 12_000, "maxTokens": 200_000, "updatedAt": "2026-12-23T20:40:00.000Z",
     });
     assert_eq!(context_use(&data(chat)), used(12_000));
+}
+
+#[test]
+fn the_meter_measures_against_what_claude_fills_before_it_summarizes() {
+    let mut chat = projection();
+    chat["providerTurns"][LAST]["tokenUsage"] = json!({
+        "usedTokens": 120_000, "maxTokens": 1_000_000, "updatedAt": "2026-12-23T20:32:08.000Z",
+    });
+    let max = |chat: &Value| context_use(&data(chat.clone())).unwrap().max;
+    assert_eq!(max(&chat), Some(1_000_000));
+    chat["providerThreads"][0]["nativeMetadata"] =
+        json!({ "claudeContextWindow": { "model": "claude-opus-5-6[1m]", "tokens": 400_000 } });
+    assert_eq!(max(&chat), Some(400_000));
+
+    assert!(!tells_context_parts(&data(chat.clone())));
+    chat["providerSessions"][0]["capabilities"]["context"]["reportsParts"] = true.into();
+    assert!(tells_context_parts(&data(chat)));
+}
+
+#[test]
+fn what_fills_the_context_is_named_as_far_as_it_is_worth() {
+    let part = |items: Value| {
+        let part = json!({ "name": "Memory files", "tokens": 9_000, "items": items });
+        shown_part(serde_json::from_value(part).unwrap()).items
+    };
+    let files = json!([
+        { "name": "C:\\Users\\me\\.claude\\CLAUDE.md", "tokens": 700 },
+        { "name": "/home/me/orchard/CLAUDE.md", "tokens": 600 },
+        { "name": "plugin:docs", "tokens": 500 },
+    ]);
+    let named = |name: &str, tokens| (name.to_owned(), tokens);
+    assert_eq!(
+        part(files),
+        [
+            named(".claude\\CLAUDE.md", 700),
+            named("orchard/CLAUDE.md", 600),
+            named("plugin:docs", 500),
+        ]
+    );
+    let servers = |count: u64| {
+        let one = |at| json!({ "name": format!("server {at}"), "tokens": 100 - at });
+        Value::from_iter((1..=count).map(one))
+    };
+    assert_eq!(part(servers(6)).len(), 6);
+    let many = part(servers(9));
+    assert_eq!(many.len(), 6);
+    assert_eq!(many[5], named("4 more", 94 + 93 + 92 + 91));
 }
 
 #[test]

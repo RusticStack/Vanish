@@ -53,6 +53,8 @@ pub enum Control {
     BackgroundTasks(Option<String>),
     /// Plan limits and reset times as the CLI reports them. The SDK marks this experimental.
     Usage,
+    /// Answers what [`crate::ContextUsage`] reads.
+    ContextUsage,
     InitializationResult,
 }
 
@@ -86,6 +88,8 @@ impl Control {
                 "usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET",
                 json!([{ "skipBehaviors": true }]),
             ),
+            // At its usual level of detail the CLI has every part counted over the network.
+            Self::ContextUsage => ("getContextUsage", json!([{ "detail": "summary" }])),
             Self::InitializationResult => ("initializationResult", json!([])),
         }
     }

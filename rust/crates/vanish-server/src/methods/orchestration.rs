@@ -7,7 +7,9 @@ use vanish_contracts::{
     OrchestrationGetFullThreadDiffResult, OrchestrationGetTurnDiffError,
     OrchestrationGetTurnDiffInput, OrchestrationV2ForceStopThreadError,
     OrchestrationV2ForceStopThreadInput, OrchestrationV2ForceStopThreadResult,
-    OrchestrationV2StopWorkflowError, OrchestrationV2StopWorkflowInput,
+    OrchestrationV2GetContextPartsInput, OrchestrationV2GetContextPartsResult,
+    OrchestrationV2GetThreadProjectionError, OrchestrationV2StopWorkflowError,
+    OrchestrationV2StopWorkflowInput,
 };
 
 use crate::diffs::Range;
@@ -60,6 +62,24 @@ pub(super) async fn force_stop(
     // A stop is not left half done when the window closes.
     let stop = tokio::spawn(async move { server.stopping.force(input).await });
     joined(stop).await
+}
+
+/// What fills the context of a chat's agent. Only a running one is asked; none is started for it.
+pub(super) async fn context_parts(
+    server: Arc<Server>,
+    input: OrchestrationV2GetContextPartsInput,
+) -> Result<OrchestrationV2GetContextPartsResult, OrchestrationV2GetThreadProjectionError> {
+    let core = &server.core;
+    core.sessions
+        .context_parts(&input.thread_id)
+        .await
+        .map(|parts| OrchestrationV2GetContextPartsResult { parts })
+        .map_err(|error| OrchestrationV2GetThreadProjectionError {
+            tag: Default::default(),
+            thread_id: input.thread_id,
+            message: "The agent did not say what fills its context".to_owned(),
+            cause: Some(error.to_string().into()),
+        })
 }
 
 pub(super) async fn stop_workflow(

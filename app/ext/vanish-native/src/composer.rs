@@ -28,11 +28,11 @@ use self::part::Part;
 use self::state::{Shared, Stale, Target, Unsure, keep_running, now};
 use self::types::{
     ComposerAnswerFiles, ComposerApprovalDecision, ComposerAttachment, ComposerChat,
-    ComposerChoice, ComposerContextUse, ComposerDelivery, ComposerFile, ComposerFileText,
-    ComposerGoal, ComposerGoalAction, ComposerGroup, ComposerInteractionMode, ComposerMachine,
-    ComposerMessage, ComposerModeLimit, ComposerModelSelection, ComposerNotice, ComposerPastedKey,
-    ComposerPlace, ComposerProvider, ComposerQueuedEdit, ComposerQueuedMessage, ComposerRequest,
-    ComposerRuntimeMode, ComposerStashed, ComposerStatus, ComposerSuggestion,
+    ComposerChoice, ComposerContextPart, ComposerContextUse, ComposerDelivery, ComposerFile,
+    ComposerFileText, ComposerGoal, ComposerGoalAction, ComposerGroup, ComposerInteractionMode,
+    ComposerMachine, ComposerMessage, ComposerModeLimit, ComposerModelSelection, ComposerNotice,
+    ComposerPastedKey, ComposerPlace, ComposerProvider, ComposerQueuedEdit, ComposerQueuedMessage,
+    ComposerRequest, ComposerRuntimeMode, ComposerStashed, ComposerStatus, ComposerSuggestion,
     ComposerSuggestionMarker, ComposerTurn, ComposerWorkspaceMode,
 };
 use crate::{live, machines};
@@ -773,6 +773,18 @@ impl Composer {
             }
         }
         Ok(None)
+    }
+
+    /// What fills the agent's memory of the chat, the largest first; null while no agent runs.
+    pub async fn context_parts(
+        this: Instance<Self>,
+    ) -> Result<Option<Vec<ComposerContextPart>>, String> {
+        let Some(chat) = this.with(|composer| composer.shared.chat()) else {
+            return Ok(None);
+        };
+        let client = client()?;
+        let parts = told(logic::context_parts(&client, chat).await)?;
+        Ok(parts.map(|parts| parts.into_iter().map(Into::into).collect()))
     }
 
     /// The permission modes that the user's own settings of the agent turn off here.

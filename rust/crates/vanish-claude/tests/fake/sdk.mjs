@@ -308,6 +308,17 @@ export function query({ prompt, options }) {
     return true;
   };
   run.setModel = async (model) => ({ model });
+  run.getContextUsage = async ({ detail }) => {
+    if (detail !== "summary") throw new Error("this asks the network");
+    const category = (id, name, tokens, kind = "used") => ({ id, name, tokens, kind });
+    return {
+      categories: [category("memory_files", "Memory files", 100), category("messages", "Messages", 900), category("free_space", "Free space", 399000, "free")],
+      totalTokens: 1000,
+      maxTokens: 400000,
+      memoryFiles: [{ path: "/work/CLAUDE.md", type: "Project", tokens: 100 }],
+      mcpTools: [],
+    };
+  };
   run.setPermissionMode = async (mode) => (input.mode = mode);
   run.close = () => void run.return();
   return run;

@@ -7,6 +7,7 @@
 
 pub mod account;
 pub mod auth;
+mod context;
 pub mod event;
 pub mod executable;
 mod history;
@@ -23,6 +24,7 @@ mod translate;
 pub mod workflow;
 
 pub use account::Account;
+pub use context::{ContextPart, ContextUsage};
 pub use event::Event;
 pub use history::{RESUME_PROMPT, resume_session_at};
 pub use host::{Claude, HostError, WorkerConfig};

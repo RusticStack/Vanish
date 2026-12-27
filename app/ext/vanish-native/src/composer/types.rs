@@ -340,13 +340,47 @@ impl From<logic::ProviderInstance> for ComposerProvider {
 pub struct ComposerContextUse {
     pub used_tokens: f64,
     pub max_tokens: Option<f64>,
+    /// The agent can say what fills it.
+    pub tells_parts: bool,
 }
 
-impl From<logic::ContextUse> for ComposerContextUse {
-    fn from(context: logic::ContextUse) -> Self {
+impl ComposerContextUse {
+    pub(super) fn of(context: logic::ContextUse, tells_parts: bool) -> Self {
         Self {
             used_tokens: count(context.used),
             max_tokens: context.max.map(count),
+            tells_parts,
+        }
+    }
+}
+
+/// One tool server or file of what fills the agent's memory.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct ComposerContextItem {
+    pub name: String,
+    pub tokens: f64,
+}
+
+/// Something that fills the agent's memory of the chat, such as its tools.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct ComposerContextPart {
+    pub name: String,
+    pub tokens: f64,
+    pub items: Vec<ComposerContextItem>,
+}
+
+impl From<logic::ContextPart> for ComposerContextPart {
+    fn from(part: logic::ContextPart) -> Self {
+        let items = part.items.into_iter();
+        Self {
+            name: part.name,
+            tokens: count(part.tokens),
+            items: items
+                .map(|(name, tokens)| ComposerContextItem {
+                    name,
+                    tokens: count(tokens),
+                })
+                .collect(),
         }
     }
 }

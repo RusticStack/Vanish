@@ -3,14 +3,15 @@
 use std::collections::HashSet;
 
 use vanish_contracts::{
-    DateTimeUtc, IdleCompactionMode, OrchestrationV2ProviderTurnTokenUsage as TurnUsage,
-    OrchestrationV2RunStatus as RunStatus, OrchestrationV2RuntimeRequestStatus as RequestStatus,
+    DateTimeUtc, IdleCompactionMode, OrchestrationV2ContextPart,
+    OrchestrationV2ProviderTurnTokenUsage as TurnUsage, OrchestrationV2RunStatus as RunStatus,
+    OrchestrationV2RuntimeRequestStatus as RequestStatus,
     OrchestrationV2TurnItemStatus as ItemStatus, ServerProvider,
 };
 
 use super::models::{Selection, continues, provider};
 use super::queue;
-use super::turn::active_run;
+use super::turn::{active_run, session};
 use crate::ServerConfig;
 use crate::chat::{ChatData, ProviderThread, TurnItem};
 
@@ -151,7 +152,59 @@ fn measure(data: &ChatData) -> Option<Measured> {
 /// How full the model's context is.
 #[must_use]
 pub fn context_use(data: &ChatData) -> Option<ContextUse> {
-    measure(data).map(|measured| measured.usage)
+    let mut found = measure(data)?.usage;
+    // Claude Code summarizes long before the model's own limit when it is set to.
+    let filled = active_thread(data)
+        .and_then(|thread| thread.native_metadata.as_ref())
+        .and_then(|metadata| metadata.claude_context_window.as_ref())
+        .map(|window| window.tokens);
+    found.max = match (found.max, filled) {
+        (Some(max), Some(filled)) => Some(max.min(filled)),
+        (max, filled) => max.or(filled),
+    };
+    Some(found)
+}
+
+/// Something that fills the context, such as the agent's tools. The largest come first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContextPart {
+    pub name: String,
+    pub tokens: u64,
+    /// What it is made of, where that is known.
+    pub items: Vec<(String, u64)>,
+}
+
+/// Whether the agent of a chat can say what fills its context, while it runs.
+#[must_use]
+pub fn tells_context_parts(data: &ChatData) -> bool {
+    session(data).is_some_and(|session| session.capabilities.context.reports_parts == Some(true))
+}
+
+/// So many items of a part are named; the rest is one line.
+const NAMED: usize = 5;
+
+/// A file by its folder and name, which tell the project's from the user's own.
+fn short(name: &str) -> &str {
+    let mut cuts = name.rmatch_indices(['/', '\\']);
+    cuts.nth(1).map_or(name, |(at, _)| &name[at + 1..])
+}
+
+pub(super) fn shown_part(part: OrchestrationV2ContextPart) -> ContextPart {
+    let mut items: Vec<(String, u64)> = part
+        .items
+        .into_iter()
+        .map(|item| (short(&item.name).to_owned(), item.tokens))
+        .collect();
+    if items.len() > NAMED + 1 {
+        let rest = items.split_off(NAMED);
+        let tokens = rest.iter().map(|(_, tokens)| tokens).sum();
+        items.push((format!("{} more", rest.len()), tokens));
+    }
+    ContextPart {
+        name: part.name,
+        tokens: part.tokens,
+        items,
+    }
 }
 
 /// What to do with long conversations that rest, as the settings of the server say.

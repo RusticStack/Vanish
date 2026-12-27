@@ -1505,6 +1505,18 @@ pub struct OrchestrationV2ProviderThreadNativeMetadata {
     /// name messages of theirs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claude_earlier_sessions: Option<Vec<String>>,
+    /// How much of the model's context Claude Code fills before it compacts, as far as it is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claude_context_window:
+        Option<OrchestrationV2ProviderThreadNativeMetadataClaudeContextWindow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
+#[serde(rename_all = "camelCase")]
+pub struct OrchestrationV2ProviderThreadNativeMetadataClaudeContextWindow {
+    /// The model it was found for.
+    pub model: String,
+    pub tokens: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -2623,6 +2635,27 @@ pub struct OrchestrationV2ContextCapabilities {
     pub supports_full_thread_handoff: bool,
     #[serde(deserialize_with = "de_option_u64_3")]
     pub max_recommended_handoff_chars: Option<u64>,
+    /// `orchestration.getContextParts` answers while the agent runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reports_parts: Option<bool>,
+}
+
+/// Something that fills the agent's context, such as its tools.
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
+#[serde(rename_all = "camelCase")]
+pub struct OrchestrationV2ContextPart {
+    pub name: String,
+    pub tokens: u64,
+    /// The servers or files it is made of, where the agent names them; the largest first.
+    pub items: Vec<OrchestrationV2ContextPartItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
+#[serde(rename_all = "camelCase")]
+pub struct OrchestrationV2ContextPartItem {
+    /// The whole path of a file.
+    pub name: String,
+    pub tokens: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -6159,6 +6192,20 @@ pub struct OrchestrationV2GetThreadProjectionError {
         deserialize_with = "de::some"
     )]
     pub cause: Option<Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
+#[serde(rename_all = "camelCase")]
+pub struct OrchestrationV2GetContextPartsInput {
+    pub thread_id: ThreadId,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
+#[serde(rename_all = "camelCase")]
+pub struct OrchestrationV2GetContextPartsResult {
+    /// The largest first. Absent while no program runs that could say it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parts: Option<Vec<OrchestrationV2ContextPart>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
