@@ -75,6 +75,7 @@ FilesystemBrowse = "filesystem.browse", Unary, FilesystemBrowseInput => Filesyst
 WorkspaceListFolders = "workspace.listFolders", Unary, WorkspaceListFoldersInput => WorkspaceListFoldersResult, WorkspaceFoldersError;
 WorkspaceScanFolders = "workspace.scanFolders", Unary, WorkspaceScanFoldersInput => WorkspaceScanFoldersResult, WorkspaceFoldersError;
 WorkspaceTaskFolder = "workspace.taskFolder", Unary, WorkspaceTaskFolderInput => WorkspaceTaskFolderResult, TaskFolderError;
+WorkspaceWorktreeLosses = "workspace.worktreeLosses", Unary, WorkspaceTaskFolderInput => WorkspaceWorktreeLossesResult, TaskFolderError;
 WorkspaceAddTaskFolderRepository = "workspace.addTaskFolderRepository", Unary, WorkspaceAddTaskFolderRepositoryInput => TaskFolder, TaskFolderError;
 WorkspaceLayoutCommands = "workspace.layoutCommands", Unary, WorkspaceLayoutCommandsInput => WorkspaceLayoutCommandsResult, TaskFolderError;
 WorkspaceApproveLayoutCommands = "workspace.approveLayoutCommands", Unary, WorkspaceApproveLayoutCommandsInput => WorkspaceLayoutCommandsResult, TaskFolderError;

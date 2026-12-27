@@ -85,7 +85,12 @@ pub fn is_linked_worktree(checkout: &Path) -> Result<bool> {
 pub enum Head {
     /// On the expected branch with no operation in progress.
     Unchanged,
+    /// Another branch, or no repository to read.
     Changed,
+    /// A merge, rebase or bisect is not finished.
+    Unfinished,
+    /// Detached at commits that no branch and no remote has.
+    Loose,
     /// The branch's ref is gone.
     Unborn,
 }
@@ -231,7 +236,7 @@ impl Checks<'_> {
         // Even on a branch, a paused merge can hold edits only in its autostash.
         for state in states {
             if exists(&cwd.join(state))? {
-                return Ok(Head::Changed);
+                return Ok(Head::Unfinished);
             }
         }
         let Some(head) = read(vec!["symbolic-ref", "--quiet", "HEAD"], 1).await? else {
@@ -254,7 +259,7 @@ impl Checks<'_> {
             return Ok(if unreachable.stdout.trim().is_empty() {
                 Head::Unchanged
             } else {
-                Head::Changed
+                Head::Loose
             });
         }
         let reference = head.stdout.trim();
@@ -417,11 +422,28 @@ impl Checks<'_> {
         keep: &WorktreeKeepWhen,
         gitlinks: Option<&mut Vec<(PathBuf, String)>>,
     ) -> Result<Reason> {
+        self.changes_beside(cwd, &[], keep, gitlinks).await
+    }
+
+    /// As [`local_changes`](Self::local_changes), without the folders `apart`, which lie in `cwd`.
+    async fn changes_beside(
+        &self,
+        cwd: &Path,
+        apart: &[String],
+        keep: &WorktreeKeepWhen,
+        gitlinks: Option<&mut Vec<(PathBuf, String)>>,
+    ) -> Result<Reason> {
         let tracked_only = *keep == WorktreeKeepWhen::TrackedChanges;
         let untracked = if tracked_only { "no" } else { "normal" };
         let command = GitCommand::new("StorageCleanup.localChanges", cwd)
             .args(["status", "--porcelain=v1", "-z", "--ignore-submodules=none"])
             .arg(format!("--untracked-files={untracked}"))
+            .arg("--")
+            .args(
+                apart
+                    .iter()
+                    .map(|folder| format!(":(exclude,top,literal){folder}")),
+            )
             .max_output(64 * 1024)
             .mark_truncation();
         let status = self.run(command).await?;
@@ -495,6 +517,38 @@ impl Checks<'_> {
         self.submodules_checked(cwd, keep, gitlinks)
             .await
             .unwrap_or_else(|_| (false, Some(UNREADABLE.to_owned())))
+    }
+
+    /// What goes for good when `cwd` is removed by force. The checkouts `apart` lie in it and are
+    /// asked about on their own.
+    pub async fn losses(&self, cwd: &Path, apart: &[String]) -> Vec<String> {
+        let unread = |error: String| format!("could not be checked ({error})");
+        match exists(cwd) {
+            Ok(true) => {}
+            Ok(false) => return Vec::new(),
+            Err(error) => return vec![unread(error)],
+        }
+        let mut lost = Vec::new();
+        match self.head(cwd, None).await {
+            Ok(Head::Unchanged | Head::Unborn) => {}
+            Ok(Head::Changed) => return vec![unread("not a Git repository".to_owned())],
+            Ok(Head::Unfinished) => {
+                lost.push("has an unfinished merge, rebase or bisect".to_owned());
+            }
+            Ok(Head::Loose) => lost.push("has commits that are on no branch".to_owned()),
+            Err(error) => return vec![unread(error)],
+        }
+        let keep = WorktreeKeepWhen::UncommittedChanges;
+        let mut gitlinks = Vec::new();
+        match self
+            .changes_beside(cwd, apart, &keep, Some(&mut gitlinks))
+            .await
+        {
+            Ok(changes) => lost.extend(changes),
+            Err(error) => lost.push(unread(error)),
+        }
+        lost.extend(self.submodules(cwd, &keep, gitlinks).await.1);
+        lost
     }
 
     async fn submodules_checked(

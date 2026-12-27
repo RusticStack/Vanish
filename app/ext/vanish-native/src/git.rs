@@ -357,8 +357,8 @@ pub struct LeftWorktree {
     /// Its own name.
     pub folder: String,
     pub path: String,
-    /// Deleting it loses changes.
-    pub uncommitted: bool,
+    /// What goes for good with it, a line for each repository.
+    pub lost: Vec<String>,
 }
 
 fn count(n: u64) -> u32 {

@@ -14,7 +14,7 @@ use vanish_client::git::progress::{Progress, done};
 use vanish_client::git::repositories::Touched;
 use vanish_client::git::status::{Against, ChangedFile, Local, Remote, StatusEvent};
 use vanish_client::git::wire::Step;
-use vanish_client::git::worktree::{Used, same};
+use vanish_client::git::worktree::{Used, name as folder_name, same};
 
 use super::folders::{self, Folder};
 use super::world::{Chat, Project};
@@ -484,6 +484,20 @@ pub fn answer(method: &str, input: &Value) -> Option<Result<Value, String>> {
             json!({ "folders": folders })
         }),
         "workspace.taskFolder" => Ok(json!({ "taskFolder": null })),
+        "workspace.worktreeLosses" => {
+            let at = json!({ "cwd": field(input, "worktreePath") });
+            on_repository(&at, |repository| {
+                let losses: Vec<Value> = match repository.files.len() {
+                    0 => Vec::new(),
+                    count => {
+                        let files = if count == 1 { "file" } else { "files" };
+                        let reason = format!("has uncommitted changes ({count} {files})");
+                        vec![json!({ "name": folder_name(&repository.folder), "reason": reason })]
+                    }
+                };
+                json!({ "losses": losses })
+            })
+        }
         "workspace.layoutCommands" => on_project(input, |project| commands(project)),
         "workspace.approveLayoutCommands" => on_project(input, |project| {
             for command in &mut project.commands {

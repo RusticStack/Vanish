@@ -393,7 +393,9 @@ test("the last chat of a worktree asks what becomes of it", async () => {
   await app.press("role:button[Keep worktree]");
   await app.waitFor("Deleted");
   expect(await sent(app)).toEqual([]);
+  await sample(app, { statusError: "fatal: index file corrupt" });
   await app.press("role:button[Delete chat]");
+  await app.waitFor("text:refactor-queue: could not be checked (fatal: index file corrupt)");
   await app.press("role:button[Delete worktree]");
   await app.wait(50);
   expect(await sent(app)).toEqual([{ command: "removeWorktree", value: QUEUE }]);

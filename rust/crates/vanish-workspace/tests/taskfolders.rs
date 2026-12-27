@@ -396,6 +396,36 @@ fn a_project_and_its_sibling_stand_side_by_side_on_one_free_branch() {
 }
 
 #[test]
+fn a_task_folder_tells_all_it_holds() {
+    let (fixture, shop, _) = fixture();
+    let folder = create(&fixture, "feature").unwrap().task_folder;
+    let lib = at(&folder.root, "lib");
+    let contents = fixture.tasks.contents(&folder.project_path).unwrap();
+    let both = [
+        ("shop".to_owned(), folder.project_path.clone()),
+        ("lib".to_owned(), lib.clone()),
+    ];
+    assert_eq!(contents.checkouts, both);
+    // What lies in a checkout is Git's to tell.
+    put(&lib, "draft.txt", "mine");
+    assert_eq!(
+        fixture.tasks.contents(&folder.root).unwrap().own_files,
+        Ok(false)
+    );
+    mkdir(&folder.root, "notes");
+    put(&at(&folder.root, "notes"), "plan.md", "mine");
+    assert_eq!(
+        fixture.tasks.contents(&folder.root).unwrap().own_files,
+        Ok(true)
+    );
+    // One repository of it goes alone, and so does a worktree that is no task folder.
+    let one = fixture.tasks.contents(&lib).unwrap();
+    assert_eq!(one.checkouts, [("lib".to_owned(), lib)]);
+    let plain = fixture.tasks.contents(&shop).unwrap();
+    assert_eq!(plain.checkouts, [("shop".to_owned(), shop)]);
+}
+
+#[test]
 fn a_failed_repository_removes_what_was_created() {
     let (fixture, shop, lib) = fixture();
     *fixture.git.refuses.lock().unwrap() = lib.clone();

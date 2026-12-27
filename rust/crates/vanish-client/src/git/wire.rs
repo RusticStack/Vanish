@@ -213,6 +213,22 @@ pub fn own_folder(folder: contracts::TaskFolder) -> OwnFolder {
     }
 }
 
+/// What goes for good with a worktree, a line for each. An answer that did not come says so too.
+#[must_use]
+pub fn losses(
+    folder: &str,
+    answer: Result<contracts::WorkspaceWorktreeLossesResult, String>,
+) -> Vec<String> {
+    match answer {
+        Ok(answer) => answer
+            .losses
+            .into_iter()
+            .map(|loss| format!("{}: {}", loss.name, loss.reason))
+            .collect(),
+        Err(error) => vec![format!("{folder}: could not be checked ({error})")],
+    }
+}
+
 /// The repositories a chat changed, the last changed first; one no turn has a checkpoint for yet
 /// comes last, by name.
 #[must_use]
@@ -312,6 +328,23 @@ mod tests {
             (2, Some(7))
         );
         assert!(state.local.changed);
+    }
+
+    #[test]
+    fn a_worktree_that_nobody_could_check_is_not_called_empty() {
+        let found =
+            json!({ "losses": [{ "name": "ui", "reason": "has uncommitted changes (2 files)" }] });
+        let found = serde_json::from_value(found).unwrap();
+        assert_eq!(
+            losses("fix", Ok(found)),
+            ["ui: has uncommitted changes (2 files)"]
+        );
+        let none = serde_json::from_value(json!({ "losses": [] })).unwrap();
+        assert!(losses("fix", Ok(none)).is_empty());
+        assert_eq!(
+            losses("fix", Err("Not connected.".to_owned())),
+            ["fix: could not be checked (Not connected.)"]
+        );
     }
 
     #[test]

@@ -89,6 +89,7 @@ pub(crate) fn call(
         Method::WorkspaceListFolders => one!(WorkspaceListFolders, folders::list),
         Method::WorkspaceScanFolders => one!(WorkspaceScanFolders, folders::scan),
         Method::WorkspaceTaskFolder => one!(WorkspaceTaskFolder, folders::task_folder),
+        Method::WorkspaceWorktreeLosses => one!(WorkspaceWorktreeLosses, folders::worktree_losses),
         Method::WorkspaceAddTaskFolderRepository => {
             one!(WorkspaceAddTaskFolderRepository, folders::add_repository)
         }

@@ -390,6 +390,20 @@ fn a_chat_starts_in_a_worktree_of_its_own() {
     let taken = peer.call::<m::LaunchThread>(launch("command:other", json!({ "type": "root" })));
     assert!(taken.is_err());
 
+    let lost = || {
+        let at = json!({ "worktreePath": folder });
+        peer.call::<m::WorkspaceWorktreeLosses>(at).unwrap()["losses"].clone()
+    };
+    assert_eq!(lost(), json!([]));
+    let draft = folder.join("draft.txt");
+    std::fs::write(&draft, "mine").unwrap();
+    let name = folder.file_name().unwrap().to_str().unwrap();
+    assert_eq!(
+        lost(),
+        json!([{ "name": name, "reason": "has uncommitted changes (1 file)" }])
+    );
+    std::fs::remove_file(draft).unwrap();
+
     // With the chat goes its folder, at once and not at the next hourly clean-up.
     let on_delete = json!({ "patch": { "storageCleanup": { "worktreeOnDelete": true } } });
     peer.call::<m::ServerUpdateSettings>(on_delete).unwrap();

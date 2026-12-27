@@ -12,7 +12,7 @@ use vanish_client::contracts::{
     VcsCreateRefInput, VcsInitInput, VcsPullInput, VcsPullResultStatus, VcsRemoveWorktreeInput,
     VcsSwitchRefInput, WorkspaceAddTaskFolderRepositoryInput, WorkspaceApproveLayoutCommandsInput,
     WorkspaceApproveLayoutCommandsInputApprovalsItem, WorkspaceLayoutCommandsInput,
-    WorktreeLayoutCommand, WorktreeLayoutCommandKind, methods,
+    WorkspaceTaskFolderInput, WorktreeLayoutCommand, WorktreeLayoutCommandKind, methods,
 };
 use vanish_client::git::actions::ActionKind;
 use vanish_client::git::branches::{confirmed, local_name, new_name};
@@ -456,13 +456,15 @@ pub async fn approve(
 
 pub async fn left_worktree(server: ServerKey, thread: String) -> Option<LeftWorktree> {
     let path = world::left(&server, &thread)?;
-    let folder = Folder { server, path };
-    let changed = ask::changed_files(&folder).await;
+    let folder = folder_name(&path).to_owned();
+    let input = WorkspaceTaskFolderInput {
+        worktree_path: path.clone(),
+    };
+    let answer = ask::<methods::WorkspaceWorktreeLosses>(&server, input).await;
     Some(LeftWorktree {
-        folder: folder_name(&folder.path).to_owned(),
-        // One that cannot be read has nothing left to lose.
-        uncommitted: changed.is_ok_and(|files| !files.is_empty()),
-        path: folder.path,
+        lost: wire::losses(&folder, answer),
+        folder,
+        path,
     })
 }
 

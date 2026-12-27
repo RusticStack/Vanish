@@ -99,6 +99,17 @@ impl<'a, H: Host> Sweep<'a, H> {
     }
 }
 
+/// What goes for good when the checkout at `path` is removed by force, in words that follow its name.
+/// The checkouts `apart`, given as paths below it with slashes, are asked about on their own.
+pub async fn losses(
+    git: &Git,
+    path: &Path,
+    apart: &[String],
+    cancel: &CancellationToken,
+) -> Vec<String> {
+    inspect::Checks { git, cancel }.losses(path, apart).await
+}
+
 #[allow(clippy::cast_precision_loss, reason = "the wire carries numbers")]
 fn number(value: u64) -> f64 {
     value as f64

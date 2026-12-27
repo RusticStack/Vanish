@@ -77,7 +77,7 @@ export interface WorkspaceState {
 export interface ChatRepository { path: string; name: string; detail: string; failed: boolean; insertions: number; deletions: number; pinned: boolean }
 interface RepositoriesState { shown: ChatRepository[]; others: TrackedRepository[]; open: boolean; explains: boolean; reading: boolean; ownFolder: boolean; adding?: string | null; offered: boolean }
 export interface WorktreeCommand { kind: "create" | "remove"; command: string; approved: boolean }
-export interface LeftWorktree { folder: string; path: string; uncommitted: boolean }
+export interface LeftWorktree { folder: string; path: string; lost: string[] }
 
 export interface SampleFile { path: string; insertions: number; deletions: number }
 export interface SampleBranch { name: string; remote: boolean; worktree?: string | null }
@@ -263,6 +263,7 @@ async function pick(place: GitPlace, name: string, remote: boolean, make: boolea
   change(key, { branch: local, branches, ...(make ? { upstream: false, ahead: 0, behind: 0 } : {}) });
   return { worktreePath: place.worktree ?? null };
 }
+const lostIn = (at: SampleRepository | undefined) => (at?.files.length ? [`${nameOf(at.folder)}: has uncommitted changes (${at.files.length} ${at.files.length === 1 ? "file" : "files"})`] : []);
 export const Git = {
   async init(place: GitPlace): Promise<void> {
     sent.push({ command: "init", value: folderOf(place) });
@@ -320,7 +321,7 @@ export const Git = {
   },
   async leftWorktree(server: string, thread: string): Promise<LeftWorktree | null> {
     const chat = chats.get(server + "/" + thread); if (!chat?.worktree) return null;
-    return [...chats.values()].some((item) => item !== chat && samePath(item.worktree, chat.worktree)) ? null : { folder: nameOf(chat.worktree), path: chat.worktree, uncommitted: (repositories.get(server + "/" + chat.worktree)?.files.length ?? 0) > 0 };
+    return [...chats.values()].some((item) => item !== chat && samePath(item.worktree, chat.worktree)) ? null : { folder: nameOf(chat.worktree), path: chat.worktree, lost: statusError ? [`${nameOf(chat.worktree)}: could not be checked (${statusError})`] : lostIn(repositories.get(server + "/" + chat.worktree)) };
   },
   async removeWorktree(server: string, project: string, path: string): Promise<void> { sent.push({ command: "removeWorktree", value: path }); const why = taken(); if (why) throw why; },
   sample(next: GitSample): void {

@@ -203,6 +203,22 @@ pub struct WorkspaceTaskFolderResult {
     pub task_folder: Option<TaskFolder>,
 }
 
+/// What goes for good when a worktree is deleted. Empty: nothing.
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceWorktreeLossesResult {
+    pub losses: Vec<WorktreeLoss>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeLoss {
+    /// The repository or the folder it is about.
+    pub name: String,
+    /// What is lost there, or why nobody can say, in words that follow the name.
+    pub reason: String,
+}
+
 fn check_string(v: &mut String) -> check::Checked {
     check::text(v, &[Rule::Trim, Rule::NonBlank])?;
     Ok(())

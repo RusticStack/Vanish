@@ -13,12 +13,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
 use vanish_contracts::{ServerSettingsPatch, StorageCleanupReport};
 use vanish_git::Git;
 use vanish_http::secrets::SecretStore;
 use vanish_settings::cleanup::{
-    CheckpointScope, Host, HostResult, PendingDeletion, Project, PullRequest, PullRequestQuery,
-    Snapshot, StorageCleanup, Terminal, Thread,
+    self, CheckpointScope, Host, HostResult, PendingDeletion, Project, PullRequest,
+    PullRequestQuery, Snapshot, StorageCleanup, Terminal, Thread,
 };
 use vanish_settings::paths::{DataPaths, ForeignFolders};
 use vanish_settings::settings::Settings;
@@ -397,6 +398,58 @@ async fn another_branch_a_detached_commit_or_a_paused_merge_keep_it() {
         &git(&world.worktree, &["rev-parse", "HEAD"]),
     );
     world.kept("Repository or branch changed").await;
+}
+
+#[tokio::test]
+async fn a_question_names_everything_that_goes_with_a_worktree() {
+    let world = World::new();
+    let git_program = Git::new(vanish_git::GitOptions::default());
+    let losses = async |path: &Path, apart: &[&str]| {
+        let apart: Vec<String> = apart.iter().map(|&name| name.to_owned()).collect();
+        cleanup::losses(&git_program, path, &apart, &CancellationToken::new()).await
+    };
+    let worktree = &world.worktree;
+    assert_eq!(losses(worktree, &[]).await, [""; 0]);
+    // Its own branch keeps a commit; a detached HEAD does not.
+    git(
+        worktree,
+        &["commit", "-q", "--allow-empty", "-m", "on the branch"],
+    );
+    assert_eq!(losses(worktree, &[]).await, [""; 0]);
+    git(worktree, &["checkout", "-q", "--detach"]);
+    git(
+        worktree,
+        &["commit", "-q", "--allow-empty", "-m", "only here"],
+    );
+    write(&worktree.join("new.txt"), "x");
+    // Another checkout in it is asked about on its own.
+    write(&worktree.join("libs/ui/new.txt"), "x");
+    assert_eq!(
+        losses(worktree, &["libs/ui"]).await,
+        [
+            "has commits that are on no branch",
+            "has uncommitted changes (1 file)"
+        ]
+    );
+    std::fs::remove_dir_all(worktree.join("libs")).unwrap();
+    std::fs::remove_file(worktree.join("new.txt")).unwrap();
+    git(worktree, &["checkout", "-q", "feature"]);
+
+    let admin = PathBuf::from(git(worktree, &["rev-parse", "--absolute-git-dir"]));
+    write(&admin.join("index.lock"), "");
+    let unread = losses(worktree, &[]).await;
+    assert!(
+        unread.len() == 1
+            && unread[0].starts_with("could not be checked (git: Git index is locked"),
+        "{unread:?}"
+    );
+    let plain = world.root.join("plain");
+    std::fs::create_dir_all(&plain).unwrap();
+    assert_eq!(
+        losses(&plain, &[]).await,
+        ["could not be checked (not a Git repository)"]
+    );
+    assert_eq!(losses(&world.root.join("gone"), &[]).await, [""; 0]);
 }
 
 #[tokio::test]

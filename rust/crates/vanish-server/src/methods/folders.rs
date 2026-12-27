@@ -1,5 +1,6 @@
 //! `workspace.*`: the folders a project is made of, and its task folders.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use vanish_contracts::{
@@ -8,11 +9,13 @@ use vanish_contracts::{
     WorkspaceFolderState, WorkspaceFoldersError, WorkspaceFoldersErrorOperation,
     WorkspaceLayoutCommandsInput, WorkspaceLayoutCommandsResult, WorkspaceListFoldersInput,
     WorkspaceListFoldersResult, WorkspaceScanFoldersInput, WorkspaceScanFoldersResult,
-    WorkspaceTaskFolderInput, WorkspaceTaskFolderResult,
+    WorkspaceTaskFolderInput, WorkspaceTaskFolderResult, WorkspaceWorktreeLossesResult,
+    WorktreeLoss,
 };
 use vanish_git::GitCommand;
-use vanish_workspace::folders;
+use vanish_settings::cleanup;
 use vanish_workspace::taskfolders::TaskError;
+use vanish_workspace::{folders, paths};
 
 use crate::host::task_folders;
 use crate::rpc::blocking;
@@ -134,6 +137,59 @@ pub(super) async fn task_folder(
         Ok(WorkspaceTaskFolderResult { task_folder })
     })
     .await
+}
+
+/// What a person should know before they delete a worktree. What cannot be read counts.
+pub(super) async fn worktree_losses(
+    server: Arc<Server>,
+    input: WorkspaceTaskFolderInput,
+) -> Result<WorkspaceWorktreeLossesResult, TaskFolderError> {
+    let folder = paths::basename(&input.worktree_path).to_owned();
+    let contents = blocking({
+        let server = Arc::clone(&server);
+        move || server.disk.task_folders.contents(&input.worktree_path)
+    })
+    .await
+    .map_err(task_error)?;
+    let everywhere: Vec<String> = contents
+        .checkouts
+        .iter()
+        .map(|(_, path)| path.clone())
+        .collect();
+    let looks = contents.checkouts.into_iter().map(|(name, path)| {
+        let server = Arc::clone(&server);
+        let apart: Vec<String> = everywhere
+            .iter()
+            .filter_map(|other| paths::relative_within(&path, other))
+            .filter(|below| !below.is_empty())
+            .map(|below| below.replace('\\', "/"))
+            .collect();
+        let look = tokio::spawn(async move {
+            let stop = server.stop.child_token();
+            cleanup::losses(&server.disk.git, Path::new(&path), &apart, &stop).await
+        });
+        (name, look)
+    });
+    let mut losses = Vec::new();
+    for (name, look) in looks.collect::<Vec<_>>() {
+        let reasons = look
+            .await
+            .unwrap_or_else(|_| vec!["could not be checked".to_owned()]);
+        losses.extend(reasons.into_iter().map(|reason| WorktreeLoss {
+            name: name.clone(),
+            reason,
+        }));
+    }
+    let beside = match contents.own_files {
+        Ok(false) => None,
+        Ok(true) => Some("has files that exist only in this folder".to_owned()),
+        Err(error) => Some(format!("could not be checked ({error})")),
+    };
+    losses.extend(beside.map(|reason| WorktreeLoss {
+        name: folder,
+        reason,
+    }));
+    Ok(WorkspaceWorktreeLossesResult { losses })
 }
 
 pub(super) async fn add_repository(

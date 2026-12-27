@@ -89,7 +89,7 @@ export function LeftWorktreeQuestion(props: { ask: Extract<GitDialog, { kind: "l
       open
       size="lg"
       title="Delete the worktree too?"
-      description={`This thread is the only one linked to this worktree:\n${left().folder}${left().uncommitted ? "\nIts uncommitted changes will be lost." : ""}`}
+      description={`This thread is the only one linked to this worktree:\n${left().folder}`}
       onOpenChange={(open) => {
         if (!open) answer(null);
       }}
@@ -101,6 +101,17 @@ export function LeftWorktreeQuestion(props: { ask: Extract<GitDialog, { kind: "l
           <Button variant="destructive" label="Delete worktree" onPress={() => answer("delete")} />
         </>
       }
-    />
+    >
+      <If when={left().lost.length > 0}>
+        <View class="gap-1.5">
+          <Text class="text-sm font-medium text-foreground">Lost for good if you delete it</Text>
+          <ScrollArea class="max-h-48 rounded-lg border border-border bg-muted" contentClass="gap-1 px-3 py-2">
+            <Each of={left().lost} key={(line) => line}>
+              {(line) => <Text class="text-xs text-foreground">{line()}</Text>}
+            </Each>
+          </ScrollArea>
+        </View>
+      </If>
+    </Dialog>
   );
 }

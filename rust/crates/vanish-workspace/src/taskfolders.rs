@@ -331,6 +331,15 @@ pub struct Removal {
     pub kept: Vec<(String, String)>,
 }
 
+/// What the removal of a worktree takes away.
+#[derive(Debug, Clone)]
+pub struct Contents {
+    /// Name and path of each checkout.
+    pub checkouts: Vec<(String, String)>,
+    /// Whether there are files outside of the checkouts that are nowhere else.
+    pub own_files: Result<bool, String>,
+}
+
 type CheckUnused<'a> = Option<&'a dyn Fn() -> Result<(), TaskError>>;
 
 /// A launch can retry an incomplete rollback, which keeps the same teardown and branch
@@ -668,6 +677,22 @@ fn remove_links(path: &str, dry: bool) -> io::Result<bool> {
         }
     }
     Ok(empty && (dry || fs::remove_dir(path).is_ok()))
+}
+
+/// Whether there are files in `path` that are neither linked nor in one of `checkouts`.
+fn holds_files(path: &str, checkouts: &[(String, String)]) -> io::Result<bool> {
+    if is_link(path) || checkouts.iter().any(|(_, checkout)| same(checkout, path)) {
+        return Ok(false);
+    }
+    for entry in fs::read_dir(path)? {
+        let entry = entry?;
+        let child = paths::join(path, &entry.file_name().to_string_lossy());
+        let kind = entry.file_type()?;
+        if kind.is_file() || (kind.is_dir() && holds_files(&child, checkouts)?) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Runs `work` for every item, a few at a time, answering in the items' order.
@@ -1861,6 +1886,37 @@ impl TaskFolders {
             .filter(|(_, stored)| within(path, stored) || within(&real_path, &real(stored)))
             .map(|(thread, _)| thread)
             .collect())
+    }
+
+    /// What [`remove_worktree`](Self::remove_worktree) would take away at `path`.
+    pub fn contents(&self, path: &str) -> Result<Contents, TaskError> {
+        let target = resolve(path);
+        let found = self.find(&target)?;
+        let Some(folder) = found.filter(|f| target == f.root || target == f.project_path) else {
+            return Ok(Contents {
+                checkouts: vec![(paths::basename(&target).to_owned(), target)],
+                own_files: Ok(false),
+            });
+        };
+        let mut checkouts: Vec<(String, String)> = Vec::new();
+        if folder.project_is_worktree {
+            let name = paths::basename(&folder.project_root).to_owned();
+            checkouts.push((name, folder.project_path.clone()));
+        }
+        checkouts.extend(
+            folder
+                .repositories
+                .into_iter()
+                .map(|repository| (repository.name, repository.worktree_path)),
+        );
+        let own_files = match exists(&folder.root) {
+            true => holds_files(&folder.root, &checkouts).map_err(|cause| cause.to_string()),
+            false => Ok(false),
+        };
+        Ok(Contents {
+            checkouts,
+            own_files,
+        })
     }
 
     /// Removes the worktree at `path` for good, or the whole task folder when `path` is its
