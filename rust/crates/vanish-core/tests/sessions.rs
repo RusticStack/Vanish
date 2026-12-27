@@ -772,6 +772,28 @@ async fn a_server_the_agent_left_running_keeps_its_session_open() -> Outcome {
     until(async || !setup.is_open()).await
 }
 
+/// The command would end with the program, and the agent never go on with its result.
+#[tokio::test]
+async fn a_command_that_runs_on_keeps_its_session_open_for_four_hours() -> Outcome {
+    let setup = setup(Script::Answer, Duration::from_mins(2)).await?;
+    setup.detached.store(true, Ordering::SeqCst);
+    setup.after_a_turn().await?;
+    // The four hours count from the first look, after 55 minutes.
+    for _ in 0..5 {
+        pass(Duration::from_mins(55)).await;
+        assert!(setup.is_open());
+    }
+    pass(Duration::from_mins(30)).await;
+    until(async || !setup.is_open()).await?;
+
+    setup.open().await?;
+    pass(Duration::from_mins(55)).await;
+    assert!(setup.is_open());
+    setup.detached.store(false, Ordering::SeqCst);
+    pass(Duration::from_mins(3)).await;
+    until(async || !setup.is_open()).await
+}
+
 #[tokio::test]
 async fn an_idle_session_on_a_lost_network_is_opened_anew() -> Outcome {
     let setup = setup(Script::Answer, Duration::from_secs(600)).await?;

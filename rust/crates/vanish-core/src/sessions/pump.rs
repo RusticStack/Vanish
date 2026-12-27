@@ -24,7 +24,8 @@ use crate::model::{
 /// How long an idle session stays open; longer where a closed one cannot be resumed.
 pub(super) const IDLE: Duration = Duration::from_secs(2 * 60);
 pub(super) const IDLE_NO_RESUME: Duration = Duration::from_secs(30 * 60);
-/// How long background work the process would survive keeps a session open.
+/// How long background work the process would survive, or a command that runs on, keeps a session
+/// open.
 const MAX_PIN: Duration = Duration::from_secs(4 * 60 * 60);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(30);
 const INTERRUPT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -311,7 +312,11 @@ impl Pump {
             self.has_agent_server().await
         };
         // Closed now, the task's conversation could no longer be archived once it is delivered.
-        if working || ends_with_process || self.delivery().await == Some(Delivery::Awaited) {
+        if working
+            || ends_with_process
+            || self.has_detached_command().await
+            || self.delivery().await == Some(Delivery::Awaited)
+        {
             let since = *self.pinned_since.get_or_insert(now);
             if ends_with_process || now - since < MAX_PIN {
                 self.rest();
@@ -319,6 +324,15 @@ impl Pump {
             }
         }
         Some(End::Idle)
+    }
+
+    /// Whether a command of an earlier turn still runs. It may never end.
+    async fn has_detached_command(&self) -> bool {
+        tokio::time::timeout(PROBE_TIMEOUT, self.session.has_running_detached_command())
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or(false)
     }
 
     async fn has_agent_server(&self) -> bool {
