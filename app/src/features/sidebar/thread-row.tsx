@@ -188,7 +188,7 @@ function Providers(props: { row: ThreadRow }) {
   );
 }
 
-/** What woke it. Else the server it runs on (on a phone only when there are several). And whether it has a checkout of its own. The branch is in the hover card. */
+/** What it asks or what woke it. Else the server it runs on (on a phone only when there are several). And whether it has a checkout of its own. The branch is in the hover card. */
 function Place(props: { row: ThreadRow }) {
   return (
     <View class="min-w-0 flex-1 flex-row items-center gap-1.5">

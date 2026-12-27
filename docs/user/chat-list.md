@@ -13,6 +13,8 @@ The sections are **Pinned**, **Active**, **Snoozed** and **Settled**. With **Set
 - To collect chats in named groups, turn on **Thread groups** in **Settings → Labs**. Then use **Add to group** in a chat's menu.
 - **Boring sidebar** in Labs groups the list by project instead.
 
+A chat that waits for you shows the first words of its question, or of the command it wants to run.
+
 To change several chats at once, click them with `Ctrl` or `Shift` held and right-click one of them.
 
 ## Put chats away

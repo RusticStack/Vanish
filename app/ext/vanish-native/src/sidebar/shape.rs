@@ -199,7 +199,7 @@ pub struct SidebarThread {
     pub wakes_at: Option<f64>,
     /// It sleeps until one of its pull requests changes.
     pub waits_for_pull_request: bool,
-    /// What woke it, while it says that it woke.
+    /// The first words of what it asks, or what woke it.
     pub note: Option<String>,
     /// Kept at the top.
     pub pinned: bool,

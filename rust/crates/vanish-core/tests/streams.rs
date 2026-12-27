@@ -14,7 +14,7 @@ use vanish_core::testing::{Fixture, decode, diff};
 use vanish_rpc::{Exit, Json};
 
 mod common;
-use common::{Failures, apply_batch, empty_store, env};
+use common::{Failures, apply_batch, empty_store, env, without_asked_words};
 
 /// How long nothing may arrive before a step counts as answered; far longer than the 50 ms a
 /// subscription gathers changes for, since builds may be running beside the test.
@@ -160,6 +160,7 @@ fn canonical(name: &str, item: &Value) -> Result<Value, String> {
     // Accepted: the recording has `repositoryIdentity: null` for a folder without a repository, the
     // core leaves the key out, and clients read both as none.
     without_null_identity(&mut item);
+    without_asked_words(&mut item);
     // Accepted: no agent here asks for a link to another machine, so no such card waits.
     if let Some(asked) = item.pointer_mut("/thread/pendingRuntimeRequest")
         && let Some(id) = asked["id"].as_str()

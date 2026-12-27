@@ -208,8 +208,8 @@ pub struct ThreadRow {
     pub wakes_at: Option<Millis>,
     /// It sleeps until one of its pull requests changes.
     pub waits_for_pull_request: bool,
-    /// What woke it, while it says that it woke: "approved", or "#12: approved" for another pull
-    /// request than the one the row names.
+    /// The first words of what it asks. Or what woke it: "approved", or "#12: approved" for another
+    /// pull request than the one the row names.
     pub note: Option<String>,
     pub pinned: bool,
     pub pull_requests: PullRequests,

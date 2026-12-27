@@ -17,6 +17,9 @@ use super::tool;
 use crate::model::Error;
 use crate::store::{decode, many, one};
 
+/// More than the widest row shows.
+const ASKED_CHARS: usize = 120;
+
 /// The first row `keep` accepts, decoding no further than that.
 pub(crate) fn first<T: serde::de::DeserializeOwned>(
     conn: &Connection,
@@ -395,6 +398,23 @@ fn runless_work(
         .max_by(|a, b| (a.started_at, a.id.as_str()).cmp(&(b.started_at, b.id.as_str()))))
 }
 
+/// What an approval or a question asks the user.
+pub(crate) fn asked(item: &TurnItem) -> Option<&str> {
+    match item {
+        TurnItem::ApprovalRequest(item) => item.prompt.as_deref().or(item.reason.as_deref()),
+        TurnItem::UserInputRequest(item) => {
+            item.questions.first().map(|first| first.question.as_str())
+        }
+        _ => None,
+    }
+}
+
+/// As much of a text as fits into a row of the list.
+fn first_words(text: &str) -> String {
+    let words: Vec<&str> = text.split_whitespace().take(ASKED_CHARS).collect();
+    words.join(" ").chars().take(ASKED_CHARS).collect()
+}
+
 /// A secret only the user can give that a card still waits for.
 fn waiting_card(conn: &Connection, open: &[TurnItem]) -> Result<Option<Value>, Error> {
     // The last changed, then the higher id.
@@ -425,6 +445,7 @@ fn waiting_card(conn: &Connection, open: &[TurnItem]) -> Result<Option<Value>, E
                 "createdAt": card.started_at.unwrap_or(card.updated_at),
                 "blocking": true,
                 "userOnly": true,
+                "text": first_words(&format!("{}: {}", card.label, card.reason)),
             });
             best = Some((order, summary));
         }
@@ -458,12 +479,21 @@ fn pending_request(
             request.response_capability,
             vanish_contracts::OrchestrationV2RuntimeRequestResponseCapability::Message(_)
         );
-        json!({
+        let mut summary = json!({
             "id": request.id,
             "kind": request.kind,
             "createdAt": request.created_at,
             "blocking": !message,
-        })
+        });
+        let is_of_it = |item: &&TurnItem| match item {
+            TurnItem::ApprovalRequest(item) => item.request_id == request.id,
+            TurnItem::UserInputRequest(item) => item.request_id == request.id,
+            _ => false,
+        };
+        if let Some(text) = open.iter().find(is_of_it).and_then(asked) {
+            summary["text"] = first_words(text).into();
+        }
+        summary
     });
     if !user_input {
         return Ok(summary);

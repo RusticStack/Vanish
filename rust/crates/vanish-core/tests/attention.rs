@@ -371,6 +371,55 @@ async fn runs_and_requests_are_said_once_and_withdrawn() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_list_has_the_first_words_of_what_waits() {
+    let t = &Templates::load();
+    let server = Server::start().await;
+    let listed = async || {
+        let shell = server.store.read(|conn| {
+            vanish_core::read::thread_shell(conn, &decode(&json!("thread:main"), "id").unwrap())
+        });
+        let shell = shell.await.unwrap();
+        json!(shell)["pendingRuntimeRequest"]["text"].clone()
+    };
+    let item = |kind: &str, id: &str, fields: Value| {
+        let mut event = t.event("turn-item.updated", kind, "thread:main", &fields);
+        event["payload"]["id"] = json!(format!("item:{id}"));
+        event["payload"]["requestId"] = json!(id);
+        event["payload"]["status"] = "waiting".into();
+        event
+    };
+    let long = format!("cargo test\n    -p app {}", "x".repeat(500));
+    server
+        .commit(vec![
+            t.thread("thread:main", "Fix the build", None),
+            t.request("thread:main", "request:1", "command", "pending"),
+            item(
+                "approval_request",
+                "request:1",
+                json!({ "prompt": long, "ordinal": 1 }),
+            ),
+        ])
+        .await;
+    let words = listed().await;
+    let words = words.as_str().unwrap();
+    assert!(words.starts_with("cargo test -p app xx"), "{words}");
+    assert_eq!(words.len(), 120);
+
+    let question = json!({
+        "questions": [{ "id": "q", "header": "Port", "question": "Which port?", "options": [] }],
+        "ordinal": 2,
+    });
+    server
+        .commit(vec![
+            t.request("thread:main", "request:1", "command", "resolved"),
+            t.request("thread:main", "request:2", "user_input", "pending"),
+            item("user_input_request", "request:2", question),
+        ])
+        .await;
+    assert_eq!(listed().await, "Which port?");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_new_subscriber_gets_the_open_requests_only() {
     let templates = Templates::load();
     let t = &templates;

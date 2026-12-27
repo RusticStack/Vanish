@@ -60,7 +60,7 @@ export function fixtureSidebar(): SidebarData {
       time: thread.updatedAt,
       wakesAt: snoozed().get(keyOf(thread)) ?? null,
       waitsForPullRequest: snoozed().get(keyOf(thread)) === UNTIL_PULL_REQUEST,
-      note: null,
+      note: thread.attention === "approval" ? "npm test -- routes/public --coverage" : thread.attention === "question" ? "Does it also flicker with animations off?" : null,
       pinned: thread.pinned,
       pullRequest: linkOf(thread),
       pullRequests: thread.pullRequest ? 1 : 0,

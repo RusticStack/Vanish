@@ -985,6 +985,9 @@ pub struct OrchestrationV2PendingRuntimeRequestSummary {
     pub blocking: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user_only: Option<bool>,
+    /// The first words of the question or the command.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
 }
 
 string_enum! {

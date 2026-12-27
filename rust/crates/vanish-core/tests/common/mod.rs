@@ -14,6 +14,20 @@ use vanish_core::store::Store;
 use vanish_core::testing::{FixedClock, FixedSettings, decode, folder};
 use vanish_db::Database;
 
+/// Accepted: the recorded lists have no words of the request that waits.
+pub fn without_asked_words(value: &mut Value) {
+    match value {
+        Value::Object(object) => {
+            if let Some(Value::Object(asked)) = object.get_mut("pendingRuntimeRequest") {
+                asked.remove("text");
+            }
+            object.values_mut().for_each(without_asked_words);
+        }
+        Value::Array(items) => items.iter_mut().for_each(without_asked_words),
+        _ => {}
+    }
+}
+
 struct NoIds;
 
 impl IdSource for NoIds {

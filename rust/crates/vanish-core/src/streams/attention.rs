@@ -19,7 +19,7 @@ use crate::model::{
     ATTENTION_KEEP_DAYS, ATTENTION_KEEP_ROWS, ATTENTION_QUEUE, ATTENTION_TEXT_LIMIT, AtComputer,
     AttentionInput, AttentionItem, AttentionKind, DomainEvent, Error, EventExt as _, StoredEvent,
 };
-use crate::read::{is_unattended, thread_shell};
+use crate::read::{asked, is_unattended, thread_shell};
 use crate::store::{Store, decode, reads};
 
 /// A run that ended longer ago than this and is written again is not news.
@@ -212,13 +212,7 @@ fn request_note(
            AND type IN ('approval_request', 'user_input_request') ORDER BY ordinal DESC LIMIT 1",
         request.node_id.as_str(),
     )?;
-    let text = match item {
-        Some(TurnItem::ApprovalRequest(item)) => item.prompt.or(item.reason),
-        Some(TurnItem::UserInputRequest(item)) => {
-            item.questions.first().map(|first| first.question.clone())
-        }
-        _ => None,
-    };
+    let text = item.as_ref().and_then(asked);
     let fallback = if kind == AttentionKind::Question {
         "A question is waiting."
     } else {
@@ -228,7 +222,7 @@ fn request_note(
         kind,
         thread_id: thread_id.clone(),
         ref_id,
-        text: text.unwrap_or_else(|| fallback.to_owned()),
+        text: text.unwrap_or(fallback).to_owned(),
     }))
 }
 

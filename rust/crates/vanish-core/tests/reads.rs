@@ -9,7 +9,7 @@ use vanish_core::read;
 use vanish_core::testing::{Fixture, decode, diff};
 
 mod common;
-use common::{Failures, apply};
+use common::{Failures, apply, without_asked_words};
 
 fn value<T: serde::Serialize>(value: &T) -> Value {
     serde_json::to_value(value).unwrap()
@@ -24,7 +24,9 @@ fn compare<T: serde::Serialize + serde::de::DeserializeOwned>(
         Ok(expected) => expected,
         Err(error) => return Some(format!("$recording: {error}")),
     };
-    diff(&value(&expected), &value(&actual), &[])
+    let mut actual = value(&actual);
+    without_asked_words(&mut actual);
+    diff(&value(&expected), &actual, &[])
 }
 
 fn thread_id(id: &str) -> ThreadId {
