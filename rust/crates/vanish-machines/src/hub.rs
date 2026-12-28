@@ -24,6 +24,9 @@ use crate::{
 };
 
 mod updates;
+mod worker;
+
+use worker::Worker;
 
 pub(crate) type Job = Box<dyn FnOnce(Rc<Hub>) + Send>;
 
@@ -40,9 +43,7 @@ struct Link {
     connection: Option<Connection>,
     managed: bool,
     version: Option<String>,
-    /// Asked for once in a connection: a host that refuses it is not asked with every change.
-    claude_wanted: bool,
-    sending_claude: bool,
+    claude: Worker,
 }
 
 impl Drop for Link {
@@ -238,6 +239,7 @@ impl Hub {
             version: Some(self.app_version.clone()),
             managed: false,
             sending_claude: false,
+            retry_claude: false,
             has_vanish: Some(true),
         };
         match &saved.kind {
@@ -285,7 +287,9 @@ impl Hub {
                         .map(Connection::ws_base_url),
                     version: link.and_then(|link| link.version.clone()),
                     managed: link.is_some_and(|link| link.managed),
-                    sending_claude: link.is_some_and(|link| link.sending_claude),
+                    sending_claude: link.is_some_and(|link| link.claude.sending()),
+                    retry_claude: link
+                        .is_some_and(|link| link.way == Way::Open && link.claude.failed()),
                     has_vanish: None,
                     ..row
                 }
@@ -548,8 +552,7 @@ fn open(hub: &Rc<Hub>, id: String, target: SshTarget, port: Option<u16>) {
                 connection: None,
                 managed: false,
                 version: None,
-                claude_wanted: false,
-                sending_claude: false,
+                claude: Worker::Unknown,
             },
         )
     });
@@ -587,12 +590,15 @@ async fn follow(
                 let mut states = connection.state();
                 hub.link(&id, |link| {
                     link.connection = Some(connection);
-                    link.claude_wanted = false;
+                    link.claude = Worker::Unknown;
                 });
                 let ended = loop {
                     let state = states.borrow_and_update().clone();
                     match state {
                         TunnelState::Connected(server) => hub.link(&id, |link| {
+                            if link.way != Way::Open || link.version != server.version {
+                                link.claude = Worker::Unknown;
+                            }
                             link.way = Way::Open;
                             link.managed = server.managed();
                             link.version = server.version;
@@ -600,6 +606,7 @@ async fn follow(
                         TunnelState::Reconnecting { attempt, error } => {
                             let diagnosis = explain(&error);
                             hub.link(&id, |link| {
+                                link.claude = Worker::Unknown;
                                 link.way = Way::Reconnecting {
                                     attempt,
                                     retry_at: None,
@@ -621,7 +628,10 @@ async fn follow(
             }
             Err(error) => error,
         };
-        hub.link(&id, |link| link.connection = None);
+        hub.link(&id, |link| {
+            link.connection = None;
+            link.claude = Worker::Unknown;
+        });
         // Reads the state, which `link` holds while it changes it.
         let diagnosis = explain(&error);
         if error.is_permanent() {
@@ -909,22 +919,29 @@ pub(crate) async fn set_load_balancing(hub: Rc<Hub>, enabled: bool) -> Result<()
     hub.save().await
 }
 
-pub(crate) async fn ensure_claude(hub: Rc<Hub>, id: String) -> Result<bool, MachineError> {
+pub(crate) async fn ensure_claude(
+    hub: Rc<Hub>,
+    id: String,
+    retry: bool,
+) -> Result<bool, MachineError> {
     let target = hub.target(&id)?;
-    let first = {
-        let mut state = hub.state.borrow_mut();
-        state.links.get_mut(&id).is_some_and(|link| {
-            link.managed
-                && link.way == Way::Open
-                && !std::mem::replace(&mut link.claude_wanted, true)
-        })
-    };
-    if !first {
+    let Some(stopped) = hub
+        .state
+        .borrow_mut()
+        .links
+        .get_mut(&id)
+        .filter(|link| link.managed && link.way == Way::Open)
+        .and_then(|link| link.claude.begin(retry))
+    else {
         return Ok(false);
-    }
-    let sending = || hub.link(&id, |link| link.sending_claude = true);
-    let files = hub.ssh.ensure_claude(&target, sending).await;
-    hub.link(&id, |link| link.sending_claude = false);
+    };
+    let sending = || hub.link(&id, |link| link.claude.sending_now());
+    let files = tokio::select! {
+        biased;
+        _ = stopped => return Ok(false),
+        result = hub.ssh.ensure_claude(&target, sending) => result,
+    };
+    hub.link(&id, |link| link.claude.finish(files.is_ok()));
     Ok(files? == ClaudeFiles::Sent)
 }
 

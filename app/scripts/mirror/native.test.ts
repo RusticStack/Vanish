@@ -83,6 +83,23 @@ test("the maintenance page has a switch for protecting a busy computer", async (
   await app.screenshot(".nsh/test/native-settings.png");
 });
 
+test("a missing worker can be retried on an already connected computer", async () => {
+  const app = await open("../../Scenario.tsx", {
+    width: 1280, height: 800, storage: {
+      scenario: JSON.stringify({ connections: "worker" }),
+      "vanish.settings": JSON.stringify({ introSeen: true, firstRunPending: false }),
+    },
+  });
+  await app.waitFor("role:navigation[Sidebar]");
+  await app.openWithUrl("vanish://settings/connections");
+  await app.waitFor("Connected. Claude setup failed. Choose Try now in the menu to retry.");
+  await app.press("role:button[More for build]");
+  await app.waitFor("role:menuitem[Try now]");
+  await app.screenshot(".nsh/test/native-worker.png");
+  await app.press("role:menuitem[Try now]");
+  await app.waitFor("Connected · ada@build.harbor.example:2222");
+});
+
 test("finding a match in a folded file opens the correct side", async () => {
   const app = await open("../../App.tsx", {
     width: 1280, height: 800, storage: { "vanish.settings": JSON.stringify({ introSeen: true, rightPanelWidth: 640 }) },

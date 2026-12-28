@@ -54,6 +54,11 @@ The agents need their own programs and sign-ins on the server. Choose the server
 
 The menu of a server has **Try now**, **Stop Vanish there…** and **Remove…**. Its projects and chats stay on the server and are back when you add it again. **Update** shows when the server runs an older version than the app.
 
+If the connection works but Claude setup failed, choose **Try now** on the connected
+computer. Vanish retries that worker without restarting the server. With a compact
+desktop, the first download needs internet access. Switching off or removing a
+computer during an update cancels the pending download and prevents a reconnect.
+
 ## Linux on a Windows PC
 
 Windows can run Linux in a WSL distribution. **Settings → Environments** lists yours under **Linux on this computer**. Switch one on to use projects and agents in it. Vanish copies its program there, as it does on a server. Switching it off stops the agents in it. When you quit Vanish, its server there ends too and Windows gets the memory back; if something still runs in it, Vanish asks first. **Remove Vanish from it…** in the menu also deletes the program and leaves your projects and chats.

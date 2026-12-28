@@ -90,6 +90,8 @@ pub struct Machine {
     pub managed: bool,
     /// What Claude needs is on its way there.
     pub sending_claude: bool,
+    /// The connection works but the last attempt to supply the worker failed.
+    pub retry_claude: bool,
     /// Whether an answer of Vanish was seen there; none when nobody asked.
     pub has_vanish: Option<bool>,
 }
@@ -309,11 +311,10 @@ impl Machines {
     }
 
     /// Sends what Claude needs to a server that this app put there and that is connected, unless it
-    /// has it. For a server with a Claude account whose program is installed; asking again in the
-    /// same connection does nothing. True once it was sent: the server then has to look at its
-    /// accounts again.
-    pub fn ensure_claude(&self, id: String) -> Answer<bool> {
-        self.ask(move |hub| hub::ensure_claude(hub, id))
+    /// has it. Automatic checks run once per connection. Only a user retry repeats a failure.
+    /// Returns true if the server needs to check its accounts again.
+    pub fn ensure_claude(&self, id: String, retry: bool) -> Answer<bool> {
+        self.ask(move |hub| hub::ensure_claude(hub, id, retry))
     }
 
     /// Stops the server there with its agents and starts this app's version.

@@ -3,7 +3,7 @@
 import { signal, untracked } from "nsh";
 import type { ConnectionsData, DiscoveredHost, LoadBalancing, Machine, Probe, SshPrompt, SshTarget, TailscaleState } from "./data";
 
-export type ConnectionsScenario = "content" | "failed" | "no-tailscale";
+export type ConnectionsScenario = "content" | "failed" | "no-tailscale" | "worker";
 
 const STEP = 60;
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
@@ -66,6 +66,11 @@ export function fixtureConnections(scenario: ConnectionsScenario = "content"): C
   const machines = signal<readonly Machine[]>(
     scenario === "no-tailscale" ? invented(Date.now()).filter((item) => item.kind !== "tailscale") : phase() === "ready" ? invented(Date.now()) : [],
   );
+  if (scenario === "worker") {
+    machines.set([local, machine("build", "ssh", "build", "ada@build.harbor.example:2222", {
+      hint: "Connected. Claude setup failed. Choose Try now in the menu to retry.",
+    })]);
+  }
   const tailscale = signal<TailscaleState>(scenario === "no-tailscale" ? { phase: "missing", name: null } : { phase: "on", name: "desk" });
   const loadBalancing = signal<LoadBalancing>({ enabled: false, weights: {} });
   const prompts = signal<readonly SshPrompt[]>([]);
@@ -154,6 +159,10 @@ export function fixtureConnections(scenario: ConnectionsScenario = "content"): C
     rename: async (id, label) => (id === local.id ? patch(id, { address: label || local.address }) : patch(id, { label })),
     setIcon: async (id, icon) => patch(id, { icon }),
     retry: async (id) => {
+      if (get(id)?.phase === "connected") {
+        patch(id, { hint: null });
+        return;
+      }
       patch(id, { retryAt: null });
       await connect(id, ["Connecting…"]);
     },

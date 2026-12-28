@@ -286,7 +286,12 @@ pub async fn run() {
                 all.check(key.to_string());
             }
             if server.config && key.as_str() != LOCAL && uses_claude(client, key) {
-                live::keep_running(ensure_claude(all.clone(), key.clone()));
+                let setup = ensure_claude(all.clone(), key.clone(), false);
+                live::keep_running(async move {
+                    if let Err(error) = setup.await {
+                        eprintln!("vanish: Claude was not set up on a server: {error}");
+                    }
+                });
             }
         }
     });
@@ -310,23 +315,24 @@ fn uses_claude(client: &Client, server: &ServerKey) -> bool {
 }
 
 /// What Claude needs is too big to send to every server at once.
-async fn ensure_claude(all: Rc<machines::Machines>, server: ServerKey) {
-    let sent = all.ensure_claude(server.to_string());
+async fn ensure_claude(
+    all: Rc<machines::Machines>,
+    server: ServerKey,
+    retry: bool,
+) -> Result<(), String> {
+    let sent = all.ensure_claude(server.to_string(), retry);
     drop(all);
     match sent.await {
         Ok(true) => {}
-        Ok(false) | Err(machines::MachineError::NotSsh) => return,
-        Err(error) => return eprintln!("vanish: Claude was not set up on a server: {error}"),
+        Ok(false) | Err(machines::MachineError::NotSsh) => return Ok(()),
+        Err(error) => return Err(error.to_string()),
     }
     let input = ServerRefreshProvidersInput {
         fresh: Some(true),
         ..ServerRefreshProvidersInput::default()
     };
-    let looked =
-        live::command(|client| client.call::<methods::ServerRefreshProviders>(server, &input));
-    if let Err(error) = looked.await {
-        eprintln!("vanish: a server did not look at its accounts again: {error}");
-    }
+    live::command(|client| client.call::<methods::ServerRefreshProviders>(server, &input)).await?;
+    Ok(())
 }
 
 fn all() -> Option<Rc<machines::Machines>> {
@@ -587,10 +593,18 @@ fn read(client: &Client) -> MachineList {
                         .is_some_and(|version| crate::server::is_older(version, current)),
             version: machine.version.clone(),
             managed: machine.managed,
-            hint: (machine.has_vanish == Some(false)
-                && !machine.enabled
-                && machine.way == Way::Off)
-                .then(|| "Vanish does not run there. Start it on that computer.".to_owned()),
+            hint: if machine.retry_claude
+                && standing.phase == MachinePhase::Connected
+                && uses_claude(client, &key)
+            {
+                Some(
+                    "Connected. Claude setup failed. Choose Try now in the menu to retry."
+                        .to_owned(),
+                )
+            } else {
+                (machine.has_vanish == Some(false) && !machine.enabled && machine.way == Way::Off)
+                    .then(|| "Vanish does not run there. Start it on that computer.".to_owned())
+            },
             weight: u32::from(machine.weight),
             icon: icon(|config| config.settings.environment_icon),
             seen_as: icon(|config| config.environment.platform.machine),
@@ -778,7 +792,21 @@ impl Machines {
     /// Tries again now.
     pub async fn retry(id: String) -> Result<(), String> {
         if let Some(client) = live::client() {
-            client.retry(ServerKey::new(&id));
+            let key = ServerKey::new(&id);
+            if let Some(all) = all()
+                && all
+                    .snapshot()
+                    .machines
+                    .iter()
+                    .any(|machine| machine.id == id && machine.retry_claude)
+                && uses_claude(&client, &key)
+                && client
+                    .connection(&key)
+                    .is_some_and(|status| status.phase == Phase::Connected)
+            {
+                return ensure_claude(all, key, true).await;
+            }
+            client.retry(key);
         }
         ask(|all| all.retry(id)).await
     }

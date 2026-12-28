@@ -210,7 +210,11 @@ export function MachineRow(props: { machine: Machine }) {
             { label: at().pinned ? "Unpin" : "Pin", icon: at().pinned ? "pin-off" : "pin", onSelect: () => void attempt("Could not change the order", () => data.setPinned(at().id, !at().pinned)) },
             iconEntry(at(), data),
             { label: "Rename…", icon: "pencil", onSelect: () => void rename() },
-            at().enabled && at().phase !== "connected" && { label: "Try now", icon: "refresh-cw", onSelect: () => void attempt("Could not connect", () => data.retry(at().id)) },
+            at().enabled && (at().phase !== "connected" || at().hint !== null) && {
+              label: "Try now",
+              icon: "refresh-cw",
+              onSelect: () => void attempt(at().phase === "connected" ? "Could not set up Claude" : "Could not connect", () => data.retry(at().id)),
+            },
             ssh() && "separator",
             ssh() && at().managed && at().phase === "connected" && { label: "Stop Vanish there…", icon: "power", onSelect: () => asking.set("stop") },
             ssh() && { label: "Remove…", icon: "trash-2", destructive: true, onSelect: () => asking.set("remove") },
