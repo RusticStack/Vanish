@@ -43,14 +43,19 @@ runs:
         mkdir -p ~/.cargo/kept
         if [ "$IS_COMPLETE" = true ]; then touch "$RUNNER_TEMP/restored"; else echo "$GITHUB_RUN_ID-$RANDOM" >~/.cargo/kept/name; fi
         echo "ours=ours-$RUNNER_OS-${{ inputs.cache }}-$(cat ~/.cargo/kept/name)" >>"$GITHUB_OUTPUT"
-    # Our own crates, saved with every commit: Cargo builds those again whose files have changed.
+        # Repeated trial pushes otherwise crowd the dependency cache out with similar copies.
+        # Cargo's content fingerprints still check each source file against the checkout.
+        revision=$GITHUB_SHA
+        if [ "$GITHUB_REF" = refs/heads/ci ]; then revision=$(date -u +%F); fi
+        echo "revision=$revision" >>"$GITHUB_OUTPUT"
+    # Save the project's crates per commit on main and once a day per dependency build on ci.
     - if: inputs.workspace != '' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci')
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
           ${{ inputs.workspace }}/target/debug/build/vanish-*
           ${{ inputs.workspace }}/target/*/debug/build/vanish-*
-        key: ${{ steps.kept.outputs.ours }}-${{ github.sha }}
+        key: ${{ steps.kept.outputs.ours }}-${{ steps.kept.outputs.revision }}
         restore-keys: ${{ steps.kept.outputs.ours }}-
     - if: inputs.workspace != '' && github.ref != 'refs/heads/main' && github.ref != 'refs/heads/ci'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -58,5 +63,5 @@ runs:
         path: |
           ${{ inputs.workspace }}/target/debug/build/vanish-*
           ${{ inputs.workspace }}/target/*/debug/build/vanish-*
-        key: ${{ steps.kept.outputs.ours }}-${{ github.sha }}
+        key: ${{ steps.kept.outputs.ours }}-${{ steps.kept.outputs.revision }}
         restore-keys: ${{ steps.kept.outputs.ours }}-
