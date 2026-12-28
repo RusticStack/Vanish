@@ -12,6 +12,10 @@ on:
         description: Test everything, not only what changed since the last green run
         type: boolean
         default: true
+      measure:
+        description: Compare replay setup and profile shared chat snapshots and file edits
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       all:
@@ -128,6 +132,19 @@ jobs:
       - if: steps.compile.outcome == 'skipped'
         run: cargo nextest run --profile ci --locked --no-tests pass ${{ matrix.arguments }}
         working-directory: rust
+      # Reuse the compiled test targets. Opt in on a trial push without adding work to main.
+      - name: Compare decision databases and profile the client
+        if: >-
+          (inputs.measure || (github.ref == 'refs/heads/ci' && contains(github.event.head_commit.message, '[measure]'))) &&
+          ((matrix.part == 'rest' && contains(matrix.arguments, '-p vanish-client')) ||
+           (matrix.name == 'core' && contains(matrix.arguments, '-p vanish-core')))
+        working-directory: rust
+        run: |
+          if [ "${{ matrix.part }}" = core ]; then
+            DECISIONS_COMPARE=1 cargo test --locked -p vanish-core --test decisions recorded_decisions -- --exact --nocapture
+          else
+            cargo test --locked -p vanish-client --lib tests::measure::profile_publications -- --ignored --exact --nocapture
+          fi
       - run: .github/actions/rust/keep.sh rust
 
   clippy:
