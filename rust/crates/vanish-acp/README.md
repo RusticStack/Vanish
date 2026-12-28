@@ -26,8 +26,19 @@ agent Vanish drives. Nothing here reads a vendor's token files or calls a vendor
 - `configured_mcp_servers`: the MCP servers a profile's `mcp_config.json` makes `agy` start by
   itself, so that nobody starts them twice. Servers of its plugins are not looked up.
 
-Only documented interfaces are used. `agy` has to be 1.5.30 or newer (`MINIMUM_VERSION`): older
-releases share one sign-in between all profiles.
+`agy` has to be 1.5.30 or newer (`MINIMUM_VERSION`): older releases share one sign-in between all
+profiles.
+
+Google documents `agy acp`, its sign-in, sessions, hooks and MCP servers. It does not document
+these, so any release may change them:
+
+- `AGY_CLI_FORCE_FILE_TOKEN_STORAGE` and `AGY_ACP_FORCE_FILE_STORAGE`: `agy` keeps the sign-in of a
+  profile in the profile's folder. We never read it.
+- `--gemini-dir`, `--app-data-dir` and `GEMINI_HOME`: which folder that is.
+- `eagerMcpServers` and `systemPrompt` in the `_meta` of a session.
+- What lies in the data folder: `brain` is where the agent may write its own notes, a chat in
+  `conversations` shows that a profile is in use, and `vanish-usage` reads the databases there,
+  read-only, to count tokens.
 
 ## Not here
 
