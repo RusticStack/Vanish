@@ -137,9 +137,9 @@ pub(crate) fn prune_pending(state: &mut State, key: &ChatKey) {
     };
     if pending
         .iter()
-        .any(|message| data.messages.contains_key(&*message.message_id))
+        .any(|message| data.messages.contains_key(&message.message_id))
     {
-        Arc::make_mut(pending).retain(|message| !data.messages.contains_key(&*message.message_id));
+        Arc::make_mut(pending).retain(|message| !data.messages.contains_key(&message.message_id));
         if pending.is_empty() {
             server.pending.remove(&key.thread);
         }

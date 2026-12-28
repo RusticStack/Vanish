@@ -45,7 +45,7 @@ pub(crate) fn merge(data: &mut ChatData, page: Page) {
             row = data.rows[index].clone();
         } else if own {
             // Hidden live items stay hidden; request cards kept outside the window show again.
-            if let Some(current) = data.turn_items.get(&*row.item_id)
+            if let Some(current) = data.turn_items.get(&row.item_id)
                 && (!matches!(
                     **current,
                     TurnItem::RunInterruptRequest(_)
@@ -63,7 +63,7 @@ pub(crate) fn merge(data: &mut ChatData, page: Page) {
         if !seen.insert(key(&row)) {
             continue;
         }
-        if own && !data.turn_items.contains_key(&*row.item_id) {
+        if own && !data.turn_items.contains_key(&row.item_id) {
             Arc::make_mut(data.turn_items.merged())
                 .insert(row.item_id.clone(), Arc::new(item.clone()));
         }

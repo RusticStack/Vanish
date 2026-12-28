@@ -292,7 +292,7 @@ impl ChatData {
     pub fn row_item<'a>(&'a self, row: &'a Row) -> Option<&'a TurnItem> {
         row.inherited
             .as_deref()
-            .or_else(|| self.turn_items.get(&*row.item_id).map(Arc::as_ref))
+            .or_else(|| self.turn_items.get(&row.item_id).map(Arc::as_ref))
     }
 
     /// The visible rows with their items, oldest first.
