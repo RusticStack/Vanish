@@ -6,7 +6,7 @@
 use std::fmt;
 
 use vanish_contracts::FilesystemBrowseEntry;
-use vanish_contracts::pull::{PullPage, parse_number};
+use vanish_contracts::pull::{PullPage, parse_number, repository_url};
 
 /// Where a path starts and how its parts are joined.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -254,8 +254,11 @@ pub fn repository(typed: &str) -> Result<Repository, String> {
     if let Some(page) = page {
         return on_github(page).ok_or_else(|| "Add the name of the repository.".to_owned());
     }
-    // Git reads these as an option or as a command to run.
-    if typed.starts_with('-') || typed.contains("::") || typed.contains(char::is_whitespace) {
+    // A Git helper can run a command. An IPv6 literal in an HTTP(S) URL also contains "::".
+    if typed.starts_with('-')
+        || (typed.contains("::") && repository_url(typed).is_none())
+        || typed.contains(char::is_whitespace)
+    {
         return Err("Enter an https or ssh address, or owner/name on GitHub.".to_owned());
     }
     let is_address = typed.contains("://") || typed.contains(':') || typed.starts_with(['/', '~']);
@@ -374,6 +377,9 @@ pub fn by_host(address: &str) -> Option<Vec<String>> {
         }
     };
     let host = host.rsplit('@').next()?;
+    if host.starts_with('[') {
+        return None;
+    }
     // A port is not part of the folder's name.
     let host = host.split(':').next()?;
     let mut folders: Vec<String> = std::iter::once(host)
@@ -576,6 +582,22 @@ mod tests {
             None
         );
         assert_eq!(pull_request("gt pr checkout 00042"), None);
+    }
+
+    #[test]
+    fn a_forge_url_reaches_the_server_with_its_port_path_and_protocol_intact() {
+        for address in [
+            "https://git.example:3080/Code/Acme/Kit",
+            "http://[::1]:3080/Code/Acme/Kit.git",
+            "git@ssh.example:Acme/Kit.git",
+            "ssh://git@ssh.example:2202/Acme/Kit.git",
+        ] {
+            let repo = repository(address).unwrap();
+            assert_eq!(repo.address, address);
+            assert_eq!(repo.name, "Kit");
+        }
+        assert_eq!(by_host("http://[::1]:3080/Code/Acme/Kit.git"), None);
+        assert!(repository("ext::https://git.example/o/r").is_err());
     }
 
     #[test]

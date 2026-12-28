@@ -6,6 +6,7 @@ use std::cmp::Reverse;
 use std::sync::Arc;
 
 use url::form_urlencoded;
+use vanish_contracts::pull::{PullPage, page_url, parse_number, repository_url};
 use vanish_contracts::{
     ServerProvider, ServerProviderAvailability as Availability, ServerProviderState as State,
 };
@@ -43,7 +44,7 @@ pub struct LinkedPrompt {
 /// A repository by its page, on whatever host.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkedRepository {
-    /// In lower case.
+    /// GitHub host or instance URL, including any case-sensitive installation path.
     host: String,
     /// `owner/name` as it was written.
     path: String,
@@ -71,39 +72,32 @@ pub struct LinkedModel {
 }
 
 impl LinkedRepository {
-    fn new(host: &str, path: &str) -> Option<Self> {
-        let path = path.trim_matches('/');
-        let path = path.strip_suffix(".git").unwrap_or(path);
-        let fine = |part: &str| {
-            !part.trim_matches('.').is_empty()
-                && part.len() <= 100
-                && part
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || b"-._".contains(&byte))
-        };
-        (path.split('/').count() >= 2 && path.split('/').all(fine)).then(|| Self {
-            host: host.to_ascii_lowercase(),
-            path: path.to_owned(),
-        })
-    }
-
     /// From `owner/name` on GitHub or the address of a repository.
     fn read(written: &str) -> Option<Self> {
         let written = written.trim();
-        match written.split_once("://") {
-            None => (written.split('/').count() == 2)
-                .then(|| Self::new(GITHUB, written))
-                .flatten(),
-            Some(("https", rest)) => {
-                let (host, path) = rest.split_once('/')?;
-                let known = host.contains('.')
-                    && host
-                        .bytes()
-                        .all(|byte| byte.is_ascii_alphanumeric() || b"-.".contains(&byte));
-                known.then(|| Self::new(host, path)).flatten()
+        let short;
+        let address = if written.contains("://") {
+            written
+        } else {
+            if written.split('/').count() != 2 {
+                return None;
             }
-            Some(_) => None,
+            short = format!("https://{GITHUB}/{written}");
+            &short
+        };
+        let (root, path) = repository_url(address)?;
+        if path
+            .split('/')
+            .any(|part| part.len() > 100 || part.trim_matches('.').is_empty())
+        {
+            return None;
         }
+        let host = if root == "https://github.com" {
+            GITHUB.to_owned()
+        } else {
+            root
+        };
+        Some(Self { host, path })
     }
 
     /// What to call it: with its host, unless that is GitHub.
@@ -112,50 +106,94 @@ impl LinkedRepository {
         if self.host == GITHUB {
             self.path.clone()
         } else {
-            format!("{}/{}", self.host, self.path)
+            format!("{}/{}", self.site(), self.path)
         }
+    }
+
+    fn site(&self) -> &str {
+        self.host.strip_prefix("https://").unwrap_or(&self.host)
     }
 
     /// Its page, which also clones it.
     #[must_use]
     pub fn url(&self) -> String {
-        format!("https://{}/{}", self.host, self.path)
+        if self.host.contains("://") {
+            format!("{}/{}", self.host, self.path)
+        } else {
+            format!("https://{}/{}", self.host, self.path)
+        }
+    }
+
+    #[must_use]
+    pub fn pull_request_url(&self, number: u64) -> String {
+        page_url(&self.host, &self.path, number)
+    }
+
+    fn from_remote(key: &str, remote: Option<&str>) -> Option<Self> {
+        if let Some(web) = remote.filter(|r| r.starts_with("https://") || r.starts_with("http://"))
+        {
+            return Self::read(web);
+        }
+        if key.contains("://") {
+            Self::read(key)
+        } else {
+            Self::read(&format!("https://{key}"))
+        }
     }
 
     fn is_of(&self, project: &ProjectShell) -> bool {
-        let key = format!("{}/{}", self.host, self.path);
-        let identity = project
+        let same = |other: Self| {
+            self.site() == other.site() && self.path.eq_ignore_ascii_case(&other.path)
+        };
+        if Self::of_project(project).is_some_and(same) {
+            return true;
+        }
+        let origin = project
             .repository_identity
             .as_ref()
-            .and_then(Option::as_ref);
-        identity.is_some_and(|identity| {
-            let origin = identity.origin.as_ref().map(|origin| &origin.canonical_key);
-            identity.canonical_key.eq_ignore_ascii_case(&key)
-                || origin.is_some_and(|origin| origin.eq_ignore_ascii_case(&key))
-        })
+            .and_then(Option::as_ref)
+            .and_then(|identity| identity.origin.as_ref());
+        origin
+            .and_then(|origin| {
+                Self::from_remote(&origin.canonical_key, origin.remote_url.as_deref())
+            })
+            .is_some_and(same)
     }
 
     /// The repository of a project, for a link to it.
     #[must_use]
     pub fn of_project(project: &ProjectShell) -> Option<Self> {
         let identity = project.repository_identity.as_ref()?.as_ref()?;
-        Self::read(&format!("https://{}", identity.canonical_key))
+        if let Some(web) = identity.web_url.as_deref() {
+            return Self::read(web);
+        }
+        Self::from_remote(&identity.canonical_key, Some(&identity.locator.remote_url))
     }
 }
 
-/// `owner/name/123`, `owner/name#123` or the page of a pull request on GitHub.
+/// `owner/name/123`, `owner/name#123` or a pull request page.
 fn read_pull_request(written: &str) -> Option<(LinkedRepository, u64)> {
     let written = written.trim();
-    let short = written.strip_prefix("https://github.com/");
-    let path = short.unwrap_or(written).split(['?']).next()?;
+    if written.contains("://") {
+        let page = PullPage::parse(written)?;
+        let github = written.starts_with("https://") && page.host.contains('.');
+        if !page.is_gitea() && !github {
+            return None;
+        }
+        return Some((
+            LinkedRepository {
+                host: page.host,
+                path: page.repository,
+            },
+            page.number,
+        ));
+    }
+    let path = written.split('?').next()?;
     let (repository, number) = match path.split_once("/pull/") {
         Some((repository, rest)) => (repository, rest.split(['/', '#']).next()?),
-        None if short.is_some() => return None,
         None => path.rsplit_once(['/', '#'])?,
     };
-    let repository = LinkedRepository::read(repository)?;
-    let number = number.parse().ok().filter(|number| *number > 0)?;
-    Some((repository, number))
+    Some((LinkedRepository::read(repository)?, parse_number(number)?))
 }
 
 /// A character that a reader does not see but a model reads.
@@ -390,6 +428,8 @@ pub fn model(config: &ServerConfig, provider: &str, model: Option<&str>) -> Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sidebar::sample::{home, with_projects};
+    use serde_json::json;
 
     fn text(query: &str) -> LinkedPrompt {
         read(query).unwrap().prompt.unwrap()
@@ -427,6 +467,81 @@ mod tests {
     }
 
     #[test]
+    fn a_gitea_prompt_opens_the_exact_instance_and_can_be_shared_again() {
+        let base = "http://git.example:3080/Code";
+        let page = format!("{base}/Acme/Kit/pulls/7");
+        let link = read(&format!("pr={page}/files%23diff")).unwrap();
+        let repository = link.repository.unwrap();
+        assert_eq!(repository.url(), format!("{base}/Acme/Kit"));
+        assert_eq!(
+            repository.pull_request_url(link.pull_request.unwrap()),
+            page
+        );
+        let shared = write("Review", Some(&repository), None).unwrap();
+        let decoded = read(shared.strip_prefix("vanish://new?").unwrap()).unwrap();
+        assert_eq!(decoded.repository.as_ref(), Some(&repository));
+
+        let project = |root: &str| {
+            json!({
+                "repositoryIdentity": {
+                    "canonicalKey": "git.example:3080/code/acme/kit",
+                    "locator": { "source": "git-remote", "remoteName": "origin",
+                        "remoteUrl": format!("{root}/acme/kit.git") },
+                }
+            })
+        };
+        let branch = |root: &str| {
+            json!({
+                "branchPullRequest": { "projectId": "app", "repository": "acme/kit",
+                    "number": 7, "url": format!("{root}/acme/kit/pulls/7") }
+            })
+        };
+        for root in [
+            base,
+            "http://git.example:3080/code",
+            "https://git.example:3080/Code",
+            "http://git.example:3081/Code",
+        ] {
+            let server = with_projects(home(&[("chat", branch(root))]), &[("app", project(root))]);
+            let servers = [Arc::new(server)];
+            assert_eq!(
+                project_of(&servers, &repository).is_some(),
+                root == base,
+                "{root}"
+            );
+            assert_eq!(
+                chat_of(&servers, &repository, 7).is_some(),
+                root == base,
+                "{root}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_gitea_repository_uses_the_servers_web_url_for_an_ssh_alias() {
+        let server = with_projects(
+            home(&[]),
+            &[(
+                "app",
+                json!({
+                    "repositoryIdentity": {
+                        "canonicalKey": "ssh.example/o/r",
+                        "locator": { "source": "git-remote", "remoteName": "origin", "remoteUrl": "git@ssh.example:o/r.git" },
+                        "webUrl": "https://forge:3000/Tea/O/R", "provider": "gitea",
+                    }
+                }),
+            )],
+        );
+        let project = server.chats.projects.values().next().unwrap();
+        let repo = LinkedRepository::of_project(project).unwrap();
+        assert_eq!(repo.url(), "https://forge:3000/Tea/O/R");
+        assert_eq!(
+            repo.pull_request_url(7),
+            "https://forge:3000/Tea/O/R/pulls/7"
+        );
+    }
+
+    #[test]
     fn a_link_that_cannot_be_read_says_why() {
         let long = format!("prompt={}", "x".repeat(MAX_PROMPT + 1));
         for (query, why) in [
@@ -444,6 +559,18 @@ mod tests {
                 PromptLinkError::Repository,
             ),
             ("pr=a/b", PromptLinkError::PullRequest),
+            (
+                "pr=https://me@forge.test/a/b/pulls/3",
+                PromptLinkError::PullRequest,
+            ),
+            (
+                "pr=https://forge.test/base/../a/b/pulls/3",
+                PromptLinkError::PullRequest,
+            ),
+            (
+                "pr=https://forge.test/a/b/pulls/0",
+                PromptLinkError::PullRequest,
+            ),
             (
                 "pr=https://github.com/a/b/issues/3",
                 PromptLinkError::PullRequest,

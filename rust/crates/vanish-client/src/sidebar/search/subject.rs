@@ -106,14 +106,7 @@ pub(super) fn fill_pull_requests<'a>(thread: &Thread<'a>, out: &mut Vec<PullRequ
         out.extend(branch.into_iter().chain(linked).map(PullRequest::of));
         return;
     }
-    let of_branch = branch.and_then(|branch| {
-        let host = pull_requests::host(&branch.url)?;
-        links.iter().find(|link| {
-            link.number == branch.number
-                && link.repository.eq_ignore_ascii_case(&branch.repository)
-                && pull_requests::host(&link.url) == Some(host)
-        })
-    });
+    let of_branch = branch.and_then(|branch| pull_requests::matching(branch, links.iter()));
     let mut visible: Vec<_> = pull_requests::visible(shell).collect();
     visible.sort_by_cached_key(|link| Reverse(pull_requests::updated_at(link)));
     if let Some(branch) = branch

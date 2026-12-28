@@ -53,6 +53,7 @@ export interface OpenedLink {
   repository?: string | null;
   repositoryUrl?: string | null;
   pullRequest?: number | null;
+  pullRequestUrl?: string | null;
   project?: LinkPlace | null;
   chat?: LinkPlace | null;
   provider?: string | null;

@@ -56,15 +56,15 @@ function begin(server: string, projectId: string | null, link: OpenedLink) {
 const usualServer = () => currentChat()?.server ?? client().connections()[0]?.server ?? "local";
 
 function openNew(link: OpenedLink, open: (to: Route) => void) {
-  const { chat, project, pullRequest, repository, repositoryUrl } = link;
+  const { chat, project, pullRequestUrl, repository, repositoryUrl } = link;
   if (chat) {
     const to = { server: chat.server, thread: chat.id };
     open({ name: "chat", chat: to });
     return fill(to.server, chatKey(to), link);
   }
   const start = (at: AddedProject) => {
-    if (pullRequest == null) return begin(at.server, at.projectId, link);
-    askForPullRequest(at, `${repositoryUrl}/pull/${pullRequest}`, (begun) => fill(begun.server, draftKey({ chat: null, ...begun }), link));
+    if (pullRequestUrl == null) return begin(at.server, at.projectId, link);
+    askForPullRequest(at, pullRequestUrl, (begun) => fill(begun.server, draftKey({ chat: null, ...begun }), link));
   };
   if (project) return start({ server: project.server, projectId: project.id });
   if (repository == null || repositoryUrl == null) return begin(usualServer(), null, link);
@@ -74,7 +74,7 @@ function openNew(link: OpenedLink, open: (to: Route) => void) {
     title: `No project has ${repository}`,
     description: "Clone it to start there.",
     timeout: 0,
-    actions: [{ label: "Clone…", onPress: () => askToClone(repositoryUrl, start) }, ...(pullRequest == null ? [bare] : [])],
+    actions: [{ label: "Clone…", onPress: () => askToClone(repositoryUrl, start) }, ...(pullRequestUrl == null ? [bare] : [])],
   });
 }
 

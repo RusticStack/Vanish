@@ -1,10 +1,10 @@
-//! Which pull request a row names, and how a thread's pull requests stack up. GitHub only: host,
-//! repository and number name one.
+//! Which pull request a row names, and how a thread's pull requests stack up.
 
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
 use crate::ThreadShell;
+use crate::contracts::pull::PullPage;
 use crate::contracts::{
     DateTimeUtc, PullRequestChecksState as RemoteChecks, PullRequestState as Remote,
     ThreadLinkedPullRequest as Reference, ThreadPullRequestLink as Link,
@@ -13,7 +13,7 @@ use crate::contracts::{
 
 use super::model::{Millis, PullRequest, PullRequestState, PullRequests};
 
-/// Names one pull request, whatever the casing of its link.
+/// Repository names are case insensitive. Gitea installation paths are case sensitive.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Key {
     /// `host/owner/name`.
@@ -24,9 +24,12 @@ pub(crate) struct Key {
 impl Key {
     pub(crate) fn new(host: &str, repository: &str, number: u64) -> Self {
         let mut key = String::with_capacity(host.len() + repository.len() + 1);
-        for part in [host.trim(), "/", repository.trim()] {
-            key.extend(part.chars().flat_map(char::to_lowercase));
+        key.push_str(host.trim());
+        if !host.contains("://") {
+            key.make_ascii_lowercase();
         }
+        key.push('/');
+        key.extend(repository.trim().chars().flat_map(char::to_lowercase));
         Self {
             repository: key,
             number,
@@ -39,37 +42,26 @@ impl Key {
 
     /// From a reference that names no host of its own.
     fn of_reference(reference: &Reference) -> Self {
-        match parse_url(&reference.url) {
-            Some((host, Some((repository, number)))) if number == reference.number => {
-                Self::new(host, repository, number)
+        match PullPage::parse(&reference.url) {
+            Some(page) if page.number == reference.number => {
+                Self::new(&page.host, &page.repository, page.number)
             }
-            Some((host, _)) => Self::new(host, &reference.repository, reference.number),
-            None => Self::new("unknown", &reference.repository, reference.number),
+            _ => Self::new("unknown", &reference.repository, reference.number),
         }
     }
 }
 
-/// The host of an address and, for a pull request's page, its repository and number.
-fn parse_url(url: &str) -> Option<(&str, Option<(&str, u64)>)> {
-    let rest = url.split_once("://")?.1;
-    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    let (authority, path) = rest.split_at(authority_end);
-    let host = authority.rsplit('@').next()?.split(':').next()?;
-    if host.is_empty() {
-        return None;
-    }
-    let path = path.split(['?', '#']).next().unwrap_or("");
-    let page = path.strip_prefix('/').and_then(|path| {
-        let (repository, rest) = path.split_once("/pull/")?;
-        let number = rest.split('/').next()?.parse().ok()?;
-        (repository.split('/').count() == 2).then_some((repository, number))
-    });
-    Some((host, page))
-}
-
-/// The host of a pull request's address.
-pub(crate) fn host(url: &str) -> Option<&str> {
-    Some(parse_url(url)?.0)
+/// Match references from the branch to a saved link, including links on other page tabs.
+pub(super) fn matching<'a>(
+    reference: &Reference,
+    links: impl Iterator<Item = &'a Link>,
+) -> Option<&'a Link> {
+    let mut candidates = links
+        .filter(|link| link.number == reference.number)
+        .peekable();
+    candidates.peek()?;
+    let key = Key::of_reference(reference);
+    candidates.find(|link| Key::of(link) == key)
 }
 
 fn is_visible(link: &Link) -> bool {
@@ -96,12 +88,8 @@ pub(crate) fn visible(shell: &ThreadShell) -> impl Iterator<Item = &Link> {
 pub(crate) fn of_branch(shell: &ThreadShell) -> Option<&Reference> {
     let branch = shell.branch_pull_request.as_ref()?.as_ref()?;
     let links = shell.pull_requests.as_deref().unwrap_or_default();
-    let dismissed = links.iter().filter(|link| !is_visible(link)).any(|link| {
-        link.url.eq_ignore_ascii_case(&branch.url)
-            || (matches!(parse_url(&branch.url), Some((_, Some(_))))
-                && Key::of(link) == Key::of_reference(branch))
-    });
-    (!dismissed).then_some(branch)
+    let dismissed = matching(branch, links.iter().filter(|link| !is_visible(link)));
+    dismissed.is_none().then_some(branch)
 }
 
 /// Whether the thread has a pull request that can still change.
@@ -533,6 +521,40 @@ mod tests {
         let found = pull_request(shell)?;
         assert_eq!(of_thread(shell).checks, found.checks);
         Some((found.shown.number, found.state, found.checks))
+    }
+
+    #[test]
+    fn dismissing_a_branch_link_only_affects_the_same_instance() {
+        let host = "https://git.example:3080/Code";
+        let branch = json!({
+            "projectId": "app", "repository": "A/B", "number": 1,
+            "url": format!("{host}/A/B/pulls/1/files#diff"),
+        });
+        for (root, dismissed) in [
+            (host, true),
+            ("https://git.example:3080/code", false),
+            ("http://git.example:3080/Code", false),
+            ("https://git.example:3081/Code", false),
+        ] {
+            let mut gone = link(1, "open", &Value::Null);
+            gone["host"] = root.into();
+            gone["source"] = "stack-dismissed".into();
+            gone["url"] = format!("{root}/a/b/pulls/1").into();
+            let server = home(&[(
+                "one",
+                json!({
+                    "branchPullRequest": branch, "pullRequests": [gone]
+                }),
+            )]);
+            let shell = server
+                .chats
+                .threads
+                .values()
+                .next()
+                .expect("the thread is there");
+            assert_eq!(of_branch(shell).is_none(), dismissed, "{root}");
+            assert_eq!(is_about(shell, &Key::new(host, "a/b", 1)), !dismissed);
+        }
     }
 
     #[test]

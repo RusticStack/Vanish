@@ -28,6 +28,8 @@ pub struct OpenedLink {
     pub repository_url: Option<String>,
     /// The number of a pull request in the repository.
     pub pull_request: Option<u32>,
+    /// The provider's canonical page for that pull request.
+    pub pull_request_url: Option<String>,
     /// The project that has the repository; null when none has.
     pub project: Option<LinkPlace>,
     /// The chat about the pull request.
@@ -78,8 +80,8 @@ impl PromptLinks {
         let link = links::read(&query).map_err(|error| error.to_string())?;
         let servers = live::client().map_or_else(Vec::new, |client| client.servers());
         let repository = link.repository.as_ref();
-        let chat = repository.zip(link.pull_request);
-        let chat = chat.and_then(|(of, number)| links::chat_of(&servers, of, number));
+        let pull = repository.zip(link.pull_request);
+        let chat = pull.and_then(|(of, number)| links::chat_of(&servers, of, number));
         let project = repository.and_then(|repository| links::project_of(&servers, repository));
         let (prompt, hidden) = split(link.prompt);
         Ok(OpenedLink {
@@ -90,6 +92,7 @@ impl PromptLinks {
             pull_request: link
                 .pull_request
                 .and_then(|number| u32::try_from(number).ok()),
+            pull_request_url: pull.map(|(of, number)| of.pull_request_url(number)),
             project: project.map(place),
             chat: chat.map(place),
             provider: link.provider,
