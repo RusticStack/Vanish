@@ -12,6 +12,7 @@ use super::plan::{Plan, Planned, refuse_overlaps};
 use super::{MAX_DEPTH, display_path, refused, short, tree_gitlinks};
 use crate::error::VcsError;
 use crate::git::{EnvChanges, GitCommand};
+use crate::moves::apply::CheckSpace;
 use crate::moves::error::{MoveError, StepCause};
 use crate::moves::lfs;
 use crate::moves::no_hooks::{HookSwitches, hookless};
@@ -47,6 +48,7 @@ struct Parent<'a> {
 
 struct Checkouts<'a> {
     run: Run<'a>,
+    space: Option<&'a CheckSpace<'a>>,
     recursive: bool,
     deadline: Instant,
 }
@@ -57,12 +59,14 @@ pub(in crate::moves) async fn check_out(
     worktree: &Path,
     plan: &Plan,
     hooks: &HookSwitches,
+    space: Option<&CheckSpace<'_>>,
 ) -> Result<(), MoveError> {
     if plan.submodules.is_empty() {
         return Ok(());
     }
     let checkouts = Checkouts {
         run,
+        space,
         recursive: plan.recursive,
         deadline: Instant::now() + TIMEOUT,
     };
@@ -283,7 +287,12 @@ impl One<'_> {
             }
         }
         // Before the checkout, whose LFS filter would contact the address in `.lfsconfig`.
-        lfs::require_none(run, &self.dir, commit).await?;
+        let bytes = lfs::check_submodule(run, &self.dir, commit).await?;
+        if let Some(check) = self.checkouts.space {
+            let bytes =
+                bytes.ok_or_else(|| refused("Could not read the file sizes of a submodule."))?;
+            check(self.dir.clone(), bytes).await.map_err(refused)?;
+        }
         let checkout = ["checkout", "--quiet", "--detach", "--force", commit];
         self.timed(hookless(&self.dir, checkout).envs(&env)).await
     }

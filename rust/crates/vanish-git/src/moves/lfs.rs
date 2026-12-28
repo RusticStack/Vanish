@@ -17,20 +17,34 @@ async fn pointers(
     run: Run<'_>,
     repository: &Path,
     tree: &str,
-) -> Result<HashSet<String>, MoveError> {
+) -> Result<(HashSet<String>, Option<u64>), MoveError> {
     let mut candidates = HashSet::new();
+    let mut bytes = Some(0_u64);
     let listing = command(
         repository,
         ["ls-tree", "-r", "-l", "-z", "--full-tree", tree],
     );
     run.records(listing, 0, |entry| {
         let Some((header, _)) = entry.split_once('\t') else {
+            bytes = None;
             return;
         };
         let mut fields = header.split_ascii_whitespace().skip(1);
-        if let (Some("blob"), Some(oid), Some(size)) = (fields.next(), fields.next(), fields.next())
-            && size.parse().is_ok_and(|size: u64| size < POINTER_MAX_BYTES)
-        {
+        let kind = fields.next();
+        if kind == Some("commit") {
+            return;
+        }
+        let (Some("blob"), Some(oid), Some(size)) = (
+            kind,
+            fields.next(),
+            fields.next().and_then(|size| size.parse::<u64>().ok()),
+        ) else {
+            bytes = None;
+            return;
+        };
+        // The receiving submodule uses this same walk for its capacity check.
+        bytes = bytes.and_then(|total| total.checked_add(size));
+        if size < POINTER_MAX_BYTES {
             candidates.insert(oid.to_owned());
         }
     })
@@ -68,7 +82,7 @@ async fn pointers(
         let blobs = found.stdout.split('\0').filter(|blob| !blob.is_empty());
         pointers.extend(blobs.map(str::to_owned));
     }
-    Ok(pointers)
+    Ok((pointers, bytes))
 }
 
 /// A submodule is cloned there under its own LFS settings, which a move does not vet.
@@ -77,8 +91,18 @@ pub(super) async fn require_none(
     repository: &Path,
     tree: &str,
 ) -> Result<(), MoveError> {
-    if pointers(run, repository, tree).await?.is_empty() {
-        return Ok(());
+    check_submodule(run, repository, tree).await.map(drop)
+}
+
+/// Reuse the LFS scan to size a submodule after its pinned commit is available.
+pub(super) async fn check_submodule(
+    run: Run<'_>,
+    repository: &Path,
+    tree: &str,
+) -> Result<Option<u64>, MoveError> {
+    let (found, bytes) = pointers(run, repository, tree).await?;
+    if found.is_empty() {
+        return Ok(bytes);
     }
     Err(MoveError::refused(
         "grep",
@@ -104,7 +128,7 @@ pub(super) async fn require_on_remote(
 ) -> Result<bool, MoveError> {
     let mut missing = HashSet::new();
     for tree in trees.iter().collect::<HashSet<_>>() {
-        missing.extend(pointers(run, top_level, tree).await?);
+        missing.extend(pointers(run, top_level, tree).await?.0);
     }
     if missing.is_empty() {
         return Ok(false);

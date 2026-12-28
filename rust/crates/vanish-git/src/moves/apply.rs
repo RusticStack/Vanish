@@ -1,7 +1,8 @@
 //! The receiving side: a new worktree with the sent work as it was.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 
 use tokio_util::sync::CancellationToken;
 
@@ -19,6 +20,9 @@ use crate::moves::error::StepCause;
 use crate::refs::parse_remote_names_in_git_order;
 use crate::sync::fetch_failure_detail;
 use crate::worktree::SubmoduleMode;
+
+type Capacity = Pin<Box<dyn Future<Output = Result<(), &'static str>> + Send>>;
+pub(super) type CheckSpace<'a> = dyn Fn(PathBuf, u64) -> Capacity + Sync + 'a;
 
 /// What to apply, as [`super::Package`] describes it.
 #[derive(Debug, Clone, Default)]
@@ -93,8 +97,45 @@ impl MoveGit {
         input: ApplyInput,
         cancel: &CancellationToken,
     ) -> Result<Applied, MoveError> {
+        self.apply_in(input, cancel, None).await
+    }
+
+    /// Like [`Self::apply`], checking the destination volumes as Git makes each tree available.
+    /// Blob lengths exclude filesystem overhead, checkout filters and local ignored files.
+    ///
+    /// # Errors
+    /// A failed check rolls back the move like any other checkout failure.
+    pub async fn apply_with_space<F>(
+        &self,
+        input: ApplyInput,
+        cancel: &CancellationToken,
+        check: impl Fn(PathBuf, u64) -> F + Sync,
+    ) -> Result<Applied, MoveError>
+    where
+        F: Future<Output = Result<(), &'static str>> + Send + 'static,
+    {
+        let space = |path, size| -> Capacity { Box::pin(check(path, size)) };
+        self.apply_in(input, cancel, Some(&space)).await
+    }
+
+    async fn apply_in(
+        &self,
+        input: ApplyInput,
+        cancel: &CancellationToken,
+        space: Option<&CheckSpace<'_>>,
+    ) -> Result<Applied, MoveError> {
         let run = Run::new(&self.git, cancel);
         let target = Target::open(run, &input.repo_root).await?;
+        if let Some(check) = space {
+            // A linked worktree can keep its objects on yet another volume.
+            let size = tokio::fs::metadata(&input.bundle_path)
+                .await
+                .map_err(|error| MoveError::failed("bundle", error))?
+                .len();
+            check(target.common_dir.clone(), size)
+                .await
+                .map_err(|why| MoveError::refused("fetch", why))?;
+        }
         let mut undo = Undo::new(self, &target);
         let applied = async {
             let beside = fetch(run, &input, &target, &mut undo).await?;
@@ -109,7 +150,7 @@ impl MoveGit {
             )
             .await?;
             let branch = self.claim(run, &input, &target, &mut undo, cancel).await?;
-            fill(run, &input, &target, &plan, &beside).await?;
+            fill(run, &input, &target, &plan, &beside, space).await?;
             // Secrets stay where they are; this computer's own checkout has its own.
             included::copy(
                 &self.git,
@@ -427,13 +468,70 @@ async fn add_worktree(
     Ok(())
 }
 
-/// An insensitive disk can collapse two names even when Git reports a successful checkout.
-/// Include directory names so that A/x and a/y cannot silently become siblings.
-async fn check_case(run: Run<'_>, worktree: &Path, tree: &str) -> Result<bool, MoveError> {
-    let listing = command(worktree, ["ls-tree", "-r", "-t", "-z", "--name-only", tree]);
+/// The first tab separates the header from a name that may contain tabs itself.
+fn sized_entry(entry: &str) -> Option<(&str, u64)> {
+    let (header, path) = entry.split_once('\t')?;
+    let mut fields = header.split_ascii_whitespace();
+    let size = match fields.nth(1)? {
+        "blob" => fields.nth(1)?.parse().ok()?,
+        // Each populated submodule is measured in its own repository.
+        "tree" | "commit" => 0,
+        _ => return None,
+    };
+    Some((path, size))
+}
+
+/// Count a blob once per path. An exact replacement can grow a file but does
+/// not require keeping two complete trees on disk.
+async fn inspect_tree(
+    run: Run<'_>,
+    worktree: &Path,
+    tree: &str,
+    insensitive: bool,
+    check: Option<&CheckSpace<'_>>,
+    exact: Option<&str>,
+) -> Result<bool, MoveError> {
+    let mut replacements = HashMap::new();
+    let mut unreadable = false;
+    if check.is_some()
+        && let Some(commit) = exact
+    {
+        let listing = command(
+            worktree,
+            ["ls-tree", "-r", "-l", "-z", "--full-tree", commit],
+        );
+        run.records(listing, 0, |entry| {
+            if let Some((path, size)) = sized_entry(entry) {
+                replacements.insert(path.to_owned(), size);
+            } else {
+                unreadable = true;
+            }
+        })
+        .await?;
+    }
+    let format = if check.is_some() { "-l" } else { "--name-only" };
+    let listing = command(worktree, ["ls-tree", "-r", "-t", "-z", format, tree]);
     let mut siblings: Vec<HashSet<String>> = Vec::new();
     let mut collision = false;
-    run.records(listing, 0, |path| {
+    let mut any = false;
+    let mut required = 0_u64;
+    run.records(listing, 0, |entry| {
+        any = true;
+        let path = if check.is_some() {
+            let Some((path, size)) = sized_entry(entry) else {
+                unreadable = true;
+                return;
+            };
+            let exact = replacements.remove(path).unwrap_or_default();
+            required = required.saturating_add(size.max(exact));
+            path
+        } else {
+            entry
+        };
+        if !insensitive {
+            return;
+        }
+        // Include directory names so that A/x and a/y cannot silently become siblings.
         let depth = path.bytes().filter(|byte| *byte == b'/').count();
         let name = path.rsplit_once('/').map_or(path, |(_, name)| name);
         // ls-tree visits a directory just before its children.
@@ -447,7 +545,21 @@ async fn check_case(run: Run<'_>, worktree: &Path, tree: &str) -> Result<bool, M
             "The destination cannot preserve names that differ only by case. Rename the conflicting files or directories and move again.",
         ));
     }
-    Ok(!siblings.is_empty())
+    if unreadable {
+        return Err(MoveError::refused(
+            "checkout",
+            "Could not read the file sizes of the incoming checkout.",
+        ));
+    }
+    if let Some(check) = check {
+        let bytes = replacements
+            .into_values()
+            .fold(required, u64::saturating_add);
+        check(worktree.to_owned(), bytes)
+            .await
+            .map_err(|why| MoveError::refused("checkout", why))?;
+    }
+    Ok(any)
 }
 
 /// Checks out the sent working tree and its submodules, then sets the index to the staged version,
@@ -458,6 +570,7 @@ async fn fill(
     target: &Target,
     plan: &Plan,
     beside: &Beside,
+    space: Option<&CheckSpace<'_>>,
 ) -> Result<(), MoveError> {
     let worktree = input.worktree_path.as_path();
     let hooks = target
@@ -481,9 +594,19 @@ async fn fill(
     let insensitive = tokio::fs::try_exists(worktree.join(".GIT"))
         .await
         .map_err(|error| MoveError::failed("checkout", error))?;
-    let has_files = if insensitive {
-        check_case(run, worktree, index).await?;
-        check_case(run, worktree, &input.snapshot).await?
+    if insensitive {
+        inspect_tree(run, worktree, index, true, None, None).await?;
+    }
+    let has_files = if insensitive || space.is_some() {
+        inspect_tree(
+            run,
+            worktree,
+            &input.snapshot,
+            insensitive,
+            space,
+            beside.exact.as_deref(),
+        )
+        .await?
     } else {
         let files = ["ls-tree", "-z", "--name-only", &input.snapshot];
         !run.run(command(worktree, files)).await?.stdout.is_empty()
@@ -503,7 +626,7 @@ async fn fill(
     if let Some(exact) = &beside.exact {
         write_exact(run, worktree, exact, &env).await?;
     }
-    submodules::check_out(run, worktree, plan, &hooks).await?;
+    submodules::check_out(run, worktree, plan, &hooks, space).await?;
     let mut reset = hookless(worktree, [] as [&str; 0]);
     if !has_files {
         reset = reset.args(["-c", "core.sparseCheckout=false"]);

@@ -269,17 +269,57 @@ fn attachments_match(files: &[Entry], messages: &[MovedMessage]) -> bool {
         let Some((declared, used)) = parts.get_mut(id_of(attachment)) else {
             return false;
         };
-        let size = match attachment {
-            ChatAttachment::Image(a) => a.size_bytes,
-            ChatAttachment::File(a) => a.size_bytes,
-            ChatAttachment::Unknown(_) => return false,
-        };
-        if *declared != size {
+        if Some(*declared) != attachment_size(attachment) {
             return false;
         }
         *used = true;
     }
     parts.values().all(|(_, used)| *used)
+}
+
+fn attachment_size(attachment: &ChatAttachment) -> Option<u64> {
+    match attachment {
+        ChatAttachment::Image(a) => Some(a.size_bytes),
+        ChatAttachment::File(a) => Some(a.size_bytes),
+        ChatAttachment::Unknown(_) => None,
+    }
+}
+
+struct Copies {
+    folder: PathBuf,
+    bytes: u64,
+    files: Vec<ChatAttachment>,
+}
+
+fn attachment_copies(
+    messages: &mut [MovedMessage],
+    destination: impl Fn(&ChatAttachment) -> Option<(ChatAttachment, PathBuf)>,
+) -> Result<Option<Copies>, Trouble> {
+    let invalid = || Trouble("The move contains an invalid attachment.".to_owned());
+    let mut names = HashSet::new();
+    let mut files = Vec::new();
+    let mut bytes = 0_u64;
+    for attachment in messages.iter_mut().flat_map(|m| &mut m.attachments) {
+        let (taken, path) = destination(attachment).ok_or_else(invalid)?;
+        // Display names can differ between messages even when the bytes have one destination.
+        let original = std::mem::replace(attachment, taken);
+        if names.insert(path) {
+            bytes = bytes.saturating_add(attachment_size(&original).ok_or_else(invalid)?);
+            files.push(original);
+            if bytes > MAX_ATTACHMENTS || files.len() > MAX_FILES {
+                return Err(invalid());
+            }
+        }
+    }
+    let Some(path) = names.iter().next() else {
+        return Ok(None);
+    };
+    let folder = path.parent().ok_or_else(invalid)?.to_owned();
+    Ok(Some(Copies {
+        folder,
+        bytes,
+        files,
+    }))
 }
 
 /// A bundle's compressed size cannot predict a full checkout or its submodules.
@@ -973,7 +1013,10 @@ impl Arrivals {
         let applied = self
             .0
             .git
-            .apply(input, cancel)
+            .apply_with_space(input, cancel, |folder, bytes| {
+                let host = Arc::clone(&self.0.host);
+                async move { space_for(host.free_bytes(folder).await, bytes) }
+            })
             .await
             .map_err(|error| Trouble(error.to_string()))?;
         let branch = applied.branch.clone();
@@ -1031,6 +1074,27 @@ impl Arrivals {
         files: &[(What, PathBuf)],
         made: &mut Made,
     ) -> Result<(), Trouble> {
+        if manifest.messages.iter().all(|m| m.attachments.is_empty()) {
+            return Ok(());
+        }
+        let assets = self.0.assets.clone();
+        let thread = thread_id.clone();
+        let mut messages = std::mem::take(&mut manifest.messages);
+        let (messages, copies) = tokio::task::spawn_blocking(move || {
+            let copies = attachment_copies(&mut messages, |attachment| {
+                assets.received_attachment(&thread, attachment)
+            })?;
+            Ok::<_, Trouble>((messages, copies))
+        })
+        .await
+        .map_err(|error| Trouble(error.to_string()))??;
+        manifest.messages = messages;
+        let Some(copies) = copies else {
+            return Ok(());
+        };
+        // The staging files still exist and the asset store may be on another volume.
+        let available = self.0.host.free_bytes(copies.folder).await;
+        space_for(available, copies.bytes).map_err(|why| Trouble(why.to_owned()))?;
         let stored: HashMap<&str, &PathBuf> = files
             .iter()
             .filter_map(|(what, path)| match what {
@@ -1038,18 +1102,16 @@ impl Arrivals {
                 _ => None,
             })
             .collect();
-        for message in &mut manifest.messages {
-            for attachment in std::mem::take(&mut message.attachments) {
-                let Some(from) = stored.get(id_of(&attachment)) else {
-                    continue;
-                };
-                let from = (*from).clone();
-                let taken = self.0.assets.receive(thread_id, attachment, from).await?;
-                if let Some(attachment) = taken {
-                    made.attachments.push(id_of(&attachment).to_owned());
-                    message.attachments.push(attachment);
-                }
-            }
+        let invalid = || Trouble("The move contains an invalid attachment.".to_owned());
+        for original in copies.files {
+            let from = *stored.get(id_of(&original)).ok_or_else(invalid)?;
+            let taken = self
+                .0
+                .assets
+                .receive(thread_id, original, from.clone())
+                .await?
+                .ok_or_else(invalid)?;
+            made.attachments.push(id_of(&taken).to_owned());
         }
         Ok(())
     }
@@ -1587,7 +1649,7 @@ mod tests {
     }
 
     #[test]
-    fn shared_attachments_require_one_matching_part() {
+    fn shared_attachments_require_one_matching_part() -> Result<(), String> {
         let part = |id: &str, size| Entry {
             what: What::Attachment { id: id.to_owned() },
             size,
@@ -1604,7 +1666,7 @@ mod tests {
                 source: None,
             })],
         };
-        let messages = [message.clone(), message];
+        let mut messages = [message.clone(), message];
         assert!(attachments_match(&[part("file", 10)], &messages));
         assert!(!attachments_match(&[part("other", 10)], &messages));
         assert!(!attachments_match(&[part("file", 11)], &messages));
@@ -1617,6 +1679,29 @@ mod tests {
             &messages
         ));
         assert!(!attachments_match(&[], &messages));
+        let copies = attachment_copies(&mut messages, |source| {
+            let ChatAttachment::File(mut file) = source.clone() else {
+                return None;
+            };
+            file.id = "local".to_owned();
+            Some((
+                ChatAttachment::File(file),
+                PathBuf::from("assets/local.txt"),
+            ))
+        })
+        .map_err(|why| why.0)?
+        .ok_or("no copies")?;
+        assert_eq!(copies.folder, Path::new("assets"));
+        assert_eq!(copies.files.len(), 1);
+        assert_eq!(copies.bytes, 10);
+        assert!(space_for(Some(MOVE_RESERVE + 9), copies.bytes).is_err());
+        assert!(space_for(Some(MOVE_RESERVE + 10), copies.bytes).is_ok());
+        assert!(
+            messages
+                .iter()
+                .all(|message| id_of(&message.attachments[0]) == "local")
+        );
+        Ok(())
     }
 
     #[test]

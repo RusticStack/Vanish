@@ -234,30 +234,39 @@ pub(crate) fn claim(
     Ok(claimed)
 }
 
-/// Stores a file that came along with a chat from another computer. The same file for the same
-/// chat gets the same id each time.
-pub(crate) fn receive(
-    store: &Attachments,
+/// A repeated reference must resolve to the same stored file before any copy starts.
+pub(crate) fn received_name(
     thread_id: &str,
     attachment: &ChatAttachment,
-    from: &Path,
-) -> io::Result<Option<ChatAttachment>> {
-    let Some(id) = deterministic_attachment_id(thread_id, parts(attachment).id) else {
-        return Ok(None);
-    };
-    let Some((named, _)) = renamed(attachment, &id) else {
-        return Ok(None);
-    };
+) -> Option<(ChatAttachment, String)> {
+    let id = deterministic_attachment_id(thread_id, parts(attachment).id)?;
+    let (named, _) = renamed(attachment, &id)?;
     let id = match &named {
         ChatAttachment::File(file) => {
             format!("{id}{}", file_extension(&file.name).replace('.', "-"))
         }
         _ => id,
     };
-    let Some((taken, stored)) = renamed(&named, &id) else {
+    renamed(&named, &id)
+}
+
+pub(crate) fn receive(
+    store: &Attachments,
+    thread_id: &str,
+    attachment: &ChatAttachment,
+    from: &Path,
+) -> io::Result<Option<ChatAttachment>> {
+    let Some((taken, stored)) = received_name(thread_id, attachment) else {
         return Ok(None);
     };
-    place(store, &stored, |part| fs::copy(from, part).map(drop))?;
+    let expected = parts(attachment).size;
+    place(store, &stored, |part| {
+        let source = fs::symlink_metadata(from)?;
+        if !source.is_file() || source.len() != expected || fs::copy(from, part)? != expected {
+            return Err(io::Error::from(io::ErrorKind::InvalidData));
+        }
+        Ok(())
+    })?;
     Ok(Some(taken))
 }
 

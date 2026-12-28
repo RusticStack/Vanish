@@ -430,6 +430,17 @@ impl Assets {
             .unwrap_or_else(|error| Err(ClaimError::from(error)))
     }
 
+    /// The local attachment and its destination for a move, before reserving space or copying.
+    #[must_use]
+    pub fn received_attachment(
+        &self,
+        thread_id: &ThreadId,
+        attachment: &ChatAttachment,
+    ) -> Option<(ChatAttachment, PathBuf)> {
+        let (taken, name) = store::received_name(thread_id.as_str(), attachment)?;
+        Some((taken, PathBuf::from(self.store.path_of(&name)?)))
+    }
+
     /// Stores a file that came along with a chat from another computer, and returns the attachment
     /// under its id here; `None` for a kind this server does not know. Safe to do again.
     ///

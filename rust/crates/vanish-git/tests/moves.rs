@@ -414,6 +414,38 @@ async fn a_case_conflict_in_the_index_must_survive_or_refuse_the_whole_move() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn checkout_space_counts_every_path_and_a_refusal_rolls_back_the_claim() {
+    let bytes = "a".repeat(1024 * 1024);
+    let world = World::with(&[("a file", &bytes), ("folder/second", &bytes)]);
+    run(&world.laptop, &["checkout", "-q", "-b", "new-branch"]);
+    write(&world.laptop, "new file", "uncommitted");
+    let package = world.pack("space").await;
+    let required = 2 * bytes.len() as u64 + "uncommitted".len() as u64;
+    assert!(package.bundle_bytes < required);
+    let before = repository(&world.desk);
+    let input = world.apply_input("space", &package);
+    let path = input.worktree_path.clone();
+    let refused = world
+        .moves
+        .apply_with_space(input, &world.cancel, |folder, size| {
+            std::future::ready(if folder == path {
+                assert_eq!(size, required);
+                assert!(!path.join("a file").exists());
+                Err("Not enough checkout space.")
+            } else {
+                assert!(folder.ends_with(".git"));
+                assert_eq!(size, package.bundle_bytes);
+                Ok(())
+            })
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(refused.to_string(), "Not enough checkout space.");
+    assert!(!path.exists());
+    assert_eq!(repository(&world.desk), before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn carries_commits_edits_staging_and_new_files_exactly() {
     let world = World::new();
     let laptop = &world.laptop;
@@ -1204,8 +1236,28 @@ async fn checks_out_submodules_as_the_receiver_wants_them() {
     };
     let worktree = world.worktree("s");
     let desk_before = repository(desk);
-    let applied = world.apply(input(None)).await;
     let there = worktree.join("module");
+    let checks = std::sync::Mutex::new(Vec::new());
+    let applied = world
+        .moves
+        .apply_with_space(input(None), &world.cancel, |folder, size| {
+            checks.lock().unwrap().push((folder, size));
+            std::future::ready(Ok(()))
+        })
+        .await
+        .unwrap();
+    let checks = checks.into_inner().unwrap();
+    assert!(worktree.exists());
+    assert!(!run(desk, &["for-each-ref"]).contains("refs/vanish/moves"));
+    assert!(
+        checks
+            .iter()
+            .any(|(path, size)| path == &there && *size > 0)
+    );
+    assert!(checks.contains(&(
+        there.join("nested"),
+        "export const inner = 1;\n".len() as u64
+    )));
     assert_eq!(sh(&there, &["rev-parse", "HEAD"]), bumped);
     assert_eq!(read(&there, "outer.ts"), "export const outer = 2;\n");
     assert_eq!(read(&there, "nested/inner.ts"), "export const inner = 1;\n");

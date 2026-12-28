@@ -321,6 +321,48 @@ async fn an_upload_is_stored_only_when_complete_and_is_taken_into_a_thread() {
 }
 
 #[tokio::test]
+async fn moved_files_use_the_checked_destination_and_reject_a_changed_size() {
+    let world = world();
+    let thread = ThreadId::new("thread-1").unwrap();
+    let file = |name| -> ChatAttachment {
+        serde_json::from_value(json!({
+            "type": "file", "id": "source", "name": name,
+            "mimeType": "text/plain", "sizeBytes": 5
+        }))
+        .unwrap()
+    };
+    let original = file("notes.txt");
+    let (taken, destination) = world
+        .assets
+        .received_attachment(&thread, &original)
+        .unwrap();
+    let (renamed, same) = world
+        .assets
+        .received_attachment(&thread, &file("draft.txt"))
+        .unwrap();
+    assert_eq!(destination.parent(), Some(Path::new(&world.attachments)));
+    assert_eq!(same, destination);
+    assert_ne!(taken, renamed);
+    assert!(world.stored().is_empty());
+    let path = Path::new(&world.project).join("received");
+    fs::write(&path, "changed").unwrap();
+    assert!(
+        world
+            .assets
+            .receive(&thread, original.clone(), path.clone())
+            .await
+            .is_err()
+    );
+    assert!(world.stored().is_empty());
+    fs::write(&path, "hello").unwrap();
+    assert_eq!(
+        world.assets.receive(&thread, original, path).await.unwrap(),
+        Some(taken)
+    );
+    assert_eq!(fs::read(destination).unwrap(), b"hello");
+}
+
+#[tokio::test]
 async fn a_claimed_document_has_its_text_beside_it() {
     let world = world();
     let document = include_bytes!("../../vanish-office/tests/hello.docx");
