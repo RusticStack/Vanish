@@ -32,12 +32,15 @@ pub(in crate::methods) async fn read(
     let cwd = Path::new(&input.cwd);
     let cancel = server.stop.child_token();
     let git = &server.disk.git;
-    let homes = homes::read(git, cwd, &cancel).await?;
-    let (large_files, git_push_remote, large_files_error) =
-        match lfs::for_panel(git, cwd, &homes, &cancel).await {
-            Ok((status, configured)) => (Some(large_files(status)), configured, None),
-            Err(error) => (None, None, Some(error.detail)),
-        };
+    let lfs::Panel {
+        homes,
+        git_push_remote,
+        large_files: files,
+    } = lfs::for_panel(git, cwd, &cancel).await?;
+    let (large_files, large_files_error) = match files {
+        Ok(status) => (status.map(large_files), None),
+        Err(error) => (None, Some(error.detail)),
+    };
     Ok(wire::GitHomes {
         primary: homes.primary_name().map(str::to_owned),
         chosen_primary: homes.primary,

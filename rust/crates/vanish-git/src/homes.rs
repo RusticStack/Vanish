@@ -372,7 +372,22 @@ pub async fn read(
     cwd: &Path,
     cancel: &CancellationToken,
 ) -> Result<Homes, GitCommandError> {
-    let mut homes = choices(git, cwd, None, false, cancel).await?;
+    read_with_config(git, cwd, None, cancel).await
+}
+
+/// A panel read includes both Vanish keys from all scopes. It can prove absence.
+/// Only the clone's own settings can establish a choice.
+pub(crate) async fn read_with_config(
+    git: &Git,
+    cwd: &Path,
+    config: Option<&str>,
+    cancel: &CancellationToken,
+) -> Result<Homes, GitCommandError> {
+    let mut homes = if config.is_some_and(|text| !has_choice(text)) {
+        Homes::default()
+    } else {
+        choices(git, cwd, None, false, cancel).await?
+    };
     let listing = Call::new(READ, cwd, ["remote", "-v"])
         .stdout(git, cancel)
         .await?;

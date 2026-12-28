@@ -6,11 +6,11 @@ mod support;
 
 use std::path::Path;
 
-use support::{commit_all, git, init, remove, run, try_run, write, write_hook};
+use support::{commit_all, git, git_env, init, remove, run, try_run, write, write_hook};
 use tokio_util::sync::CancellationToken;
-use vanish_git::lfs::{download, status};
+use vanish_git::lfs::{download, for_panel, status};
 use vanish_git::push::PushState;
-use vanish_git::{CommitDriver, GitCommand, GitFailureReason};
+use vanish_git::{CommitDriver, Git, GitCommand, GitFailureReason, GitOptions};
 
 const OID: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
@@ -21,6 +21,87 @@ fn pointer(size: u64) -> String {
 fn choose_primary(work: &Path) {
     run(work, &["config", "vanish.primaryRemote", "primary"]);
     run(work, &["config", "vanish.mirrorRemote", "origin"]);
+}
+
+#[tokio::test]
+async fn plain_panel_reads_skip_the_extra_config_read_and_git_lfs() {
+    let temp = tempfile::Builder::new()
+        .prefix("Git panel ")
+        .tempdir()
+        .unwrap();
+    let root = dunce::canonicalize(temp.path()).unwrap();
+    let work = root.join("repo");
+    init(&work, &[("nested/file", "text")]);
+    run(&work, &["remote", "add", "origin", "../bare.git"]);
+    let trace = root.join("trace");
+    std::fs::create_dir(&trace).unwrap();
+    let mut env: Vec<_> = git_env().into_iter().map(|(k, v)| (k, Some(v))).collect();
+    env.push((
+        "GIT_TRACE2_EVENT".into(),
+        Some(trace.clone().into_os_string()),
+    ));
+    let git = Git::new(GitOptions {
+        ceiling_directory: None,
+        env,
+    });
+    let cancel = CancellationToken::new();
+    let cwd = work.join("nested");
+    let calls = || std::fs::read_dir(&trace).unwrap().count();
+    let panel = for_panel(&git, &cwd, &cancel).await.unwrap();
+    let panel_calls = calls();
+    assert_eq!(panel.homes.primary_name(), Some("origin"));
+    assert!(panel.large_files.unwrap().is_none());
+    // The full inspection still reports installation status, even on a plain checkout.
+    let full = status(&git, &cwd, &cancel).await.unwrap();
+    assert_eq!(full.missing_files, 0);
+    let full_calls = calls() - panel_calls;
+    assert!(
+        (1..=5).contains(&panel_calls),
+        "{panel_calls} panel Git processes"
+    );
+    assert!(
+        panel_calls + 2 <= full_calls,
+        "{panel_calls} panel vs {full_calls} full Git processes"
+    );
+}
+
+#[tokio::test]
+async fn linked_panel_reads_clone_choices_and_worktree_lfs_overrides_separately() {
+    let temp = tempfile::tempdir().unwrap();
+    let work = temp.path().join("repo");
+    init(&work, &[("nested/file", "text")]);
+    run(&work, &["remote", "add", "origin", "../mirror.git"]);
+    run(&work, &["remote", "add", "primary", "../primary.git"]);
+    run(&work, &["config", "extensions.worktreeConfig", "true"]);
+    run(
+        &work,
+        &["worktree", "add", "-q", "-b", "second", "../linked", "main"],
+    );
+    let linked = temp.path().join("linked/nested");
+    run(
+        &linked,
+        &["config", "--worktree", "vanish.primaryRemote", "origin"],
+    );
+    run(
+        &linked,
+        &["config", "--worktree", "branch.second.remote", "origin"],
+    );
+    let url = "https://assets.invalid/objects";
+    run(&linked, &["config", "--worktree", "lfs.url", url]);
+    let (git, cancel) = (git(), CancellationToken::new());
+    let panel = for_panel(&git, &linked, &cancel).await.unwrap();
+    assert_eq!(panel.homes.primary, None);
+    let endpoint = panel.large_files.unwrap().unwrap().download.unwrap();
+    assert_eq!(endpoint.address, url);
+    assert!(endpoint.confirmation.is_some());
+    choose_primary(&work);
+    let panel = for_panel(&git, &linked, &cancel).await.unwrap();
+    assert_eq!(panel.homes.primary_name(), Some("primary"));
+    assert_eq!(panel.git_push_remote.as_deref(), Some("origin"));
+    let selected = panel.large_files.unwrap().unwrap().download.unwrap();
+    assert_eq!(selected.address, url);
+    assert!(selected.confirmation.is_some());
+    assert_ne!(selected.confirmation, endpoint.confirmation);
 }
 
 #[tokio::test]
@@ -46,6 +127,10 @@ async fn counts_only_tracked_pointers_in_the_checkout_including_cached_files() {
         .await
         .unwrap();
     assert_eq!((state.missing_files, state.missing_bytes), (2, 6));
+    let panel = for_panel(&git(), &work.join("assets"), &CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(panel.large_files.unwrap(), Some(state));
 }
 
 #[tokio::test]
@@ -112,6 +197,8 @@ async fn a_mirror_clone_downloads_from_the_primary_and_checks_out_the_file() {
     assert!(before.download.is_none());
     let after = download(&git, &work, None, &cancel).await.unwrap();
     assert_eq!((after.missing_files, after.missing_bytes), (0, 0));
+    let panel = for_panel(&git, &work, &cancel).await.unwrap();
+    assert_eq!(panel.large_files.unwrap(), Some(after));
     assert_eq!(std::fs::read(work.join("large file.bin")).unwrap(), b"abc");
     assert_eq!(
         run(&work, &["config", "branch.main.remote"]).trim(),
@@ -243,6 +330,13 @@ async fn effective_lfs_addresses_are_redacted_and_confirmation_is_specific() {
     write(work, ".lfsconfig", config.replace("hidden", "changed"));
     run(work, &["add", ".lfsconfig"]);
     remove(work, ".lfsconfig");
+    let staged = for_panel(&git, work, &cancel)
+        .await
+        .unwrap()
+        .large_files
+        .unwrap()
+        .unwrap();
+    assert_ne!(staged.download, initial.download);
     let refused = download(&git, work, Some(confirmation), &cancel)
         .await
         .unwrap_err();
@@ -252,6 +346,12 @@ async fn effective_lfs_addresses_are_redacted_and_confirmation_is_specific() {
     );
     assert!(!format!("{refused:?}").contains("secret"));
     run(work, &["rm", "--cached", "-f", ".lfsconfig"]);
+    let committed = for_panel(&git, work, &cancel)
+        .await
+        .unwrap()
+        .large_files
+        .unwrap();
+    assert_eq!(committed.as_ref(), Some(&initial));
     assert_eq!(
         status(&git, work, &cancel).await.unwrap().download,
         initial.download

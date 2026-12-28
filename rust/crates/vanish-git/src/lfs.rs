@@ -31,6 +31,13 @@ pub struct Status {
     pub upload: Option<Endpoint>,
 }
 
+pub struct Panel {
+    pub homes: crate::homes::Homes,
+    pub git_push_remote: Option<String>,
+    /// Omitted when there are no tracked LFS paths and neither transfer has an override.
+    pub large_files: Result<Option<Status>, GitCommandError>,
+}
+
 // A checkout can introduce a new .lfsconfig while Git is already running its filters.
 // The previous checkout cannot authorize that address. Moves have stricter filter
 // controls of their own.
@@ -123,7 +130,7 @@ async fn count(
     git: &Git,
     root: &Path,
     cancel: &CancellationToken,
-) -> Result<(u64, u64), GitCommandError> {
+) -> Result<Option<(u64, u64)>, GitCommandError> {
     // Let Git resolve nested attributes against the index. Only stat the matching paths,
     // including on machines without git-lfs. A deleted or edited file isn't a pointer.
     let files = Call::new(
@@ -153,7 +160,7 @@ async fn count(
         return Err(failed());
     }
     if files.stdout.is_empty() {
-        return Ok((0, 0));
+        return Ok(None);
     }
     let directory = root.to_owned();
     let stop = cancel.clone();
@@ -177,7 +184,7 @@ async fn count(
     })
     .await
     .map_err(|_| failed())?;
-    counts.ok_or_else(failed)
+    counts.map(Some).ok_or_else(failed)
 }
 
 /// Inspect only local files and settings, even when the checkout tracks a different remote.
@@ -190,23 +197,41 @@ pub async fn status(
     cancel: &CancellationToken,
 ) -> Result<Status, GitCommandError> {
     let plan = Plan::read(git, cwd, Check::Files, cancel).await?;
-    inspect(git, plan, cancel).await
+    let (installed, files) = tokio::try_join!(
+        installed(git, &plan.root, cancel),
+        count(git, &plan.root, cancel),
+    )?;
+    Ok(summary(plan, installed, files))
 }
 
-/// Reuse the remotes shown in the panel. Report Git's own push choice
-/// alongside the primary, without reading the same config a second time.
+/// Read remote choices and local LFS details together. A checkout without LFS
+/// doesn't need to start git-lfs just to find out whether it is installed.
 ///
 /// # Errors
-/// If Git cannot inspect the checkout or resolve its LFS settings.
+/// If Git cannot list the remotes. LFS failures are reported alongside them.
 pub async fn for_panel(
     git: &Git,
     cwd: &Path,
-    homes: &crate::homes::Homes,
     cancel: &CancellationToken,
-) -> Result<(Status, Option<String>), GitCommandError> {
-    let mut plan = Plan::read(git, cwd, Check::Panel(homes), cancel).await?;
-    let configured = plan.git_push_remote.take();
-    Ok((inspect(git, plan, cancel).await?, configured))
+) -> Result<Panel, GitCommandError> {
+    let (homes, plan) = Plan::for_panel(git, cwd, cancel).await?;
+    let mut git_push_remote = None;
+    let large_files = async {
+        let mut plan = plan?;
+        let files = count(git, &plan.root, cancel).await?;
+        git_push_remote = plan.git_push_remote.take();
+        if files.is_none() && plan.download.is_none() && plan.upload.is_none() {
+            return Ok(None);
+        }
+        let installed = installed(git, &plan.root, cancel).await?;
+        Ok(Some(summary(plan, installed, files)))
+    }
+    .await;
+    Ok(Panel {
+        homes,
+        git_push_remote,
+        large_files,
+    })
 }
 
 /// Only resolve the endpoint. Reviewing a push does not need to count pointers.
@@ -224,23 +249,28 @@ pub async fn upload_endpoint(
         .map(|t| t.endpoint))
 }
 
-async fn inspect(
+async fn installed(
     git: &Git,
-    plan: Plan,
+    root: &Path,
     cancel: &CancellationToken,
-) -> Result<Status, GitCommandError> {
-    let version = Call::new(READ, &plan.root, ["lfs", "version"])
+) -> Result<bool, GitCommandError> {
+    let version = Call::new(READ, root, ["lfs", "version"])
         .env("GIT_NO_LAZY_FETCH", "1")
-        .allow_failure();
-    let (version, (missing_files, missing_bytes)) =
-        tokio::try_join!(version.run(git, cancel), count(git, &plan.root, cancel))?;
-    Ok(Status {
-        installed: version.exit_code == 0,
+        .allow_failure()
+        .run(git, cancel)
+        .await?;
+    Ok(version.exit_code == 0)
+}
+
+fn summary(plan: Plan, installed: bool, files: Option<(u64, u64)>) -> Status {
+    let (missing_files, missing_bytes) = files.unwrap_or_default();
+    Status {
+        installed,
         missing_files,
         missing_bytes,
         download: plan.download.map(|target| target.endpoint),
         upload: plan.upload.map(|target| target.endpoint),
-    })
+    }
 }
 
 fn confirmation_error(cwd: &Path) -> GitCommandError {

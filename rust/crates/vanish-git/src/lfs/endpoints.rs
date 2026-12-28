@@ -66,7 +66,7 @@ async fn config(
         ]);
     } else {
         args.extend(["--includes", "--get-regexp",
-            r"^(lfs\.((push)?url|gitprotocol)|remote\..+\.lfs(push)?url|url\..+\.(push)?insteadof|branch\..+\.(push)?remote|remote\.pushdefault|push\.recursesubmodules|submodule\.recurse)$"]);
+            r"^(vanish\.(primaryremote|mirrorremote)|lfs\.((push)?url|gitprotocol)|remote\..+\.lfs(push)?url|url\..+\.(push)?insteadof|branch\..+\.(push)?remote|remote\.pushdefault|push\.recursesubmodules|submodule\.recurse)$"]);
     }
     let out = Call::new(READ, cwd, args)
         .env_remove("GIT_CONFIG")
@@ -240,20 +240,56 @@ fn target(
     }))
 }
 
+async fn checkout(
+    git: &Git,
+    cwd: &Path,
+    cancel: &CancellationToken,
+) -> Result<(PathBuf, String), GitCommandError> {
+    let top = Call::new(READ, cwd, ["rev-parse", "--show-toplevel"]);
+    let (top, overrides) = tokio::try_join!(top.run(git, cancel), config(git, cwd, None, cancel),)?;
+    if top.stdout_invalid_utf8 || top.stdout.is_empty() {
+        return Err(invalid(cwd));
+    }
+    Ok((PathBuf::from(chomp(&top.stdout)), overrides))
+}
+
 impl Plan {
+    /// Settings errors must not hide the remote picker, including outside a worktree.
+    pub(super) async fn for_panel(
+        git: &Git,
+        cwd: &Path,
+        cancel: &CancellationToken,
+    ) -> Result<(Homes, Result<Self, GitCommandError>), GitCommandError> {
+        let checkout = checkout(git, cwd, cancel).await;
+        let config = checkout.as_ref().ok().map(|(_, text)| text.as_str());
+        let homes = homes::read_with_config(git, cwd, config, cancel).await?;
+        let plan = match checkout {
+            Ok((root, overrides)) => {
+                Self::resolve(git, cwd, root, overrides, Check::Panel(&homes), cancel).await
+            }
+            Err(error) => Err(error),
+        };
+        Ok((homes, plan))
+    }
+
     pub(super) async fn read(
         git: &Git,
         cwd: &Path,
         check: Check<'_>,
         cancel: &CancellationToken,
     ) -> Result<Self, GitCommandError> {
-        let top = Call::new(READ, cwd, ["rev-parse", "--show-toplevel"]);
-        let (top, overrides) =
-            tokio::try_join!(top.run(git, cancel), config(git, cwd, None, cancel),)?;
-        if top.stdout_invalid_utf8 || top.stdout.is_empty() {
-            return Err(invalid(cwd));
-        }
-        let root = PathBuf::from(chomp(&top.stdout));
+        let (root, overrides) = checkout(git, cwd, cancel).await?;
+        Self::resolve(git, cwd, root, overrides, check, cancel).await
+    }
+
+    async fn resolve(
+        git: &Git,
+        cwd: &Path,
+        root: PathBuf,
+        overrides: String,
+        check: Check<'_>,
+        cancel: &CancellationToken,
+    ) -> Result<Self, GitCommandError> {
         let mut project = project_config(git, &root, cancel).await?;
         // Git settings take precedence for the same key. Global LFS addresses then take
         // precedence over remote-specific ones, even on a branch tracking another remote.
