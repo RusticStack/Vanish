@@ -4,12 +4,12 @@
 
 mod pulls;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use tokio::sync::{Mutex, Semaphore};
+use tokio::sync::{Mutex, Semaphore, watch};
 use vanish_contracts::pull::{instance, repository_url};
 use vanish_git::homes;
 
@@ -41,13 +41,53 @@ pub struct GiteaDiscovery {
 struct Found {
     at: Instant,
     discovery: GiteaDiscovery,
-    ssh: Option<BTreeMap<String, Option<String>>>,
+    ssh_read: bool,
+}
+
+/// Already discovered instance roots. A shell snapshot may use these for
+/// display, but only a fresh CLI account check can authorize a request.
+#[derive(Clone, Debug, Default)]
+pub struct GiteaHosts {
+    roots: BTreeSet<String>,
+    ssh: BTreeMap<String, Option<String>>,
+}
+
+impl GiteaHosts {
+    /// The web page of this remote, if an unambiguous mapping is already known.
+    #[must_use]
+    pub fn web_url(&self, remote: &str) -> Option<String> {
+        if self.roots.is_empty() {
+            return None;
+        }
+        let remote = homes::display_url(remote)?;
+        let (root, slug) = if let Some((root, slug)) = repository_url(&remote) {
+            (self.roots.get(&root)?, slug)
+        } else {
+            let (address, slug) = ssh_remote(&remote)?;
+            (self.ssh.get(&address)?.as_ref()?, slug)
+        };
+        valid_repo(&slug).then(|| format!("{root}/{slug}"))
+    }
+}
+
+fn ssh_remote(remote: &str) -> Option<(String, String)> {
+    let url = url::Url::parse(remote).ok()?;
+    if url.scheme() != "ssh" {
+        return None;
+    }
+    let path = url.path().strip_prefix('/')?.trim_end_matches('/');
+    let slug = path.strip_suffix(".git").unwrap_or(path);
+    if !valid_repo(slug) {
+        return None;
+    }
+    Some((homes::host(remote)?, slug.to_owned()))
 }
 
 #[derive(Debug)]
 struct Shared {
     program: GhProgram,
     found: Mutex<Option<Found>>,
+    hosts: watch::Sender<GiteaHosts>,
     slots: Semaphore,
 }
 
@@ -167,10 +207,25 @@ impl Shared {
                     .filter(|_| !fresh)
                     .and_then(|f| f.discovery.version.clone());
                 let discovery = self.discover(version).await;
+                let roots = discovery
+                    .accounts
+                    .iter()
+                    .filter(|a| a.user.is_some())
+                    .map(|a| a.host.clone())
+                    .collect();
+                self.hosts.send_if_modified(|known| {
+                    if known.roots == roots {
+                        return false;
+                    }
+                    known.roots = roots;
+                    // Adding an instance may make a previous alias ambiguous.
+                    known.ssh.clear();
+                    true
+                });
                 slot.insert(Found {
                     at: Instant::now(),
                     discovery,
-                    ssh: None,
+                    ssh_read: false,
                 })
             }
         }
@@ -223,8 +278,18 @@ impl Gitea {
         Self(Some(Arc::new(Shared {
             program,
             found: Mutex::default(),
+            hosts: watch::channel(GiteaHosts::default()).0,
             slots: Semaphore::new(3),
         })))
+    }
+
+    /// Follow the addresses learned by on-demand reads. This starts no CLI.
+    #[must_use]
+    pub fn known_hosts(&self) -> watch::Receiver<GiteaHosts> {
+        self.0.as_ref().map_or_else(
+            || watch::channel(GiteaHosts::default()).1,
+            |shared| shared.hosts.subscribe(),
+        )
     }
 
     pub async fn discover(&self) -> GiteaDiscovery {
@@ -261,24 +326,24 @@ impl Gitea {
             self.account(&host).await.ok()?;
             return locator(host, &slug);
         }
-        let url = url::Url::parse(&remote).ok()?;
-        if url.scheme() != "ssh" {
-            return None;
-        }
-        let path = url.path().strip_prefix('/')?.trim_end_matches('/');
-        let slug = path.strip_suffix(".git").unwrap_or(path);
-        if !valid_repo(slug) {
-            return None;
-        }
-        let address = homes::host(&remote)?;
+        let (address, slug) = ssh_remote(&remote)?;
         let shared = self.0.as_ref()?;
         let mut held = shared.found.lock().await;
         let found = shared.found(&mut held, false).await;
-        if found.ssh.is_none() {
-            found.ssh = Some(shared.ssh_hosts(&found.discovery).await.ok()?);
+        if !found.ssh_read {
+            let aliases = shared.ssh_hosts(&found.discovery).await;
+            found.ssh_read = aliases.is_ok();
+            let ssh = aliases.unwrap_or_default();
+            shared.hosts.send_if_modified(|known| {
+                if known.ssh == ssh {
+                    return false;
+                }
+                known.ssh = ssh;
+                true
+            });
         }
-        let host = found.ssh.as_ref()?.get(&address)?.clone()?;
-        locator(host, slug)
+        let host = shared.hosts.borrow().ssh.get(&address)?.clone()?;
+        locator(host, &slug)
     }
 
     async fn read(&self, host: &str, slug: &str, args: &[&str]) -> Result<Value> {

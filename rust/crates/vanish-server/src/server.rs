@@ -525,6 +525,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     } else {
         Gitea::new(cli("gt"))
     };
+    let known_hosts = gitea.known_hosts();
     let services = SourceProviders::new(GitHub::new(cli("gh")), gitea);
     let source = Source::new(
         services.clone(),
@@ -542,7 +543,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         &paths,
     ));
     let identities = Arc::new(RepositoryIdentities::new(Arc::clone(&disk.runner)));
-    let repositories = Arc::new(Repositories::new(Arc::clone(&identities)));
+    let repositories = Arc::new(Repositories::new(Arc::clone(&identities), known_hosts));
     let core = Core::new(
         &records,
         &disk,

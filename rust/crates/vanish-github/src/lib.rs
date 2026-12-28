@@ -22,5 +22,5 @@ pub mod watch;
 pub use api::{GitHub, interactive};
 pub use error::{Error, Result};
 pub use gh::GhProgram;
-pub use gitea::{Gitea, GiteaAccount, GiteaDiscovery};
+pub use gitea::{Gitea, GiteaAccount, GiteaDiscovery, GiteaHosts};
 pub use providers::{Providers, Reading};

@@ -3,11 +3,12 @@
 
 use std::sync::Arc;
 
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 use tokio::task::JoinSet;
-use vanish_contracts::RepositoryIdentity;
+use vanish_contracts::{RepositoryIdentity, SourceControlProviderKind};
 use vanish_core::store::reads;
 use vanish_core::streams::CoreStreams;
+use vanish_github::GiteaHosts;
 use vanish_projects::Projects;
 use vanish_workspace::identity::RepositoryIdentities;
 
@@ -15,13 +16,18 @@ use crate::host::records::Records;
 
 pub(crate) struct Repositories {
     identities: Arc<RepositoryIdentities>,
+    hosts: watch::Receiver<GiteaHosts>,
     wanted: Notify,
 }
 
 impl Repositories {
-    pub(crate) fn new(identities: Arc<RepositoryIdentities>) -> Self {
+    pub(crate) fn new(
+        identities: Arc<RepositoryIdentities>,
+        hosts: watch::Receiver<GiteaHosts>,
+    ) -> Self {
         Self {
             identities,
+            hosts,
             wanted: Notify::new(),
         }
     }
@@ -31,7 +37,12 @@ impl Repositories {
         if !self.identities.is_fresh(folder) {
             self.wanted.notify_one();
         }
-        self.identities.known(folder).flatten()
+        let mut identity = self.identities.known(folder).flatten()?;
+        if let Some(page) = self.hosts.borrow().web_url(&identity.locator.remote_url) {
+            identity.provider = SourceControlProviderKind::new("gitea").ok();
+            identity.web_url = Some(page);
+        }
+        Some(identity)
     }
 
     /// Looks at the projects' folders again, for a client that opens the project list.
@@ -57,8 +68,16 @@ impl Repositories {
         streams: Arc<CoreStreams>,
         projects: Projects,
     ) {
+        let mut hosts = self.hosts.clone();
         loop {
-            self.wanted.notified().await;
+            tokio::select! {
+                () = self.wanted.notified() => {}
+                Ok(()) = hosts.changed() => {
+                    // CLI discovery only affects the display address, not the Git keys.
+                    streams.identities_changed();
+                    continue;
+                }
+            }
             let listed = match records.store.read(reads::projects).await {
                 Ok(listed) => listed,
                 Err(error) => {

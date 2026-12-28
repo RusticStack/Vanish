@@ -180,6 +180,9 @@ fn lookup(branch: &str) -> ChangeRequestLookup<'_> {
 async fn gitea_origin_beats_a_github_mirror_and_a_primary_change_invalidates_the_branch() -> Test {
     let world = world()?;
     let gt = world.fake.gitea();
+    let mut hosts = gt.known_hosts();
+    assert!(hosts.borrow().web_url("git@ssh.example:o/r.git").is_none());
+    assert_eq!(world.fake.count("gt "), 0);
     std::fs::write(world.fake.dir.path().join("feature"), &world.feature)?;
     let git = Git::new(GitOptions {
         env: world.env.clone(),
@@ -208,7 +211,24 @@ async fn gitea_origin_beats_a_github_mirror_and_a_primary_change_invalidates_the
             .base_url,
         host
     );
+    assert!(hosts.has_changed()?);
+    {
+        let known = hosts.borrow_and_update();
+        let expected = format!("{host}/o/r");
+        assert_eq!(
+            known.web_url("git@ssh.example:o/r.git").as_ref(),
+            Some(&expected)
+        );
+        assert_eq!(known.web_url(&expected).as_ref(), Some(&expected));
+        assert!(
+            known
+                .web_url("https://git.example:3080/other/o/r")
+                .is_none()
+        );
+        assert!(known.web_url("git@unrelated.example:o/r.git").is_none());
+    }
     let account = source.lookup_repository(&format!("{host}/o/r")).await?;
+    assert!(!hosts.has_changed()?);
     assert_eq!(account.provider, "gitea");
     assert_eq!(account.ssh_url, "git@ssh.example:o/r.git");
     assert!(
