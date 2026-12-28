@@ -138,7 +138,7 @@ jobs:
         if: >-
           (inputs.measure || (github.ref == 'refs/heads/ci' && contains(github.event.head_commit.message, '[measure]'))) &&
           ((matrix.part == 'rest' && contains(matrix.arguments, '-p vanish-client')) ||
-           (matrix.name == 'core' && contains(matrix.arguments, '-p vanish-core')) ||
+           ((matrix.name == 'core' || matrix.name == 'core 1') && contains(matrix.arguments, '-p vanish-core')) ||
            (matrix.part == 'agents' && contains(matrix.arguments, '-p vanish-peers')))
         working-directory: rust
         run: |
@@ -188,7 +188,7 @@ jobs:
       - uses: ./.github/actions/rust
         with:
           workspace: app/ext/vanish-native
-          cache: ${{ runner.os == 'Windows' && 'native-host' || 'native' }}
+          cache: ${{ runner.os == 'Windows' && 'native-check' || 'native' }}
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
@@ -201,18 +201,46 @@ jobs:
         if: needs.affected.outputs.native == 'true'
       - uses: ./.github/actions/nsh
         if: runner.os == 'Windows'
-      - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
-        shell: powershell
-        if: runner.os == 'Windows'
       - name: Check generated bindings
-        shell: bash
         if: runner.os == 'Windows'
         working-directory: app
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/app/ext/vanish-native/target
+        run: node scripts/screens-test.mjs --native --check
+      - name: Save generated declarations when the native boundary fails
+        if: failure() && runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-bindings
+          path: app/.nsh/types/**/vanish-native.d.ts
+          include-hidden-files: true
+          retention-days: 1
+      - run: .github/actions/rust/keep.sh app/ext/vanish-native
+        shell: bash
+        working-directory: .
+
+  # NSH uses a separate describe profile for check. The Windows host uses dev and can
+  # build alongside it. Each needs its own checkout because both write into app/.nsh.
+  host:
+    needs: affected
+    if: needs.affected.outputs.hosted == 'true'
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/rust
+        with:
+          workspace: app/ext/vanish-native
+          cache: native-dev
+      - uses: ./.github/actions/nsh
+      - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+        shell: powershell
+      - name: Test the Windows host
+        id: host
+        working-directory: app
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/app/ext/vanish-native/target
         run: |
-          # NSH optimizes every dependency in its generated dev workspace. The smoke tests
-          # can use the same unoptimized dependencies as the Rust tests above.
+          # These tests check behavior. Skip the generated workspace's dependency optimizations.
           mkdir -p .cargo
           cat >>.cargo/config.toml <<'PROFILE'
 
@@ -223,15 +251,6 @@ jobs:
           [profile.dev.package.vanish-native]
           debug = 0
           PROFILE
-          node scripts/screens-test.mjs --native --check
-      - name: Test the Windows host
-        id: host
-        if: runner.os == 'Windows'
-        working-directory: app
-        env:
-          CARGO_TARGET_DIR: ${{ github.workspace }}/app/ext/vanish-native/target
-        shell: bash
-        run: |
           if node scripts/screens-test.mjs --native --host-only; then
             exit 0
           else
@@ -252,17 +271,7 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 1
-      - name: Save generated declarations when the native boundary fails
-        if: failure() && runner.os == 'Windows'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: native-bindings
-          path: app/.nsh/types/**/vanish-native.d.ts
-          include-hidden-files: true
-          retention-days: 1
       - run: .github/actions/rust/keep.sh app/ext/vanish-native
-        shell: bash
-        working-directory: .
 
   android:
     needs: affected
