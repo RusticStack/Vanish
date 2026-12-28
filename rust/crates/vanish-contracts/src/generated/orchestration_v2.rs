@@ -336,8 +336,13 @@ pub struct OrchestrationV2AppThread {
         deserialize_with = "de_option_vec_string"
     )]
     pub moved_subagent_branches: Option<Vec<String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub imported_turn: Option<Box<OrchestrationV2ImportedTurn>>,
+    /// Absent on older imports. Null after a send or Stop has consumed the instruction.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub imported_turn: Option<Option<Box<OrchestrationV2ImportedTurn>>>,
     pub lineage: OrchestrationV2AppThreadLineage,
     #[serde(deserialize_with = "de::required")]
     pub forked_from: Option<OrchestrationV2AppThreadForkedFrom>,

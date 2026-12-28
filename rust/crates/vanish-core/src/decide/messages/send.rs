@@ -110,11 +110,11 @@ pub(super) fn send(
     let maintenance = is_maintenance_command(&command.text, &command.attachments);
     // The automatic send and its manual retry compete with Stop and any newer instruction.
     // Recheck the pending turn inside this command's transaction, including on a replay.
-    if thread_id.as_str().starts_with("thread:import:")
+    if let Some(instruction) = &thread.imported_turn
         && command.message_id.as_str().strip_suffix(":continue") == Some(thread_id.as_str())
     {
         let automatic = command.created_by == vanish_contracts::OrchestrationV2Actor::Agent;
-        let wanted = thread.imported_turn.as_ref().is_some_and(|pending| {
+        let wanted = instruction.as_ref().is_some_and(|pending| {
             pending.text == command.text
                 && (!automatic
                     || (pending.problem.is_none()
@@ -139,7 +139,13 @@ pub(super) fn send(
     if mark_read {
         thread.last_visited_at = DateTimeUtc::from_epoch_millis(now.epoch_millis() - 1).ok();
     }
-    if thread.imported_turn.take().is_some() || mark_read {
+    if thread
+        .imported_turn
+        .as_mut()
+        .and_then(Option::take)
+        .is_some()
+        || mark_read
+    {
         let instance = thread.provider_instance_id.clone();
         update_thread(
             plan,

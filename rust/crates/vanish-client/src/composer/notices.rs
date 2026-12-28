@@ -198,7 +198,7 @@ fn incoming(data: &ChatData) -> Option<Notice> {
         actions: Vec::new(),
         dismissible: false,
     };
-    if let Some(pending) = &thread.imported_turn {
+    if let Some(Some(pending)) = &thread.imported_turn {
         if let Some(problem) = &pending.problem {
             notice.title = "Imported · Needs attention".to_owned();
             notice.tone = Tone::Warning;

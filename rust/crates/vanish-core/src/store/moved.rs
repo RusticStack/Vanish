@@ -372,7 +372,7 @@ impl Tx<'_> {
         }
         let mut thread = new_thread(&chat.create, now, true);
         thread.history_origin = Some(OrchestrationV2ThreadHistoryOrigin::V1Import);
-        thread.imported_turn = Some(Box::new(chat.continuation));
+        thread.imported_turn = Some(Some(Box::new(chat.continuation)));
         thread.moved_subagent_branches =
             (!chat.subagent_branches.is_empty()).then_some(chat.subagent_branches);
         rows::thread(self.conn, &thread)?;
@@ -404,7 +404,7 @@ impl Tx<'_> {
         let Some(mut thread) = reads::thread(self.conn, thread_id)? else {
             return Ok(());
         };
-        let Some(pending) = &mut thread.imported_turn else {
+        let Some(Some(pending)) = &mut thread.imported_turn else {
             return Ok(());
         };
         if pending.problem.is_some() {
@@ -438,7 +438,7 @@ impl Tx<'_> {
         {
             return Ok(());
         }
-        thread.imported_turn = Some(Box::new(pending));
+        thread.imported_turn = Some(Some(Box::new(pending)));
         self.import_changed(thread, "recovered", now)
     }
 

@@ -227,7 +227,12 @@ pub(super) fn hold_thread(
         return Err(policy::thread_not_found(thread_id));
     };
     let mut thread = (*thread).clone();
-    if thread.imported_turn.take().is_some() {
+    if thread
+        .imported_turn
+        .as_mut()
+        .and_then(Option::take)
+        .is_some()
+    {
         thread.updated_at = now;
         update_thread(
             plan,

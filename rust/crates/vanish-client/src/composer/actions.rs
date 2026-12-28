@@ -41,7 +41,13 @@ pub fn act(
             return run(client, move |core| async move {
                 let pending = core.with(|state| {
                     let entry = state.servers.get(&chat.server)?.chats.get(&thread)?;
-                    let turn = entry.data.as_ref()?.thread.imported_turn.as_ref()?;
+                    let turn = entry
+                        .data
+                        .as_ref()?
+                        .thread
+                        .imported_turn
+                        .as_ref()?
+                        .as_ref()?;
                     turn.problem.as_ref().map(|_| turn.text.clone())
                 });
                 let Some(text) = pending else {

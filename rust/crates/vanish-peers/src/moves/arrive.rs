@@ -955,7 +955,7 @@ impl Arrivals {
                 }) {
                     return Ok(None);
                 }
-                Ok(reads::thread(conn, &thread)?.and_then(|thread| thread.imported_turn))
+                Ok(reads::thread(conn, &thread)?.and_then(|thread| thread.imported_turn.flatten()))
             })
             .await?;
         let Some(pending) = pending.filter(|pending| pending.problem.is_none()) else {
