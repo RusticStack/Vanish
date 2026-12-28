@@ -21,13 +21,17 @@ test("a cold list opens a long chat, then files and what was attached are chips 
 
   await app.press("role:button[Add rate limits to the public routes]");
   await app.waitFor("role:header[Add rate limits to the public routes]");
+  // The header can change before the new conversation has registered its shortcuts.
+  await app.waitFor("Usage limit reached.");
+  const search = "role:search[Find in thread]";
   await app.keyboard.press("mod+f");
-  await app.type("role:search[Find in thread]", "an old excerpt");
+  await app.waitFor(search);
+  await app.type(search, "an old excerpt");
   await app.waitFor("1/1");
   const excerpt = "role:button[Terminal excerpt, Terminal 1 lines 3 to 5. Show details]";
   await app.waitFor(excerpt);
   await app.keyboard.press("escape");
-  await app.waitFor("role:search[Find in thread]", { state: "gone" });
+  await app.waitFor(search, { state: "gone" });
   await app.press(excerpt);
   await app.waitFor("Lines 3–5");
   await app.screenshot(".nsh/test/native-excerpt.png");
