@@ -35,6 +35,7 @@ use vanish_contracts::{Method, methods as m};
 use vanish_rpc::{Exit, Request, Sink};
 
 use crate::rpc::{Connection, not_available, stream, unary};
+use crate::self_update;
 
 type Answer = Pin<Box<dyn Future<Output = Exit> + Send>>;
 
@@ -255,6 +256,7 @@ pub(crate) fn call(
         Method::ServerGetQuitEffects => own!(ServerGetQuitEffects, quit::effects),
         Method::ServerGetBackgroundService => one!(ServerGetBackgroundService, service::state),
         Method::ServerSetBackgroundService => one!(ServerSetBackgroundService, service::change),
+        Method::ServerUpdateItself => one!(ServerUpdateItself, self_update::update),
         Method::OrcaScan => one!(OrcaScan, orca::scan),
         Method::OrcaImport => many!(OrcaImport, orca::import),
         Method::ProgramsScan => one!(ProgramsScan, orca::scan_programs),

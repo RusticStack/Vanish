@@ -3,7 +3,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use http::{Request, Response};
@@ -89,6 +89,7 @@ use crate::ports::Ports;
 use crate::replay::{self, Accounts};
 use crate::repositories::Repositories;
 use crate::rpc::{Connection, blocking};
+use crate::self_update::{Installed, Next};
 use crate::stopping::Stopping;
 use crate::wrong_tokens::WrongTokens;
 use crate::{VERSION, awake, clock, logs, mcp_starts};
@@ -224,6 +225,10 @@ pub(crate) struct Server {
     /// How many of them are open.
     pub(crate) connected: AtomicU32,
     pub(crate) is_service: AtomicBool,
+    /// Where it can put a newer version of itself.
+    pub(crate) installed: Option<Installed>,
+    /// The version that takes over when this server has ended.
+    pub(crate) next: std::sync::Mutex<Option<Next>>,
     /// How this computer would start this server by itself. Nothing behind a socket file: the app
     /// starts such a server over SSH.
     pub(crate) launch: Option<Launch>,
@@ -417,6 +422,14 @@ fn prepare(options: &Options) -> Result<Prepared, StartError> {
     })
 }
 
+/// Opens the database and gives it the tables this version needs.
+pub(crate) async fn open_store(path: PathBuf) -> Result<(Database, Store), StartError> {
+    let db = blocking(move || Database::open(path)).await?;
+    db.update(TABLES).await?;
+    let store = Store::open(db.clone()).await?;
+    Ok((db, store))
+}
+
 /// Starts a server and returns once it answers.
 ///
 /// # Errors
@@ -445,15 +458,10 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     let launch = launch.filter(|_| options.socket.is_none());
 
     let replay = whose == Accounts::Replay;
-    let open_store = {
-        let path = paths.db_path.clone();
-        async move {
-            let db = blocking(move || Database::open(path)).await?;
-            db.update(TABLES).await?;
-            let store = Store::open(db.clone()).await?;
-            Ok::<_, StartError>((db, store))
-        }
-    };
+    // Only the service would start it again.
+    let own = program
+        .clone()
+        .filter(|_| options.is_service && launch.is_some());
     let open_files = blocking({
         let (data, whose) = (paths.clone(), whose.clone());
         let paths = paths.clone();
@@ -470,14 +478,18 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             }
             let providers =
                 providers::open(&data, &home, &settings, &whose).map_err(StartError::Program)?;
-            let environment =
+            let installed = own.as_deref().and_then(Installed::of);
+            let mut environment =
                 Environment::open(&paths.environment_id_path, home, Arc::clone(&settings))
                     .map_err(StartError::Identity)?;
-            Ok::<_, StartError>((settings, keybindings, environment, stored, providers))
+            environment.updates_itself = installed.is_some();
+            let files = (settings, keybindings, environment, stored, providers);
+            Ok::<_, StartError>((files, installed))
         }
     });
-    let ((db, store), (settings, keybindings, environment, stored, providers)) =
-        tokio::try_join!(open_store, open_files)?;
+    let ((db, store), (files, installed)) =
+        tokio::try_join!(open_store(paths.db_path.clone()), open_files)?;
+    let (settings, keybindings, environment, stored, providers) = files;
 
     let records = Records {
         store,
@@ -859,6 +871,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         connections: AtomicU64::new(1),
         connected: AtomicU32::new(0),
         is_service: AtomicBool::new(options.is_service),
+        installed,
+        next: std::sync::Mutex::default(),
         launch,
     });
     watch_files(&server);
@@ -1186,6 +1200,12 @@ impl Running {
     /// Resolves when the app on this PC asked the server to end.
     pub async fn asked_to_end(&self) {
         self.server.asked_to_end.notified().await;
+    }
+
+    /// The version that takes over once this server has ended.
+    pub(crate) fn next(&self) -> Option<Next> {
+        let next = self.server.next.lock();
+        next.unwrap_or_else(PoisonError::into_inner).take()
     }
 
     /// Ends the server: first nobody can ask for anything new, then what runs is ended and saved,

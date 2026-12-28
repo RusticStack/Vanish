@@ -185,7 +185,7 @@ main() {
   say "" "Everything else is done from there, with $name chosen:" \
     "  - Settings > Providers installs Claude Code, Codex and Antigravity and signs in." \
     "  - Add project adds or clones your projects." \
-    "" "For a new version of Vanish run this line here again."
+    "  - Update shows there when a new version of Vanish is out."
 }
 
 # The script itself may come through standard input, so the answers come from the terminal.

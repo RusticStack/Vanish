@@ -21,6 +21,7 @@ percent-encoding = "2"
 hyper = { version = "1.13.1", features = ["client", "http1", "server"] }
 hyper-util = { version = "0.1.22", features = ["tokio"] }
 indexmap = { version = "2", features = ["serde"] }
+nsh-updater = "0.11"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order", "raw_value"] }
 sha2 = "0.11.0"
@@ -68,6 +69,7 @@ windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Graphi
 
 [dev-dependencies]
 base64 = "0.23.1"
+tar = { version = "0.4", default-features = false }
 tempfile = "3"
 tokio = { version = "1.55.0", features = ["test-util"] }
 vanish-client = { path = "../vanish-client" }

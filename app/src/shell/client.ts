@@ -43,6 +43,8 @@ export interface Client {
   markRead(chat: ChatRef): void;
   deleteThread(chat: ChatRef): Promise<void>;
   retryLocalServer(): void;
+  /** Gives a server with `canUpdate` this app's version. Settles once it has it, which waits for its agents. */
+  updateServer(server: string): Promise<void>;
   /** Ends the server of this computer or of one of its WSL distributions, and what its agents do. */
   endServer(server: string): Promise<unknown>;
   /** What would end with each of these servers; leaves out those without a connection. */

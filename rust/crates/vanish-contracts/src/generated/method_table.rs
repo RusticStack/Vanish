@@ -157,6 +157,8 @@ ServerGetQuitEffects = "server.getQuitEffects", Unary, Empty => QuitEffects, Qui
 ServerGetBackgroundService = "server.getBackgroundService", Unary, Empty => BackgroundService, BackgroundServiceError;
 /// The server that runs goes on either way.
 ServerSetBackgroundService = "server.setBackgroundService", Unary, BackgroundServiceChange => BackgroundService, BackgroundServiceError;
+/// Only for a server with `updatesItself`. It answers once no agent works, or its connection ends.
+ServerUpdateItself = "server.updateItself", Unary, ServerUpdate => Empty, ServerUpdateError;
 /// Sends nothing.
 PeersOffer = "peers.offer", Stream, PeersOfferInput => Empty, Never;
 PeersPassOn = "peers.passOn", Unary, PeersPassOnInput => Empty, PeersPassOnError;

@@ -31,6 +31,8 @@ pub(crate) struct Environment {
     pub(crate) hostname: String,
     machine_label: OnceLock<String>,
     settings: Arc<Settings>,
+    /// `self_update` can do it here.
+    pub(crate) updates_itself: bool,
 }
 
 impl Environment {
@@ -58,6 +60,7 @@ impl Environment {
             hostname: hostname(),
             machine_label: OnceLock::new(),
             settings,
+            updates_itself: false,
         })
     }
 
@@ -84,6 +87,7 @@ impl Environment {
             .map(|name| ((*name).to_owned(), Value::Bool(true)))
             .collect();
         capabilities.insert("wsAckWindow".to_owned(), 4.into());
+        capabilities.insert("updatesItself".to_owned(), self.updates_itself.into());
         let mut platform = json!({
             "os": if cfg!(windows) { "windows" } else { "linux" },
             "arch": match std::env::consts::ARCH {

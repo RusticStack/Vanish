@@ -23,6 +23,9 @@ use crate::{Launch, LaunchError, held};
 /// The exit code of a server that found another one in its data folder. Starting it again would
 /// not help.
 pub const FOLDER_TAKEN: u8 = 3;
+/// The exit code of a server that made way for a newer version. Any but 0 and `FOLDER_TAKEN`
+/// makes the service start it again, as after a crash.
+pub const REPLACED: u8 = 4;
 
 const FIRST_PAUSE: Duration = Duration::from_secs(5);
 const LONGEST_PAUSE: Duration = Duration::from_secs(5 * 60);

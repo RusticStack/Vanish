@@ -69,11 +69,15 @@ Every version is signed, and Vanish installs only what is signed with its own ke
 
 **If Vanish does not start any more**, run the installer of the newest version again, or `./install.sh` on Linux. That can be necessary when the power fails in the moment in which an update puts its files in place. Your chats and settings are not touched by it.
 
-Updates come from the public releases on GitHub. They need no account, and Vanish tells GitHub nothing about you or your computer. A computer with only the server gets the new version with [the line that set it up](#a-whole-computer-with-one-line).
+Updates come from the public releases on GitHub. They need no account, and Vanish tells GitHub nothing about you or your computer.
 
 The phone gets the new version from one of your computers, so it has to be connected to one. Android then asks whether to install it.
 
-[Servers over SSH and Linux on a Windows PC](other-computers.md) get the version of your app as soon as no agent works there. Your other PCs update with their own app: open it there, or run [the line](#a-whole-computer-with-one-line) there again. While a computer runs another version, Vanish says so.
+[Servers over SSH and Linux on a Windows PC](other-computers.md) get the version of your app as soon as no agent works there.
+
+Your other computers wait for a press of **Update**. Vanish shows it over the chat and in **Settings → Environments** when one of them runs an older version than your app. That computer then downloads the version of your app from GitHub, checks its signature and tries it beside the one that runs. It changes over as soon as no agent works there, and is back after a few seconds. If anything goes wrong before that, it stays at its version and Vanish says why. Terminals and dev servers that run in Vanish there end with the update.
+
+This needs a server that [starts with its computer](command-line.md#start-with-the-computer), as [the one line](#a-whole-computer-with-one-line) sets it up. Where there is no **Update**, use the app of that computer or run the line there again.
 
 ## Your data
 

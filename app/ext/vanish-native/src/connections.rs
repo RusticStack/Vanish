@@ -1,9 +1,11 @@
 //! The servers the app is connected to.
 
 use nsh_core::prelude::*;
-use vanish_client::{Client, Phase, ServerKey};
+use vanish_client::contracts::{ServerUpdate, methods};
+use vanish_client::{Client, CommandError, Phase, ServerConfig, ServerKey, VERSION};
 
 use crate::live::{self, LiveValue};
+use crate::server::is_older;
 
 /// One server and how its connection stands.
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -18,6 +20,8 @@ pub struct Connection {
     pub text: String,
     /// The version of Vanish there, when it is not the app's.
     pub other_version: Option<String>,
+    /// That one is older and can replace itself with the app's.
+    pub can_update: bool,
 }
 
 thread_local! {
@@ -40,9 +44,26 @@ fn read(client: &Client) -> Vec<Connection> {
                 .config
                 .as_ref()
                 .map(|config| config.environment.server_version.clone())
-                .filter(|version| version != vanish_client::VERSION),
+                .filter(|version| version != VERSION),
+            can_update: server.config.as_deref().is_some_and(can_update),
         })
         .collect()
+}
+
+pub(crate) fn can_update(config: &ServerConfig) -> bool {
+    let there = &config.environment;
+    there.capabilities.updates_itself && is_older(&there.server_version, VERSION)
+}
+
+/// Gives a server the app's version. Returns once it has it, or why it stays as it is.
+pub(crate) async fn update(client: &Client, server: ServerKey) -> Result<(), String> {
+    let version = VERSION.to_owned();
+    let done = client.call::<methods::ServerUpdateItself>(server, &ServerUpdate { version });
+    match done.await {
+        // The new version is on its way up.
+        Ok(_) | Err(CommandError::ConnectionLost) => Ok(()),
+        Err(error) => Err(error.to_string()),
+    }
 }
 
 /// The servers the app is connected to.
@@ -66,5 +87,11 @@ impl Connections {
         if let Some(client) = live::client() {
             client.retry(ServerKey::new(server));
         }
+    }
+
+    /// Gives a server with `can_update` the app's version.
+    pub async fn update(server: String) -> Result<(), String> {
+        let client = live::client().ok_or("Not connected to a server.")?;
+        update(&client, ServerKey::new(server)).await
     }
 }

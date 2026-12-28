@@ -119,7 +119,7 @@
     Write-Host "`nEverything else is done from there, with $name chosen:"
     Write-Host '  - Settings > Providers installs Claude Code, Codex and Antigravity and signs in.'
     Write-Host '  - Add project adds or clones your projects.'
-    Write-Host "`nFor a new version open Vanish here, or run this line here again."
+    Write-Host '  - Update shows there when a new version of Vanish is out.'
 
     # Last, because it waits for a person, and Ctrl+C ends all of this. The server notices it by itself.
     if (-not (Test-SignedIn) -and -not [Console]::IsInputRedirected) {

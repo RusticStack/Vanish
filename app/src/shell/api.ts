@@ -30,6 +30,7 @@ export { projectGrouping, setGroupingRule } from "./grouping";
 export { settingsDetails, settingsLabel, settingsNav } from "./settings-nav";
 export { ReleaseNotes, UpdateButton, UpdateProgress, updateText } from "./UpdateNotice";
 export { lookedForUpdate, lookForUpdate, newVersion, updatesItself, updateStep } from "./updates";
+export { isUpdating, whileUpdating } from "./server-update";
 export { deviceDefaults, setSetting, setting, ZOOM, type DeviceSettings } from "./settings";
 
 import type { ChatRef } from "./client";

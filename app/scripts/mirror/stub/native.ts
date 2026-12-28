@@ -35,7 +35,7 @@ interface AllThreads extends ThreadsModule {
 const none = () => () => {};
 const nothing = async () => {};
 export const Live: WatchfulLive = { fixtures: () => true, start() {}, run: nothing, stop() {}, setVisible() {}, setFocused() {}, used() {}, setOnline() {}, woke() {} };
-export const Connections: ConnectionsModule = { now: () => [], onChange: none, retry() {} };
+export const Connections: ConnectionsModule = { now: () => [], onChange: none, retry() {}, update: nothing };
 export const Projects: ProjectsModule = { now: () => [], onChange: none };
 export const LocalServer: LocalServerModule = { now: () => ({ state: "running" }), onChange: none, keep: nothing, retry() {}, makeWay: async () => true, stop: async () => true, quitEffects: async () => [] };
 export const Threads: AllThreads = {

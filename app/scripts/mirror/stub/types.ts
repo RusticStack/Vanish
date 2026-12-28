@@ -8,6 +8,7 @@ export interface Connection {
   connected: boolean;
   text: string;
   otherVersion?: string | null;
+  canUpdate: boolean;
 }
 
 export interface ListChange {
@@ -67,6 +68,7 @@ export interface ConnectionsModule {
   now(): (Connection)[];
   onChange(listener: (connections: (Connection)[]) => void): () => void;
   retry(server: string): void;
+  update(server: string): Promise<void>;
 }
 
 

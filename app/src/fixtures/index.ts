@@ -57,6 +57,8 @@ interface FixtureOptions {
   serverError?: string;
   /** What would end with the servers that quitting can end. */
   quitEffects?: readonly QuitEffects[];
+  /** Another server gets the app's version. */
+  updateServer?: () => Promise<void>;
 }
 
 const alertListeners = new Set<(alerts: readonly Alert[]) => void>();
@@ -73,7 +75,7 @@ export interface FixtureClient extends Client {
 export function fixtureClient(options: FixtureOptions = {}): FixtureClient {
   const threadList = fixtureList<Thread>(threads, (thread) => chatKey({ server: thread.server, thread: thread.id }));
   const connections = signal<readonly Connection[]>([
-    { server: SERVER, label: "This computer", connected: true, text: "Connected" },
+    { server: SERVER, label: "This computer", connected: true, text: "Connected", canUpdate: false },
     ...(options.servers ?? []),
   ]);
   const change = async (chat: ChatRef, patch: Partial<Thread>) =>
@@ -94,6 +96,10 @@ export function fixtureClient(options: FixtureOptions = {}): FixtureClient {
       return () => void alertListeners.delete(listener);
     },
     retryLocalServer: () => localServer.set({ state: "running" }),
+    updateServer: async (server) => {
+      await options.updateServer?.();
+      connections.update((list) => list.map((one) => (one.server === server ? { ...one, otherVersion: null, canUpdate: false } : one)));
+    },
     endServer: async (server) => Storage.setItem(`fixture.ended.${server}`, "yes"),
     quitEffects: async () => options.quitEffects ?? [],
     renameThread: (chat, title) => change(chat, { title }),

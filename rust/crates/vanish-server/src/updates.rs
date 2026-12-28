@@ -27,25 +27,27 @@ const FILES: &str = ".githubusercontent.com";
 const REDIRECTS: usize = 5;
 /// Says which version a release is and which file is for which system.
 const MANIFEST: &str = "latest.json";
-const MAX_MANIFEST: u64 = 1024 * 1024;
+pub(crate) const MAX_MANIFEST: u64 = 1024 * 1024;
 /// So long may GitHub be silent.
 const PAUSE: Duration = Duration::from_secs(60);
 const PIECE: usize = 64 * 1024;
 
 /// Why there is no answer: how it counts for the app, and the sentence for the person.
-struct Refusal(StatusCode, String);
+pub(crate) struct Refusal(pub(crate) StatusCode, pub(crate) String);
+
+/// The name of a tag or a file, and no way out of the release.
+pub(crate) fn is_plain(part: &str) -> bool {
+    !part.starts_with('.')
+        && part
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+}
 
 pub(crate) async fn answer(server: &Server, request: Request<Incoming>) -> Response<Body> {
-    let plain = |part: &str| {
-        !part.starts_with('.')
-            && part
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
-    };
     let path = request.uri().path().strip_prefix(PATH).unwrap_or_default();
     let Some((tag, name)) = path
         .split_once('/')
-        .filter(|(tag, name)| request.method() == Method::GET && plain(tag) && plain(name))
+        .filter(|(tag, name)| request.method() == Method::GET && is_plain(tag) && is_plain(name))
     else {
         return empty(StatusCode::NOT_FOUND);
     };
@@ -120,7 +122,7 @@ async fn file(
     Ok(response)
 }
 
-fn releases() -> Option<Url> {
+pub(crate) fn releases() -> Option<Url> {
     let address = if cfg!(debug_assertions) {
         std::env::var(FAKE_RELEASES).ok()?
     } else {
@@ -138,7 +140,7 @@ fn is_githubs(url: &Url, releases: &Url) -> bool {
 }
 
 /// How large a file of a release is, and its bytes from the one at `from`.
-fn open(
+pub(crate) fn open(
     releases: &Url,
     path: &str,
     name: &str,

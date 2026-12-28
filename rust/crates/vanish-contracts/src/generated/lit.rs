@@ -266,6 +266,7 @@ literal!(
 literal!(OrcaError, "OrcaError");
 literal!(QuitEffectsError, "QuitEffectsError");
 literal!(BackgroundServiceError, "BackgroundServiceError");
+literal!(ServerUpdateError, "ServerUpdateError");
 literal!(PeersPassOnError, "PeersPassOnError");
 literal!(Output, "output");
 literal!(PastedText, "pasted-text");

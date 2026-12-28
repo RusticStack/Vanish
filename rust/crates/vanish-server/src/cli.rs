@@ -7,12 +7,12 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use vanish_db::LockError;
-use vanish_launch::service::FOLDER_TAKEN;
+use vanish_launch::service::{FOLDER_TAKEN, REPLACED};
 use vanish_preview::{host, setup};
 use vanish_settings::paths;
 
 use crate::server::{self, Options, StartError};
-use crate::{VERSION, commands, signals};
+use crate::{VERSION, commands, self_update, signals};
 
 /// Where clients look for a server when no port is named.
 pub const DEFAULT_PORT: u16 = 8264;
@@ -61,6 +61,9 @@ enum Command {
     /// Puts what Claude needs beside this program: the archive with this SHA-256, from standard
     /// input. `vanish-ssh` runs it.
     InstallClaude(String),
+    /// Whether this version works on this computer. The one it would replace asks, with what it
+    /// has to work with in this folder.
+    TryOut(PathBuf),
     Version,
     Help,
     /// For [`commands`], or a folder.
@@ -100,6 +103,10 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String> {
             return sha256
                 .map(Command::InstallClaude)
                 .ok_or("install-claude needs a SHA-256.".to_owned());
+        }
+        Some("try-out") => {
+            let folder = args.next().map(|folder| Command::TryOut(folder.into()));
+            return folder.ok_or("try-out needs a folder.".to_owned());
         }
         #[cfg(unix)]
         Some(crate::login::COMMAND) => return Ok(Command::InSession(args.collect())),
@@ -207,6 +214,7 @@ pub fn main() -> ExitCode {
         #[cfg(unix)]
         Ok(Command::Relay(server)) => relay(server),
         Ok(Command::InstallClaude(sha256)) => install_claude(&sha256),
+        Ok(Command::TryOut(folder)) => try_out(&folder),
         Ok(Command::Serve {
             options,
             with_parent,
@@ -361,14 +369,33 @@ fn install_claude(sha256: &str) -> ExitCode {
     }
 }
 
-fn serve(options: Options, with_parent: bool) -> ExitCode {
+fn server_runtime() -> std::io::Result<tokio::runtime::Runtime> {
     // Requests wait for disks, programs and networks, not for processors.
     let workers = std::thread::available_parallelism().map_or(2, |count| count.get().clamp(2, 8));
-    let runtime = tokio::runtime::Builder::new_multi_thread()
+    tokio::runtime::Builder::new_multi_thread()
         .worker_threads(workers)
         .enable_all()
-        .build();
-    let runtime = match runtime {
+        .build()
+}
+
+fn try_out(folder: &Path) -> ExitCode {
+    let tried = server_runtime()
+        .map_err(|error| error.to_string())
+        .and_then(|runtime| {
+            let tried = runtime.block_on(self_update::try_out(folder));
+            tried.map_err(|error| error.to_string())
+        });
+    match tried {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn serve(options: Options, with_parent: bool) -> ExitCode {
+    let runtime = match server_runtime() {
         Ok(runtime) => runtime,
         Err(error) => {
             eprintln!("Vanish could not start: {error}");
@@ -390,14 +417,21 @@ fn serve(options: Options, with_parent: bool) -> ExitCode {
             () = running.asked_to_end() => "the app asked for it",
         };
         tracing::info!(why, "stopping");
+        let next = running.next();
         running.shutdown().await;
         stop.finished();
-        Ok::<_, server::StartError>(())
+        Ok::<_, server::StartError>(next)
     });
     // What still runs on the blocking pool cannot hold the end up.
     runtime.shutdown_timeout(std::time::Duration::from_millis(500));
     match result {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(None) => ExitCode::SUCCESS,
+        Ok(Some(next)) => {
+            if let Err(error) = next.take_over() {
+                tracing::error!(%error, "stays at this version");
+            }
+            ExitCode::from(REPLACED)
+        }
         Err(error) => {
             tracing::error!(%error, "could not start");
             let _ = writeln!(std::io::stderr(), "Vanish could not start: {error}");

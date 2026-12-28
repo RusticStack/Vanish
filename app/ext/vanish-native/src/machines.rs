@@ -21,6 +21,7 @@ use vanish_client::{
 use vanish_machines as machines;
 use vanish_machines::{HopResult, SshTarget, TailscalePhase, Way};
 
+use crate::connections;
 use crate::live::{self, LiveValue};
 use crate::server::LOCAL;
 
@@ -546,11 +547,12 @@ fn read(client: &Client) -> MachineList {
             attempt: standing.attempt,
             retry_at: standing.retry_at,
             diagnosis: standing.diagnosis,
-            update_available: machine.managed
-                && machine
-                    .version
-                    .as_deref()
-                    .is_some_and(|version| version != current),
+            update_available: config.as_deref().is_some_and(connections::can_update)
+                || machine.managed
+                    && machine
+                        .version
+                        .as_deref()
+                        .is_some_and(|version| version != current),
             version: machine.version.clone(),
             managed: machine.managed,
             hint: (machine.has_vanish == Some(false)
@@ -749,8 +751,16 @@ impl Machines {
         ask(|all| all.retry(id)).await
     }
 
-    /// Stops the server there with its agents and starts this app's version.
+    /// Gives the server there this app's version. One of an SSH connection is stopped with its
+    /// agents, any other does it by itself once no agent works.
     pub async fn update(id: String) -> Result<(), String> {
+        if let Some(client) = live::client() {
+            let key = ServerKey::new(&id);
+            let config = client.server(&key).and_then(|server| server.config.clone());
+            if config.as_deref().is_some_and(connections::can_update) {
+                return connections::update(&client, key).await;
+            }
+        }
         ask(|all| all.update(id)).await
     }
 

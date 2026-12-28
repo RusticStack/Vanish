@@ -1,7 +1,7 @@
 // One computer: where it is, how the connection is doing, and what can be done about it.
 import { computed, signal, Text, View } from "nsh";
 import { Button as Press } from "nsh/base";
-import { confirm, prompt } from "../../../shell/api";
+import { confirm, isUpdating, prompt, whileUpdating } from "../../../shell/api";
 import { useClock } from "../../../shell/time";
 import { Button, Checkbox, cx, Dialog, focusRing, Icon, Menu, Spinner, Switch } from "../../../ui";
 import { attempt, useCopy } from "../accounts/parts";
@@ -201,7 +201,7 @@ export function MachineRow(props: { machine: Machine }) {
             <Text class={cx("min-w-0 shrink text-xs text-muted-foreground", at().hint === null && "truncate")} accessibilityLiveRegion="polite">{at().hint ?? subtitle()}</Text>
           </View>
         </View>
-        <If when={updatable()}><Button size="xs" variant="outline" icon="circle-arrow-up" label="Update" accessibilityLabel={`Update Vanish on ${at().label}`} hint="An older Vanish runs there" onPress={() => void attempt("Could not update Vanish there", () => data.update(at().id))} /></If>
+        <If when={updatable()}><Button size="xs" variant="outline" icon="circle-arrow-up" label="Update" loading={isUpdating(at().id)} accessibilityLabel={`Update Vanish on ${at().label}`} hint="An older Vanish runs there" onPress={() => void attempt("Could not update Vanish there", () => whileUpdating(at().id, () => data.update(at().id)))} /></If>
         <Switch size="sm" checked={at().enabled} disabled={!usable()} accessibilityLabel={`Connect to ${at().label}`} onChange={(enabled) => void toggle(enabled)} />
         <Menu
           align="end"

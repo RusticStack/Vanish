@@ -28,7 +28,7 @@ A rented machine or a computer at work can run your agents too. They keep workin
 
 There are two ways, and one account on a server takes one of them:
 
-- **[The one line](installing.md#a-whole-computer-with-one-line)** is better for a machine that only you use. All your devices reach it through Tailscale, the phone too, and it is there again after a restart. It needs an administrator once, and you update it with the same line.
+- **[The one line](installing.md#a-whole-computer-with-one-line)** is better for a machine that only you use. All your devices reach it through Tailscale, the phone too, and it is there again after a restart. It needs an administrator once, and you update it with a press of **Update** on your main PC.
 - **Add server**, described here, is better for a machine you share or may not change. It installs nothing outside your folder and needs no administrator, no Tailscale and no systemd. Other accounts of the machine cannot reach your Vanish there, which they could with the other way. Only computers with your SSH access reach it, it starts when one of them connects, and the app keeps it up to date.
 
 **What it needs:** Linux on x64 or arm64, an SSH access you already use, and in the server's SSH settings permission for `AllowStreamLocalForwarding`, which is usually on.

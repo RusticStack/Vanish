@@ -43,7 +43,7 @@ Each script says at its top what it needs. The server, the servers for Linux com
 
 `setup/windows.ps1` and `setup/linux.sh` prepare a whole computer from the newest release. They find it by the names in its `SHA256SUMS`. `node --test setup/test.mjs` tries both with invented programs.
 
-The app updates itself from the public releases of this repository, which the server of a connected computer downloads for it (`src/shell/updates.ts`, `vanish-server/src/updates.rs`). Keep the names of the files and `latest.json`: installed apps look for them. `release.mjs` signs `latest.json` with the key whose public half is `updater.publicKey` in `nsh.json`, and apps take nothing else: whoever loses the secret half has to install the next version by hand everywhere.
+The app updates itself from the public releases of this repository, which the server of a connected computer downloads for it (`src/shell/updates.ts`, `vanish-server/src/updates.rs`). Keep the names of the files and `latest.json`: installed apps look for them. `release.mjs` signs `latest.json` with the key whose public half is `updater.publicKey` in `nsh.json`, and apps take nothing else: whoever loses the secret half has to install the next version by hand everywhere. A server that runs as a service replaces itself when somebody presses **Update** on another computer (`vanish-server/src/self_update.rs`). It expects itself in the folder where `package.mjs` and the setup put it, and the new version has to pass `vanish try-out` first.
 
 Packaged builds run as a single instance and claim `vanish://` links: the first start of a packaged exe writes that claim to the user's registry, pointing at that exe.
 

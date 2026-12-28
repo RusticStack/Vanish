@@ -25,6 +25,7 @@ export function nativeClient(): Client {
     markRead: ({ server, thread }) => Threads.markRead(server, thread),
     deleteThread: ({ server, thread }) => Threads.delete(server, thread),
     retryLocalServer: () => LocalServer.retry(),
+    updateServer: (server) => Connections.update(server),
     endServer: (server) => (server === "local" ? LocalServer.stop() : Machines.end(server)),
     quitEffects: () => LocalServer.quitEffects(),
   };

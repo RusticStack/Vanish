@@ -12,5 +12,5 @@ provideClient({
   ...client,
   projects: () => (hasProjects() ? client.projects() : []),
   connections: () =>
-    servers()?.map(({ server, away }) => ({ server, label: server === "local" ? "This computer" : server, connected: !away, text: away ? "Not connected" : "Connected" })) ?? client.connections(),
+    servers()?.map(({ server, away }) => ({ server, label: server === "local" ? "This computer" : server, connected: !away, text: away ? "Not connected" : "Connected", canUpdate: false })) ?? client.connections(),
 });

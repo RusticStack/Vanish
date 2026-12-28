@@ -52,7 +52,7 @@ The server normally starts with the app and ends when you quit. Phones, schedule
 vanish service install
 ```
 
-From then on the server starts when you sign in to Windows, or with the computer on Linux, and comes back after a crash. Quitting the app no longer ends it. You need no administrator rights. Linux needs systemd; if your account's programs may not run while you are signed out, the command says what an administrator has to run once.
+From then on the server starts when you sign in to Windows, or with the computer on Linux, and comes back after a crash. Quitting the app no longer ends it, and an older version there gets the new one [with a press on another computer](installing.md#updates). You need no administrator rights. Linux needs systemd; if your account's programs may not run while you are signed out, the command says what an administrator has to run once.
 
 - `vanish service status` shows whether it is on and whether a server runs.
 - `vanish service restart` ends the server and starts it again. It refuses while agents work, unless you add `--force`.

@@ -3,6 +3,8 @@ import { signal, Text, View, type JSX } from "nsh";
 import { Diagnostics } from "vanish-native";
 import { Button, Icon } from "../ui";
 import { client } from "./client";
+import { attempt } from "./live";
+import { isUpdating, whileUpdating } from "./server-update";
 
 const LOCAL = "local";
 
@@ -43,9 +45,14 @@ export function ServerNotice() {
             text={
               one().server === LOCAL
                 ? `The server on this computer still runs version ${one().otherVersion}. The new one takes over as soon as no agent works.`
-                : `Version ${one().otherVersion} is there. Something may not work until both have the same version.`
+                : isUpdating(one().server)
+                  ? "The new version is on its way there. It takes over as soon as no agent works."
+                  : `Version ${one().otherVersion} is there. Something may not work until both have the same version.`
             }
           >
+            <If when={one().canUpdate}>
+              <Button size="compact" label="Update" loading={isUpdating(one().server)} accessibilityLabel={`Update Vanish on ${one().label}`} onPress={() => void attempt("Could not update Vanish there", whileUpdating(one().server, () => client().updateServer(one().server)))} />
+            </If>
             <Button variant="outline" size="compact" label="Dismiss" onPress={() => read.set(new Set(read()).add(`${one().server}/${one().otherVersion}`))} />
           </Notice>
         )}

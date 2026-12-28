@@ -33,6 +33,7 @@ mod replay;
 mod repositories;
 mod routes;
 mod rpc;
+mod self_update;
 mod server;
 #[cfg(windows)]
 mod session_end;
