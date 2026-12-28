@@ -152,7 +152,7 @@ fn start_chat(client: &Client, project: &str) -> ChatKey {
         let is_stored = chat
             .data
             .as_ref()
-            .is_some_and(|data| data.messages.contains_key(&*message));
+            .is_some_and(|data| data.messages.contains_key(&message));
         (is_pending || is_stored).then_some(())
     });
     sent.wait().expect("launch");
@@ -172,7 +172,7 @@ fn start_chat(client: &Client, project: &str) -> ChatKey {
         "the server's message replaces the pending one"
     );
     let data = done.data.as_ref().unwrap();
-    assert!(data.messages.contains_key(&*message));
+    assert!(data.messages.contains_key(&message));
     assert!(data.timeline().count() > 3, "rows: {}", data.rows.len());
     assert!(
         data.timeline()
