@@ -319,16 +319,18 @@ impl Client {
     }
 
     /// Reads an address on a worker while restoring the saved list. The client can connect
-    /// before the UI asks for the rest of the lookup result. A later address always wins.
+    /// before the UI asks for the rest of the result. Select the address on the client
+    /// thread in case the server was stopped while the worker was looking for it.
     pub fn add_server_with_lookup<T: Send + 'static>(
         &self,
         target: ServerTarget,
-        find: impl FnOnce() -> (Option<String>, T) + Send + 'static,
+        find: impl FnOnce() -> T + Send + 'static,
+        address: impl FnOnce(&T) -> Option<String> + Send + 'static,
     ) -> Pending<T> {
         self.answer_with(Work::Control, move |core| {
             let added = add_server(&core, target);
             async move {
-                let (address, info) = tokio::task::spawn_blocking(find)
+                let info = tokio::task::spawn_blocking(find)
                     .await
                     .map_err(|error| CommandError::Unreadable(error.to_string()))?;
                 core.with(|state| {
@@ -337,7 +339,7 @@ impl Client {
                         .get_mut(&added.key)
                         .filter(|server| Rc::ptr_eq(&server.target, &added))
                         .ok_or(CommandError::Stopped)?;
-                    if let Some(url) = address {
+                    if let Some(url) = address(&info) {
                         set_address(server, url);
                     }
                     Ok(info)
@@ -980,12 +982,11 @@ mod tests {
             .unwrap();
         let key = ServerKey::new("desk");
         let target = ServerTarget::new(key.clone(), "Desk", "");
-        let lookup = client.add_server_with_lookup(target, || {
-            (
-                Some("ws://127.0.0.1:0".to_owned()),
-                std::thread::current().id(),
-            )
-        });
+        let lookup = client.add_server_with_lookup(
+            target,
+            || std::thread::current().id(),
+            |_| Some("ws://127.0.0.1:0".to_owned()),
+        );
         let worker = lookup.wait().unwrap();
         let (url, restoring, restart, owner) = client
             .answer(move |core| async move {
@@ -1015,10 +1016,11 @@ mod tests {
         let (release, waiting) = std::sync::mpsc::channel();
         let key = ServerKey::new("desk");
         let original = ServerTarget::new(key.clone(), "Old", "");
-        let lookup = client.add_server_with_lookup(original, move || {
-            waiting.recv_timeout(Duration::from_secs(10)).unwrap();
-            (Some("ws://127.0.0.1:0".to_owned()), ())
-        });
+        let lookup = client.add_server_with_lookup(
+            original,
+            move || waiting.recv_timeout(Duration::from_secs(10)).unwrap(),
+            |_: &()| Some("ws://127.0.0.1:0".to_owned()),
+        );
         client.add_server(ServerTarget::new(key.clone(), "New", ""));
         client.answer(|_| async { Ok(()) }).wait().unwrap();
         release.send(()).unwrap();

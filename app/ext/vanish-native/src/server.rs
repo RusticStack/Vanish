@@ -4,6 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::process::Child;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, TryLockError};
 use std::time::{Duration, Instant};
 
@@ -82,7 +83,7 @@ thread_local! {
     static INITIAL: RefCell<Option<Pending<Option<FirstLook>>>> = const { RefCell::new(None) };
     static STARTS_LEFT: Cell<u32> = const { Cell::new(STARTS) };
     /// The app ended it or is about to, so nobody misses it.
-    static STOPPED: Cell<bool> = const { Cell::new(false) };
+    static STOPPED: Arc<AtomicBool> = Arc::default();
     /// The connection was lost while it is to end, or it may go on.
     static ENDS: Arc<Notify> = Arc::default();
 }
@@ -172,23 +173,32 @@ struct FirstLook {
     ready: Option<Running>,
 }
 
-fn find_local() -> (Option<String>, Option<FirstLook>) {
-    let Some(launch) = launch() else {
-        return (None, None);
-    };
-    let running = launch.running();
-    let has_record = running.is_some();
+fn find_local() -> Option<FirstLook> {
+    let launch = launch()?;
     // A server starting after a crash can still have the previous process's address.
-    let ready = running.filter(Running::answers);
-    let url = ready.as_ref().map(Running::url);
-    (
-        url,
-        Some(FirstLook {
-            launch,
-            has_record,
-            ready,
-        }),
-    )
+    let running = launch.running();
+    Some(FirstLook {
+        launch,
+        has_record: running.is_some(),
+        ready: running.filter(Running::answers),
+    })
+}
+
+fn initial_address() -> impl FnOnce(&Option<FirstLook>) -> Option<String> {
+    let stop = STOPPED.with(Arc::clone);
+    move |found| {
+        let ready = found.as_ref()?.ready.as_ref()?;
+        (!stop.load(Ordering::Acquire)).then(|| ready.url())
+    }
+}
+
+fn stopped() -> bool {
+    STOPPED.with(|stop| stop.load(Ordering::Acquire))
+}
+
+fn retiring() {
+    STOPPED.with(|stop| stop.store(true, Ordering::Release));
+    STARTS_LEFT.set(0);
 }
 
 fn check_version(launch: &Launch, running: &Running) {
@@ -206,7 +216,11 @@ pub fn add(client: &Client, url: Option<String>) {
     let Some(url) = url else {
         let mut local = ServerTarget::new(ServerKey::new(LOCAL), "This computer", "");
         local.this_machine = true;
-        INITIAL.set(Some(client.add_server_with_lookup(local, find_local)));
+        INITIAL.set(Some(client.add_server_with_lookup(
+            local,
+            find_local,
+            initial_address(),
+        )));
         return;
     };
     // Whoever names servers may name more than one, to see the app with several computers.
@@ -256,7 +270,7 @@ impl LocalServer {
                 return;
             }
             match client.connection(&local).map(|status| status.phase) {
-                Some(Phase::Connected) if !STOPPED.get() => STARTS_LEFT.set(STARTS),
+                Some(Phase::Connected) if !stopped() => STARTS_LEFT.set(STARTS),
                 Some(Phase::Reconnecting) => {
                     lost.notify_one();
                     ends.notify_one();
@@ -281,7 +295,7 @@ impl LocalServer {
         let launch = first.launch;
         let mut known = Some(first.has_record);
         if let Some(running) = first.ready {
-            if !STOPPED.get() {
+            if !stopped() {
                 check_version(&launch, &running);
                 say(LocalServerState::Running, None);
             }
@@ -307,7 +321,7 @@ impl LocalServer {
                 }
             };
             // One that is ending still has its folder: looking for it would start the next one.
-            if STOPPED.get() {
+            if stopped() {
                 look.notified().await;
                 continue;
             }
@@ -322,26 +336,33 @@ impl LocalServer {
                 say(LocalServerState::Starting, None);
             }
             let here = launch.clone();
+            let stop = STOPPED.with(Arc::clone);
             let ensured = spawn_blocking(move || {
                 let _starting = STARTING.lock();
                 // Linux keeps a child that ended until somebody asks how.
                 let _ = child.as_mut().map(Child::try_wait);
-                here.ensure()
+                // A stop can win the lock before this worker gets to run.
+                (!stop.load(Ordering::Acquire)).then(|| here.ensure())
             })
             .await;
             child = None;
             match ensured {
-                Ok(Ok((running, started))) => {
-                    if started.is_none() {
+                Ok(Some(Ok((running, started)))) => {
+                    child = started;
+                    if stopped() {
+                        look.notified().await;
+                        continue;
+                    }
+                    if child.is_none() {
                         check_version(&launch, &running);
                     }
-                    child = started;
                     if let Some(client) = live::client() {
                         client.move_server(ServerKey::new(LOCAL), running.url());
                     }
                     say(LocalServerState::Running, None);
                 }
-                Ok(Err(error)) => say(LocalServerState::Failed, Some(error.to_string())),
+                Ok(None) => {}
+                Ok(Some(Err(error))) => say(LocalServerState::Failed, Some(error.to_string())),
                 Err(error) => say(LocalServerState::Failed, Some(error.to_string())),
             }
             look.notified().await;
@@ -350,7 +371,7 @@ impl LocalServer {
 
     /// Looks for it, and starts it, once more.
     pub fn retry() {
-        STOPPED.set(false);
+        STOPPED.with(|stop| stop.store(false, Ordering::Release));
         STARTS_LEFT.set(STARTS);
         LOOK.with(|look| look.notify_one());
         ENDS.with(|ends| ends.notify_one());
@@ -363,8 +384,7 @@ impl LocalServer {
         let (true, Some(launch)) = (KEPT.get(), launch()) else {
             return true;
         };
-        STOPPED.set(true);
-        STARTS_LEFT.set(0);
+        retiring();
         let here = launch.clone();
         let asked = spawn_blocking(move || {
             after_start();
@@ -375,7 +395,7 @@ impl LocalServer {
         }
         let ends = ENDS.with(Arc::clone);
         loop {
-            if !STOPPED.get() {
+            if !stopped() {
                 return false;
             }
             let here = launch.clone();
@@ -474,8 +494,7 @@ impl LocalServer {
             return true;
         };
         // Its connection is about to be lost, which is no reason to start it again.
-        STOPPED.set(true);
-        STARTS_LEFT.set(0);
+        retiring();
         spawn_blocking(move || {
             after_start();
             launch.stop()
@@ -488,6 +507,32 @@ impl LocalServer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shutting_down_while_discovering_the_server_withholds_its_address() {
+        let found = Some(FirstLook {
+            launch: Launch {
+                base_dir: PathBuf::new(),
+                program: PathBuf::new(),
+                port: PORT,
+            },
+            has_record: true,
+            ready: Some(Running {
+                pid: 1,
+                origin: "http://127.0.0.1:8264".into(),
+                server_version: None,
+            }),
+        });
+        let finish = initial_address();
+        retiring();
+        let during_stop = finish(&found);
+        LocalServer::retry();
+        assert_eq!(during_stop, None);
+        assert_eq!(
+            initial_address()(&found).as_deref(),
+            Some("ws://127.0.0.1:8264")
+        );
+    }
 
     #[test]
     fn versions_are_compared_by_their_numbers() {
