@@ -34,6 +34,38 @@ fn server(config: Value) -> ServerConfig {
     serde_json::from_value(config).unwrap()
 }
 
+#[test]
+fn the_destination_distinguishes_import_dispatch_and_provider_start() {
+    let mut view = projection();
+    view["thread"]["id"] = json!("thread:import:example");
+    view["thread"]["importedTurn"] = json!({
+        "sender": { "environmentId": "home", "threadId": "source", "title": "Work" },
+        "text": "Finish the task.", "instanceId": "codex"
+    });
+    let shown = |view: &Value| notices(Some(&data(view.clone())), None, None, "away", 0).0;
+    assert_eq!(shown(&view)[0].title, "Imported");
+    view["thread"]["importedTurn"]["problem"] = json!("Sign in first.");
+    let problem = &shown(&view)[0];
+    assert_eq!(problem.actions[0].0.name(), "retry-import");
+    assert_eq!(problem.detail, Detail::Text("Sign in first.".into()));
+    view["thread"]
+        .as_object_mut()
+        .unwrap()
+        .remove("importedTurn");
+    view["runs"][LAST]["userMessageId"] = json!("thread:import:example:continue");
+    for (status, title) in [
+        ("queued", "First turn queued"),
+        ("starting", "First turn queued"),
+        ("running", "First turn running"),
+        ("failed", "First turn needs attention"),
+    ] {
+        view["runs"][LAST]["status"] = json!(status);
+        assert_eq!(shown(&view)[0].title, title);
+    }
+    view["runs"][LAST]["status"] = json!("completed");
+    assert!(shown(&view).is_empty());
+}
+
 fn snapshot(projection: Value) -> ChatSnapshot {
     ChatSnapshot {
         key: ChatKey::new(ServerKey::new("here"), "chat"),

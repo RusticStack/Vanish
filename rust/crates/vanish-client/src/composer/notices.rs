@@ -45,6 +45,7 @@ pub struct Notice {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     Resume,
+    RetryImport,
     /// Lets the server go on by itself when the limit resets.
     AutoResume {
         run: Id,
@@ -78,6 +79,7 @@ impl Action {
     pub fn name(&self) -> &'static str {
         match self {
             Self::Resume => "resume",
+            Self::RetryImport => "retry-import",
             Self::AutoResume { .. } => "auto-resume",
             Self::Snooze { .. } => "snooze",
             Self::CancelHandoff { .. } => "cancel-handoff",
@@ -182,6 +184,59 @@ fn usage_limit(data: &ChatData, now: i64) -> Option<(Notice, Option<i64>)> {
     Some((notice, (!passed).then_some(at)))
 }
 
+/// Moving the checkout, accepting an instruction and starting a provider are separate steps.
+fn incoming(data: &ChatData) -> Option<Notice> {
+    let thread = &data.thread;
+    if !thread.id.as_str().starts_with("thread:import:") || thread.handoff.is_some() {
+        return None;
+    }
+    let mut notice = Notice {
+        id: format!("import/{}", thread.id),
+        tone: Tone::Info,
+        title: "Imported".to_owned(),
+        detail: Detail::None,
+        actions: Vec::new(),
+        dismissible: false,
+    };
+    if let Some(pending) = &thread.imported_turn {
+        if let Some(problem) = &pending.problem {
+            notice.title = "Imported · Needs attention".to_owned();
+            notice.tone = Tone::Warning;
+            notice.detail = Detail::Text(problem.clone());
+            notice
+                .actions
+                .push((Action::RetryImport, "Retry first turn"));
+        } else {
+            notice.detail =
+                Detail::Text("Waiting for this computer to accept the first turn.".to_owned());
+        }
+        return Some(notice);
+    }
+    let run = data.runs.values().next_back()?;
+    if run.user_message_id.as_str().strip_suffix(":continue") != Some(thread.id.as_str()) {
+        return None;
+    }
+    notice.title = match run.status {
+        RunStatus::Queued | RunStatus::Preparing | RunStatus::Starting => "First turn queued",
+        RunStatus::Running => "First turn running",
+        RunStatus::Waiting => "First turn needs attention",
+        RunStatus::Failed => {
+            notice.tone = Tone::Warning;
+            notice.detail = root_failure(data, run).map_or_else(
+                || Detail::Text("Check the provider and resume the turn when ready.".to_owned()),
+                |failure| Detail::Text(failure.message.clone()),
+            );
+            notice.actions.push((Action::Resume, "Resume"));
+            "First turn needs attention"
+        }
+        _ => return None,
+    }
+    .to_owned();
+    notice.dismissible = true;
+    notice.id.push_str(&notice.title);
+    Some(notice)
+}
+
 /// How the id of a notice about a move begins. The id of the move follows.
 pub(super) const MOVE_NOTICE: &str = "handoff/";
 
@@ -256,8 +311,10 @@ fn handoff(data: &ChatData) -> Option<Notice> {
         Handoff::Departed(departed) => notice(
             &departed.handoff_id,
             Tone::Info,
-            format!("This chat continues on {}", departed.label),
-            Detail::Text("This copy is read-only.".to_owned()),
+            format!("Moved to {}", departed.label),
+            Detail::Text(
+                "This copy is read-only. Check the first turn on the destination.".to_owned(),
+            ),
             vec![(Action::OpenMoved, "Open it there")],
             false,
         ),
@@ -348,6 +405,7 @@ pub fn notices(
             next = at;
         }
         found.extend(handoff(data));
+        found.extend(incoming(data));
     }
     if let (Some(config), Some(selection)) = (config, selection) {
         // The turn that ended at the limit says it already, unless it was another account's.
@@ -378,9 +436,7 @@ pub fn blocked(status: SyncStatus, data: Option<&ChatData>) -> Option<String> {
             format!("Waiting for {} to confirm cancellation", departing.label),
         ),
         Some(Handoff::Departing(departing)) => Some(format!("Moving to {}", departing.label)),
-        Some(Handoff::Departed(departed)) => {
-            Some(format!("This chat continues on {}", departed.label))
-        }
+        Some(Handoff::Departed(departed)) => Some(format!("This chat moved to {}", departed.label)),
         _ => None,
     }
 }

@@ -28,7 +28,8 @@ const OFFERED: &str = "ssh:";
 
 pub(crate) const SCHEMA: Schema = Schema {
     owner: "peers",
-    steps: &["
+    steps: &[
+        "
 -- The servers that have answered, to name one that does not answer now.
 CREATE TABLE peer_computers (
   environment_id TEXT PRIMARY KEY,
@@ -52,7 +53,12 @@ CREATE TABLE peer_moves (
   updated_at INTEGER NOT NULL
 ) WITHOUT ROWID;
 CREATE INDEX peer_moves_open ON peer_moves (id) WHERE state IN ('received', 'landing', 'imported');
-"],
+",
+        "
+-- A missing pending turn on a new import means it was consumed, possibly by Stop.
+ALTER TABLE peer_moves ADD COLUMN turn_saved INTEGER NOT NULL DEFAULT 0;
+",
+    ],
 };
 
 /// A place where a server of the same person may run.

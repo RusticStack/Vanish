@@ -91,6 +91,7 @@ pub(crate) fn new_thread(
         workflow_run: command.workflow_run.clone(),
         handoff: None,
         moved_subagent_branches: None,
+        imported_turn: None,
         lineage: OrchestrationV2AppThreadLineage {
             parent_thread_id: None,
             relationship_to_parent: None,

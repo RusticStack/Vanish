@@ -5,6 +5,7 @@ use vanish_contracts::{
     ChatAttachment, DateTimeUtc, EventId, MessageId, OrchestrationV2Actor,
     OrchestrationV2AppThread, OrchestrationV2CommandThreadCreate,
     OrchestrationV2ConversationMessage, OrchestrationV2CreationSource,
+    OrchestrationV2DomainEventThreadArchivedType as ThreadEvent, OrchestrationV2ImportedTurn,
     OrchestrationV2LatestVisibleMessageSummaryRole as Role,
     OrchestrationV2PendingBackgroundTask as PendingTask, OrchestrationV2Run,
     OrchestrationV2Subagent, OrchestrationV2ThreadHistoryOrigin, OrchestrationV2TurnItem,
@@ -34,6 +35,7 @@ pub struct MovedMessage {
 #[derive(Debug, Clone, PartialEq)]
 pub struct MovedChat {
     pub create: OrchestrationV2CommandThreadCreate,
+    pub continuation: OrchestrationV2ImportedTurn,
     /// The branches with the work of its subagents.
     pub subagent_branches: Vec<String>,
     /// Oldest first.
@@ -370,6 +372,7 @@ impl Tx<'_> {
         }
         let mut thread = new_thread(&chat.create, now, true);
         thread.history_origin = Some(OrchestrationV2ThreadHistoryOrigin::V1Import);
+        thread.imported_turn = Some(Box::new(chat.continuation));
         thread.moved_subagent_branches =
             (!chat.subagent_branches.is_empty()).then_some(chat.subagent_branches);
         rows::thread(self.conn, &thread)?;
@@ -388,6 +391,73 @@ impl Tx<'_> {
         self.record(stored, now)?;
         crate::read::rebuild_derived(self.conn, std::slice::from_ref(&thread_id))?;
         Ok(true)
+    }
+
+    /// The chat already belongs here. Keep a failed instruction available for a manual retry.
+    /// A concurrent send or Stop consumes the instruction and must win over the error.
+    pub fn import_problem(
+        &mut self,
+        thread_id: &ThreadId,
+        problem: String,
+        now: DateTimeUtc,
+    ) -> Result<(), Error> {
+        let Some(mut thread) = reads::thread(self.conn, thread_id)? else {
+            return Ok(());
+        };
+        let Some(pending) = &mut thread.imported_turn else {
+            return Ok(());
+        };
+        if pending.problem.is_some() {
+            return Ok(());
+        }
+        pending.problem = Some(problem);
+        self.import_changed(thread, "problem", now)
+    }
+
+    /// Older servers stored the instruction only in the upload folder. Do not revive it if
+    /// the user has since acted on the thread.
+    pub fn recover_import(
+        &mut self,
+        thread_id: &ThreadId,
+        pending: OrchestrationV2ImportedTurn,
+        now: DateTimeUtc,
+    ) -> Result<(), Error> {
+        let Some(mut thread) = reads::thread(self.conn, thread_id)? else {
+            return Ok(());
+        };
+        if thread.imported_turn.is_some()
+            || thread.created_at != thread.updated_at
+            || thread.deleted_at.is_some()
+            || thread.archived_at.is_some()
+            || thread.handoff.is_some()
+            || self.conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM runs WHERE thread_id = ?1)",
+                [thread_id.as_str()],
+                |row| row.get::<_, bool>(0),
+            )?
+        {
+            return Ok(());
+        }
+        thread.imported_turn = Some(Box::new(pending));
+        self.import_changed(thread, "recovered", now)
+    }
+
+    fn import_changed(
+        &mut self,
+        thread: OrchestrationV2AppThread,
+        change: &str,
+        now: DateTimeUtc,
+    ) -> Result<(), Error> {
+        let id = EventId::new(format!("thread-import:v1:thread:{}:{change}", thread.id))
+            .map_err(invalid)?;
+        let mut meta = EventMeta::new(id, thread.id.clone(), now);
+        meta.provider_instance_id = Some(thread.provider_instance_id.clone());
+        let event = meta.event(EventBody::Thread(
+            ThreadEvent::ThreadMetadataUpdated,
+            Box::new(thread),
+        ));
+        let stored = commit::append(self.conn, None, vec![event])?;
+        self.record(stored, now)
     }
 }
 

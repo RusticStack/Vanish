@@ -6,6 +6,8 @@ mod common;
 #[allow(dead_code, reason = "shared with the other tests")]
 #[path = "common/computers.rs"]
 mod computers;
+#[path = "moves/continuation.rs"]
+mod continuation;
 #[allow(dead_code, reason = "shared with the other tests")]
 #[path = "common/fakes.rs"]
 mod fakes;
@@ -88,6 +90,14 @@ impl World {
     fn assert_arrived(&self, departed: &Value) {
         let id = departed["threadId"].as_str().unwrap();
         let chat = self.there.wait_until_idle(id);
+        assert!(chat["thread"]["importedTurn"].is_null());
+        let turns = chat["runs"].as_array().unwrap();
+        assert_eq!(
+            turns.len(),
+            1,
+            "one first turn, even if its answer was lost"
+        );
+        assert_eq!(turns[0]["userMessageId"], format!("{id}:continue"));
         let texts: Vec<&str> = chat["messages"]
             .as_array()
             .unwrap()

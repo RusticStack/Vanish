@@ -279,6 +279,16 @@ Unknown = "unknown",
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
+pub struct OrchestrationV2ImportedTurn {
+    pub sender: OrchestrationV2LinkedSender,
+    pub text: String,
+    pub instance_id: ProviderInstanceId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
+#[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2AppThread {
     pub created_by: OrchestrationV2Actor,
     pub creation_source: OrchestrationV2CreationSource,
@@ -326,6 +336,8 @@ pub struct OrchestrationV2AppThread {
         deserialize_with = "de_option_vec_string"
     )]
     pub moved_subagent_branches: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imported_turn: Option<Box<OrchestrationV2ImportedTurn>>,
     pub lineage: OrchestrationV2AppThreadLineage,
     #[serde(deserialize_with = "de::required")]
     pub forked_from: Option<OrchestrationV2AppThreadForkedFrom>,

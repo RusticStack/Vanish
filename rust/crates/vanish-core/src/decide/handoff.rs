@@ -1729,6 +1729,9 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
     }
     let mut updated = (*thread).clone();
     updated.handoff = next.cloned();
+    if next.is_some() {
+        updated.imported_turn = None;
+    }
     updated.updated_at = now;
     let meta = plan.meta(thread_id)?.instance(&thread.provider_instance_id);
     plan.push(

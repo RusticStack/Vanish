@@ -52,6 +52,11 @@ Windows can run Linux in a WSL distribution. **Settings → Environments** lists
 
 Ask the agent to go on with the chat on another of your computers. A card asks you which one and in which project: press **Move** or **Not now**. The conversation and the code go along, also changes that are not committed. The chat here can then only be read.
 
+Open the moved chat to see when its first turn is queued, running or waiting for you.
+If the new computer cannot start it, fix the problem shown there and press **Retry first turn**.
+Pressing Stop or sending a different instruction cancels a pending first turn. A move starts
+a fresh session on the destination. It does not transfer a running tool or a login.
+
 You can also ask an agent to have a part of its work done by an agent on another computer.
 
 To cancel a move, press **Stay here**. If the thread may already have arrived, this copy stays

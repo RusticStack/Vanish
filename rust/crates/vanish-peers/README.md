@@ -28,6 +28,10 @@ departed                                    landed
 - `confirmingImport` is written before landing is asked for. From then on only the other computer
   knows whether the chat is there, so a lost answer is asked again and never answered by a guess.
 - The id of the move is the id of everything it makes there, so asking twice makes one chat.
+- Landing confirms ownership. The destination commits the first instruction with the chat in
+  `importedTurn`. A restart checks the command receipt and reuses the same ids without needing
+  the upload again. A refusal leaves a visible reason and requires a user retry. Stop or another
+  accepted message clears the pending instruction. Provider startup is reported by the run.
 - A cancel before confirmation gives the chat back here. Afterwards the sender records
   `cancelRequested` before asking `POST moves/<id>/status` and, if needed, `POST moves/<id>/withdraw`.
   It asks again after a restart or reconnect. While the answer is uncertain, this copy stays read-only.

@@ -185,6 +185,7 @@ fn forked_thread(
     thread.launched_from = None;
     thread.workflow_run = None;
     thread.handoff = None;
+    thread.imported_turn = None;
     thread.moved_subagent_branches = None;
     thread.rollback_request_id = None;
     thread.group = group.map(Some);

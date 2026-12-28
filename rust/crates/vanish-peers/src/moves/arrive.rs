@@ -20,8 +20,8 @@ use vanish_assets::Assets;
 use vanish_contracts::{
     ChatAttachment, CommandId, EnvironmentId, MessageId, OrchestrationV2Actor,
     OrchestrationV2Command, OrchestrationV2CommandMessageDispatch,
-    OrchestrationV2CommandThreadCreate, OrchestrationV2CreationSource, OrchestrationV2LinkedSender,
-    OrchestrationV2ThreadReference, ProjectId, ThreadId,
+    OrchestrationV2CommandThreadCreate, OrchestrationV2CreationSource, OrchestrationV2ImportedTurn,
+    OrchestrationV2LinkedSender, OrchestrationV2ThreadReference, ProjectId, ThreadId,
 };
 use vanish_core::model::Error;
 use vanish_core::store::moved::MovedChat;
@@ -642,8 +642,6 @@ impl Arrivals {
             return Err(Trouble(CANCELLED.to_owned()));
         }
 
-        let source = manifest.source.clone();
-        let (title, continuation) = (manifest.title.clone(), manifest.continuation.clone());
         let chat = self.chat(manifest, thread_id.clone(), workspace)?;
         let row_id = id.to_owned();
         let thread = thread_id.as_str().to_owned();
@@ -656,7 +654,8 @@ impl Arrivals {
                 let now = crate::now();
                 let created = tx.import_moved(chat, now)?;
                 tx.conn().execute(
-                    "UPDATE peer_moves SET state = 'imported', thread_id = ?2, updated_at = ?3
+                    "UPDATE peer_moves SET state = 'imported', thread_id = ?2, updated_at = ?3,
+                       turn_saved = 1
                      WHERE id = ?1",
                     params![row_id, thread, now.epoch_millis()],
                 )?;
@@ -667,12 +666,7 @@ impl Arrivals {
             // An earlier try made the chat, with a checkout of its own.
             self.undo(std::mem::take(made)).await;
         }
-        let sender = OrchestrationV2LinkedSender {
-            environment_id: source.environment_id,
-            thread_id: source.thread_id,
-            title,
-        };
-        self.go_on(id, thread_id, sender, continuation).await;
+        self.go_on(id, thread_id).await;
         Ok(())
     }
 
@@ -843,6 +837,7 @@ impl Arrivals {
             .project_id
             .ok_or_else(|| Trouble("The move has no project.".to_owned()))?;
         Ok(MovedChat {
+            continuation: continuation(&manifest),
             create: OrchestrationV2CommandThreadCreate {
                 r#type: Default::default(),
                 created_by: OrchestrationV2Actor::Agent,
@@ -878,14 +873,8 @@ impl Arrivals {
         })
     }
 
-    /// Tells the agent to go on. The chat is here either way: when this fails, its user writes.
-    async fn go_on(
-        &self,
-        id: &str,
-        thread_id: ThreadId,
-        sender: OrchestrationV2LinkedSender,
-        text: String,
-    ) {
+    /// From here on a failure can only delay the first turn. Never roll back the checkout.
+    async fn go_on(&self, id: &str, thread_id: ThreadId) {
         let ids = (
             CommandId::new(format!("command:thread-import:{thread_id}:continue")),
             MessageId::new(format!("{thread_id}:continue")),
@@ -893,21 +882,99 @@ impl Arrivals {
         let (Ok(command_id), Ok(message_id)) = ids else {
             return;
         };
-        let message = OrchestrationV2CommandMessageDispatch {
-            creation_source: OrchestrationV2CreationSource::Mcp,
-            linked_sender: Some(sender),
-            ..crate::plain_message(thread_id, command_id, message_id, text)
-        };
-        let message = OrchestrationV2Command::MessageDispatch(Box::new(message));
-        if let Err(error) = self.0.threads.dispatch(message).await {
-            tracing::warn!(%error, "the agent of a chat that moved here could not go on");
+        let threads = &self.0.threads;
+        let mut delays = [250, 1_000].into_iter();
+        loop {
+            if self.0.stop.is_cancelled() {
+                return;
+            }
+            match self
+                .start_import(&thread_id, &command_id, &message_id)
+                .await
+            {
+                Ok(()) => break,
+                Err(error) => {
+                    // A lost reply is harmless. An explicit rejection needs a new user command.
+                    if matches!(threads.has_accepted(&command_id).await, Ok(true)) {
+                        break;
+                    }
+                    if matches!(threads.has_receipt(&command_id).await, Ok(false))
+                        && let Some(ms) = delays.next()
+                    {
+                        tokio::select! {
+                            () = self.0.stop.cancelled() => return,
+                            () = tokio::time::sleep(Duration::from_millis(ms)) => continue,
+                        }
+                    }
+                    if self.0.stop.is_cancelled() {
+                        return;
+                    }
+                    let problem = error.to_string();
+                    let thread = thread_id.clone();
+                    if let Err(error) = threads
+                        .env()
+                        .store
+                        .transact(move |tx| tx.import_problem(&thread, problem, crate::now()))
+                        .await
+                    {
+                        tracing::warn!(%error, "could not record why the first turn is pending");
+                        return;
+                    }
+                    break;
+                }
+            }
         }
+        // The metadata and command receipt are authoritative, even if this acknowledgement fails.
         if let Err(error) = self
-            .update(id, "state = 'imported'", "state = 'landed'", Vec::new())
+            .update(
+                id,
+                "state = 'imported'",
+                "state = 'landed', message = NULL",
+                Vec::new(),
+            )
             .await
         {
             tracing::warn!(%error, "the end of a move could not be written down");
         }
+    }
+
+    async fn start_import(
+        &self,
+        thread_id: &ThreadId,
+        command_id: &CommandId,
+        message_id: &MessageId,
+    ) -> Result<(), Error> {
+        let threads = &self.0.threads;
+        let (thread, command) = (thread_id.clone(), command_id.clone());
+        let pending = threads
+            .env()
+            .store
+            .read(move |conn| {
+                if reads::receipt(conn, &command)?.is_some_and(|receipt| {
+                    receipt.status == vanish_core::model::ReceiptStatus::Accepted
+                }) {
+                    return Ok(None);
+                }
+                Ok(reads::thread(conn, &thread)?.and_then(|thread| thread.imported_turn))
+            })
+            .await?;
+        let Some(pending) = pending.filter(|pending| pending.problem.is_none()) else {
+            return Ok(());
+        };
+        let message = OrchestrationV2CommandMessageDispatch {
+            creation_source: OrchestrationV2CreationSource::Mcp,
+            linked_sender: Some(pending.sender),
+            ..crate::plain_message(
+                thread_id.clone(),
+                command_id.clone(),
+                message_id.clone(),
+                pending.text,
+            )
+        };
+        threads
+            .dispatch(OrchestrationV2Command::MessageDispatch(Box::new(message)))
+            .await?;
+        Ok(())
     }
 
     /// Stops a move wherever it is. One that has landed stays: the answer says so.
@@ -957,7 +1024,7 @@ impl Arrivals {
         let open = store
             .read(|conn| {
                 let mut statement = conn.prepare(
-                    "SELECT id, state, thread_id, repo_root, worktree FROM peer_moves
+                    "SELECT id, state, thread_id, repo_root, worktree, turn_saved = 0 FROM peer_moves
                      WHERE state IN ('landing', 'imported')",
                 )?;
                 let rows = statement.query_map([], |row| {
@@ -967,6 +1034,7 @@ impl Arrivals {
                         thread_id: row.get(2)?,
                         repo_root: row.get(3)?,
                         worktree: row.get(4)?,
+                        legacy: row.get(5)?,
                     })
                 })?;
                 Ok(rows.collect::<Result<Vec<_>, _>>()?)
@@ -974,7 +1042,7 @@ impl Arrivals {
             .await?;
         for cut in open {
             if cut.imported {
-                self.finish(&cut).await;
+                self.finish(&cut).await?;
             } else {
                 self.take_back(&cut).await?;
             }
@@ -982,24 +1050,34 @@ impl Arrivals {
         self.sweep().await
     }
 
-    async fn finish(&self, cut: &Cut) {
+    async fn finish(&self, cut: &Cut) -> Result<(), Error> {
         let Some(Ok(thread_id)) = cut.thread_id.clone().map(ThreadId::new) else {
-            return;
+            return Ok(());
         };
-        let manifest = tokio::fs::read(self.folder(&cut.id).join("manifest.json")).await;
-        let manifest = manifest
-            .ok()
-            .and_then(|text| serde_json::from_slice::<Manifest>(&text).ok());
-        if let Some(manifest) = manifest {
-            let sender = OrchestrationV2LinkedSender {
-                environment_id: manifest.source.environment_id,
-                thread_id: manifest.source.thread_id,
-                title: manifest.title,
-            };
-            self.go_on(&cut.id, thread_id, sender, manifest.continuation)
-                .await;
+        if cut.legacy {
+            let path = self.folder(&cut.id).join("manifest.json");
+            if let Ok(bytes) = tokio::fs::read(path).await
+                && let Ok(manifest) = serde_json::from_slice::<Manifest>(&bytes)
+                && moved_thread_id(&manifest.source, &cut.id).as_ref() == Some(&thread_id)
+            {
+                let pending = continuation(&manifest);
+                let (thread, id) = (thread_id.clone(), cut.id.clone());
+                self.0
+                    .threads
+                    .env()
+                    .store
+                    .transact(move |tx| {
+                        tx.recover_import(&thread, pending, crate::now())?;
+                        tx.conn()
+                            .execute("UPDATE peer_moves SET turn_saved = 1 WHERE id = ?1", [id])?;
+                        Ok(())
+                    })
+                    .await?;
+            }
         }
+        self.go_on(&cut.id, thread_id).await;
         self.forget_files(&cut.id).await;
+        Ok(())
     }
 
     async fn take_back(&self, cut: &Cut) -> Result<(), Error> {
@@ -1064,10 +1142,25 @@ impl Arrivals {
     }
 }
 
+fn continuation(manifest: &Manifest) -> OrchestrationV2ImportedTurn {
+    OrchestrationV2ImportedTurn {
+        sender: OrchestrationV2LinkedSender {
+            environment_id: manifest.source.environment_id.clone(),
+            thread_id: manifest.source.thread_id.clone(),
+            title: manifest.title.clone(),
+        },
+        text: manifest.continuation.clone(),
+        instance_id: manifest.model_selection.instance_id.clone(),
+        problem: None,
+    }
+}
+
 /// A landing that a stop cut off.
 struct Cut {
     id: String,
     imported: bool,
+    // A previous server stored the instruction only in the upload folder.
+    legacy: bool,
     thread_id: Option<String>,
     repo_root: Option<String>,
     worktree: Option<String>,

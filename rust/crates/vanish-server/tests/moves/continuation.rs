@@ -1,0 +1,103 @@
+//! Stop at the transaction boundaries of a real import. Only the test destination has these
+//! triggers. Install and remove them only while its server is stopped.
+
+use serde_json::{Value, json};
+use vanish_client::contracts::methods as m;
+use vanish_db::rusqlite::Connection;
+
+use super::World;
+
+fn change(world: &mut World, sql: &str) {
+    world.there.kill();
+    let db = Connection::open(world.there.folders.path("data/userdata/statev2.sqlite")).unwrap();
+    db.execute_batch(sql).unwrap();
+    drop(db);
+    world.there.start("Laptop");
+    world.here.knows(&world.there);
+}
+
+fn interrupted(lose_error: bool) -> (World, Value) {
+    let mut world = World::new();
+    let mut sql = String::from(
+        "CREATE TRIGGER reject_first BEFORE INSERT ON receipts
+         WHEN NEW.command_id LIKE 'command:thread-import:%:continue'
+         BEGIN SELECT RAISE(ABORT, 'first command refused'); END;",
+    );
+    if lose_error {
+        sql.push_str(
+            "CREATE TRIGGER lose_error BEFORE UPDATE ON threads
+             WHEN json_extract(NEW.body, '$.importedTurn.problem') IS NOT NULL
+             BEGIN SELECT RAISE(ABORT, 'power cut before recording failure'); END;",
+        );
+    }
+    // Make the source rediscover the target on its new port.
+    world.here.kill();
+    change(&mut world, &sql);
+    world.here.start("Desk");
+    world.here.start_move(&world.id);
+    let departed = world.here.wait_for_state("departed");
+    let chat = world.there.thread(departed["threadId"].as_str().unwrap());
+    assert!(chat["runs"].as_array().unwrap().is_empty());
+    assert!(chat["thread"]["importedTurn"]["text"].is_string());
+    assert_eq!(
+        chat["thread"]["importedTurn"]["problem"].is_null(),
+        lose_error
+    );
+    (world, departed)
+}
+
+#[test]
+fn the_first_command_survives_loss_of_the_upload_and_its_acknowledgement() {
+    let (mut world, departed) = interrupted(true);
+    let uploads = world.there.folders.path("data/userdata/moves");
+    assert_eq!(std::fs::read_dir(uploads).map_or(0, Iterator::count), 0);
+    change(
+        &mut world,
+        "DROP TRIGGER reject_first; DROP TRIGGER lose_error;",
+    );
+    world.assert_arrived(&departed);
+    // The command committed but the final acknowledgement did not. Restart cannot send it twice.
+    change(&mut world, "UPDATE peer_moves SET state = 'imported';");
+    world.assert_arrived(&departed);
+}
+
+#[test]
+fn a_rejected_first_turn_waits_for_the_user_and_retries_only_once() {
+    let (mut world, departed) = interrupted(false);
+    change(&mut world, "DROP TRIGGER reject_first;");
+    let id = departed["threadId"].as_str().unwrap();
+    let chat = world.there.thread(id);
+    let pending = &chat["thread"]["importedTurn"];
+    assert!(pending["problem"].is_string());
+    assert!(chat["runs"].as_array().unwrap().is_empty());
+    let retry = |command: &str| {
+        world.there.peer().call::<m::DispatchCommand>(json!({
+        "type": "message.dispatch", "commandId": command, "createdBy": "user",
+        "creationSource": "web", "threadId": id, "messageId": format!("{id}:continue"),
+        "text": pending["text"], "attachments": [], "dispatchMode": { "type": "start_immediately" }
+    }))
+    };
+    retry("retry-after-failure").unwrap();
+    assert!(retry("second-click").is_err());
+    world.assert_arrived(&departed);
+}
+
+#[test]
+fn stop_wins_over_the_pending_first_turn_even_if_the_machine_restarts() {
+    let (mut world, departed) = interrupted(true);
+    let id = departed["threadId"].as_str().unwrap();
+    world
+        .there
+        .peer()
+        .call::<m::DispatchCommand>(json!({
+            "type": "thread.stop", "commandId": "stop-the-import", "threadId": id
+        }))
+        .unwrap();
+    change(
+        &mut world,
+        "DROP TRIGGER reject_first; DROP TRIGGER lose_error;",
+    );
+    let chat = world.there.thread(id);
+    assert!(chat["thread"]["importedTurn"].is_null());
+    assert!(chat["runs"].as_array().unwrap().is_empty());
+}

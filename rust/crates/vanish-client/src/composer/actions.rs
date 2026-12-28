@@ -37,6 +37,24 @@ pub fn act(
             return Reply::ready(Ok(()));
         }
         Action::Resume => return resume(client, chat, None),
+        Action::RetryImport => {
+            return run(client, move |core| async move {
+                let pending = core.with(|state| {
+                    let entry = state.servers.get(&chat.server)?.chats.get(&thread)?;
+                    let turn = entry.data.as_ref()?.thread.imported_turn.as_ref()?;
+                    turn.problem.as_ref().map(|_| turn.text.clone())
+                });
+                let Some(text) = pending else {
+                    return Ok(());
+                };
+                // A refusal belongs to the old command. Reuse the message id so a stale click
+                // can never start a second turn.
+                let mut message = base(&core, &thread);
+                message["messageId"] = json!(format!("{thread}:continue"));
+                message["text"] = json!(text);
+                dispatch(&core, &chat.server, &message).await
+            });
+        }
         Action::CancelHandoff { handoff } => {
             let input = json!({ "threadId": &*thread, "handoffId": handoff });
             return run(client, move |core| async move {

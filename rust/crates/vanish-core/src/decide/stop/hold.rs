@@ -227,6 +227,15 @@ pub(super) fn hold_thread(
         return Err(policy::thread_not_found(thread_id));
     };
     let mut thread = (*thread).clone();
+    if thread.imported_turn.take().is_some() {
+        thread.updated_at = now;
+        update_thread(
+            plan,
+            ThreadEvent::ThreadMetadataUpdated,
+            &thread,
+            Some(&thread.provider_instance_id),
+        )?;
+    }
     hold_limit_recovery(plan, stop.command_id, &mut thread, now)?;
     let queued: Vec<&OrchestrationV2Run> = runs
         .iter()
