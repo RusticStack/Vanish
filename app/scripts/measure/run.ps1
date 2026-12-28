@@ -101,12 +101,13 @@ function Start-App($chat) {
 
 # Milliseconds from the start of the process to a line of the app's log.
 function Wait-Line($text, $app, $limit = 40, $step = 25) {
+  # The app can still be appending the entry. Only time complete, timestamped lines.
+  $entry = '(?m)^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z) ' + [regex]::Escape($text) + '(?: [^\r\n]*)?\r?\n'
   $clock = [Diagnostics.Stopwatch]::StartNew()
   while ($clock.Elapsed.TotalSeconds -lt $limit) {
-    # In brackets it is read to its end: left halfway, it stays open and cannot be deleted.
-    $line = (Get-Content $log -ErrorAction SilentlyContinue) | Where-Object { $_ -like "*$text*" } | Select-Object -First 1
-    if ($line) {
-      $at = [DateTimeOffset]::Parse($line.Split(' ')[0], $culture)
+    $contents = Get-Content -LiteralPath $log -Raw -ErrorAction SilentlyContinue
+    if ($contents -cmatch $entry) {
+      $at = [DateTimeOffset]::Parse($Matches[1], $culture)
       return [math]::Round(($at - [DateTimeOffset]$app.StartTime).TotalMilliseconds)
     }
     if ($app.HasExited) { throw "the app ended ($($app.ExitCode)) before: $text" }
