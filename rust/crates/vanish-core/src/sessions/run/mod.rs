@@ -487,9 +487,9 @@ impl Run {
 
     async fn pending_work(&self) -> bool {
         self.tracked.root_work
-            || tokio::time::timeout(PROBE_TIMEOUT, self.session.has_pending_background_work())
+            || super::work_within(self.session.as_ref(), PROBE_TIMEOUT)
                 .await
-                .unwrap_or(false)
+                .is_none_or(|work| work.background == Some(true))
     }
 
     /// When held text or usage is due.

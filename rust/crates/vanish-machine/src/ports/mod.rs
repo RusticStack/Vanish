@@ -264,52 +264,59 @@ impl LocalServers {
     /// Whether a command of the chat's agent left a server running. `processes` are the agent,
     /// first, and all it started: Windows has no other safe way to tell whose a process is.
     #[cfg(windows)]
-    pub async fn has_agent_server(&self, _thread_id: &ThreadId, processes: Vec<u32>) -> bool {
-        if !self.shared.is_enabled {
-            return false;
+    pub async fn has_agent_server(
+        &self,
+        _thread_id: &ThreadId,
+        processes: Vec<u32>,
+    ) -> Option<bool> {
+        if !self.shared.is_enabled || processes.is_empty() {
+            return Some(false);
         }
-        let listeners = self.shared.scanner.lock().await.listeners().await;
+        let listeners = self.shared.scanner.lock().await.listeners().await?;
         let listening: Vec<u32> = listeners
-            .unwrap_or_default()
             .iter()
             .filter_map(|listener| listener.pid)
             .filter(|pid| processes.contains(pid))
             .collect();
         if listening.is_empty() {
-            return false;
+            return Some(false);
         }
         let look = tokio::task::spawn_blocking(move || {
-            let table = vanish_terminal::process::process_table().unwrap_or_default();
-            listening.into_iter().any(|pid| {
+            let table = vanish_terminal::process::process_table().ok()?;
+            Some(listening.into_iter().any(|pid| {
                 left_running::is_of_a_command(&table, &processes, pid)
                     && !left_running::is_driven_browser(pid)
-            })
+            }))
         });
-        look.await.unwrap_or_default()
+        look.await.ok()?
     }
 
     /// Whether a command of the chat's agent left a server running.
     #[cfg(unix)]
-    pub async fn has_agent_server(&self, thread_id: &ThreadId, _processes: Vec<u32>) -> bool {
+    pub async fn has_agent_server(
+        &self,
+        thread_id: &ThreadId,
+        _processes: Vec<u32>,
+    ) -> Option<bool> {
         if !self.shared.is_enabled {
-            return false;
+            return Some(false);
         }
         // An id that was given away since the last scan must not keep a session open.
         self.forget().await;
         let mut scanner = self.shared.scanner.lock().await;
-        let Some(listeners) = scanner.listeners().await else {
-            return false;
-        };
+        let listeners = scanner.listeners().await?;
         let terminals = self.terminal_owners();
         let pids: HashSet<u32> = listeners
             .iter()
             .filter_map(|listener| listener.pid)
             .filter(|pid| !terminals.contains_key(pid))
             .collect();
-        let owners = scanner.agent_owners(pids.into_iter().collect()).await;
-        owners
-            .values()
-            .any(|owner| matches!(owner, Owner::Agent(id) if id == thread_id))
+        let owners = scanner.agent_owners(pids.into_iter().collect()).await?;
+        Some(
+            owners
+                .values()
+                .any(|owner| matches!(owner, Owner::Agent(id) if id == thread_id)),
+        )
     }
 
     fn terminal_owners(&self) -> HashMap<u32, Owner> {
@@ -373,7 +380,7 @@ impl LocalServers {
                 .into_iter()
                 .filter(|pid| !owners.contains_key(pid))
                 .collect();
-            owners.extend(scanner.agent_owners(pids).await);
+            owners.extend(scanner.agent_owners(pids).await.unwrap_or_default());
         }
         let servers = one_per_port(&listeners, &owners);
         scanner.snapshot(servers, &configured).await
@@ -467,7 +474,7 @@ impl Scanner {
     }
 
     #[cfg(unix)]
-    async fn agent_owners(&mut self, pids: Vec<u32>) -> HashMap<u32, Owner> {
+    async fn agent_owners(&mut self, pids: Vec<u32>) -> Option<HashMap<u32, Owner>> {
         let mut agents = std::mem::take(&mut self.agents);
         let read = tokio::task::spawn_blocking(move || {
             agents.update(&pids);
@@ -478,9 +485,9 @@ impl Scanner {
             let owners = pids.iter().filter_map(owner).collect();
             (owners, agents)
         });
-        let (owners, agents) = read.await.unwrap_or_default();
+        let (owners, agents) = read.await.ok()?;
         self.agents = agents;
-        owners
+        Some(owners)
     }
 
     async fn snapshot(&mut self, servers: Vec<Server>, configured: &[Url]) -> Snapshot {
@@ -857,14 +864,21 @@ mod tests {
         let servers = LocalServers::new(|| true);
         let id = ThreadId::new("chat").unwrap();
         let program = agent.members().pids()[0];
-        assert!(!servers.has_agent_server(&id, vec![program]).await);
+        assert_eq!(
+            servers.has_agent_server(&id, vec![program]).await,
+            Some(false)
+        );
         told_port(tell).await;
-        assert!(servers.has_agent_server(&id, agent.members().pids()).await);
+        assert_eq!(
+            servers.has_agent_server(&id, agent.members().pids()).await,
+            Some(true)
+        );
 
         let own = std::process::id();
         let _listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        assert!(
-            !servers.has_agent_server(&id, vec![own]).await,
+        assert_eq!(
+            servers.has_agent_server(&id, vec![own]).await,
+            Some(false),
             "the agent's own port"
         );
         drop(agent);
@@ -901,7 +915,7 @@ mod tests {
             .find(|server| server.port == port)
             .unwrap();
         assert_eq!(listed.agent.unwrap().unwrap().thread_id, id);
-        assert!(servers.has_agent_server(&id, Vec::new()).await);
+        assert_eq!(servers.has_agent_server(&id, Vec::new()).await, Some(true));
 
         let pid = listed.pid.unwrap();
         let wrong = servers

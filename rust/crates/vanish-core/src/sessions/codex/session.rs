@@ -33,8 +33,8 @@ use crate::decide::policy::{GoalCommand, parse_goal_command};
 use crate::ids;
 use crate::model::{
     BoxFuture, ForkInput, ProviderError, ProviderErrorKind, ProviderResult, ProviderSession,
-    RequestAnswer, RollbackTarget, SteerInput, SteerStatus, TerminalStatus, TurnInput, TurnMessage,
-    Update,
+    RequestAnswer, RollbackTarget, SessionWork, SteerInput, SteerStatus, TerminalStatus, TurnInput,
+    TurnMessage, Update,
 };
 use crate::sessions::bridge::{TurnScope, strong_ref, terminal};
 use crate::sessions::sign_in;
@@ -2891,19 +2891,22 @@ impl ProviderSession for CodexSession {
         })
     }
 
-    fn has_pending_background_work(&self) -> BoxFuture<'_, bool> {
+    fn work(&self) -> BoxFuture<'_, Option<SessionWork>> {
         Box::pin(async move {
             let token = self.token;
-            self.with(move |state| state.has_background_work(token))
-                .await
-                .unwrap_or(false)
+            self.with(move |state| SessionWork {
+                background: Some(state.has_background_work(token)),
+                detached: None,
+            })
+            .await
+            .ok()
         })
     }
 
     /// Those of all chats of the account: they share the app-server.
-    fn processes(&self) -> BoxFuture<'_, Vec<u32>> {
+    fn processes(&self) -> BoxFuture<'_, Option<Vec<u32>>> {
         let codex = self.process.codex();
-        Box::pin(async move { codex.map(|codex| codex.processes()).unwrap_or_default() })
+        Box::pin(async move { codex.ok().map(|codex| codex.processes()) })
     }
 
     fn background_tasks_end_with_process(&self) -> bool {

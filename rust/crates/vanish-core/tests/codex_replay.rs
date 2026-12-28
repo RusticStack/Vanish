@@ -1139,7 +1139,7 @@ impl Replay {
                 };
                 let session = self.session(s, &thread).await?;
                 Outcome::Value(tokio::spawn(async move {
-                    Ok(Value::Bool(session.has_pending_background_work().await))
+                    Ok(json!(session.work().await.and_then(|work| work.background)))
                 }))
             }
             other => return Err(format!("unknown call {other}")),

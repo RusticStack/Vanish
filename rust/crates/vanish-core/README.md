@@ -48,8 +48,12 @@ The server builds `Sessions::new(env, live, adapters)` and then calls:
 A command or effect that writes a thread's records first awaits `barrier(thread)`: provider
 snapshots that are still queued come before it.
 
-A bridge answers `has_pending_background_work` and `has_running_detached_command` without
-waiting for its update channel to be read.
+A bridge answers `ProviderSession::work` in one read without waiting for its update channel.
+An absent field means the bridge cannot report that kind of work. An absent answer means the
+read failed. A failed check or a five-second timeout keeps the session open. The next check is
+due after five seconds, then twice as long each time up to two minutes. Two failures in a row
+give a warning in the log. `can_move` and `close_if_idle` also wait for a confirmed idle state.
+Explicit stops, shutdown and an ended provider stream still release the session.
 
 A usage limit counts only for the sign-in the session was opened with (`SessionLogin`): a session
 that outlived a new sign-in says nothing about the account.

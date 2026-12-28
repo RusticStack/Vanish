@@ -19,7 +19,7 @@ use super::settings::{self, Setting, Source, session_options};
 use super::state::{State, SteerRefusal, Stop};
 use crate::model::{
     BoxFuture, ForkInput, ProviderError, ProviderErrorKind, ProviderResult, ProviderSession,
-    RequestAnswer, RollbackTarget, RuntimePolicy, SteerInput, TurnInput, TurnMessage,
+    RequestAnswer, RollbackTarget, RuntimePolicy, SessionWork, SteerInput, TurnInput, TurnMessage,
 };
 use crate::sessions::mcp::McpSession;
 use crate::sessions::mentions::mentions;
@@ -580,24 +580,19 @@ impl ProviderSession for AcpSession {
         })
     }
 
-    fn has_pending_background_work(&self) -> BoxFuture<'_, bool> {
+    fn work(&self) -> BoxFuture<'_, Option<SessionWork>> {
         Box::pin(async move {
-            self.with(|state| state.has_background_work())
-                .await
-                .unwrap_or(false)
+            self.with(|state| SessionWork {
+                background: Some(state.has_background_work()),
+                detached: Some(state.has_detached_command()),
+            })
+            .await
+            .ok()
         })
     }
 
-    fn has_running_detached_command(&self) -> BoxFuture<'_, Option<bool>> {
-        Box::pin(async move { self.with(|state| state.has_detached_command()).await.ok() })
-    }
-
-    fn processes(&self) -> BoxFuture<'_, Vec<u32>> {
-        Box::pin(async move {
-            self.with(|state| state.processes())
-                .await
-                .unwrap_or_default()
-        })
+    fn processes(&self) -> BoxFuture<'_, Option<Vec<u32>>> {
+        Box::pin(async move { self.with(|state| state.processes()).await.ok() })
     }
 
     fn background_tasks_end_with_process(&self) -> bool {

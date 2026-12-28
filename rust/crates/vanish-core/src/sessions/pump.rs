@@ -15,7 +15,7 @@ use vanish_contracts::{ProviderInstanceId, ProviderSessionId, ProviderTurnId, Ru
 use super::release::{self, Delivery, LostWork, Reason, Released};
 use super::run::{Flow, Lost, Run};
 use super::stall::Stall;
-use super::{Key, Shared, bridge, media};
+use super::{Key, PROBE, Shared, bridge, media};
 use crate::model::{
     IngestInput, ProviderError, ProviderResult, ProviderSession, SessionLogin, TerminalStatus,
     TurnTerminal, Update,
@@ -29,7 +29,6 @@ pub(super) const IDLE_NO_RESUME: Duration = Duration::from_secs(30 * 60);
 const MAX_PIN: Duration = Duration::from_secs(4 * 60 * 60);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(30);
 const INTERRUPT_TIMEOUT: Duration = Duration::from_secs(15);
-const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long a release waits for its runs to be settled before it goes on.
 const SETTLE_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -40,7 +39,7 @@ pub(super) struct Close {
     pub detail: Option<String>,
     /// The thread is taken off the session, which stops its turn first.
     pub detach: bool,
-    /// Leave a session with a running turn open.
+    /// Leave the session open unless all its checks confirm it is idle.
     pub unless_busy: bool,
 }
 
@@ -54,7 +53,7 @@ pub(super) enum Command {
     /// The network the session is connected through is gone: the idle limit counts as reached.
     /// Answers whether the session closed. The sender holds the session's open lock.
     Disconnected(oneshot::Sender<bool>),
-    /// Answers whether a turn of the session is running.
+    /// Answers whether a turn or its background work might still be running.
     Working(oneshot::Sender<bool>),
     /// Answers whether the session closed. The sender holds the session's open lock.
     Close(Close, oneshot::Sender<bool>),
@@ -79,7 +78,17 @@ pub(super) struct Pump {
     /// The session is past its limit and stays open for the client that shows its thread.
     kept_for_viewer: bool,
     pinned_since: Option<Instant>,
+    failed_checks: u32,
     stall: Stall,
+}
+
+#[derive(PartialEq, Eq)]
+enum Activity {
+    Idle,
+    /// A detached command or a delivery can wait for up to MAX_PIN.
+    Pinned,
+    Busy,
+    Unknown,
 }
 
 /// Why the pump stops.
@@ -125,6 +134,7 @@ impl Pump {
             idle_since: Instant::now(),
             kept_for_viewer: false,
             pinned_since: None,
+            failed_checks: 0,
             stall: Stall::default(),
         };
         pump.arm_idle();
@@ -211,7 +221,7 @@ impl Pump {
                 let _ = reply.send(false);
             }
             Command::Working(reply) => {
-                let _ = reply.send(!self.busy.is_empty());
+                let _ = reply.send(self.activity().await != Activity::Idle);
             }
             Command::Viewed => {
                 for index in (0..self.runs.len()).rev() {
@@ -221,7 +231,7 @@ impl Pump {
                 }
             }
             Command::Close(close, reply) => {
-                if close.unless_busy && !self.busy.is_empty() {
+                if close.unless_busy && self.activity().await != Activity::Idle {
                     let _ = reply.send(false);
                     return None;
                 }
@@ -243,6 +253,7 @@ impl Pump {
 
     /// The idle limit starts over, unless a turn is running.
     fn arm_idle(&mut self) {
+        self.failed_checks = 0;
         self.idle_since = Instant::now();
         self.rest();
     }
@@ -297,62 +308,69 @@ impl Pump {
 
     /// Closes the session, unless something still needs it.
     async fn idle(&mut self, now: Instant) -> Option<End> {
-        if self.shared.held(&self.key) {
-            self.rest();
+        let activity = self.activity().await;
+        if activity == Activity::Unknown {
+            let delay = (PROBE * (1 << self.failed_checks.min(5))).min(IDLE);
+            self.failed_checks = self.failed_checks.saturating_add(1);
+            if self.failed_checks == 2 {
+                tracing::warn!(thread = %self.key.1, "cannot confirm that the session is idle, keeping it open");
+            }
+            self.kept_for_viewer = false;
+            self.idle_at = Some(Instant::now() + delay);
             return None;
         }
-        let working =
-            tokio::time::timeout(PROBE_TIMEOUT, self.session.has_pending_background_work())
-                .await
-                .unwrap_or(false);
-        // Closing would kill work that ends with the process, and a server the agent started.
-        let ends_with_process = if working {
-            self.session.background_tasks_end_with_process()
-        } else {
-            self.has_agent_server().await
-        };
-        // Closed now, the task's conversation could no longer be archived once it is delivered.
-        if working
-            || ends_with_process
-            || self.has_detached_command().await
-            || self.delivery().await == Some(Delivery::Awaited)
+        self.failed_checks = 0;
+        if activity == Activity::Busy
+            || (activity == Activity::Pinned
+                && now - *self.pinned_since.get_or_insert(now) < MAX_PIN)
+            || !self.commands.is_empty()
         {
-            let since = *self.pinned_since.get_or_insert(now);
-            if ends_with_process || now - since < MAX_PIN {
-                self.rest();
-                return None;
-            }
+            self.rest();
+            return None;
         }
         Some(End::Idle)
     }
 
-    /// Whether a command of an earlier turn still runs. It may never end.
-    async fn has_detached_command(&self) -> bool {
-        tokio::time::timeout(PROBE_TIMEOUT, self.session.has_running_detached_command())
-            .await
-            .ok()
-            .flatten()
-            .unwrap_or(false)
+    /// A single deadline covers the provider, any local server and the pending delivery.
+    async fn activity(&self) -> Activity {
+        let in_use =
+            || !self.busy.is_empty() || self.shared.held(&self.key) || !self.updates.is_empty();
+        if in_use() {
+            return Activity::Busy;
+        }
+        match tokio::time::timeout(PROBE, self.probe()).await {
+            Ok(Some(_)) if in_use() => Activity::Busy,
+            Ok(Some(activity)) => activity,
+            _ => Activity::Unknown,
+        }
     }
 
-    async fn has_agent_server(&self) -> bool {
-        let Some(machine) = self.shared.machine.get() else {
-            return false;
-        };
-        let asked = async {
-            let processes = self.session.processes().await;
-            machine.has_agent_server(&self.key.1, processes).await
-        };
-        tokio::time::timeout(PROBE_TIMEOUT, asked)
-            .await
-            .unwrap_or(false)
+    async fn probe(&self) -> Option<Activity> {
+        let work = self.session.work().await?;
+        if work.background == Some(true) && self.session.background_tasks_end_with_process() {
+            return Some(Activity::Busy);
+        }
+        if let Some(machine) = self.shared.machine.get() {
+            let processes = self.session.processes().await?;
+            if machine.has_agent_server(&self.key.1, processes).await? {
+                return Some(Activity::Busy);
+            }
+        }
+        // A delegated conversation can be archived only after its parent gets the result.
+        if work.background == Some(true)
+            || work.detached == Some(true)
+            || self.delivery().await.ok()? == Some(Delivery::Awaited)
+        {
+            return Some(Activity::Pinned);
+        }
+        Some(Activity::Idle)
     }
 
     /// Where the result of the delegated task this thread worked on is, for a session whose
     /// conversation can be archived.
-    async fn delivery(&self) -> Option<Delivery> {
+    async fn delivery(&self) -> Result<Option<Delivery>, crate::model::Error> {
         if !self.session.can_archive() {
-            return None;
+            return Ok(None);
         }
         let thread_id = self.key.1.clone();
         self.shared
@@ -360,9 +378,8 @@ impl Pump {
             .store
             .read(move |conn| release::task_delivery(conn, &thread_id))
             .await
-            .unwrap_or_else(|error| {
-                tracing::warn!(%error, "failed to read the task of an idle session");
-                None
+            .inspect_err(|error| {
+                tracing::debug!(%error, "failed to read the task of an idle session");
             })
     }
 
@@ -624,7 +641,7 @@ impl Pump {
         // The provider's programs list a delegated task like any conversation, so a finished one is
         // put away once its parent has the result.
         let archive = (close.reason == Reason::IdleTimeout || close.detach)
-            && self.delivery().await == Some(Delivery::Done);
+            && matches!(self.delivery().await, Ok(Some(Delivery::Done)));
         // The stream is dropped first, so that a bridge writing to it cannot hold up its close.
         drop(self.updates);
         let closing = if archive {

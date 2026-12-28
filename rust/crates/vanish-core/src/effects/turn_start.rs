@@ -1155,7 +1155,7 @@ impl Effects {
         else {
             return false;
         };
-        session.has_pending_background_work().await
+        crate::sessions::has_background_work(session.as_ref()).await
     }
 
     /// The native resume can succeed while stored input still rejects every codex turn.

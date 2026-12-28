@@ -19,8 +19,8 @@ use vanish_core::dispatch::{CommandSink as _, Dispatcher};
 use vanish_core::model::{
     BoxFuture, DomainEvent, ForkInput, IngestInput, OpenSession, Opened, ProviderAdapter,
     ProviderError, ProviderErrorKind, ProviderResult, ProviderSession, Records, RequestAnswer,
-    RollbackTarget, RuntimePolicy, SessionLogin, SteerInput, TerminalStatus, ThreadDisposition,
-    TurnInput, TurnMessage, TurnTerminal, Update,
+    RollbackTarget, RuntimePolicy, SessionLogin, SessionWork, SteerInput, TerminalStatus,
+    ThreadDisposition, TurnInput, TurnMessage, TurnTerminal, Update,
 };
 use vanish_core::sessions::{Machine, Sessions};
 use vanish_core::store::{Store, reads};
@@ -65,6 +65,7 @@ struct Fake {
     /// A command of an earlier turn still runs.
     detached: Arc<AtomicBool>,
     closed: Arc<AtomicUsize>,
+    checks: Arc<Checks>,
     /// The stream of the last session opened.
     stream: Arc<Mutex<Option<Sender>>>,
 }
@@ -78,6 +79,42 @@ struct FakeSession {
     detached: Arc<AtomicBool>,
     updates: Mutex<Option<Sender>>,
     closed: Arc<AtomicUsize>,
+    checks: Arc<Checks>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Check {
+    Work,
+    Processes,
+    Ports,
+}
+
+#[derive(Default)]
+struct Checks {
+    selected: Mutex<Option<Check>>,
+    answer: AtomicBool,
+    failed: AtomicBool,
+    count: AtomicUsize,
+    asked: Notify,
+    closed: Notify,
+}
+
+impl Checks {
+    async fn read(&self, what: Check) {
+        let selected = self.selected.lock().ok().and_then(|check| *check);
+        if selected == Some(what) {
+            self.count.fetch_add(1, Ordering::SeqCst);
+            self.asked.notify_one();
+            if !self.answer.load(Ordering::SeqCst) {
+                std::future::pending::<()>().await;
+            }
+        }
+    }
+
+    async fn next(&self) -> Outcome {
+        tokio::time::timeout(Duration::from_secs(20), self.asked.notified()).await?;
+        Ok(())
+    }
 }
 
 struct Login(Arc<Notify>);
@@ -94,6 +131,7 @@ impl SessionLogin for Login {
 
 /// The computer the sessions run on.
 struct Computer {
+    checks: Arc<Checks>,
     serves: AtomicBool,
     /// No memory is left for an agent.
     is_full: AtomicBool,
@@ -101,9 +139,15 @@ struct Computer {
 }
 
 impl Machine for Computer {
-    fn has_agent_server<'a>(&'a self, _: &'a ThreadId, processes: Vec<u32>) -> BoxFuture<'a, bool> {
-        let serves = self.serves.load(Ordering::SeqCst) && processes == PROCESSES;
-        Box::pin(async move { serves })
+    fn has_agent_server<'a>(
+        &'a self,
+        _: &'a ThreadId,
+        processes: Vec<u32>,
+    ) -> BoxFuture<'a, Option<bool>> {
+        Box::pin(async move {
+            self.checks.read(Check::Ports).await;
+            Some(self.serves.load(Ordering::SeqCst) && processes == PROCESSES)
+        })
     }
 
     fn internet_address(&self) -> Option<IpAddr> {
@@ -156,6 +200,7 @@ impl ProviderAdapter for Fake {
             detached: Arc::clone(&self.detached),
             updates: Mutex::new(Some(updates)),
             closed: Arc::clone(&self.closed),
+            checks: Arc::clone(&self.checks),
         };
         let mut record = self.session.clone();
         record.id = request.provider_session_id;
@@ -180,8 +225,11 @@ fn unsupported<'a, T: Send + 'a>() -> BoxFuture<'a, ProviderResult<T>> {
 }
 
 impl ProviderSession for FakeSession {
-    fn processes(&self) -> BoxFuture<'_, Vec<u32>> {
-        Box::pin(async { PROCESSES.to_vec() })
+    fn processes(&self) -> BoxFuture<'_, Option<Vec<u32>>> {
+        Box::pin(async {
+            self.checks.read(Check::Processes).await;
+            Some(PROCESSES.to_vec())
+        })
     }
 
     fn start_turn(&self, turn: TurnInput) -> BoxFuture<'_, ProviderResult<()>> {
@@ -249,6 +297,7 @@ impl ProviderSession for FakeSession {
 
     fn close(&self) -> BoxFuture<'_, ProviderResult<()>> {
         self.closed.fetch_add(1, Ordering::SeqCst);
+        self.checks.closed.notify_one();
         if let Ok(mut held) = self.updates.lock() {
             *held = None;
         }
@@ -259,9 +308,14 @@ impl ProviderSession for FakeSession {
         Box::pin(async move { text.contains("$ship") })
     }
 
-    fn has_running_detached_command(&self) -> BoxFuture<'_, Option<bool>> {
-        let runs = self.detached.load(Ordering::SeqCst);
-        Box::pin(async move { Some(runs) })
+    fn work(&self) -> BoxFuture<'_, Option<SessionWork>> {
+        Box::pin(async {
+            self.checks.read(Check::Work).await;
+            (!self.checks.failed.load(Ordering::SeqCst)).then(|| SessionWork {
+                background: None,
+                detached: Some(self.detached.load(Ordering::SeqCst)),
+            })
+        })
     }
 
     fn idle_timeout(&self) -> Option<Duration> {
@@ -427,6 +481,8 @@ struct Setup {
     signed_in: Arc<Notify>,
     detached: Arc<AtomicBool>,
     computer: Arc<Computer>,
+    stream: Arc<Mutex<Option<Sender>>>,
+    checks: Arc<Checks>,
 }
 
 /// The state of a recorded run whose provider turn is just starting.
@@ -551,6 +607,8 @@ async fn drive(
     let closed = Arc::new(AtomicUsize::new(0));
     let signed_in = Arc::new(Notify::new());
     let detached = Arc::new(AtomicBool::new(false));
+    let checks = Arc::<Checks>::default();
+    let stream = Arc::default();
     let instance_id = run.provider_instance_id.clone();
     let adapter = Fake {
         script,
@@ -564,7 +622,8 @@ async fn drive(
         signed_in: Arc::clone(&signed_in),
         detached: Arc::clone(&detached),
         closed: Arc::clone(&closed),
-        stream: Arc::default(),
+        stream: Arc::clone(&stream),
+        checks: Arc::clone(&checks),
     };
     let sessions = Sessions::new(
         env.clone(),
@@ -572,6 +631,7 @@ async fn drive(
         vec![Arc::new(adapter)],
     );
     let computer = Arc::new(Computer {
+        checks: Arc::clone(&checks),
         serves: AtomicBool::new(false),
         is_full: AtomicBool::new(false),
         address: Mutex::new(HOME),
@@ -579,6 +639,8 @@ async fn drive(
     sessions.use_machine(Arc::clone(&computer) as _);
     Ok(Setup {
         env,
+        checks,
+        stream,
         signed_in,
         detached,
         computer,
@@ -755,6 +817,107 @@ async fn a_new_sign_in_ends_the_wait_for_the_viewer() -> Outcome {
     assert!(setup.is_open());
     setup.signed_in.notify_one();
     until(async || !setup.is_open()).await
+}
+
+#[tokio::test]
+async fn unanswered_idle_checks_back_off_then_release_after_confirmed_idle() -> Outcome {
+    for check in [Check::Work, Check::Processes, Check::Ports] {
+        let setup = setup(Script::Answer, Duration::from_secs(10)).await?;
+        let checks = &setup.checks;
+        *checks.selected.lock().map_err(|_| "check")? = Some(check);
+        setup.open().await?;
+        tokio::time::pause();
+        checks.next().await?;
+        let first = tokio::time::Instant::now();
+        checks.next().await?;
+        let second = tokio::time::Instant::now();
+        assert!(second - first >= Duration::from_secs(10));
+        assert!(setup.is_open());
+
+        // The outstanding read still times out. The following read discovers a live server.
+        setup.computer.serves.store(true, Ordering::SeqCst);
+        checks.answer.store(true, Ordering::SeqCst);
+        checks.next().await?;
+        assert!(second.elapsed() >= Duration::from_secs(15));
+        assert!(setup.is_open());
+        setup.computer.serves.store(false, Ordering::SeqCst);
+        tokio::time::timeout(Duration::from_secs(15), checks.closed.notified()).await?;
+        assert!(!setup.is_open());
+        tokio::time::advance(Duration::from_hours(5)).await;
+        assert_eq!(checks.count.load(Ordering::SeqCst), 4);
+        tokio::time::resume();
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_failed_work_read_blocks_a_move_and_an_idle_close_until_it_recovers() -> Outcome {
+    let setup = setup(Script::Answer, Duration::from_mins(2)).await?;
+    let id = &setup.turn.app_thread.id;
+    setup.open().await?;
+    setup.checks.failed.store(true, Ordering::SeqCst);
+    assert!(!setup.sessions.can_move(id).await);
+    assert!(
+        !setup
+            .sessions
+            .close_if_idle(&setup.session_id, id, "Idle")
+            .await
+    );
+    assert!(setup.sessions.facts().await.1[&setup.session_id].has_background_work);
+    setup.checks.failed.store(false, Ordering::SeqCst);
+    setup.detached.store(true, Ordering::SeqCst);
+    assert!(!setup.sessions.can_move(id).await);
+    setup.detached.store(false, Ordering::SeqCst);
+    setup.computer.serves.store(true, Ordering::SeqCst);
+    assert!(!setup.sessions.can_move(id).await);
+    assert!(
+        !setup
+            .sessions
+            .close_if_idle(&setup.session_id, id, "Idle")
+            .await
+    );
+    setup.computer.serves.store(false, Ordering::SeqCst);
+    assert!(setup.sessions.can_move(id).await);
+    assert!(setup.is_open());
+    assert!(
+        setup
+            .sessions
+            .close_if_idle(&setup.session_id, id, "Idle")
+            .await
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_stalled_idle_check_does_not_prevent_shutdown_or_provider_exit() -> Outcome {
+    for shutdown in [true, false] {
+        let setup = setup(Script::Answer, Duration::from_secs(10)).await?;
+        *setup.checks.selected.lock().map_err(|_| "check")? = Some(Check::Work);
+        setup.open().await?;
+        tokio::time::pause();
+        setup.checks.next().await?;
+        if shutdown {
+            setup.sessions.shutdown().await;
+        } else {
+            let stream = setup
+                .stream
+                .lock()
+                .map_err(|_| "stream")?
+                .clone()
+                .ok_or("stream")?;
+            let lost = ProviderError::new(ProviderErrorKind::EventStream, "The program exited.");
+            stream
+                .send(Err(lost))
+                .await
+                .map_err(|_| "session ended too early")?;
+        }
+        tokio::time::timeout(Duration::from_secs(10), setup.checks.closed.notified()).await?;
+        assert!(!setup.is_open());
+        tokio::time::advance(Duration::from_hours(5)).await;
+        assert_eq!(setup.checks.count.load(Ordering::SeqCst), 1);
+        tokio::time::resume();
+    }
+    Ok(())
 }
 
 #[tokio::test]
@@ -1302,6 +1465,7 @@ async fn replay_session_write(
         idle: Some(Duration::from_secs(600)),
         signed_in: Arc::default(),
         detached: Arc::default(),
+        checks: Arc::default(),
         closed,
         failure: None,
         stream: Arc::clone(&crash),

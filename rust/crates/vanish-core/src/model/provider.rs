@@ -260,6 +260,13 @@ pub struct StoppedOutcome {
     pub result: Option<String>,
 }
 
+/// What a provider can report in one read. An absent field means it never reports that kind of work.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SessionWork {
+    pub background: Option<bool>,
+    pub detached: Option<bool>,
+}
+
 /// One open native thread. Optional abilities default to "unsupported" or nothing.
 pub trait ProviderSession: Send + Sync {
     fn start_turn(&self, turn: TurnInput) -> BoxFuture<'_, ProviderResult<()>>;
@@ -366,19 +373,15 @@ pub trait ProviderSession: Send + Sync {
         done(None)
     }
 
-    fn has_pending_background_work(&self) -> BoxFuture<'_, bool> {
-        Box::pin(async { false })
-    }
-
-    /// Absent when the provider cannot tell.
-    fn has_running_detached_command(&self) -> BoxFuture<'_, Option<bool>> {
-        Box::pin(async { None })
+    /// `None` if this read failed. An idle check must try again before closing the session.
+    fn work(&self) -> BoxFuture<'_, Option<SessionWork>> {
+        Box::pin(async { Some(SessionWork::default()) })
     }
 
     /// The agent's program, first, and every process it started that still runs, also when what
-    /// started that one has ended. Empty where the system does not tell.
-    fn processes(&self) -> BoxFuture<'_, Vec<u32>> {
-        Box::pin(async { Vec::new() })
+    /// started that one has ended. Empty where unsupported, `None` if this read failed.
+    fn processes(&self) -> BoxFuture<'_, Option<Vec<u32>>> {
+        Box::pin(async { Some(Vec::new()) })
     }
 
     /// Starts the program's own sign-in to one of its MCP servers: the page to approve it on, or

@@ -35,7 +35,7 @@ impl Machine for Computer {
         &'a self,
         thread_id: &'a ThreadId,
         processes: Vec<u32>,
-    ) -> BoxFuture<'a, bool> {
+    ) -> BoxFuture<'a, Option<bool>> {
         Box::pin(self.servers.has_agent_server(thread_id, processes))
     }
 

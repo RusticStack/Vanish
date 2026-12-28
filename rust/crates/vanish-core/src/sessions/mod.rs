@@ -55,7 +55,7 @@ use crate::model::ProviderErrorKind;
 use crate::model::{
     ContinuationRequest, Error, EventBody, EventMeta, ImportOrigin, IngestInput, OpenSession,
     Opened, ProviderAdapter, ProviderError, ProviderErrorKind as Kind, ProviderFacts,
-    ProviderSession, SessionFacts, StoredEvent, TurnInput, Update, Write,
+    ProviderSession, SessionFacts, SessionWork, StoredEvent, TurnInput, Update, Write,
 };
 use crate::store::reads;
 use crate::streams::Live;
@@ -64,6 +64,7 @@ use crate::streams::Live;
 const THREAD_ENV: &str = "VANISH_THREAD_ID";
 /// How long an agent may take to say what fills its context.
 const CONTEXT_ANSWER: Duration = Duration::from_secs(5);
+const PROBE: Duration = Duration::from_secs(5);
 
 /// What [`Sessions::open`] gives back.
 #[derive(Clone)]
@@ -219,29 +220,33 @@ impl Sessions {
     /// Whether one of these instances has a session that is opening, has a turn running, or
     /// still has background work or a running command.
     pub async fn are_working(&self, instance_ids: &[ProviderInstanceId]) -> bool {
-        let open: Vec<(Arc<dyn ProviderSession>, mpsc::UnboundedSender<Command>)> = {
+        self.any_working(|_, id| instance_ids.contains(id)).await
+    }
+
+    /// Whether a move can leave this thread's local processes behind. Never opens or closes one.
+    pub async fn can_move(&self, thread_id: &ThreadId) -> bool {
+        !self.any_working(|key, _| &key.1 == thread_id).await
+    }
+
+    async fn any_working(&self, matches: impl Fn(&Key, &ProviderInstanceId) -> bool) -> bool {
+        let open: Vec<_> = {
             let registry = self.shared.registry();
-            if registry
-                .opening
-                .values()
-                .any(|id| instance_ids.contains(id))
-            {
+            if registry.opening.iter().any(|(key, id)| matches(key, id)) {
                 return true;
             }
             registry
                 .sessions
-                .values()
-                .filter(|entry| instance_ids.contains(&entry.instance_id))
-                .map(|entry| (Arc::clone(&entry.session), entry.commands.clone()))
+                .iter()
+                .filter(|(key, entry)| matches(key, &entry.instance_id))
+                .map(|(_, entry)| entry.commands.clone())
                 .collect()
         };
-        for (session, commands) in open {
-            let (reply, turn) = oneshot::channel();
-            // A session that is closing does not answer and has no turn left.
-            if commands.send(Command::Working(reply)).is_ok() && turn.await == Ok(true) {
-                return true;
-            }
-            if has_work(session.as_ref()).await {
+        let deadline = tokio::time::Instant::now() + PROBE;
+        for commands in open {
+            let (reply, work) = oneshot::channel();
+            if commands.send(Command::Working(reply)).is_err()
+                || !matches!(tokio::time::timeout_at(deadline, work).await, Ok(Ok(false)))
+            {
                 return true;
             }
         }
@@ -271,12 +276,9 @@ impl Sessions {
     ) -> bool {
         let key = key(session_id, thread_id);
         let _lock = self.shared.lock(key.clone()).await;
-        let Some((session, commands, _)) = self.handle(session_id, thread_id) else {
+        let Some((_, commands, _)) = self.handle(session_id, thread_id) else {
             return true;
         };
-        if self.shared.held(&key) || has_work(session.as_ref()).await {
-            return false;
-        }
         let close = Close {
             unless_busy: true,
             ..Close::new(Reason::ManualShutdown, Some(detail.to_owned()))
@@ -356,13 +358,7 @@ impl Sessions {
         let mut sessions: BTreeMap<ProviderSessionId, SessionFacts> = BTreeMap::new();
         for (session_id, driver, record, session) in open {
             // A probe that does not answer counts as work.
-            let working = tokio::time::timeout(PROBE, session.has_pending_background_work())
-                .await
-                .unwrap_or(true);
-            let detached = tokio::time::timeout(PROBE, session.has_running_detached_command())
-                .await
-                .ok()
-                .flatten();
+            let work = work_within(session.as_ref(), PROBE).await;
             let facts = sessions.entry(session_id).or_insert_with(|| SessionFacts {
                 provider_session: record,
                 background_tasks_end_with_process: session.background_tasks_end_with_process(),
@@ -371,8 +367,10 @@ impl Sessions {
                 has_background_work: false,
                 reports_steer_acceptance: matches!(driver.as_str(), "claudeAgent" | "codex"),
             });
-            facts.has_background_work |= working;
-            facts.running_detached_command = facts.running_detached_command.max(detached);
+            facts.has_background_work |= work.is_none_or(|work| work.background == Some(true));
+            facts.running_detached_command = facts
+                .running_detached_command
+                .max(work.and_then(|work| work.detached));
         }
         (providers, sessions)
     }
@@ -943,14 +941,18 @@ impl Sessions {
     }
 }
 
-const PROBE: std::time::Duration = std::time::Duration::from_secs(5);
+async fn work_within(session: &dyn ProviderSession, within: Duration) -> Option<SessionWork> {
+    tokio::time::timeout(within, session.work())
+        .await
+        .ok()
+        .flatten()
+}
 
-/// Whether closing the session would cut something off. A probe that does not answer counts as
-/// work.
-async fn has_work(session: &dyn ProviderSession) -> bool {
-    let work = tokio::time::timeout(PROBE, session.has_pending_background_work()).await;
-    let command = tokio::time::timeout(PROBE, session.has_running_detached_command()).await;
-    !matches!(work, Ok(false)) || !matches!(command, Ok(None | Some(false)))
+/// Replacing the session to recover a turn must not kill work it may still have.
+pub(crate) async fn has_background_work(session: &dyn ProviderSession) -> bool {
+    work_within(session, PROBE)
+        .await
+        .is_none_or(|work| work.background == Some(true) || work.detached == Some(true))
 }
 
 /// Takes a run back from the session's task.

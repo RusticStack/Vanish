@@ -917,13 +917,13 @@ impl Replay<'_> {
             "hasPendingBackgroundWork" => {
                 let session = self.session(s).await?;
                 Outcome::Value(tokio::spawn(async move {
-                    Ok(Value::Bool(session.has_pending_background_work().await))
+                    Ok(json!(session.work().await.and_then(|work| work.background)))
                 }))
             }
             "hasRunningDetachedCommand" => {
                 let session = self.session(s).await?;
                 Outcome::Value(tokio::spawn(async move {
-                    Ok(json!(session.has_running_detached_command().await))
+                    Ok(json!(session.work().await.and_then(|work| work.detached)))
                 }))
             }
             "awaitBackgroundTasks" => {

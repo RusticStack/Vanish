@@ -46,8 +46,8 @@ use self::session::{Actor, Command, Opening, new_thread};
 use crate::Env;
 use crate::model::{
     BoxFuture, ForkInput, OpenSession, Opened, ProviderAdapter, ProviderError, ProviderErrorKind,
-    ProviderResult, ProviderSession, RequestAnswer, RollbackTarget, SteerInput, StoppedOutcome,
-    TurnInput,
+    ProviderResult, ProviderSession, RequestAnswer, RollbackTarget, SessionWork, SteerInput,
+    StoppedOutcome, TurnInput,
 };
 use crate::sessions::bridge::strong_ref;
 use crate::sessions::mcp::McpSessions;
@@ -465,14 +465,19 @@ impl ProviderSession for ClaudeSession {
         self.ask(Command::ContextParts)
     }
 
-    fn has_pending_background_work(&self) -> BoxFuture<'_, bool> {
+    fn work(&self) -> BoxFuture<'_, Option<SessionWork>> {
         let pending = self.pending_work.load(Ordering::Relaxed);
-        Box::pin(async move { pending })
+        Box::pin(async move {
+            Some(SessionWork {
+                background: Some(pending),
+                detached: None,
+            })
+        })
     }
 
-    fn processes(&self) -> BoxFuture<'_, Vec<u32>> {
+    fn processes(&self) -> BoxFuture<'_, Option<Vec<u32>>> {
         let processes = self.ask(Command::Processes);
-        Box::pin(async move { processes.await.unwrap_or_default() })
+        Box::pin(async move { processes.await.ok() })
     }
 
     fn releases_on_network_change(&self) -> bool {
