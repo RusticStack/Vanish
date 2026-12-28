@@ -19,13 +19,14 @@ for (const name of readdirSync(folder).filter((name) => name.endsWith(".times"))
   const starts = new Map();
   let link = 0;
   for (const line of lines) {
-    const { name, event, time } = JSON.parse(line);
+    const { name, event, timestamp } = JSON.parse(line);
+    if (!Number.isFinite(timestamp)) continue;
     phases.add(name);
-    if (event === "start") starts.set(name, time);
-    if (event === "end" && name === "link" && starts.has(name)) link += (time - starts.get(name)) / 1000;
+    if (event === "start") starts.set(name, timestamp);
+    if (event === "end" && name === "link" && starts.has(name)) link += (timestamp - starts.get(name)) / 1000;
   }
   linking += link;
-  if ((kind === "bin" || kind === "cdylib") && !crate.startsWith("build_script_")) {
+  if ((kind === "bin" || kind === "cdylib") && crate !== "___" && !crate.startsWith("build_script_")) {
     console.log(`${crate}  rustc ${seconds(elapsed)}  link ${starts.has("link") ? seconds(link) : "not reported"}`);
   }
   rmSync(file);

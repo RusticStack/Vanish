@@ -205,6 +205,7 @@ jobs:
         shell: powershell
         if: runner.os == 'Windows'
       - name: Check generated bindings
+        shell: bash
         if: runner.os == 'Windows'
         working-directory: app
         env:
@@ -224,13 +225,14 @@ jobs:
           PROFILE
           node scripts/screens-test.mjs --native --check
       - name: Test the Windows host
+        id: host
         if: runner.os == 'Windows'
         working-directory: app
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/app/ext/vanish-native/target
         run: node scripts/screens-test.mjs --native --host-only
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: "!cancelled() && runner.os == 'Windows'"
+        if: "!cancelled() && (steps.host.outcome == 'success' || steps.host.outcome == 'failure')"
         with:
           name: native-screens
           path: app/.nsh/test/native-*.png
@@ -246,6 +248,7 @@ jobs:
           include-hidden-files: true
           retention-days: 1
       - run: .github/actions/rust/keep.sh app/ext/vanish-native
+        shell: bash
         working-directory: .
 
   android:

@@ -2,7 +2,7 @@
 // windows` in that folder. The copy has an id and so data of its own, registers no links, takes
 // no focus, opens the chat VANISH_MEASURE_CHAT names, and logs when the list is on screen.
 import { execFileSync } from "node:child_process";
-import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -11,7 +11,8 @@ const target = process.argv[2] && resolve(process.argv[2]);
 if (!target) throw new Error("name the folder to write to");
 
 const files = execFileSync("git", ["ls-files", "-z"], { cwd: app, encoding: "utf8" }).split("\0");
-rmSync(join(target, "src"), { recursive: true, force: true });
+mkdirSync(target, { recursive: true });
+if (readdirSync(target).length !== 0) throw new Error("choose an empty folder for the instrumented copy");
 for (const file of files) {
   if (file && !file.startsWith("ext/") && !file.startsWith("scripts/") && !/\.test\.tsx?$/.test(file)) cpSync(join(app, file), join(target, file));
 }

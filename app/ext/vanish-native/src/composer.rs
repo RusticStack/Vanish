@@ -486,30 +486,36 @@ impl Composer {
         Ok(u32::try_from(to.local.borrow().items.len()).unwrap_or(u32::MAX))
     }
 
+    /// How many attachments came back from disk for a draft that may have moved.
     pub async fn draft_file_count(place: ComposerPlace) -> Result<u32, String> {
         attachments::ready().await?;
         Ok(u32::try_from(shared_at(place).local.borrow().items.len()).unwrap_or(u32::MAX))
     }
 
+    /// Returns an unsent message after the journal and its attachments have loaded.
     pub async fn recover(place: ComposerPlace) -> Result<Option<ComposerRecovery>, String> {
         attachments::ready().await?;
         shared_at(place).recover().await
     }
 
+    /// Records that the recovered message is safe in the editor again.
     pub async fn restored(place: ComposerPlace, id: String) -> Result<(), String> {
         attachments::ready().await?;
         let shared = shared_at(place);
         keep_running(async move { shared.restored(&id).await }).await
     }
 
+    /// Hears when a draft cannot be saved and when saving works again.
     pub fn on_journal_error(#[args(problem)] listener: Callback<Option<String>>) -> Stop {
         JOURNAL_PROBLEM.with(|part| part.on_change(listener))
     }
 
+    /// Retries pending writes without sending a message to the server.
     pub async fn retry_journal() -> Result<(), String> {
         attachments::flush().await
     }
 
+    /// Persists the outgoing message and returns the id to use across retries.
     pub async fn stage(
         this: Instance<Self>,
         message: ComposerMessage,

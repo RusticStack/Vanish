@@ -158,7 +158,8 @@ function whatIsNew() {
   const headings = { feat: "New", fix: "Fixed", perf: "Faster" };
   const found = { New: [], Fixed: [], Faster: [] };
   for (const subject of last ? git("log", "--no-merges", "--format=%s", `${last}..HEAD`).split("\n") : []) {
-    const [, kind, text] = /^(feat|fix|perf)(?:\([^)]*\))?!?: (.+)$/.exec(subject) ?? [];
+    const heading = subject.replace(/(?: \[(?:measure|startup|pack)\])+$/, "");
+    const [, kind, text] = /^(feat|fix|perf)(?:\([^)]*\))?!?: (.+)$/.exec(heading) ?? [];
     if (kind) found[headings[kind]].push(`- ${text[0].toUpperCase()}${text.slice(1)}`);
   }
   const parts = Object.entries(found).filter(([, lines]) => lines.length > 0).map(([heading, lines]) => `## ${heading}\n${lines.join("\n")}`);
