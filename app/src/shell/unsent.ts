@@ -5,9 +5,9 @@ import { batch, effect, untracked } from "nsh";
 import { Composer } from "vanish-native";
 import { toast } from "../ui";
 import type { ChatRef } from "./client";
-import { clearContexts, contextId, copyContexts, draftContexts, draftKey, offerFiles, readContexts, restoreContexts, takeOfferedFiles, type DraftContext } from "./contexts";
+import { clearContexts, contextCell, contextId, copyContexts, draftContexts, draftKey, offerFiles, readContexts, restoreContexts, takeOfferedFiles, type DraftContext } from "./contexts";
 import { draftGroup, setDraftGroup } from "./draft-group";
-import { copyDraft, discardedDrafts, draft, draftCarries, flushDrafts, readDraft, readUnsent, restoreDraft, setDraft, unsentChats } from "./drafts";
+import { copyDraft, discardedDrafts, draft, draftCarries, draftCell, flushDrafts, readDraft, readUnsent, restoreDraft, setDraft, unsentChats } from "./drafts";
 import { clearWorkspaceChoice, setWorkspaceChoice, workspaceChoice, type WorkspaceChoice } from "./git";
 import { navigate, replace } from "./navigation";
 import { moveNewChatId } from "./new-chat";
@@ -42,12 +42,13 @@ export const provideDraftFiles = (own: Files) => {
 
 /** A second window and a reconnecting phone may open the same message at the same time. */
 const reading = new Map<string, ReturnType<typeof recover>>();
-const opened = new Set<string>();
-const inUse = new Set<string>();
+const opened = new WeakMap<object, WeakRef<object>>();
+const cells = (key: string) => ({ text: draftCell(key), contexts: contextCell(key) });
+const inUse = new Map<string, ReturnType<typeof cells>>();
 
 export function holdMessage(key: string) {
   if (inUse.has(key)) throw new Error("This draft is already being sent or moved. Try again when it finishes.");
-  inUse.add(key);
+  inUse.set(key, cells(key));
   return () => inUse.delete(key);
 }
 
@@ -59,8 +60,7 @@ async function recover(at: Place) {
   const key = draftKey(at);
   // Older versions saved only the text of a departing message.
   const legacy = `sending/${key}`;
-  const [pending] = await Promise.all([files.recover?.(at), readDraft(key), readContexts(key), readDraft(legacy), readUnsent()]);
-  const left = untracked(() => draft(legacy));
+  const [pending, , , left] = await Promise.all([files.recover?.(at), readDraft(key), readContexts(key), readDraft(legacy), readUnsent()]);
   batch(() => {
     if (left) restoreDraft(key, left);
     if (!pending) return;
@@ -81,16 +81,19 @@ async function recover(at: Place) {
     if (pending.missingFiles) toast({ type: "error", title: "Some attachments are missing", description: "Check the restored draft and attach the files again before sending." });
     else if (!pending.restored) toast({ type: "warning", title: "Recovered a message without a receipt", description: "Check it before sending again. A retry uses the same message ID." });
   }
-  opened.add(key);
   return pending;
 }
 
 export async function readMessage(at: Place) {
   const key = draftKey(at);
-  if (opened.has(key)) return;
   const current = reading.get(key);
   if (current) return current;
-  const loading = recover(at).finally(() => reading.delete(key));
+  const { text, contexts } = cells(key);
+  if (opened.get(text)?.deref() === contexts) return;
+  const loading = recover(at).then((pending) => {
+    opened.set(text, new WeakRef(contexts));
+    return pending;
+  }).finally(() => reading.delete(key));
   reading.set(key, loading);
   return loading;
 }
@@ -114,11 +117,11 @@ export function projectOfDraft(key: string): NewChat {
 export async function moveMessage(from: Place, to: Place, what: "message" | "chat") {
   const [a, b] = [draftKey(from), draftKey(to)];
   if (a === b) return;
-  await Promise.all([readMessage(from), readMessage(to)]);
   const release = holdMessage(a);
   let releaseTo: (() => void) | undefined;
   try {
     releaseTo = holdMessage(b);
+    await Promise.all([readMessage(from), readMessage(to)]);
     const total = await files.move(from, to);
     const text = untracked(() => draft(a));
     const contexts = untracked(() => draftContexts(a));

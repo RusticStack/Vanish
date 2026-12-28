@@ -1,6 +1,37 @@
 // NSH storage operations may finish out of order. Serialize each key independently.
-import { Storage } from "nsh";
+import { cleanup, signal, Storage, untracked, type Signal } from "nsh";
+import { recent } from "./recent";
 import { dismissToast, toast } from "../ui/toast";
+
+/** Loaded drafts may be large. Keep a short history plus the cells still displayed, loading,
+ * being edited, or being written. An older reader must always see the same cell. */
+export function draftValues<T>(prefix: string, initial: T, restore: (key: string, slot: Signal<T>, stored: string) => void) {
+  const values = recent<Signal<T>>(64);
+  const entry = (key: string) => {
+    const held = values.get(key);
+    if (held) {
+      values.set(key, held);
+      return held;
+    }
+    const made = signal<T>(initial);
+    values.set(key, made);
+    loadPart(prefix + key, (stored) => {
+      if (stored) restore(key, made, stored);
+    });
+    return made;
+  };
+  function read(key: string) {
+    const cell = entry(key);
+    cleanup(() => void cell);
+    return cell();
+  }
+  async function loaded(key: string) {
+    const cell = entry(key);
+    await readPart(prefix + key);
+    return untracked(cell);
+  }
+  return { entry, read, loaded };
+}
 
 type Load = (stored: string | null) => void;
 type Write = () => string | null;

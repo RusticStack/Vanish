@@ -1,10 +1,10 @@
 // What a composer's draft carries beside its text: comments on code, excerpts of a terminal,
 // files. Added by the files, diff and terminal panels, shown and sent by the composer. The
 // fields are those of `composer_context.rs` in vanish-contracts.
-import { signal, untracked, type Signal } from "nsh";
+import { signal, untracked } from "nsh";
 import { chatKey, type ChatRef } from "./client";
 import { draftCarries } from "./drafts";
-import { loadPart, readPart, writePart } from "./draft-storage";
+import { draftValues, writePart } from "./draft-storage";
 
 interface Base {
   id: string;
@@ -76,28 +76,19 @@ export const draftKey = (target: { chat: ChatRef | null; server: string; project
 
 const PREFIX = "vanish.contexts.";
 const NONE: readonly DraftContext[] = [];
-const all = new Map<string, Signal<readonly DraftContext[]>>();
 
 function merged(before: readonly DraftContext[], added: readonly DraftContext[]) {
   const known = new Set(added.map((context) => context.id));
   return [...before.filter((item) => !known.has(item.id)), ...added];
 }
 
-function entry(key: string) {
-  let list = all.get(key);
-  if (list) return list;
-  const made = signal(NONE);
-  all.set(key, (list = made));
-  loadPart(PREFIX + key, (stored) => {
-    if (!stored) return;
-    const parsed: unknown = JSON.parse(stored);
-    if (!Array.isArray(parsed)) throw new Error("Unreadable saved contexts");
-    const contexts = merged(parsed as DraftContext[], untracked(made));
-    made.set(contexts);
-    draftCarries(key, "contexts", contexts.length);
-  });
-  return list;
-}
+const { entry, read: draftContexts, loaded: readContexts } = draftValues(PREFIX, NONE, (key, made, stored) => {
+  const parsed: unknown = JSON.parse(stored);
+  if (!Array.isArray(parsed)) throw new Error("Unreadable saved contexts");
+  const contexts = merged(parsed as DraftContext[], untracked(made));
+  made.set(contexts);
+  draftCarries(key, "contexts", contexts.length);
+});
 
 function change(key: string, next: (list: readonly DraftContext[]) => readonly DraftContext[]) {
   const list = entry(key);
@@ -112,15 +103,7 @@ function change(key: string, next: (list: readonly DraftContext[]) => readonly D
   });
 }
 
-/** What the draft carries, in the order it was added. Reactive. */
-export const draftContexts = (key: string) => entry(key)();
-
-/** The same, also for a draft that nothing has shown since the start. */
-export async function readContexts(key: string) {
-  const list = entry(key);
-  await readPart(PREFIX + key);
-  return untracked(list);
-}
+export { draftContexts, readContexts, entry as contextCell };
 
 let serial = 0;
 /** An id of the form the server takes. */

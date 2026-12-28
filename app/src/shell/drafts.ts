@@ -1,6 +1,6 @@
 // What is being typed in each composer, saved as it is typed so it outlives a crash.
 import { computed, signal, untracked, type Signal } from "nsh";
-import { flushParts, loadPart, readPart, writePart } from "./draft-storage";
+import { draftValues, flushParts, loadPart, readPart, writePart } from "./draft-storage";
 
 const PREFIX = "vanish.draft.";
 // Typing is saved this long after its first unsaved change, at the latest.
@@ -94,6 +94,7 @@ function list(keys: readonly string[]) {
   for (const key of keys) {
     const { files, contexts } = carriedBy(key);
     const things = files + contexts;
+    if (!things) carried.delete(key);
     if (!key.startsWith(NEW)) {
       const has = things > 0 || untracked(entry(key)).trim() !== "";
       if (has !== typed.has(key)) typed = new Set(has ? [...typed, key] : [...typed].filter((other) => other !== key));
@@ -119,16 +120,15 @@ function keepListed(next: readonly UnsentChat[]) {
   writePart(LISTED, () => JSON.stringify(untracked(unsent)));
 }
 
-const drafts = new Map<string, Signal<string>>();
-const unsaved = new Set<string>();
+const unsaved = new Map<string, Signal<string>>();
 let timer: number | null = null;
 
 export async function flushDrafts() {
   if (timer !== null) clearTimeout(timer);
   timer = null;
-  const keys = [...unsaved];
+  const keys = [...unsaved.keys()];
+  for (const [key, cell] of unsaved) writePart(PREFIX + key, () => untracked(cell) || null);
   unsaved.clear();
-  for (const key of keys) writePart(PREFIX + key, () => untracked(drafts.get(key)!) || null);
   if (keys.length) list(keys);
   return flushParts();
 }
@@ -139,28 +139,12 @@ export function restoreDraft(key: string, text: string) {
   if (text && text !== now.trim() && text !== now && !now.startsWith(text + "\n\n")) setDraft(key, now ? text + "\n\n" + now : text);
 }
 
-function entry(key: string) {
-  let draft = drafts.get(key);
-  if (draft) return draft;
-  const made = signal("");
-  drafts.set(key, (draft = made));
-  loadPart(PREFIX + key, (stored) => {
-    if (!stored) return;
-    if (untracked(made)) restoreDraft(key, stored);
-    else made.set(stored);
-  });
-  return draft;
-}
+const { entry, read: draft, loaded: readDraft } = draftValues(PREFIX, "", (key, made, stored) => {
+  if (untracked(made)) restoreDraft(key, stored);
+  else made.set(stored);
+});
 
-/** The draft under a key, also one that nothing has shown since the start. */
-export async function readDraft(key: string) {
-  const draft = entry(key);
-  await readPart(PREFIX + key);
-  return untracked(draft);
-}
-
-/** The draft under a key (a chat, or a project's new chat). Reactive. */
-export const draft = (key: string) => entry(key)();
+export { draft, readDraft, entry as draftCell };
 
 /** Copy first. Only the caller who has saved the destination may retire the source. */
 export function copyDraft(from: string, to: string, files: number) {
@@ -193,6 +177,6 @@ export function setDraft(key: string, text: string) {
   edits.update((count) => count + 1);
   // A chat enters and leaves the list at once.
   if (!before.trim() || !text.trim()) list([key]);
-  unsaved.add(key);
+  unsaved.set(key, value);
   timer ??= setTimeout(() => void flushDrafts(), DELAY);
 }
