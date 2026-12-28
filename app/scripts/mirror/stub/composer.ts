@@ -478,6 +478,7 @@ export class Composer {
   static handOver = async (_from: ComposerPlace, _to: ComposerPlace) => 0;
   static draftFileCount = async (_at: ComposerPlace) => 0;
   static recover = async (_at: ComposerPlace): Promise<ComposerRecovery | null> => null;
+  static finishRecovery = (_at: ComposerPlace, _id: string, _unchanged: boolean) => false;
   static restored = async (_at: ComposerPlace, _id: string) => {};
   static onJournalError: (listener: (problem: string | null) => void) => () => void = none;
   static retryJournal = async () => {};
