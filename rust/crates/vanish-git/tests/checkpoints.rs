@@ -805,14 +805,12 @@ fn remove_cached_object(repo: &Path, path: &str) {
         .lines()
         .find_map(|line| line.strip_prefix("oid sha256:"))
         .unwrap();
-    remove(
-        repo,
-        &format!(
-            ".git/checkpoint cache/objects/{}/{}/{oid}",
-            &oid[..2],
-            &oid[2..4]
-        ),
-    );
+    let object = repo
+        .join(".git/checkpoint cache/objects")
+        .join(&oid[..2])
+        .join(&oid[2..4])
+        .join(oid);
+    std::fs::remove_file(object).unwrap();
 }
 
 #[tokio::test]
@@ -828,7 +826,7 @@ async fn restores_cached_checkpoint_bytes_without_consulting_the_new_lfs_address
         "in/model one.big",
         "the checkpoint bytes, not HEAD\n",
     );
-    checkpoints
+    let range = checkpoints
         .capture(
             CaptureInput {
                 cwd: repo.clone(),
@@ -838,12 +836,12 @@ async fn restores_cached_checkpoint_bytes_without_consulting_the_new_lfs_address
             None,
         )
         .await
-        .unwrap()
         .unwrap();
-    remove_cached_object(&repo, "out/other.big");
+    assert!(range.is_none(), "no earlier checkpoint to compare against");
     write(&repo, "out/other.big", "staged outside\n");
     run(&repo, &["add", "out/other.big"]);
     let staged = run(&repo, &["show", ":out/other.big"]);
+    remove_cached_object(&repo, "out/other.big");
     write(&repo, "out/other.big", "edited outside\n");
     write(&repo, "in/model one.big", "later changes\n");
     write(
@@ -885,13 +883,14 @@ async fn missing_lfs_object_refuses_undo_before_staging_or_files_change() {
     }
     let root = tempfile::tempdir().unwrap();
     let repo = local_lfs(root.path());
-    remove_cached_object(&repo, "in/model one.big");
     write(&repo, "a.txt", "staged before undo\n");
     run(&repo, &["add", "a.txt"]);
     write(&repo, "a.txt", "edited again\n");
     write(&repo, "in/model one.big", "uncommitted large file\n");
     write(&repo, "new.txt", "untracked\n");
     remove(&repo, ".gitattributes");
+    // Refreshing a racy index during git add can run the clean filter and repopulate the cache.
+    remove_cached_object(&repo, "in/model one.big");
     let error = Checkpoints::new(git())
         .restore(RestoreInput {
             cwd: repo.clone(),
