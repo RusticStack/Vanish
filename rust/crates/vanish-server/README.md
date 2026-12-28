@@ -29,6 +29,19 @@ Waiting for an answer from a person alone permits sleep. A failed read is retrie
 With no connected client or active agent, the server still watches files and handles due tasks,
 scheduled cleanup, database maintenance and enabled updates.
 
+## Protect this PC
+
+This server setting is off by default. Turn it on in **Settings → Maintenance** for the computer
+that needs room. During sustained CPU, memory, I/O or disk space pressure, the server spaces new
+agent delegations ten seconds apart, admits one background checkout or move pack at a time,
+keeps the initial thread title and defers automatic pulls and provider updates. The next check
+for deferred maintenance is five minutes later. Account checks, scheduled tasks, user turns,
+manual title changes, approvals and cancellations remain available.
+
+Running work stays where it is. To offload a thread, choose **Continue on another machine…**
+in its menu. Turning the setting off releases waiting work. The setting does not change sign-in,
+process priorities, Linux service installation or what happens at SSH logout.
+
 ## Which accounts it uses
 
 A release build uses the accounts of the settings. A development build runs only the replay agent,

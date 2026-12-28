@@ -64,6 +64,8 @@ fn a_change_shows_at_once_and_is_what_the_server_then_has() {
     let model = json!({"instanceId": "codex", "model": "gpt-5.5"});
     let cases = [
         (&all, "keepAwakeWhileAgentsWork", json!(false)),
+        (&all, "protectThisPc", json!(true)),
+        (&all, "protectThisPc", json!(false)),
         (&all, "sidebarAutoSettleAfterDays", json!(null)),
         (&all, "sidebarAutoSettleAfterDays", json!(30)),
         (&all, "worktreeSubmodules", json!("none")),

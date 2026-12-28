@@ -258,11 +258,22 @@ interface ComposerHandoffProject {
   path: string;
 }
 
+interface ComposerHandoffAccount {
+  projectId?: string | null;
+  instanceId: string;
+  label: string;
+  model: string;
+  suggested: boolean;
+  problem?: string | null;
+  selection: string;
+}
+
 export interface ComposerHandoffPlace {
   environmentId: string;
   label: string;
   problem?: string | null;
   projects: (ComposerHandoffProject)[];
+  accounts: (ComposerHandoffAccount)[];
   addTo?: string | null;
 }
 
@@ -490,7 +501,8 @@ export class Composer {
   implement: (request: string, newChat: boolean) => Promise<ComposerChat | null> = idle;
   dismissPlan: (request: string) => void = () => {};
   answerSecret: (request: string, values: Record<string, string> | null) => Promise<void> = idle;
-  answerHandoff: (request: string, environmentId: string | null, projectId: string | null) => Promise<void> = idle;
+  refreshHandoff: (request: string) => void = () => {};
+  answerHandoff: (request: string, selection: string | null) => Promise<void> = idle;
   act: (notice: string, action: string | null) => Promise<void> = idle;
   nextPrompt: () => string | null = () => null;
   onNextPrompt: (listener: (value: string | null) => void) => () => void = none;

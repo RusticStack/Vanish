@@ -280,6 +280,8 @@ Unknown = "unknown",
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ImportedTurn {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<Box<ThreadHandoffTarget>>,
     pub sender: OrchestrationV2LinkedSender,
     pub text: String,
     pub instance_id: ProviderInstanceId,
@@ -508,6 +510,8 @@ Failed(OrchestrationV2ThreadHandoffFailed) = Some("failed"),
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadHandoffPending {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<Box<ThreadHandoffTarget>>,
     pub state: lit::Pending,
     #[serde(deserialize_with = "de_string_2")]
     pub handoff_id: String,
@@ -524,6 +528,8 @@ pub struct OrchestrationV2ThreadHandoffPending {
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadHandoffDeparting {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<Box<ThreadHandoffTarget>>,
     pub state: lit::Departing,
     #[serde(deserialize_with = "de_string_2")]
     pub handoff_id: String,

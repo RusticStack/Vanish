@@ -70,9 +70,9 @@ pub use records::{
     DraftContext, LinkedThread, draft_of, linked_threads, message_text, thread_link, title_seed,
 };
 pub use requests::{
-    AgentRequest, Approval, ApprovalOption, Ask, HandoffPlace, HandoffProject, ProposedPlan,
-    Question, QuestionChoice, QuestionSet, SecretAsk, SecretField, asking_children, child_requests,
-    handoff_places, is_request, requests,
+    AgentRequest, Approval, ApprovalOption, Ask, HandoffAccount, HandoffPlace, HandoffProject,
+    ProposedPlan, Question, QuestionChoice, QuestionSet, SecretAsk, SecretField, asking_children,
+    child_requests, handoff_places, is_request, requests,
 };
 pub use secrets::{PastedKey, pasted_keys};
 pub use send::{

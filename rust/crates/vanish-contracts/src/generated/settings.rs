@@ -781,6 +781,12 @@ pub struct ClientServerSettingsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
+    pub protect_this_pc: Option<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
     pub enable_agent_browser_access: Option<bool>,
     #[serde(
         default,
@@ -1391,6 +1397,8 @@ pub struct ServerSettings {
         deserialize_with = "de_null_default_bool_2"
     )]
     pub keep_awake_while_agents_work: bool,
+    #[serde(default, deserialize_with = "de_null_default_bool")]
+    pub protect_this_pc: bool,
     #[serde(
         default = "default_server_settings_full_wire_enable_provider_update_checks",
         deserialize_with = "de_null_default_bool_2"
@@ -1583,6 +1591,7 @@ impl Default for ServerSettings {
             auto_update_providers: false,
             continue_threads_after_server_update: true,
             keep_awake_while_agents_work: true,
+            protect_this_pc: false,
             enable_agent_browser_access: true,
             default_auto_pull: false,
             default_project_scripts: Vec::new(),
@@ -1807,6 +1816,12 @@ pub struct ServerSettingsPatch {
         deserialize_with = "de::some"
     )]
     pub keep_awake_while_agents_work: Option<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub protect_this_pc: Option<bool>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

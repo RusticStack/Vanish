@@ -1409,6 +1409,16 @@ impl Admission {
         self.slot.set_resend_waiting(false).await
     }
 
+    /// Waiting for the computer counts against neither a retry nor the time left for setup.
+    pub(super) async fn wait_for_computer(&self, host: &dyn super::Host) -> Result<(), Error> {
+        if host.background_busy().await {
+            self.slot.set_resend_waiting(true).await?;
+            host.wait_for_delegation().await;
+            self.slot.set_resend_waiting(false).await?;
+        }
+        Ok(())
+    }
+
     /// Whether the turn may still start, asked right before the prompt goes out. If not, call
     /// [`Admission::retry`].
     #[must_use]

@@ -101,3 +101,26 @@ fn stop_wins_over_the_pending_first_turn_even_if_the_machine_restarts() {
     assert!(chat["thread"]["importedTurn"].is_null());
     assert!(chat["runs"].as_array().unwrap().is_empty());
 }
+
+#[test]
+fn a_restart_cannot_activate_a_pending_move_in_a_different_repository() {
+    let (mut world, departed) = interrupted(true);
+    super::git(
+        &world.there.folders.path("project"),
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://example.com/acme/unrelated.git",
+        ],
+    );
+    change(
+        &mut world,
+        "DROP TRIGGER reject_first; DROP TRIGGER lose_error;",
+    );
+    let chat = world.there.thread(departed["threadId"].as_str().unwrap());
+    assert!(chat["runs"].as_array().unwrap().is_empty());
+    let instruction = &chat["thread"]["importedTurn"];
+    assert_eq!(instruction["target"]["instanceId"], "devReplay");
+    assert!(instruction["problem"].is_string());
+}

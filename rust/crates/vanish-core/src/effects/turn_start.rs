@@ -224,6 +224,9 @@ impl Effects {
         });
         let project = project.filter(|_| thread.worktree_path.is_none());
         loop {
+            if let Some(admission) = &admission {
+                admission.wait_for_computer(&*self.inner.host).await?;
+            }
             let started = {
                 let _lease = match &cwd {
                     Some(cwd) => Some(
@@ -504,7 +507,16 @@ impl Effects {
     /// Gives the run and its thread a model that the account has. False: the start ended here.
     async fn choose_offered_model(&self, loaded: &mut Loaded) -> Result<bool, Failure> {
         let before = loaded.run.model_selection.clone();
-        let selection = match self.inner.host.offered_selection(&before).await {
+        let offered = self.inner.host.offered_selection(&before).await;
+        // A move was confirmed for this exact model. Older, unrelated chat imports have no such choice.
+        let offered = match offered {
+            Ok(Some(_)) if loaded.thread.imported_turn.is_some() => Err(format!(
+                "The chosen account no longer offers {}. Choose a model before continuing.",
+                before.model
+            )),
+            other => other,
+        };
+        let selection = match offered {
             Ok(None) => return Ok(true),
             Ok(Some(selection)) => selection,
             Err(message) => {

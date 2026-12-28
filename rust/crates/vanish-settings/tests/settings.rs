@@ -86,6 +86,22 @@ fn json_of(settings: &Arc<ServerSettings>) -> Value {
 }
 
 #[test]
+fn protecting_this_pc_is_opt_in_and_disabling_restores_the_original_file() {
+    let (_folder, store) = store();
+    assert!(!store.get().unwrap().protect_this_pc);
+    let enabled = store
+        .update(&change(json!({"protectThisPc": true})))
+        .unwrap();
+    assert!(enabled.protect_this_pc);
+    assert_eq!(file(&store), json!({"protectThisPc": true}));
+    let disabled = store
+        .update(&change(json!({"protectThisPc": false})))
+        .unwrap();
+    assert!(!disabled.protect_this_pc);
+    assert_eq!(file(&store), json!({}));
+}
+
+#[test]
 fn new_threads_have_full_access_until_the_user_chooses_otherwise() {
     let (_folder, store) = store();
     let mode = |store: &Settings| json_of(&store.get().unwrap())["defaultRuntimeMode"].clone();

@@ -34,7 +34,7 @@ macro_rules! registry {
 include!("fixtures/registry.rs");
 
 /// Settings and capabilities of Vanish that the original did not have, so its recordings lack them.
-const ADDED: [&str; 2] = ["checkpointsEnabled", "messageModes"];
+const ADDED: [&str; 3] = ["checkpointsEnabled", "messageModes", "protectThisPc"];
 
 /// Thread groups were off in the original until the user turned them on. Here they are on, so
 /// recorded settings that say nothing about them are read so.

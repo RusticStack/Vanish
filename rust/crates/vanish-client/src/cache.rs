@@ -4,7 +4,7 @@
 mod budget;
 #[cfg(test)]
 mod tests;
-pub(crate) use budget::trim;
+pub(crate) use budget::{trim, under_pressure};
 
 use std::collections::HashMap;
 use std::io;

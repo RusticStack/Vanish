@@ -511,16 +511,17 @@ impl Sidebar {
     pub async fn move_away(
         server: String,
         thread: String,
-        environment: String,
-        project: Option<String>,
+        selection: String,
     ) -> Result<(), String> {
-        let mut input = serde_json::json!({ "threadId": thread, "environmentId": environment });
-        if let Some(project) = project {
-            input["projectId"] = project.into();
-        }
-        let input: contracts::ThreadHandoffStartInput =
-            contracts::json::from_str(&input.to_string())
-                .map_err(|error: serde_json::Error| error.to_string())?;
+        let target: contracts::ThreadHandoffTarget =
+            contracts::json::from_str(&selection).map_err(|error| error.to_string())?;
+        let input = contracts::ThreadHandoffStartInput {
+            thread_id: contracts::ThreadId::new(thread).map_err(|error| error.to_string())?,
+            environment_id: target.environment_id.clone(),
+            project_id: target.project.as_ref().map(|project| project.id.clone()),
+            target: Some(target),
+            turn_item_id: None,
+        };
         live::command(|client| {
             client.call::<methods::ThreadHandoffStart>(ServerKey::new(server), &input)
         })

@@ -12,12 +12,14 @@ mod depart;
 mod history;
 mod scratch;
 mod service;
+mod targets;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use vanish_contracts::{
     EnvironmentId, ModelSelection, ProjectId, ProviderDriverKind, ProviderInteractionMode,
-    RuntimeMode, ThreadGroup, ThreadId,
+    RuntimeMode, ThreadGroup, ThreadHandoffOptionsOutputOptionsItemProjectChoicesItem as Choice,
+    ThreadHandoffTarget as Target, ThreadId,
 };
 use vanish_core::store::moved::MovedMessage;
 
@@ -25,7 +27,8 @@ pub use service::{Moves, Proposal};
 
 /// Every path of a move starts with this.
 pub(crate) const PATH: &str = "/api/peer/moves/";
-const CHECK: &str = "check";
+// An older peer can substitute its first account, even after a successful check.
+const CHECK: &str = "check-target";
 /// How long the other computer holds an answer back while it still works.
 const HOLD_SECONDS: u64 = 25;
 /// The conversation has at most 4 MiB, the rest is small.
@@ -39,7 +42,12 @@ const MAX_FILES: usize = 20_000;
 #[serde(rename_all = "camelCase")]
 struct Question {
     driver: ProviderDriverKind,
-    account: vanish_contracts::ProviderInstanceId,
+    model: String,
+    runtime_mode: RuntimeMode,
+    interaction_mode: ProviderInteractionMode,
+    /// Used only here to suggest a matching sign-in. Never send the source account.
+    #[serde(skip)]
+    source_identity: Option<String>,
     /// `None` for a chat without a project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     repository: Option<String>,
@@ -53,17 +61,10 @@ struct Question {
 struct Prospect {
     /// The projects with the repository asked for.
     projects: Vec<Choice>,
+    targets: Vec<Target>,
     /// Why the chat cannot come. For the user.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     refusal: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Choice {
-    id: ProjectId,
-    title: String,
-    workspace_root: String,
 }
 
 /// Which chat moves, and from where.
@@ -90,7 +91,9 @@ struct Manifest {
     /// `None` for a chat without a project.
     project_id: Option<ProjectId>,
     title: String,
-    driver: ProviderDriverKind,
+    /// Absent on uploads from older versions. They can recover a landed chat only.
+    #[serde(default)]
+    target: Option<Box<Target>>,
     model_selection: ModelSelection,
     runtime_mode: RuntimeMode,
     interaction_mode: ProviderInteractionMode,

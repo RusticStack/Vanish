@@ -72,6 +72,7 @@ impl Preparing {
 }
 
 pub(crate) struct CoreHost {
+    pub(crate) resources: vanish_machine::HostResources,
     pub(crate) records: Records,
     pub(crate) leases: Leases,
     pub(crate) restorer: Arc<Restorer>,
@@ -247,6 +248,14 @@ impl CoreHost {
 }
 
 impl Host for CoreHost {
+    fn wait_for_delegation(&self) -> BoxFuture<'_, ()> {
+        Box::pin(self.resources.wait_for_delegation())
+    }
+
+    fn background_busy(&self) -> BoxFuture<'_, bool> {
+        Box::pin(self.resources.background_busy())
+    }
+
     fn generate_title<'a>(
         &'a self,
         request: &'a TitleRequest,

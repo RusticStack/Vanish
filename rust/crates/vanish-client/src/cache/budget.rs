@@ -77,10 +77,25 @@ impl Files {
     }
 }
 
+pub(crate) fn under_pressure(server: &crate::core::Server) -> bool {
+    use vanish_contracts::HostPressureLevel;
+    server.target.this_machine
+        && server.config.as_ref().is_some_and(|config| {
+            config.settings.protect_this_pc
+                && config.host_pressure.as_ref().is_some_and(|pressure| {
+                    matches!(
+                        pressure.memory,
+                        HostPressureLevel::Elevated | HostPressureLevel::Severe
+                    )
+                })
+        })
+}
+
 /// The budget spans all servers. Use the actual encoded size where available. Expanded histories
 /// can grow without a bound. Keep a few recent chats even before an encoded size is available.
 pub(crate) fn trim(core: &Core, pressure: bool) {
     core.with(|state| {
+        let pressure = pressure || state.servers.values().any(under_pressure);
         let mut closed = Vec::new();
         for (key, server) in &state.servers {
             for (id, entry) in &server.chats {

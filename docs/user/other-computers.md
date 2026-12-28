@@ -52,6 +52,14 @@ Windows can run Linux in a WSL distribution. **Settings → Environments** lists
 
 Ask the agent to go on with the chat on another of your computers. A card asks you which one and in which project: press **Move** or **Not now**. The conversation and the code go along, also changes that are not committed. The chat here can then only be read.
 
+Check the destination project, account and model before confirming. With several accounts,
+choose the one to use on the other computer. Vanish checks the choice again before starting.
+If either computer is running an older version, update both before moving a chat.
+
+When the main PC needs room, turn on **Protect this PC** in its server settings. It slows
+new background work during sustained pressure and releases closed chats from memory. It does
+not stop active tools or send your work to a different machine. Choose the destination yourself.
+
 Open the moved chat to see when its first turn is queued, running or waiting for you.
 If the new computer cannot start it, fix the problem shown there and press **Retry first turn**.
 Pressing Stop or sending a different instruction cancels a pending first turn. A move starts

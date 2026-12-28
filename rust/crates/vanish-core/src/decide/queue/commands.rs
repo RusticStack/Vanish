@@ -104,7 +104,8 @@ pub(super) fn model_selection(
 }
 
 /// The provider instance is turned off for the project.
-pub(crate) fn disabled_for_project(
+#[must_use]
+pub fn disabled_for_project(
     settings: &ServerSettings,
     project_id: &ProjectId,
     instance: &ProviderInstanceId,

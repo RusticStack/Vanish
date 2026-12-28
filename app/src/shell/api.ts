@@ -8,6 +8,7 @@ export * from "./contexts";
 export { draft, draftCarries, draftEdits, flushDrafts, hasUnsent, readDraft, restoreDraft, setDraft, unsentChats } from "./drafts";
 export { holdMessage, readMessage, savedMessage } from "./unsent";
 export { PullRequestBadge } from "./PullRequestBadge";
+export { moveTarget, MoveTarget } from "./move-target";
 export { chatFolder, type ChatFolderState } from "./folder";
 export { copyReference } from "./copy";
 export { saveAs, shareAs } from "./copies";

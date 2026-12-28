@@ -31,6 +31,7 @@ const LONGEST_WAIT: Duration = Duration::from_secs(15 * 60);
 const REST_FACTOR: u32 = 4;
 
 pub(crate) struct Upkeep {
+    resources: vanish_machine::HostResources,
     records: Records,
     background: Arc<Background>,
     source: Arc<Source>,
@@ -161,6 +162,7 @@ impl Pulls {
 
 impl Upkeep {
     pub(crate) fn new(
+        resources: vanish_machine::HostResources,
         records: Records,
         background: Arc<Background>,
         source: Arc<Source>,
@@ -168,6 +170,7 @@ impl Upkeep {
         updates: Option<AutoUpdates>,
     ) -> Self {
         Self {
+            resources,
             records,
             background,
             source,
@@ -255,6 +258,10 @@ impl Upkeep {
 }
 
 impl Jobs for Upkeep {
+    async fn background_busy(&self) -> bool {
+        self.resources.background_busy().await
+    }
+
     fn settings(&self) -> Arc<ServerSettings> {
         self.records.settings.settings()
     }

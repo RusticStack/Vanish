@@ -22,6 +22,7 @@ use super::texts::Texts;
 use crate::rpc::blocking;
 
 pub(crate) struct ChatStarts {
+    pub(crate) resources: vanish_machine::HostResources,
     pub(crate) records: Records,
     pub(crate) driver: GitDriver,
     pub(crate) task_folders: Arc<TaskFolders>,
@@ -102,6 +103,10 @@ impl ChatStarts {
 }
 
 impl LaunchHost for ChatStarts {
+    fn reserve_checkout(&self) -> BoxFuture<'_, Option<tokio::sync::OwnedMutexGuard<()>>> {
+        Box::pin(self.resources.reserve_checkout())
+    }
+
     fn git(&self) -> GitDriver {
         self.driver.clone()
     }

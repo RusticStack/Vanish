@@ -28,6 +28,10 @@ use windows_sys::Win32::Storage::FileSystem::{
 use windows_sys::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
 };
+use windows_sys::Win32::System::Performance::{
+    PDH_CSTATUS_NEW_DATA, PDH_CSTATUS_VALID_DATA, PDH_RAW_COUNTER, PdhAddEnglishCounterW,
+    PdhCloseQuery, PdhCollectQueryData, PdhGetRawCounterValue, PdhOpenQueryW,
+};
 use windows_sys::Win32::System::Power::{
     ES_CONTINUOUS, ES_SYSTEM_REQUIRED, GetSystemPowerStatus, SYSTEM_POWER_STATUS,
     SetThreadExecutionState,
@@ -41,11 +45,13 @@ use windows_sys::Win32::System::RemoteDesktop::{
     ProcessIdToSessionId, WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK,
     WTSFreeMemory, WTSINFOEXW, WTSQuerySessionInformationW, WTSSessionInfoEx,
 };
-use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+use windows_sys::Win32::System::SystemInformation::{
+    GROUP_AFFINITY, GlobalMemoryStatusEx, MEMORYSTATUSEX,
+};
 use windows_sys::Win32::System::Threading::{
-    ALL_PROCESSOR_GROUPS, GetActiveProcessorCount, GetProcessIoCounters, GetProcessTimes,
-    GetSystemTimes, IO_COUNTERS, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
-    TerminateProcess,
+    ALL_PROCESSOR_GROUPS, GetActiveProcessorCount, GetActiveProcessorGroupCount, GetCurrentThread,
+    GetProcessIoCounters, GetProcessTimes, GetSystemTimes, IO_COUNTERS, OpenProcess,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, SetThreadGroupAffinity, TerminateProcess,
 };
 use windows_sys::Win32::System::WindowsProgramming::DRIVE_FIXED;
 use windows_sys::Win32::UI::Shell::{
@@ -310,8 +316,7 @@ pub(crate) fn terminate(pid: u32, is_expected: impl Fn(u64) -> bool) -> io::Resu
     check(unsafe { TerminateProcess(raw(&process), 1) })
 }
 
-/// The idle and total time of all processors since the start of the system.
-pub(crate) fn cpu_times() -> io::Result<(u64, u64)> {
+fn system_times() -> io::Result<(u64, u64)> {
     let zero = FILETIME::default();
     let (mut idle, mut kernel, mut user) = (zero, zero, zero);
     // SAFETY: three out-parameters.
@@ -320,9 +325,71 @@ pub(crate) fn cpu_times() -> io::Result<(u64, u64)> {
     Ok((ticks(idle), ticks(kernel) + ticks(user)))
 }
 
-pub(crate) fn processor_count() -> u64 {
-    // SAFETY: plain call.
-    u64::from(unsafe { GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) }).max(1)
+/// Above 64 processors GetSystemTimes sees only the calling thread's primary group.
+/// Change groups on a short-lived reader, never on a runtime or provider thread.
+pub(crate) fn cpu_times() -> Option<(u64, u64, Vec<u32>)> {
+    // SAFETY: plain calls.
+    let count = unsafe { GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) };
+    if count == 0 {
+        return None;
+    }
+    if count <= 64 {
+        let (idle, total) = system_times().ok()?;
+        return Some((idle, total, vec![count]));
+    }
+    std::thread::Builder::new()
+        .name("vanish-cpu".to_owned())
+        .spawn(move || {
+            let mut idle = 0u64;
+            let mut total = 0u64;
+            let mut sizes = Vec::new();
+            // SAFETY: plain call.
+            let groups = unsafe { GetActiveProcessorGroupCount() };
+            for group in 0..groups {
+                // SAFETY: group number is below the active group count.
+                let size = unsafe { GetActiveProcessorCount(group) };
+                if size == 0 || size > usize::BITS {
+                    return None;
+                }
+                let affinity = GROUP_AFFINITY {
+                    Group: group,
+                    Mask: usize::MAX >> (usize::BITS - size),
+                    ..Default::default()
+                };
+                // SAFETY: the calling thread owns the live input, the output is optional.
+                check(unsafe { SetThreadGroupAffinity(GetCurrentThread(), &affinity, null_mut()) })
+                    .ok()?;
+                let (free, all) = system_times().ok()?;
+                idle = idle.checked_add(free)?;
+                total = total.checked_add(all)?;
+                sizes.push(size);
+            }
+            (sizes.iter().sum::<u32>() == count).then_some((idle, total, sizes))
+        })
+        .ok()?
+        .join()
+        .ok()?
+}
+
+/// Outstanding requests on the physical disks, including those from other programs.
+/// This instantaneous gauge needs no second collection by PDH.
+pub(crate) fn disk_queue() -> Option<u64> {
+    let path = wide(r"\PhysicalDisk(_Total)\Current Disk Queue Length");
+    let (mut query, mut counter) = (null_mut(), null_mut());
+    let mut value = PDH_RAW_COUNTER::default();
+    // SAFETY: the query and its counter stay on this thread. Closing the query frees both.
+    unsafe {
+        if PdhOpenQueryW(null(), 0, &mut query) != 0 {
+            return None;
+        }
+        let valid = PdhAddEnglishCounterW(query, path.as_ptr(), 0, &mut counter) == 0
+            && PdhCollectQueryData(query) == 0
+            && PdhGetRawCounterValue(counter, null_mut(), &mut value) == 0
+            && matches!(value.CStatus, PDH_CSTATUS_VALID_DATA | PDH_CSTATUS_NEW_DATA);
+        PdhCloseQuery(query);
+        valid.then_some(())?;
+        u64::try_from(value.FirstValue).ok()
+    }
 }
 
 /// Total and available memory in bytes.

@@ -1,5 +1,6 @@
 // What the composer reads and asks, by the names of vanish-contracts. A module of vanish-native
 // fills it in; `fixture.ts` does with invented data for tests and pictures.
+import type { ComposerHandoffPlace as HandoffPlace } from "vanish-native";
 import type { ChatRef, DraftContext, DraftFile, Provider } from "../../shell/api";
 import type { DraftGroup } from "../../shell/draft-group";
 import type { WorkspaceChoice } from "../../shell/git";
@@ -226,16 +227,7 @@ interface SecretAsk {
   toFile: boolean;
 }
 
-export interface HandoffPlace {
-  environmentId: string;
-  label: string;
-  /** Why the chat cannot move there. */
-  problem: string | null;
-  /** Empty when the project is there already. */
-  projects: readonly { id: string; title: string; path: string }[];
-  /** It only lacks the project, which can be added to this server of the app. */
-  addTo: string | null;
-}
+export type { HandoffPlace };
 
 interface HandoffAsk {
   /** Null while the machines are being asked. */
@@ -485,8 +477,9 @@ export interface Composing extends Files {
   dismissPlan(request: AgentRequest): Promise<void>;
   /** Null declines. */
   answerSecret(request: AgentRequest, values: Record<string, string> | null): Promise<void>;
+  refreshHandoff(request: AgentRequest): void;
   /** Null declines. */
-  answerHandoff(request: AgentRequest, place: { environmentId: string; projectId: string | null } | null): Promise<void>;
+  answerHandoff(request: AgentRequest, selection: string | null): Promise<void>;
 
   act(notice: string, action: string | null): Promise<void>;
   setGoal(action: "resume" | "clear"): Promise<void>;

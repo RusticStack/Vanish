@@ -16,6 +16,8 @@ mod ownership;
 #[allow(dead_code, reason = "shared with the other tests")]
 #[path = "common/peer.rs"]
 mod peer;
+#[path = "moves/targets.rs"]
+mod targets;
 
 use std::io::{Read as _, Write as _};
 use std::net::TcpStream;

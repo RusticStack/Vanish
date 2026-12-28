@@ -3,7 +3,7 @@
 use serde_json::json;
 use vanish_contracts::{
     ProjectEntry, ProviderRuntimeModeLimitReason as LimitReason, RuntimeMode,
-    ThreadHandoffOptionsOutput, methods,
+    ThreadHandoffOptionsOutput, ThreadHandoffTarget, methods,
 };
 
 use super::context::{ContextPart, shown_part};
@@ -128,14 +128,15 @@ pub fn answer_handoff(
     client: &Client,
     chat: ChatKey,
     item: &Id,
-    place: Option<(String, Option<Id>)>,
+    place: Option<ThreadHandoffTarget>,
 ) -> Reply<()> {
     let mut input = json!({ "threadId": &*chat.thread, "turnItemId": &**item });
-    if let Some((environment, project)) = &place {
-        input["environmentId"] = json!(environment);
-        if let Some(project) = project {
-            input["projectId"] = json!(&**project);
+    if let Some(target) = &place {
+        input["environmentId"] = json!(target.environment_id);
+        if let Some(project) = &target.project {
+            input["projectId"] = json!(project.id);
         }
+        input["target"] = json!(target);
     }
     run(client, move |core| async move {
         if place.is_some() {

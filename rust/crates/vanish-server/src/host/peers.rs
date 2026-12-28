@@ -3,10 +3,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use vanish_contracts::{
-    ProjectId, ProviderDriverKind, ProviderInstanceId, ServerProvider,
-    ServerProviderAuthStatus as Auth, ThreadId,
-};
+use vanish_contracts::{ProjectId, ServerProvider, ServerSettings, ThreadId};
 use vanish_core::dispatch::launch::LaunchHost;
 use vanish_core::model::{BoxFuture, ProjectRecord, SettingsSource as _};
 use vanish_git::Git;
@@ -34,11 +31,6 @@ pub(crate) struct PeerHost {
     pub(crate) launch: Arc<dyn LaunchHost>,
 }
 
-/// Whether a chat can work with the account now, as far as is known.
-fn is_usable(provider: &ServerProvider) -> bool {
-    provider.enabled && provider.installed && provider.auth.status != Auth::Unauthenticated
-}
-
 impl Host for PeerHost {
     fn label(&self) -> String {
         self.environment.label()
@@ -52,29 +44,22 @@ impl Host for PeerHost {
         self.moves_dir.clone()
     }
 
-    fn driver_of(&self, account: &ProviderInstanceId) -> Option<ProviderDriverKind> {
-        let account = self.providers.account(account)?;
-        Some(account.driver().id())
+    fn providers(&self) -> Arc<[ServerProvider]> {
+        self.providers.snapshots()
     }
 
-    fn account(
-        &self,
-        driver: &ProviderDriverKind,
-        account: &ProviderInstanceId,
-    ) -> Option<ProviderInstanceId> {
-        let snapshots = self.providers.snapshots();
-        let mut usable = snapshots
-            .iter()
-            .filter(|provider| provider.driver == *driver && is_usable(provider))
-            .map(|provider| &provider.instance_id);
-        let same = usable.clone().find(|id| *id == account);
-        same.or_else(|| usable.next()).cloned()
+    fn provider_settings(&self) -> Result<Arc<ServerSettings>, String> {
+        self.records
+            .settings
+            .0
+            .get()
+            .map_err(|error| error.to_string())
     }
 
     fn repository(&self, folder: String) -> BoxFuture<'_, Option<String>> {
         let identities = Arc::clone(&self.identities);
         Box::pin(blocking(move || {
-            let identity = identities.resolve(&folder, false).ok().flatten()?;
+            let identity = identities.resolve(&folder, true).ok().flatten()?;
             Some(identity.canonical_key)
         }))
     }
@@ -114,6 +99,10 @@ impl Host for PeerHost {
                 })
                 .collect())
         }))
+    }
+
+    fn reserve_checkout(&self) -> BoxFuture<'_, Option<tokio::sync::OwnedMutexGuard<()>>> {
+        self.launch.reserve_checkout()
     }
 
     fn worktrees(&self, project: &ProjectId) -> Worktrees {

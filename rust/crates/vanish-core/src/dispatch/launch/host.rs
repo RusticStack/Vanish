@@ -63,6 +63,10 @@ pub struct SetupScript {
 }
 
 pub trait LaunchHost: Send + Sync + 'static {
+    fn reserve_checkout(&self) -> BoxFuture<'_, Option<tokio::sync::OwnedMutexGuard<()>>> {
+        Box::pin(async { None })
+    }
+
     /// Git, with the hooks the server allows.
     fn git(&self) -> GitDriver;
 

@@ -107,16 +107,21 @@ pub(crate) fn apply(
 }
 
 fn store(core: &Rc<Core>, key: &ServerKey, events: Vec<Event>) {
-    core.with(|state| {
+    let release = core.with(|state| {
         let Some((server, changes)) = state.server(key) else {
-            return;
+            return false;
         };
+        let was = crate::cache::under_pressure(server);
         for event in events {
             if project(&mut server.config, event) {
                 changes.config = true;
             }
         }
+        !was && crate::cache::under_pressure(server)
     });
+    if release {
+        crate::cache::trim(core, true);
+    }
 }
 
 /// Applies one event; returns whether anything differs.

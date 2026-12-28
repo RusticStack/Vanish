@@ -458,7 +458,7 @@ interface SidebarModule {
   menu(chats: (SidebarChat)[]): SidebarMenu | null;
   moveToProject(server: string, thread: string, project: string): Promise<void>;
   places(server: string, thread: string): Promise<(import("./composer").ComposerHandoffPlace)[]>;
-  moveAway(server: string, thread: string, environment: string, project: string | null): Promise<void>;
+  moveAway(server: string, thread: string, selection: string): Promise<void>;
   becomeProject(server: string, thread: string): Promise<void>;
   details(server: string, thread: string): SidebarDetails | null;
   snoozes(server: string, utcOffset: number, hour24: boolean): (SidebarSnooze)[];

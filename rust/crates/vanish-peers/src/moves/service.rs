@@ -25,9 +25,8 @@ use vanish_contracts::{
     OrchestrationV2ThreadHandoffStep as Step, OrchestrationV2TurnItemHandoffRequest as Card,
     ProjectId, ProviderInstanceId, ThreadHandoffCancelInput, ThreadHandoffError,
     ThreadHandoffErrorReason as Reason, ThreadHandoffOptionsOutput,
-    ThreadHandoffOptionsOutputOptionsItem as Place,
-    ThreadHandoffOptionsOutputOptionsItemProjectChoicesItem as PlaceProject,
-    ThreadHandoffStartInput, ThreadId, TurnItemId, lit,
+    ThreadHandoffOptionsOutputOptionsItem as Place, ThreadHandoffStartInput, ThreadId, TurnItemId,
+    lit,
 };
 use vanish_core::model::{DomainEvent, Error, Publication, ServerCommand};
 use vanish_core::store::moved::{Readiness, move_requests, moving_threads, readiness};
@@ -38,7 +37,7 @@ use vanish_http::Body;
 
 use super::arrive::Arrivals;
 use super::depart::{Departures, Halt, Log, ask, silent};
-use super::{Choice, Question};
+use super::{Question, Target, targets};
 use crate::http::CallError;
 use crate::{Computer, Directory, Parts, invalid};
 
@@ -306,32 +305,17 @@ impl Moves {
         )
     }
 
-    async fn repository(&self, thread: &OrchestrationV2AppThread) -> Result<Option<String>, Error> {
-        let id = thread.project_id.clone();
-        let store = &self.0.threads.env().store;
-        let project = store.read(move |conn| reads::project(conn, &id)).await?;
-        Ok(match project {
-            Some(project) => {
-                self.0
-                    .departures
-                    .host
-                    .repository(project.workspace_root)
-                    .await
-            }
-            None => None,
-        })
-    }
-
-    fn question(&self, thread: &OrchestrationV2AppThread) -> Result<Question, ThreadHandoffError> {
-        let account = thread.model_selection.instance_id.clone();
-        let driver = self.0.departures.host.driver_of(&account);
-        let driver = driver.ok_or_else(|| refused("The account of this thread is gone."))?;
-        Ok(Question {
-            driver,
-            account,
-            repository: None,
-            project_id: None,
-        })
+    async fn question(
+        &self,
+        thread: &OrchestrationV2AppThread,
+        kind: Kind,
+    ) -> Result<Question, ThreadHandoffError> {
+        let depart = &self.0.departures;
+        let mut question = Question::for_thread(&*depart.host, thread).map_err(refused)?;
+        if kind == Kind::Repository {
+            question.repository = depart.repository(thread).await.map_err(broken)?;
+        }
+        Ok(question)
     }
 
     /// Where the chat can go, and why it cannot go elsewhere.
@@ -345,11 +329,7 @@ impl Moves {
         let thread = self.thread(thread_id).await?;
         let computers = self.0.departures.directory.all().await.map_err(broken)?;
         let kind = self.kind(&thread).await.map_err(broken)?;
-        let mut question = self.question(&thread)?;
-        if kind == Kind::Repository {
-            question.repository = self.repository(&thread).await.map_err(broken)?;
-        }
-        let question = Arc::new(question);
+        let question = Arc::new(self.question(&thread, kind).await?);
         let mut asked = JoinSet::new();
         for (index, computer) in computers.into_iter().enumerate() {
             let question = Arc::clone(&question);
@@ -363,35 +343,18 @@ impl Moves {
         })
     }
 
-    /// The project a chat goes to; `None` for a chat without one.
+    /// Match even an explicitly supplied project against a fresh answer from that computer.
     async fn destination(
         &self,
         thread: &OrchestrationV2AppThread,
         computer: Computer,
-        asked: Option<ProjectId>,
-    ) -> Result<Option<ProjectId>, ThreadHandoffError> {
+        asked: Option<&ProjectId>,
+        selected: Option<&Target>,
+    ) -> Result<Target, ThreadHandoffError> {
         let kind = self.kind(thread).await.map_err(broken)?;
-        match kind {
-            Kind::Scratch => return Ok(None),
-            Kind::Neither => return Err(refused(NOT_GIT)),
-            Kind::Repository if asked.is_some() => return Ok(asked),
-            Kind::Repository => {}
-        }
-        let mut question = self.question(thread)?;
-        question.repository = self.repository(thread).await.map_err(broken)?;
+        let question = self.question(thread, kind).await?;
         let found = place(computer, kind, &question).await;
-        match (found.project_id, found.reason) {
-            (Some(project), _) => Ok(Some(project)),
-            (None, reason) => {
-                let reason = reason.unwrap_or_else(|| CHOOSE.to_owned());
-                let kind = if found.project_selection_required == Some(true) {
-                    Reason::ProjectRequired
-                } else {
-                    Reason::Refused
-                };
-                Err(problem(kind, reason))
-            }
-        }
+        choose(&found, asked, selected)
     }
 
     async fn cards(&self, thread_id: &ThreadId) -> Result<Vec<Card>, ThreadHandoffError> {
@@ -565,14 +528,29 @@ impl Moves {
             .await
             .map_err(broken)?;
         let computer = computer.ok_or_else(|| refused("That computer is not known here."))?;
-        // The project an agent named holds only for the computer it suggested.
-        let suggested = request
-            .as_ref()
-            .filter(|request| request.environment_id.as_ref() == Some(&input.environment_id))
-            .and_then(|request| request.project_id.clone());
+        // A proposal can put a machine first, but the choice of project is the user's.
         let label = computer.label.clone();
-        let asked = input.project_id.clone().or(suggested);
-        let project_id = self.destination(&thread, computer, asked).await?;
+        let asked = input.project_id.as_ref().or_else(|| {
+            input
+                .target
+                .as_ref()
+                .and_then(|target| target.project.as_ref())
+                .map(|project| &project.id)
+        });
+        let target = self
+            .destination(&thread, computer, asked, input.target.as_ref())
+            .await?;
+        if asked.is_none()
+            && let Some(suggested) = request
+                .as_ref()
+                .filter(|card| card.environment_id.as_ref() == Some(&input.environment_id))
+                .and_then(|card| card.project_id.as_ref())
+            && target.project.as_ref().map(|project| &project.id) != Some(suggested)
+        {
+            return Err(refused(targets::CHANGED));
+        }
+        let project_id = target.project.as_ref().map(|project| project.id.clone());
+        let target = Some(Box::new(target));
 
         let handoff_id = Uuid::new_v4().simple().to_string();
         let ready = self.readiness(thread_id).await.map_err(broken)?;
@@ -599,6 +577,7 @@ impl Moves {
             }
             let pending = Handoff::Pending(Pending {
                 state: lit::Pending,
+                target,
                 handoff_id: handoff_id.clone(),
                 environment_id: input.environment_id.clone(),
                 label,
@@ -615,6 +594,7 @@ impl Moves {
             }
             let departing = Handoff::Departing(Box::new(Departing {
                 state: lit::Departing,
+                target,
                 handoff_id: handoff_id.clone(),
                 environment_id: input.environment_id.clone(),
                 label,
@@ -894,6 +874,7 @@ impl Moves {
             .zip(ready.written_at)
             .is_some_and(|(asked, written)| written > asked);
         let Pending {
+            target,
             handoff_id,
             environment_id,
             label,
@@ -915,6 +896,7 @@ impl Moves {
         let next = goes.then(|| {
             Handoff::Departing(Box::new(Departing {
                 state: lit::Departing,
+                target,
                 handoff_id: handoff_id.clone(),
                 environment_id,
                 label,
@@ -1015,12 +997,20 @@ async fn place(computer: Computer, kind: Kind, question: &Question) -> Place {
         reason,
         project_selection_required: None,
         project_choices: None,
+        targets: None,
+        suggested_instance_id: None,
     };
     let Some(address) = address else {
         return found(None, Some("Not answering right now.".to_owned()));
     };
     if kind == Kind::Neither {
         return found(None, Some(NOT_GIT.to_owned()));
+    }
+    if kind == Kind::Repository && question.repository.is_none() {
+        return found(
+            None,
+            Some("Set a Git remote for this repository before moving the thread.".to_owned()),
+        );
     }
     let prospect = match ask(&address, question).await {
         Ok(prospect) => prospect,
@@ -1033,44 +1023,73 @@ async fn place(computer: Computer, kind: Kind, question: &Question) -> Place {
         Err(CallError::Refused { message, .. }) => return found(None, Some(message)),
         Err(_) => return found(None, Some(silent(&label))),
     };
-    if prospect.refusal.is_some() || kind == Kind::Scratch {
-        return found(None, prospect.refusal);
+    if let Some(reason) = prospect.refusal {
+        return found(None, Some(reason));
     }
-    let mut projects = prospect.projects;
-    if projects.len() == 1
-        && let Some(project) = projects.pop()
+    if prospect
+        .targets
+        .iter()
+        .any(|target| target.environment_id != environment_id || !question.accepts(target))
     {
-        return found(Some(project.id), None);
+        return found(None, Some(targets::CHANGED.to_owned()));
     }
-    let reason = match &question.repository {
-        None => CHOOSE.to_owned(),
-        Some(key) if projects.is_empty() => {
-            format!("No project there has this repository ({key}). Add it there first.")
-        }
-        Some(_) => {
-            let titles: Vec<&str> = projects
-                .iter()
-                .map(|project| project.title.as_str())
-                .collect();
-            let titles = titles.join(", ");
-            format!("Several projects there have this repository; pick one: {titles}.")
-        }
+    let projects = prospect.projects;
+    let project_id = match projects.as_slice() {
+        [one] => Some(one.id.clone()),
+        _ => None,
     };
-    let choices = projects.into_iter().map(
-        |Choice {
-             id,
-             title,
-             workspace_root,
-         }| PlaceProject {
-            id,
-            title,
-            workspace_root,
-        },
-    );
-    let choices: Vec<PlaceProject> = choices.collect();
+    let missing = kind == Kind::Repository && project_id.is_none();
+    let reason = match &question.repository {
+        Some(key) if projects.is_empty() => Some(format!(
+            "No project there has this repository ({key}). Add it there first."
+        )),
+        Some(_) if missing => Some(CHOOSE.to_owned()),
+        _ => None,
+    };
     Place {
-        project_selection_required: Some(true),
-        project_choices: (!choices.is_empty()).then_some(choices),
-        ..found(None, Some(reason))
+        project_selection_required: missing.then_some(true),
+        project_choices: (!projects.is_empty()).then_some(projects),
+        suggested_instance_id: targets::suggested(
+            &prospect.targets,
+            question.source_identity.as_deref(),
+        ),
+        targets: Some(prospect.targets),
+        ..found(project_id, reason)
     }
+}
+
+fn choose(
+    found: &Place,
+    asked: Option<&ProjectId>,
+    selected: Option<&Target>,
+) -> Result<Target, ThreadHandoffError> {
+    let offered = found.targets.as_deref().unwrap_or_default();
+    if offered.is_empty() {
+        let reason = found.reason.as_deref().unwrap_or(targets::CHANGED);
+        return Err(refused(reason));
+    }
+    if selected.is_none() && found.suggested_instance_id.is_none() {
+        return Err(refused("Choose an account on the destination machine."));
+    }
+    if asked.is_none() && found.project_selection_required == Some(true) {
+        return Err(problem(Reason::ProjectRequired, CHOOSE));
+    }
+    let project = asked.or(found.project_id.as_ref());
+    let mut matching = offered.iter().filter(|target| {
+        target.project.as_ref().map(|p| &p.id) == project
+            && match selected {
+                Some(selected) => selected == *target,
+                None => Some(&target.instance_id) == found.suggested_instance_id.as_ref(),
+            }
+    });
+    let Some(target) = matching.next().filter(|_| matching.next().is_none()) else {
+        return Err(refused(targets::CHANGED));
+    };
+    if let Some(reason) = &target.reason {
+        return Err(refused(reason));
+    }
+    if !target.model_available || target.project_enabled == Some(false) {
+        return Err(refused(targets::CHANGED));
+    }
+    Ok(target.clone())
 }

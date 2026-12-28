@@ -2,7 +2,7 @@
 
 mod commands;
 
-pub(crate) use commands::disabled_for_project;
+pub use commands::disabled_for_project;
 pub(crate) mod start;
 
 use std::collections::HashMap;

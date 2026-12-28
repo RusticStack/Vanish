@@ -849,6 +849,17 @@ pub struct ComposerHandoffProject {
     pub path: String,
 }
 
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ComposerHandoffAccount {
+    pub project_id: Option<String>,
+    pub instance_id: String,
+    pub label: String,
+    pub model: String,
+    pub suggested: bool,
+    pub problem: Option<String>,
+    pub selection: String,
+}
+
 /// A machine a chat can move to.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ComposerHandoffPlace {
@@ -856,6 +867,7 @@ pub struct ComposerHandoffPlace {
     pub label: String,
     pub problem: Option<String>,
     pub projects: Vec<ComposerHandoffProject>,
+    pub accounts: Vec<ComposerHandoffAccount>,
     /// It only lacks the project, which can be added to this server of the app.
     pub add_to: Option<String>,
 }
@@ -880,6 +892,19 @@ impl From<logic::HandoffPlace> for ComposerHandoffPlace {
             environment_id: place.environment,
             label: place.label,
             problem: place.problem,
+            accounts: place
+                .accounts
+                .into_iter()
+                .map(|account| ComposerHandoffAccount {
+                    project_id: account.project_id,
+                    instance_id: account.instance_id,
+                    label: account.label,
+                    model: account.model,
+                    suggested: account.suggested,
+                    problem: account.problem,
+                    selection: account.selection,
+                })
+                .collect(),
             projects: projects
                 .map(|project| ComposerHandoffProject {
                     id: project.id,

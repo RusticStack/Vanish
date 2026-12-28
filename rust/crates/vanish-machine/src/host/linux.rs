@@ -134,7 +134,7 @@ pub(crate) fn cpu() -> Option<Reading> {
 pub(super) fn memory(agents: Option<&AgentGroups>) -> Option<(u64, u64)> {
     let meminfo = read("/proc/meminfo");
     let mut total = number(&meminfo, "MemTotal")? * 1024;
-    let mut available = number(&meminfo, "MemAvailable").unwrap_or(0) * 1024;
+    let mut available = number(&meminfo, "MemAvailable")? * 1024;
     let groups = own_groups();
     if let Some(own) = groups.first() {
         // Agents in a slice outside this server's group are not held by its limit.
@@ -167,9 +167,12 @@ fn memory_limit(group: &str) -> Option<u64> {
 
 fn available_share(groups: &[String]) -> Option<f64> {
     let meminfo = read("/proc/meminfo");
-    let host =
-        number(&meminfo, "MemAvailable")? as f64 / number(&meminfo, "MemTotal")?.max(1) as f64;
-    let mut lowest = host;
+    let available = number(&meminfo, "MemAvailable")?;
+    let total = number(&meminfo, "MemTotal")?;
+    if total == 0 || available > total {
+        return None;
+    }
+    let mut lowest = available as f64 / total as f64;
     for group in groups {
         let Some(limit) = memory_limit(group) else {
             continue;
@@ -193,7 +196,7 @@ fn stall(text: &str, kind: &str, window: &str) -> Option<f64> {
 }
 
 /// Everything of a sample but the idle processors and the disk.
-pub(super) fn stalls(agents: Option<&AgentGroups>) -> Sample {
+pub(super) fn stalls(agents: Option<&AgentGroups>, protected: bool) -> Sample {
     // Without a slice of their own, agents run in the group of this server.
     let own = if agents.is_none() {
         own_groups()
@@ -227,13 +230,25 @@ pub(super) fn stalls(agents: Option<&AgentGroups>) -> Sample {
         let count = std::thread::available_parallelism().map_or(1, usize::from);
         Some(load / count as f64)
     };
+    let mut groups = own;
+    let mut io_full = stall(&io, "full", "avg60");
+    if protected {
+        if let Some(slice) = &slice {
+            groups = own_groups();
+            groups.push(slice.clone());
+        }
+        let host_io = stall(&read("/proc/pressure/io"), "full", "avg10");
+        io_full = host_io.into_iter().chain(io_full).reduce(f64::max);
+    }
     Sample {
+        protected: false,
+        disk_queue: None,
         memory_some: stall(&memory, "some", "avg10"),
         memory_full: stall(&memory, "full", "avg10"),
         agents_memory_full: of_agents.and_then(|text| stall(&text, "full", "avg10")),
-        memory_available_share: available_share(&own),
+        memory_available_share: available_share(&groups),
         cpu_some,
-        io_full: stall(&io, "full", "avg60"),
+        io_full,
         load_per_cpu: if cpu_some.is_none() { load() } else { None },
         cpu_idle: None,
         disk: None,

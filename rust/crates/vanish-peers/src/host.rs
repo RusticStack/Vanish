@@ -1,8 +1,9 @@
 //! What only the running server knows of its projects, folders and accounts.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
-use vanish_contracts::{ProjectId, ProviderDriverKind, ProviderInstanceId, ThreadId};
+use vanish_contracts::{ProjectId, ServerProvider, ServerSettings, ThreadId};
 use vanish_core::model::{BoxFuture, ProjectRecord};
 use vanish_git::Git;
 use vanish_git::moves::TrackedFolder;
@@ -26,15 +27,10 @@ pub trait Host: Send + Sync + 'static {
     /// Where files are kept while they come and go.
     fn moves_dir(&self) -> PathBuf;
 
-    fn driver_of(&self, account: &ProviderInstanceId) -> Option<ProviderDriverKind>;
+    /// The public catalog reported by the programs on this computer.
+    fn providers(&self) -> Arc<[ServerProvider]>;
 
-    /// The account a chat of `driver` goes on with here: the one with the same id, or else the
-    /// first that is signed in.
-    fn account(
-        &self,
-        driver: &ProviderDriverKind,
-        account: &ProviderInstanceId,
-    ) -> Option<ProviderInstanceId>;
+    fn provider_settings(&self) -> Result<Arc<ServerSettings>, String>;
 
     /// What tells the repository of a folder from others, the same on every computer.
     fn repository(&self, folder: String) -> BoxFuture<'_, Option<String>>;
@@ -48,6 +44,10 @@ pub trait Host: Send + Sync + 'static {
         project: &'a ProjectRecord,
         worktree: Option<&'a str>,
     ) -> BoxFuture<'a, Result<Vec<TrackedFolder>, String>>;
+
+    fn reserve_checkout(&self) -> BoxFuture<'_, Option<tokio::sync::OwnedMutexGuard<()>>> {
+        Box::pin(async { None })
+    }
 
     fn worktrees(&self, project: &ProjectId) -> Worktrees;
 

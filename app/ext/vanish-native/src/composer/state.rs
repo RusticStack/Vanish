@@ -810,6 +810,14 @@ impl Shared {
         self.parts.requests.set(shown.collect());
     }
 
+    pub(super) fn refresh_handoff(self: &Rc<Self>, request: &str) {
+        let mut local = self.local.borrow_mut();
+        local.places.remove(request);
+        local.asked_places.remove(request);
+        drop(local);
+        self.reread(Stale::CHAT);
+    }
+
     /// Asks once where the chat could go on.
     fn ask_places(self: &Rc<Self>, client: &Client, request: Id) {
         let Some(chat) = self.chat() else { return };

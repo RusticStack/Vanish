@@ -37,6 +37,10 @@ pub(crate) trait Jobs: Send + Sync + 'static {
 
     fn power(&self) -> impl Future<Output = PowerState> + Send;
 
+    fn background_busy(&self) -> impl Future<Output = bool> + Send {
+        std::future::ready(false)
+    }
+
     /// Whether this server may replace programs.
     fn can_update(&self) -> bool;
 
@@ -51,6 +55,7 @@ struct Times {
     started: Instant,
     ended: [Option<Instant>; 3],
     paused_until: [Option<Instant>; 3],
+    busy_until: Option<Instant>,
 }
 
 impl Times {
@@ -59,6 +64,7 @@ impl Times {
             started: Instant::now(),
             ended: [None; 3],
             paused_until: [None; 3],
+            busy_until: None,
         }
     }
 
@@ -94,7 +100,14 @@ impl Times {
             }
             Job::Pulls => jobs.next_pull(settings, somebody_is_here)?,
         };
-        Some(self.paused_until[job as usize].map_or(at, |until| at.max(until)))
+        let after_power = self.paused_until[job as usize].map_or(at, |until| at.max(until));
+        if settings.protect_this_pc && job != Job::Accounts {
+            return Some(
+                self.busy_until
+                    .map_or(after_power, |until| after_power.max(until)),
+            );
+        }
+        Some(after_power)
     }
 }
 
@@ -118,6 +131,9 @@ pub(crate) async fn run<J: Jobs>(
     let mut running: Vec<(Id, Job)> = Vec::new();
     loop {
         let settings = jobs.settings();
+        if !settings.protect_this_pc {
+            times.busy_until = None;
+        }
         let is_here = background.somebody_is_here(&settings);
         let when = JOBS.map(|job| {
             let is_running = running.iter().any(|(_, known)| *known == job);
@@ -143,11 +159,20 @@ pub(crate) async fn run<J: Jobs>(
             for job in due {
                 times.paused_until[job as usize] =
                     pause(job, &activity, computer).map(|time| now + time);
-                if times.paused_until[job as usize].is_none() {
-                    let jobs = Arc::clone(&jobs);
-                    let task = work.spawn(async move { jobs.run(job, is_here).await });
-                    running.push((task.id(), job));
+                if times.paused_until[job as usize].is_some() {
+                    continue;
                 }
+                if settings.protect_this_pc
+                    && job != Job::Accounts
+                    && (times.busy_until.is_some_and(|until| until > now)
+                        || jobs.background_busy().await)
+                {
+                    times.busy_until = Some(now + PAUSE);
+                    continue;
+                }
+                let jobs = Arc::clone(&jobs);
+                let task = work.spawn(async move { jobs.run(job, is_here).await });
+                running.push((task.id(), job));
             }
             continue;
         }
@@ -298,6 +323,33 @@ mod tests {
             }
             std::mem::take(&mut *self.fake.done.lock().unwrap())
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn pressure_defers_optional_work_only_while_enabled() {
+        let bench = Bench::start(
+            json!({"defaultAutoPull": true, "protectThisPc": true}),
+            Duration::ZERO,
+        );
+        let mut settings = (*bench.fake.settings()).clone();
+        let mut times = Times::new();
+        let accounts = times.due(Job::Accounts, &*bench.fake, &settings, true);
+        let original = times.due(Job::Pulls, &*bench.fake, &settings, true);
+        assert_eq!(original, Some(times.started));
+        times.busy_until = Some(times.started + PAUSE);
+        assert_eq!(
+            times.due(Job::Accounts, &*bench.fake, &settings, true),
+            accounts
+        );
+        assert_eq!(
+            times.due(Job::Pulls, &*bench.fake, &settings, true),
+            times.busy_until
+        );
+        settings.protect_this_pc = false;
+        assert_eq!(
+            times.due(Job::Pulls, &*bench.fake, &settings, true),
+            original
+        );
     }
 
     #[tokio::test(start_paused = true)]

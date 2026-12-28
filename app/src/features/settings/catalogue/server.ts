@@ -410,6 +410,14 @@ export const maintenance = page("maintenance", [
         kind: "custom",
       },
       {
+        id: "protect-this-pc",
+        title: "Protect this PC",
+        description: "Slow new background work when this server stays busy. Running tools keep going. To move a thread, choose “Continue on another machine…” in its menu.",
+        terms: "pressure memory cpu disk priority load performance delegation",
+        kind: "switch",
+        server: "protectThisPc",
+      },
+      {
         id: "keep-awake-while-agents-work",
         title: "Keep awake while agents work",
         description: "Keep the computer from going to sleep while an agent works. Closing the lid still puts it to sleep.",

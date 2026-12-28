@@ -115,7 +115,29 @@ pub(super) fn send(
     {
         let automatic = command.created_by == vanish_contracts::OrchestrationV2Actor::Agent;
         let wanted = instruction.as_ref().is_some_and(|pending| {
+            let target_ok = pending.target.as_ref().map_or(!automatic, |target| {
+                target.instance_id == thread.provider_instance_id
+                    && target.instance_id == thread.model_selection.instance_id
+                    && target.model == thread.model_selection.model
+                    && target.runtime_mode == thread.runtime_mode
+                    && target.interaction_mode == thread.interaction_mode
+                    && target
+                        .project
+                        .as_ref()
+                        .is_none_or(|project| project.id == thread.project_id)
+                    && !queue::disabled_for_project(
+                        &plan.decision().facts.settings,
+                        &thread.project_id,
+                        &target.instance_id,
+                    )
+                    && command
+                        .model_selection
+                        .as_ref()
+                        .is_none_or(|model| model == &thread.model_selection)
+                    && command.modes.is_none()
+            });
             pending.text == command.text
+                && target_ok
                 && (!automatic
                     || (pending.problem.is_none()
                         && pending.instance_id == thread.provider_instance_id

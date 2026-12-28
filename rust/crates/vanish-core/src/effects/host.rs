@@ -56,6 +56,15 @@ pub struct TitleForkSource {
 }
 
 pub trait Host: Send + Sync + 'static {
+    /// Called only for a delegated start, after returning its place in the turns lane.
+    fn wait_for_delegation(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
+
+    fn background_busy(&self) -> BoxFuture<'_, bool> {
+        Box::pin(async { false })
+    }
+
     /// One title from one short run of the provider's program: every call is a model call. The
     /// error is what the program said.
     fn generate_title<'a>(

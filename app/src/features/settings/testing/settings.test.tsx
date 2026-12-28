@@ -174,6 +174,18 @@ test("GitHub: not installed, not signed in, then signed in", async () => {
   await app.waitFor("Signed in as octocat");
 });
 
+test("protecting a busy PC is optional and can be reset", async () => {
+  const app = await page("maintenance");
+  const toggle = "role:switch[Protect this PC]";
+  await app.waitFor(toggle);
+  expect(app.accessibility(toggle)?.checked).toBe("false");
+  await app.press(toggle);
+  await app.waitFor("label:Reset Protect this PC");
+  expect(app.accessibility(toggle)?.checked).toBe("true");
+  await app.press("label:Reset Protect this PC");
+  expect(app.accessibility(toggle)?.checked).toBe("false");
+});
+
 test("background activity: a profile, rules of one's own, and back", async () => {
   const app = await page("maintenance");
   await choose(app, "Background activity", "Advanced");

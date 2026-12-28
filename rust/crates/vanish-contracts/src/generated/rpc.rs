@@ -130,6 +130,10 @@ pub struct ThreadHandoffOptionsOutputOptionsItem {
         deserialize_with = "de::some"
     )]
     pub project_choices: Option<Vec<ThreadHandoffOptionsOutputOptionsItemProjectChoicesItem>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub targets: Option<Vec<ThreadHandoffTarget>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggested_instance_id: Option<ProviderInstanceId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -145,6 +149,8 @@ pub struct ThreadHandoffOptionsOutputOptionsItemProjectChoicesItem {
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadHandoffStartInput {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<ThreadHandoffTarget>,
     pub thread_id: ThreadId,
     pub environment_id: EnvironmentId,
     #[serde(default, skip_serializing_if = "Option::is_none")]

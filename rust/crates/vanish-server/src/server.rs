@@ -631,6 +631,9 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             move || background.somebody_looks(&settings.settings())
         }),
     };
+    machine
+        .resources
+        .protect(records.settings.settings().protect_this_pc);
     core.sessions.use_machine(Arc::new(Computer {
         servers: machine.local_servers.clone(),
         #[cfg(target_os = "linux")]
@@ -688,6 +691,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     let stop = CancellationToken::new();
     let setup_scripts = SetupScripts::new(terminals.clone(), stop.clone());
     let core_host = CoreHost {
+        resources: machine.resources.clone(),
         records: records.clone(),
         leases: disk.leases.clone(),
         restorer: Arc::clone(&disk.restorer),
@@ -766,6 +770,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         tokio::runtime::Handle::current(),
     );
     let launch_host: Arc<dyn LaunchHost> = Arc::new(ChatStarts {
+        resources: machine.resources.clone(),
         records: records.clone(),
         driver: disk.driver.clone(),
         task_folders: Arc::clone(&disk.task_folders),
@@ -921,6 +926,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             )
         });
         let upkeep = Upkeep::new(
+            server.machine.resources.clone(),
             server.records.clone(),
             Arc::clone(&server.background),
             Arc::clone(&server.source),
@@ -1150,11 +1156,16 @@ fn start_core(server: &Arc<Server>, is_replay: bool) -> [JoinHandle<()>; 2] {
 async fn follow_settings(server: &Server) {
     let mut changes = server.settings.subscribe();
     let settings = &server.records.settings;
-    let mut enabled = settings.settings().workflows_enabled;
+    let apply = || {
+        let current = settings.settings();
+        server.machine.resources.protect(current.protect_this_pc);
+        current.workflows_enabled
+    };
+    let mut enabled = apply();
     while !matches!(changes.recv().await, Err(RecvError::Closed)) {
         server.core.reactors.settings_changed();
         server.settling.settings_changed();
-        let now = settings.settings().workflows_enabled;
+        let now = apply();
         if std::mem::replace(&mut enabled, now) != now {
             server.workflows.settings_changed();
         }

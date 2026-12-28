@@ -401,6 +401,15 @@ impl Launches {
             WorkspaceStrategy::Worktree(worktree) => Some(worktree),
             _ => None,
         };
+        let checkout = if worktree_strategy.is_some() && preparation.asked_by_agent.is_some() {
+            tokio::select! {
+                biased;
+                () = stop.cancelled() => return Err(Stopped::Cancelled),
+                slot = self.host.reserve_checkout() => slot,
+            }
+        } else {
+            None
+        };
         let generated = worktree_strategy.is_some_and(|worktree| worktree.branch.is_none());
         let mut branch = if generated {
             Some(self.temporary_branch(&preparation.project_id))
@@ -456,6 +465,7 @@ impl Launches {
             worktree_path = Some(path);
             branch = Some(made_branch);
         }
+        drop(checkout);
         check(stop)?;
         // A reused worktree is not rewritten: that could undo the first attempt's rename.
         if !reused {

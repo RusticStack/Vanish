@@ -33,7 +33,8 @@ use vanish_http::{Body, empty};
 
 use super::{
     CHECK, Choice, GitWork, HOLD_SECONDS, MAX_ATTACHMENTS, MAX_FILES, MAX_MANIFEST, Manifest,
-    Ownership, PATH, Prospect, Question, Status, What, is_move_id, moved_thread_id, scratch,
+    Ownership, PATH, Prospect, Question, Status, Target, What, is_move_id, moved_thread_id,
+    scratch, targets,
 };
 use crate::Host;
 use crate::http::{answer_json, read_json, refuse};
@@ -187,6 +188,25 @@ impl Reader {
     }
 }
 
+fn read_manifest(bytes: &[u8]) -> Result<Manifest, Trouble> {
+    let text = std::str::from_utf8(bytes).map_err(|error| Trouble(error.to_string()))?;
+    vanish_contracts::json::from_str(text).map_err(|error| Trouble(error.to_string()))
+}
+
+fn matches_target(manifest: &Manifest, here: &EnvironmentId) -> bool {
+    let Some(target) = manifest.target.as_deref() else {
+        return false;
+    };
+    target.environment_id == *here
+        && target.instance_id == manifest.model_selection.instance_id
+        && target.model == manifest.model_selection.model
+        && target.runtime_mode == manifest.runtime_mode
+        && target.interaction_mode == manifest.interaction_mode
+        && target.project.as_ref().map(|p| &p.id) == manifest.project_id.as_ref()
+        && target.repository.is_some() == manifest.project_id.is_some()
+        && manifest.work.is_some() == manifest.project_id.is_some()
+}
+
 fn is_sensible(manifest: &Manifest) -> bool {
     let mut sizes = (0_u64, 0_u64, 0_u64);
     let mut bundles = 0;
@@ -328,46 +348,92 @@ impl Arrivals {
                 ..Prospect::default()
             })
         };
-        if host.account(&question.driver, &question.account).is_none() {
+        let mut projects = Vec::new();
+        if let Some(repository) = &question.repository {
+            let candidates = if let Some(id) = &question.project_id {
+                let id = id.clone();
+                let project = store.read(move |conn| reads::project(conn, &id)).await?;
+                project.into_iter().collect()
+            } else {
+                store.read(reads::projects).await?
+            };
+            for project in candidates {
+                if project.deleted_at.is_none()
+                    && host
+                        .repository(project.workspace_root.clone())
+                        .await
+                        .as_ref()
+                        == Some(repository)
+                {
+                    projects.push(Choice {
+                        id: project.project_id,
+                        title: project.title,
+                        workspace_root: project.workspace_root,
+                    });
+                }
+            }
+            if question.project_id.is_some() && projects.is_empty() {
+                return refusal(targets::CHANGED.to_owned());
+            }
+        } else if question.project_id.is_some() {
+            return refusal(targets::CHANGED.to_owned());
+        }
+        let Ok(settings) = host.provider_settings() else {
+            return refusal("Could not check the destination account settings.".to_owned());
+        };
+        let mut scratch = None;
+        if question.repository.is_none() {
+            // Asking for options must not create a No project folder on every other machine.
+            for id in settings.project_settings_overrides.keys() {
+                if host.is_scratch_project(id).await {
+                    scratch = Some(id);
+                    break;
+                }
+            }
+        }
+        let providers = host.providers();
+        let offers = |project: Option<&Choice>| {
+            let blocked = project
+                .map(|p| &p.id)
+                .or(scratch)
+                .and_then(|id| host.project_blocked(id));
+            question.offers(
+                &self.0.here,
+                &providers,
+                &settings,
+                project,
+                scratch,
+                blocked.as_deref(),
+            )
+        };
+        let mut targets = if projects.is_empty() {
+            offers(None)
+        } else {
+            projects.iter().flat_map(|p| offers(Some(p))).collect()
+        };
+        if targets.is_empty() {
             let provider = provider_name(question.driver.as_str());
             return refusal(format!(
-                "No {provider} account is signed in on {}. Sign in there first.",
+                "No {provider} account is confirmed signed in on {}. Check the accounts there.",
                 host.label()
             ));
         }
-        if let Some(id) = &question.project_id {
-            let id = id.clone();
-            let project = store.read(move |conn| reads::project(conn, &id)).await?;
-            let Some(project) = project.filter(|project| project.deleted_at.is_none()) else {
-                return refusal(format!("The project is no longer on {}.", host.label()));
-            };
-            if let Some(reason) = host.project_blocked(&project.project_id) {
-                return refusal(reason);
-            }
-        }
-        let Some(repository) = &question.repository else {
-            return Ok(Prospect::default());
-        };
-        let mut projects = Vec::new();
-        for project in store.read(reads::projects).await? {
-            if project.deleted_at.is_none()
-                && host
-                    .repository(project.workspace_root.clone())
-                    .await
-                    .as_ref()
-                    == Some(repository)
-            {
-                projects.push(Choice {
-                    id: project.project_id,
-                    title: project.title,
-                    workspace_root: project.workspace_root,
-                });
-            }
+        if question.repository.is_some() && projects.is_empty() {
+            targets.clear();
         }
         Ok(Prospect {
             projects,
+            targets,
             refusal: None,
         })
+    }
+
+    async fn validate(&self, target: &Target) -> Result<(), Trouble> {
+        let question = Question::for_target(target);
+        self.prospect(&question)
+            .await?
+            .verify(target)
+            .map_err(Trouble)
     }
 
     /// Takes the files of a move. Sent again, they replace what came before.
@@ -417,10 +483,13 @@ impl Arrivals {
             return Ok(Err(INVALID));
         }
         let text = reader.exactly(size).await?;
-        let Ok(manifest) = serde_json::from_slice::<Manifest>(&text) else {
+        let Ok(manifest) = read_manifest(&text) else {
             return Ok(Err(INVALID));
         };
-        if !is_sensible(&manifest) || moved_thread_id(&manifest.source, id).is_none() {
+        if !matches_target(&manifest, &self.0.here)
+            || !is_sensible(&manifest)
+            || moved_thread_id(&manifest.source, id).is_none()
+        {
             return Ok(Err(INVALID));
         }
         tokio::fs::write(part.join("manifest.json"), text).await?;
@@ -600,22 +669,22 @@ impl Arrivals {
     ) -> Result<(), Trouble> {
         let folder = self.folder(id);
         let text = tokio::fs::read(folder.join("manifest.json")).await?;
-        let mut manifest: Manifest =
-            serde_json::from_slice(&text).map_err(|error| Trouble(error.to_string()))?;
+        let mut manifest = read_manifest(&text)?;
         let thread_id = moved_thread_id(&manifest.source, id)
             .ok_or_else(|| Trouble("The move has no valid id.".to_owned()))?;
-        let question = Question {
-            driver: manifest.driver.clone(),
-            account: manifest.model_selection.instance_id.clone(),
-            repository: None,
-            project_id: manifest.project_id.clone(),
+        if !matches_target(&manifest, &self.0.here) {
+            return Err(Trouble(targets::UPDATE.to_owned()));
+        }
+        let target = manifest
+            .target
+            .as_deref()
+            .ok_or_else(|| Trouble(targets::UPDATE.to_owned()))?;
+        let checkout = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err(Trouble(CANCELLED.to_owned())),
+            slot = self.0.host.reserve_checkout() => slot,
         };
-        if let Some(refusal) = self.prospect(&question).await?.refusal {
-            return Err(Trouble(refusal));
-        }
-        if let Some(account) = self.0.host.account(&question.driver, &question.account) {
-            manifest.model_selection.instance_id = account;
-        }
+        self.validate(target).await?;
 
         let files: Vec<(What, PathBuf)> = manifest
             .files
@@ -623,7 +692,7 @@ impl Arrivals {
             .enumerate()
             .map(|(index, entry)| (entry.what.clone(), folder.join(index.to_string())))
             .collect();
-        let workspace = match (&manifest.project_id, &manifest.work) {
+        let workspace = match (&target.project, &manifest.work) {
             (Some(project), Some(work)) => {
                 self.check_out(id, project, work, &files, cancel, made)
                     .await?
@@ -636,12 +705,19 @@ impl Arrivals {
         if cancel.is_cancelled() {
             return Err(Trouble(CANCELLED.to_owned()));
         }
+        drop(checkout);
         self.take_attachments(&thread_id, &mut manifest, &files, made)
             .await?;
         if cancel.is_cancelled() {
             return Err(Trouble(CANCELLED.to_owned()));
         }
 
+        // Applying the bundle and copying attachments can take minutes.
+        let target = manifest
+            .target
+            .as_deref()
+            .ok_or_else(|| Trouble(targets::UPDATE.to_owned()))?;
+        self.validate(target).await?;
         let chat = self.chat(manifest, thread_id.clone(), workspace)?;
         let row_id = id.to_owned();
         let thread = thread_id.as_str().to_owned();
@@ -673,18 +749,13 @@ impl Arrivals {
     async fn check_out(
         &self,
         id: &str,
-        project_id: &ProjectId,
+        project: &Choice,
         work: &GitWork,
         files: &[(What, PathBuf)],
         cancel: &CancellationToken,
         made: &mut Made,
     ) -> Result<Workspace, Trouble> {
-        let project = project_id.clone();
-        let store = &self.0.threads.env().store;
-        let project = store
-            .read(move |conn| reads::project(conn, &project))
-            .await?;
-        let project = project.ok_or_else(|| Trouble("The project is gone.".to_owned()))?;
+        let project_id = &project.id;
         let settings = self.0.host.worktrees(project_id);
         let Some(directory) = settings.directory else {
             return Err(Trouble(
@@ -909,7 +980,7 @@ impl Arrivals {
                     if self.0.stop.is_cancelled() {
                         return;
                     }
-                    let problem = error.to_string();
+                    let problem = error.0;
                     let thread = thread_id.clone();
                     if let Err(error) = threads
                         .env()
@@ -943,7 +1014,7 @@ impl Arrivals {
         thread_id: &ThreadId,
         command_id: &CommandId,
         message_id: &MessageId,
-    ) -> Result<(), Error> {
+    ) -> Result<(), Trouble> {
         let threads = &self.0.threads;
         let (thread, command) = (thread_id.clone(), command_id.clone());
         let pending = threads
@@ -961,6 +1032,10 @@ impl Arrivals {
         let Some(pending) = pending.filter(|pending| pending.problem.is_none()) else {
             return Ok(());
         };
+        let target = pending.target.as_deref().ok_or_else(|| {
+            Trouble("Check the account and project before continuing this older import.".to_owned())
+        })?;
+        self.validate(target).await?;
         let message = OrchestrationV2CommandMessageDispatch {
             creation_source: OrchestrationV2CreationSource::Mcp,
             linked_sender: Some(pending.sender),
@@ -1057,7 +1132,7 @@ impl Arrivals {
         if cut.legacy {
             let path = self.folder(&cut.id).join("manifest.json");
             if let Ok(bytes) = tokio::fs::read(path).await
-                && let Ok(manifest) = serde_json::from_slice::<Manifest>(&bytes)
+                && let Ok(manifest) = read_manifest(&bytes)
                 && moved_thread_id(&manifest.source, &cut.id).as_ref() == Some(&thread_id)
             {
                 let pending = continuation(&manifest);
@@ -1144,6 +1219,7 @@ impl Arrivals {
 
 fn continuation(manifest: &Manifest) -> OrchestrationV2ImportedTurn {
     OrchestrationV2ImportedTurn {
+        target: manifest.target.clone(),
         sender: OrchestrationV2LinkedSender {
             environment_id: manifest.source.environment_id.clone(),
             thread_id: manifest.source.thread_id.clone(),
@@ -1187,6 +1263,7 @@ pub(super) fn provider_name(driver: &str) -> &str {
         "claudeAgent" => "Claude",
         "codex" => "Codex",
         "antigravity" => "Antigravity",
+        "devReplay" => "Replay (dev)",
         other => other,
     }
 }

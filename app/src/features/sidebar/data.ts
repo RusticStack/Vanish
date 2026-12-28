@@ -88,7 +88,7 @@ export interface SidebarData {
   /** The computers a thread could go on on, and why not on some of them. */
   places(chat: SidebarChat): Promise<readonly ThreadPlace[]>;
   /** Starts the move. The thread itself tells how it goes. */
-  moveAway(chat: SidebarChat, environment: string, project: string | null): Promise<void>;
+  moveAway(chat: SidebarChat, selection: string): Promise<void>;
   /** Makes a project of the folder in which a thread without one works. */
   becomeProject(chat: SidebarChat): Promise<void>;
 }

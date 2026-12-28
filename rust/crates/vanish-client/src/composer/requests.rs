@@ -128,10 +128,22 @@ pub struct HandoffPlace {
     pub environment: String,
     pub label: String,
     pub problem: Option<String>,
-    /// To choose from; empty when the project is there already.
     pub projects: Vec<HandoffProject>,
+    pub accounts: Vec<HandoffAccount>,
     /// It only lacks the project, which can be added there.
     pub lacks_project: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HandoffAccount {
+    pub project_id: Option<String>,
+    pub instance_id: String,
+    pub label: String,
+    pub model: String,
+    pub suggested: bool,
+    pub problem: Option<String>,
+    /// An opaque value for the picker. Only Rust reads the destination it represents.
+    pub selection: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -382,22 +394,50 @@ pub fn handoff_places(options: &ThreadHandoffOptionsOutput) -> Vec<HandoffPlace>
                 .project_choices
                 .iter()
                 .flatten()
-                .filter(|_| option.project_selection_required == Some(true))
                 .map(|project| HandoffProject {
                     id: project.id.as_str().to_owned(),
                     title: project.title.clone(),
                     path: project.workspace_root.clone(),
                 })
                 .collect();
-            let lacks_project =
-                option.project_selection_required == Some(true) && projects.is_empty();
-            // A project still to be chosen is a reason too, but one the user can settle.
-            let problem = option.reason.clone().filter(|_| projects.is_empty());
+            let accounts: Vec<_> = option
+                .targets
+                .iter()
+                .flatten()
+                .filter_map(|target| {
+                    let problem = target.reason.clone().or_else(|| {
+                        (!target.model_available || target.project_enabled == Some(false))
+                            .then(|| "This account cannot run this model here.".to_owned())
+                    });
+                    Some(HandoffAccount {
+                        project_id: target.project.as_ref().map(|p| p.id.as_str().to_owned()),
+                        instance_id: target.instance_id.as_str().to_owned(),
+                        label: target.label.clone(),
+                        model: target.model.clone(),
+                        suggested: problem.is_none()
+                            && option.suggested_instance_id.as_ref() == Some(&target.instance_id),
+                        problem,
+                        selection: serde_json::to_string(target).ok()?,
+                    })
+                })
+                .collect();
+            let lacks_project = option.targets.is_some()
+                && option.project_selection_required == Some(true)
+                && projects.is_empty();
+            // A server from before account selection would ignore the choice.
+            let problem = if accounts.is_empty() {
+                option.reason.clone().or_else(|| {
+                    Some("Update Vanish on the sending machine to choose an account.".to_owned())
+                })
+            } else {
+                None
+            };
             HandoffPlace {
                 environment: option.environment_id.as_str().to_owned(),
                 label: option.label.clone(),
                 problem,
                 projects,
+                accounts,
                 lacks_project,
             }
         })

@@ -67,6 +67,12 @@ impl Effects {
         {
             Ok(Prepared::Stale) => return Ok(()),
             Ok(Prepared::Ended(outcome)) => outcome,
+            Ok(Prepared::Ask(_))
+                if matches!(kind, TitleKind::Initial { .. })
+                    && self.inner.host.background_busy().await =>
+            {
+                Outcome::Unchanged
+            }
             Ok(Prepared::Ask(request)) => self.ask_title(&request, kind).await,
             Err(error) => {
                 tracing::warn!(thread_id = %effect.thread_id, %error, "Thread title generation failed");

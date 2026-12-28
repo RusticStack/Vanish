@@ -548,6 +548,12 @@ fn a_computer_whose_project_is_still_to_be_chosen_can_be_chosen_itself() {
             "reason": "Choose one of the matching projects.",
             "projectSelectionRequired": true,
             "projectChoices": [project],
+            "targets": [{
+                "environmentId": "tower", "instanceId": "office", "driver": "codex",
+                "label": "Office", "model": "full", "modelAvailable": true,
+                "runtimeMode": "full-access", "interactionMode": "default",
+                "repository": "example.com/harbor", "project": project,
+            }],
         },
         {
             "environmentId": "attic",
@@ -555,10 +561,17 @@ fn a_computer_whose_project_is_still_to_be_chosen_can_be_chosen_itself() {
             "projectId": null,
             "reason": "Add it there first.",
             "projectSelectionRequired": true,
+            "targets": [],
         },
         { "environmentId": "laptop", "label": "Laptop", "projectId": null, "reason": "Offline" },
     ] });
     let places = handoff_places(&serde_json::from_value(options).unwrap());
+    let account = &places[0].accounts[0];
+    assert!(!account.suggested);
+    let target: vanish_contracts::ThreadHandoffTarget =
+        vanish_contracts::json::from_str(&account.selection).unwrap();
+    assert_eq!(target.instance_id.as_str(), "office");
+    assert_eq!(target.project.unwrap().id.as_str(), "p1");
     let shown: Vec<_> = places
         .iter()
         .map(|place| {

@@ -19,12 +19,26 @@ open between them: a server asks when somebody wants something of it.
 
 ```text
 here                                        there
-departing: ask            POST moves/check  a project with the repository, the program signed in?
+departing: ask       POST moves/check-target  verified account, model, project and policy
            pack           PUT  moves/<id>   received: conversation, files, bundle of the branch
 confirmingImport          POST moves/<id>/land   landing: branch, worktree, chat in one transaction
 departed                                    landed
 ```
 
+- Both the sidebar and the agent's request show the destination project, folder, account, instance
+  and model. A matching public sign-in can be suggested only when unique. An instance id means
+  something only on its own machine. Without a unique match, choose an account explicitly.
+  If a project has to be added, check the destination again after it finishes cloning.
+- Both machines check the repository's current Git remote. Even a supplied project id has to match.
+  A chat without a project keeps its own folder. The chosen account must be signed in, enabled for
+  the project and offer the requested model. No other account or model takes its place.
+- Keep the confirmation in pending and departing moves and with the imported first instruction.
+  Check it again before packing, before and after checkout, and before sending that first instruction
+  on the other computer, including after a restart.
+- Update the app and both servers before moving. An older peer cannot confirm the exact choice.
+  A move without that confirmation must be started again unless it already reached the confirmation
+  stage. In that case the sender still waits for the destination's receipt. If an older chat landed
+  and its first instruction is still pending, check the account and project before retrying it.
 - `confirmingImport` is written before landing is asked for. From then on only the other computer
   knows whether the chat is there, so a lost answer is asked again and never answered by a guess.
 - The id of the move is the id of everything it makes there, so asking twice makes one chat.
@@ -40,7 +54,7 @@ departed                                    landed
   moves. The other computer can be away for longer. For receipts forgotten by an older version,
   the destination also checks the id the chat would have there.
 - Here nothing is deleted, not even afterwards. No login and no folder of an account goes along: the
-  chat goes on with the account that is signed in there, and starts a new session of its agent with
+  chat goes on with the confirmed account there and starts a new session of its agent with
   the conversation as context.
 
 ## Work for an agent there

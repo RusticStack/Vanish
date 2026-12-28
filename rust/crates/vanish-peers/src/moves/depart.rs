@@ -12,7 +12,7 @@ use uuid::Uuid;
 use vanish_assets::Assets;
 use vanish_contracts::{
     EnvironmentId, OrchestrationV2AppThread, OrchestrationV2ThreadHandoffDeparting as Departing,
-    OrchestrationV2ThreadHandoffStep as Step, ProviderDriverKind, ThreadId,
+    OrchestrationV2ThreadHandoffStep as Step, ThreadId,
 };
 use vanish_core::model::{Error, ProjectRecord};
 use vanish_core::store::moved::{cut, subagent_work};
@@ -25,7 +25,7 @@ use super::history::{
 };
 use super::{
     Branch, CHECK, Entry, GitWork, HOLD_SECONDS, Manifest, Ownership, PATH, Prospect, Question,
-    Source, Status, What, moved_thread_id, scratch,
+    Source, Status, What, moved_thread_id, scratch, targets,
 };
 use crate::http::{Address, CallError, Piece, call, upload};
 use crate::{Computer, Directory, Host};
@@ -325,18 +325,28 @@ impl Departures {
     ) -> Result<(), Halt> {
         let address = self.address(&handoff.environment_id).await?;
         let address = address.ok_or_else(|| Halt::Failed(silent(&handoff.label)))?;
-        let driver = self.driver(thread)?;
-        let question = Question {
-            driver: driver.clone(),
-            account: thread.model_selection.instance_id.clone(),
-            repository: None,
-            project_id: handoff.project_id.clone(),
+        let checkout = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err(self.halted()),
+            slot = self.host.reserve_checkout() => slot,
         };
+        let Some(target) = handoff.target.as_deref() else {
+            return Err(Halt::Failed(targets::UPDATE.to_owned()));
+        };
+        let mut question = Question::for_thread(&*self.host, thread)
+            .map_err(|why| Halt::Failed(why.to_owned()))?;
+        question.project_id = handoff.project_id.clone();
+        if handoff.project_id.is_some() {
+            question.repository = self.repository(thread).await?;
+        } else if !self.host.is_scratch_project(&thread.project_id).await {
+            return Err(Halt::Failed(targets::CHANGED.to_owned()));
+        }
+        if target.environment_id != handoff.environment_id || !question.accepts(target) {
+            return Err(Halt::Failed(targets::CHANGED.to_owned()));
+        }
         let prospect = ask(&address, &question).await;
         let prospect = prospect.map_err(|error| failed(&handoff.label, &error))?;
-        if let Some(refusal) = prospect.refusal {
-            return Err(Halt::Failed(refusal));
-        }
+        prospect.verify(target).map_err(Halt::Failed)?;
 
         let folder = self
             .host
@@ -351,7 +361,8 @@ impl Departures {
         // Both halves end by themselves on a cancel; a pack that is dropped would leave its refs.
         let sent = async {
             log.step(Step::Packing).await;
-            let parcel = self.pack(thread, handoff, driver, parcel, cancel).await?;
+            let parcel = self.pack(thread, handoff, parcel, cancel).await?;
+            drop(checkout);
             if cancel.is_cancelled() {
                 return Err(self.halted());
             }
@@ -373,18 +384,34 @@ impl Departures {
         sent.await
     }
 
-    fn driver(&self, thread: &OrchestrationV2AppThread) -> Result<ProviderDriverKind, Halt> {
-        let account = &thread.model_selection.instance_id;
-        self.host
-            .driver_of(account)
-            .ok_or_else(|| Halt::Failed("The account of this thread is gone.".to_owned()))
+    pub(super) async fn repository(
+        &self,
+        thread: &OrchestrationV2AppThread,
+    ) -> Result<Option<String>, Error> {
+        let project_id = thread.project_id.clone();
+        let project = self
+            .threads
+            .env()
+            .store
+            .read(move |conn| reads::project(conn, &project_id))
+            .await?;
+        let Some(project) = project.filter(|project| project.deleted_at.is_none()) else {
+            return Ok(None);
+        };
+        let repository = self.host.repository(project.workspace_root.clone()).await;
+        if let Some(tree) = &thread.worktree_path
+            && tree != &project.workspace_root
+            && self.host.repository(tree.clone()).await != repository
+        {
+            return Ok(None);
+        }
+        Ok(repository)
     }
 
     async fn pack(
         &self,
         thread: &OrchestrationV2AppThread,
         handoff: &Departing,
-        driver: ProviderDriverKind,
         mut parcel: Parcel,
         cancel: &CancellationToken,
     ) -> Result<Parcel, Halt> {
@@ -500,12 +527,18 @@ impl Departures {
             files.push((entry, Some(carried.path)));
         }
 
+        let target = handoff
+            .target
+            .as_deref()
+            .ok_or_else(|| Halt::Failed(targets::UPDATE.to_owned()))?;
+        let mut model_selection = thread.model_selection.clone();
+        model_selection.instance_id = target.instance_id.clone();
         let manifest = Manifest {
             source: self.source(&thread.id),
             project_id: handoff.project_id.clone(),
             title: thread.title.clone(),
-            driver,
-            model_selection: thread.model_selection.clone(),
+            target: handoff.target.clone(),
+            model_selection,
             runtime_mode: thread.runtime_mode,
             interaction_mode: thread.interaction_mode,
             group: thread.group.clone().flatten(),

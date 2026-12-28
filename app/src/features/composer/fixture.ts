@@ -654,7 +654,8 @@ function create(target: Target): FixtureComposing {
     },
     dismissPlan: (request) => respond("dismissPlan", request, null),
     answerSecret: (request, values) => respond("answerSecret", request, values === null ? null : Object.keys(values)),
-    answerHandoff: (request, place) => respond("answerHandoff", request, place),
+    refreshHandoff: (request) => void command("refreshHandoff", request.id),
+    answerHandoff: (request, selection) => respond("answerHandoff", request, selection),
     act: async (notice, action) => {
       await command("act", { notice, action });
       set.notices.update((list) => list.filter((item) => item.id !== notice));

@@ -1,5 +1,6 @@
 //! The load of this computer: processors, memory and disks.
 
+mod admission;
 mod cpu;
 #[cfg(unix)]
 mod linux;
@@ -23,7 +24,7 @@ use crate::time::now_ms;
 use mounts::Mount;
 #[cfg(windows)]
 use pressure::Sample;
-use pressure::Tracker;
+use pressure::{Availability, Tracker};
 
 const SNAPSHOT_FRESH_FOR: Duration = Duration::from_secs(5);
 const PRESSURE_INTERVAL: Duration = Duration::from_secs(5);
@@ -63,6 +64,7 @@ struct Shared {
     slow: SlowPaths,
     snapshot: tokio::sync::Mutex<Snapshots>,
     pressure: tokio::sync::Mutex<PressureState>,
+    admission: admission::Admission,
     disk_level: Mutex<Level>,
     live: Arc<Live<HostPressure>>,
 }
@@ -76,9 +78,18 @@ struct Snapshots {
 
 #[derive(Default)]
 struct PressureState {
+    last: Option<Observation>,
     tracker: Tracker,
     cpu: Option<cpu::Reading>,
     agent_cpu: Option<(Instant, HashMap<String, u64>)>,
+}
+
+#[derive(Clone)]
+struct Observation {
+    refresh: Instant,
+    protected: bool,
+    availability: Availability,
+    report: HostPressure,
 }
 
 impl HostResources {
@@ -101,6 +112,7 @@ impl HostResources {
                 slow: SlowPaths::default(),
                 snapshot: tokio::sync::Mutex::default(),
                 pressure: tokio::sync::Mutex::default(),
+                admission: admission::Admission::default(),
                 disk_level: Mutex::new(Level::None),
                 live: Live::new(),
             }),
@@ -148,7 +160,7 @@ impl HostResources {
             interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
             loop {
                 interval.tick().await;
-                let pressure = this.sample_pressure().await;
+                let pressure = this.sample_pressure().await.report;
                 publish.send_if_modified(|last| {
                     let is_new = last.as_deref() != Some(&pressure);
                     if is_new {
@@ -164,7 +176,7 @@ impl HostResources {
     pub async fn pressure(&self) -> HostPressure {
         match self.shared.live.latest() {
             Some(latest) => HostPressure::clone(&latest),
-            None => self.sample_pressure().await,
+            None => self.sample_pressure().await.report,
         }
     }
 
@@ -266,25 +278,59 @@ impl HostResources {
         drives
     }
 
-    async fn sample_pressure(&self) -> HostPressure {
+    async fn sample_pressure(&self) -> Observation {
         let mut state = self.shared.pressure.lock().await;
         let state = &mut *state;
+        let protected = self.shared.admission.enabled();
+        if let Some(last) = &state.last {
+            if last.protected != protected {
+                state.tracker = Tracker::default();
+                state.cpu = None;
+            } else if Instant::now() < last.refresh {
+                return last.clone();
+            }
+        }
+        let began = Instant::now();
         let agents = (self.shared.agent_groups)();
         let groups = agents.clone();
-        let stalls = tokio::task::spawn_blocking(move || read_stalls(groups.as_ref())).await;
+        let stalls =
+            tokio::task::spawn_blocking(move || read_stalls(groups.as_ref(), protected)).await;
         let mut sample = stalls.unwrap_or_default();
-        // The idle share only decides whether waiting work means too few processors.
+        sample.protected = protected;
+        // Protection also needs the idle share on systems without stall counters.
         let previous = state.tracker.levels.cpu;
         let stalled = sample
             .cpu_some
             .map(|some| pressure::cpu_stall_level(previous, some));
-        if stalled.is_some_and(|level| level != Level::None) || sample.load_per_cpu.is_some() {
+        if protected
+            || stalled.is_some_and(|level| level != Level::None)
+            || sample.load_per_cpu.is_some()
+        {
             let (now, before) = read_cpu_since(state.cpu.take()).await;
             sample.cpu_idle = before
                 .zip(now.as_ref())
                 .and_then(|(a, b)| cpu::idle_share(&a, b));
             state.cpu = now;
         }
+        #[cfg(windows)]
+        let spaces = {
+            let queue = async {
+                if !protected {
+                    return None;
+                }
+                self.shared
+                    .slow
+                    .ask(Path::new("physical disk queue"), DISK_LIMIT, |_| {
+                        crate::sys::disk_queue()
+                    })
+                    .await
+                    .flatten()
+            };
+            let (spaces, queue) = tokio::join!(self.own_spaces(), queue);
+            sample.disk_queue = queue;
+            spaces
+        };
+        #[cfg(unix)]
         let spaces = self.own_spaces().await;
         sample.disk = pressure::shortest(self.disk_level(), spaces.into_iter().map(|(_, s)| s));
         let levels = state.tracker.grade(&sample, now_ms());
@@ -306,7 +352,20 @@ impl HostResources {
             }
             None => Vec::new(),
         };
-        state.tracker.report(sample.disk, agents)
+        let availability = state.tracker.availability;
+        let refresh = if availability == Availability::Confirm {
+            Instant::now() + Duration::from_millis(pressure::CONFIRM_MS)
+        } else {
+            began + PRESSURE_INTERVAL
+        };
+        let observed = Observation {
+            refresh,
+            protected,
+            availability,
+            report: state.tracker.report(sample.disk, agents),
+        };
+        state.last = Some(observed.clone());
+        observed
     }
 }
 
@@ -337,10 +396,18 @@ fn read_memory(_agents: Option<&AgentGroups>) -> Option<(u64, u64)> {
 #[cfg(unix)]
 use linux::memory as read_memory;
 
-/// Windows counts no stalls and has no load average, so there only the disk is graded.
 #[cfg(windows)]
-fn read_stalls(_agents: Option<&AgentGroups>) -> Sample {
-    Sample::default()
+fn read_stalls(_agents: Option<&AgentGroups>, protected: bool) -> Sample {
+    if !protected {
+        return Sample::default();
+    }
+    let memory_available_share = crate::sys::memory()
+        .ok()
+        .and_then(|(total, free)| (total > 0 && free <= total).then(|| free as f64 / total as f64));
+    Sample {
+        memory_available_share,
+        ..Sample::default()
+    }
 }
 
 #[cfg(unix)]

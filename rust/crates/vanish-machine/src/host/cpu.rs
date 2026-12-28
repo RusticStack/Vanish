@@ -19,7 +19,7 @@ pub(super) struct Reading {
     pub(super) idle: u64,
     pub(super) total: u64,
     pub(super) count: u64,
-    /// Which processors are counted.
+    /// Processor ids on Linux or the ordered group sizes on Windows.
     pub(super) ids: Vec<u32>,
     pub(super) limits: Vec<Limit>,
     pub(super) at: Instant,
@@ -53,14 +53,18 @@ fn idle(before: &Reading, after: &Reading) -> Option<Idle> {
         .checked_sub(before.total)
         .filter(|total| *total > 0)?;
     let idle = after.idle.checked_sub(before.idle)?;
-    if elapsed > MAX_AGE || before.count != after.count || before.ids != after.ids {
+    if elapsed > MAX_AGE
+        || before.count != after.count
+        || before.ids != after.ids
+        || before.limits.len() != after.limits.len()
+    {
         return None;
     }
     let left = |limit: &Limit| {
         let earlier = before
             .limits
             .iter()
-            .find(|earlier| earlier.group == limit.group)?;
+            .find(|earlier| earlier.group == limit.group && earlier.cores == limit.cores)?;
         let used = limit.used_micros?.checked_sub(earlier.used_micros?)?;
         let cores = limit.cores.min(after.count as f64);
         let micros = elapsed.as_micros() as f64;
@@ -68,7 +72,7 @@ fn idle(before: &Reading, after: &Reading) -> Option<Idle> {
     };
     Some(Idle {
         host: (idle as f64 / total as f64).min(1.0),
-        limits: after.limits.iter().filter_map(left).collect(),
+        limits: after.limits.iter().map(left).collect::<Option<_>>()?,
     })
 }
 
@@ -95,12 +99,12 @@ pub(super) fn utilization(before: &Reading, after: &Reading) -> Option<f64> {
 
 #[cfg(windows)]
 pub(super) fn read() -> Option<Reading> {
-    let (idle, total) = crate::sys::cpu_times().ok()?;
+    let (idle, total, ids) = crate::sys::cpu_times()?;
     Some(Reading {
         idle,
         total,
-        count: crate::sys::processor_count(),
-        ids: Vec::new(),
+        count: ids.iter().copied().map(u64::from).sum(),
+        ids,
         limits: Vec::new(),
         at: Instant::now(),
     })
@@ -112,6 +116,29 @@ pub(super) use super::linux::cpu as read;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn different_sized_processor_groups_count_by_time_and_must_match() {
+        let start = Instant::now();
+        let before = Reading {
+            idle: 0,
+            total: 0,
+            count: 96,
+            ids: vec![64, 32],
+            limits: Vec::new(),
+            at: start,
+        };
+        // One fully busy group of 64, one idle group of 32.
+        let mut after = Reading {
+            idle: 32,
+            total: 96,
+            at: start + Duration::from_secs(1),
+            ..before.clone()
+        };
+        assert_eq!(idle_share(&before, &after), Some(1.0 / 3.0));
+        after.ids = vec![48, 48];
+        assert_eq!(utilization(&before, &after), None);
+    }
 
     #[test]
     fn a_group_at_its_limit_is_busy_on_an_idle_computer() {
@@ -133,6 +160,9 @@ mod tests {
         assert_eq!(idle_share(&before, &after), Some(0.25));
         assert_eq!(utilization(&before, &after), Some(0.75));
         assert_eq!(after.usable_count(), 2);
+        let mut missing = after.clone();
+        missing.limits[0].used_micros = None;
+        assert_eq!(idle_share(&before, &missing), None);
         assert_eq!(idle_share(&before, &reading(800, 1_000, 0, 31)), None);
         assert_eq!(idle_share(&after, &before), None);
     }

@@ -3,7 +3,10 @@
 
 use serde::Serialize;
 
-use crate::{EnvironmentId, Read, ThreadId, lit};
+use crate::{
+    EnvironmentId, ProviderDriverKind, ProviderInstanceId, ProviderInteractionMode, Read,
+    RuntimeMode, ThreadHandoffOptionsOutputOptionsItemProjectChoicesItem, ThreadId, lit,
+};
 
 /// A server the app holds a way to. It counts for as long as the stream is open.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Read)]
@@ -48,4 +51,31 @@ pub struct PeersPassOnError {
     #[serde(rename = "_tag")]
     pub tag: lit::PeersPassOnError,
     pub message: String,
+}
+
+/// One destination as shown in the move confirmation. An instance id belongs only to its
+/// environment. The public sign-in and the project must still match when the chat arrives.
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadHandoffTarget {
+    pub environment_id: EnvironmentId,
+    pub driver: ProviderDriverKind,
+    pub instance_id: ProviderInstanceId,
+    pub label: String,
+    /// Derived only from the public account information reported by the program.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<String>,
+    pub model: String,
+    pub model_available: bool,
+    pub runtime_mode: RuntimeMode,
+    pub interaction_mode: ProviderInteractionMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<ThreadHandoffOptionsOutputOptionsItemProjectChoicesItem>,
+    /// Absent when the project inherits the account's setting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }

@@ -1422,18 +1422,25 @@ impl Composer {
         }
     }
 
+    /// Recheck after adding a project or a change of sign-in.
+    pub fn refresh_handoff(&self, request: String) {
+        self.shared.refresh_handoff(&request);
+    }
+
     /// Lets the chat move to another machine. Without one the agent stays.
     pub async fn answer_handoff(
         this: Instance<Self>,
         request: String,
-        environment_id: Option<String>,
-        project_id: Option<String>,
+        selection: Option<String>,
     ) -> Result<(), String> {
         let started = this.with(|composer| {
             let client = client()?;
             let chat = composer.chat()?;
-            let place = environment_id
-                .map(|environment| (environment, project_id.map(|id| id.as_str().into())));
+            let place = selection
+                .as_deref()
+                .map(vanish_client::contracts::json::from_str)
+                .transpose()
+                .map_err(|error| error.to_string())?;
             let Some(command) = composer.begin(&request, None) else {
                 return Ok(None);
             };
