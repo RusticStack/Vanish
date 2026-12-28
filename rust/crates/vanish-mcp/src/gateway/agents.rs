@@ -244,14 +244,17 @@ fn shown(path: &Path, home: &Path) -> String {
 fn collect(files: &[AgentConfig], home: &Path) -> Vec<AgentMcpServer> {
     let mut servers: Vec<AgentMcpServer> = Vec::new();
     for config in files {
-        let Ok(content) = std::fs::read_to_string(&config.path) else {
-            continue;
-        };
-        for found in servers_in(&content, config.format) {
+        let mut named = HashSet::new();
+        let found = config.paths.iter().flat_map(|path| {
+            let content = std::fs::read_to_string(path).unwrap_or_default();
+            let servers = servers_in(&content, config.format).into_iter();
+            servers.map(move |found| (path, found))
+        });
+        for (path, found) in found.filter(|(_, found)| named.insert(found.name.clone())) {
             let source = AgentMcpServerSource {
                 agent: config.agent.to_owned(),
                 driver: config.driver.clone(),
-                file: shown(&config.path, home),
+                file: shown(path, home),
                 project: None,
                 disabled: found.disabled.then_some(true),
             };
@@ -340,12 +343,12 @@ startup = 1
             AgentConfig {
                 agent: "Agent",
                 driver: ProviderDriverKind::new(driver).unwrap(),
-                path,
+                paths: vec![path],
                 format,
             }
         };
         let missing = AgentConfig {
-            path: folder.path().join("missing"),
+            paths: vec![folder.path().join("missing")],
             ..config("a.toml", CODEX, ConfigFormat::Toml, "codex")
         };
         let files = [
@@ -397,5 +400,47 @@ startup = 1
             .collect();
         assert_eq!(env, ["", "${HOME:-}", "${LANG:-}"]);
         assert_eq!(one("old")["unsupported"], "sse");
+    }
+
+    #[test]
+    fn an_older_place_adds_only_what_the_newer_one_does_not_name() {
+        let folder = tempfile::tempdir().unwrap();
+        let write = |name: &str, servers: Value| {
+            let path = folder.path().join(name);
+            std::fs::write(&path, json!({ "mcpServers": servers }).to_string()).unwrap();
+            path
+        };
+        let new =
+            json!({ "docs": { "url": "https://new.example/mcp" }, "same": { "command": "s" } });
+        let old = json!({
+            "docs": { "url": "https://old.example/mcp" },
+            "same": { "command": "s" },
+            "left": { "command": "left" },
+        });
+        let config = AgentConfig {
+            agent: "Agent",
+            driver: ProviderDriverKind::new("antigravity").unwrap(),
+            paths: vec![write("new.json", new), write("old.json", old)],
+            format: ConfigFormat::Json,
+        };
+        let servers = serde_json::to_value(collect(&[config], folder.path())).unwrap();
+        let files = |server: &Value| -> Vec<String> {
+            let sources = server["sources"].as_array().unwrap().iter();
+            let files = sources.map(|own| own["file"].as_str().unwrap().replace('\\', "/"));
+            files.collect()
+        };
+        let servers = servers.as_array().unwrap().iter();
+        let found: Vec<_> = servers
+            .map(|own| (own["name"].as_str().unwrap(), files(own)))
+            .collect();
+        let at = |file: &str| vec![format!("~/{file}")];
+        assert_eq!(
+            found,
+            [
+                ("docs", at("new.json")),
+                ("same", at("new.json")),
+                ("left", at("old.json"))
+            ]
+        );
     }
 }

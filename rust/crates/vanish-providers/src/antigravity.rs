@@ -474,6 +474,15 @@ impl AntigravityAccount {
         }
     }
 
+    /// Where the account's own MCP servers are: the file `agy` documents, and the one of its older
+    /// releases. `None` when the account cannot be started.
+    #[must_use]
+    pub fn mcp_config_files(&self) -> Option<Vec<PathBuf>> {
+        let folder = self.gemini_folder()?;
+        let of = |place: &str| folder.join(place).join("mcp_config.json");
+        Some(vec![of("config"), of("antigravity")])
+    }
+
     /// The folder with the chats of this account. `None` when the account cannot be started.
     #[must_use]
     pub fn data_folder(&self) -> Option<PathBuf> {

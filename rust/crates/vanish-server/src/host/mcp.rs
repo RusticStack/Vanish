@@ -235,24 +235,21 @@ impl Host for ToolHost {
         let mut configs: Vec<AgentConfig> = Vec::new();
         for account in self.providers.accounts() {
             let config = if let Some(codex) = account.codex() {
-                Some(("Codex", codex.config_file(), ConfigFormat::Toml))
+                Some(("Codex", vec![codex.config_file()], ConfigFormat::Toml))
             } else {
-                let folder = account.antigravity().and_then(|own| own.gemini_folder());
-                folder.map(|folder| {
-                    let file = folder.join("antigravity").join("mcp_config.json");
-                    ("Antigravity", file, ConfigFormat::Json)
-                })
+                let files = account.antigravity().and_then(|own| own.mcp_config_files());
+                files.map(|files| ("Antigravity", files, ConfigFormat::Json))
             };
-            let Some((agent, path, format)) = config.filter(|_| account.enabled()) else {
+            let Some((agent, paths, format)) = config.filter(|_| account.enabled()) else {
                 continue;
             };
             let snapshot = self.providers.snapshot(account.id());
-            let known = configs.iter().any(|own| own.path == path);
+            let known = configs.iter().any(|own| own.paths == paths);
             if let Some(snapshot) = snapshot.filter(|_| !known) {
                 configs.push(AgentConfig {
                     agent,
                     driver: snapshot.driver,
-                    path,
+                    paths,
                     format,
                 });
             }

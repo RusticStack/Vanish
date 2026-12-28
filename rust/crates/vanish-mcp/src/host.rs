@@ -49,7 +49,9 @@ pub enum ConfigFormat {
 pub struct AgentConfig {
     pub agent: &'static str,
     pub driver: ProviderDriverKind,
-    pub path: PathBuf,
+    /// The places of the file, the one its program reads first. A server of an older place counts
+    /// only when no earlier one names it.
+    pub paths: Vec<PathBuf>,
     pub format: ConfigFormat,
 }
 

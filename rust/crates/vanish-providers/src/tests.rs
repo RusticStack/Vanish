@@ -659,6 +659,21 @@ async fn antigravity_uses_the_sign_in_of_the_computer_until_one_is_made_here() {
     assert_eq!(kept, "theirs");
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn the_mcp_servers_of_antigravity_are_where_its_documentation_says() {
+    let setup = Setup::new();
+    std::fs::create_dir_all(setup.path("home/.gemini/antigravity-cli")).unwrap();
+    let providers = setup.start(&json!({ "antigravity": antigravity() }));
+    let account = providers.account(&id("antigravity")).unwrap();
+    assert_eq!(
+        account.antigravity().unwrap().mcp_config_files().unwrap(),
+        [
+            setup.path("home/.gemini/config/mcp_config.json"),
+            setup.path("home/.gemini/antigravity/mcp_config.json"),
+        ]
+    );
+}
+
 /// `agy` looks for the user's rules and skills only in the folder of the account.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_antigravity_account_names_the_rules_and_skills_of_the_user() {
