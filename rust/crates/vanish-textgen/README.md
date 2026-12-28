@@ -1,7 +1,7 @@
 # vanish-textgen
 
 Chat titles, commit messages and branch names, each from one run of the vendor's own program with
-the user's account: `claude -p`, `codex exec` or `agy acp`.
+the user's account: `claude -p` or `codex exec`.
 
 ## Using it
 
@@ -23,9 +23,6 @@ here.
 - **Codex**: read-only and ephemeral, without plugins, apps, hooks or MCP servers. These have to be
   listed first (`codex mcp list`), since no setting turns all of them off; a failure there ends the
   request.
-- **Antigravity**: a new empty folder, no files served, no MCP servers. A tool, a permission or a
-  question ends the request, and so do hooks or MCP servers in the user's profile, which would run
-  unasked. The session's own files are deleted from the profile afterwards.
 
 ## Which account
 
@@ -34,11 +31,12 @@ limit another model of the *same* account is tried. When the account is off, mis
 the chat's own account stands in, or without a chat the one of the default model. No other account
 is ever used.
 
+Antigravity never writes a text: Google's terms allow its program in a chat, but not as a model
+behind other software. An account of it counts as off here.
+
 ## Decisions
 
 - There are no direct requests to model APIs.
-- Antigravity: whether a saved session is ours is decided by when its files were created, not by
-  reading `agy`'s database; an old model name selects its current family.
 
 ## Tests
 

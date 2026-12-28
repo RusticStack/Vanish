@@ -212,13 +212,15 @@ pub(crate) fn turn_off_opt_ins(defaults: &mut Value) {
 }
 
 /// Each driver and its text generation model.
-const TEXT_DRIVERS: [(&str, &str); 3] = [
-    ("codex", "gpt-6-luna"),
-    ("claudeAgent", "claude-haiku-5-5"),
-    ("antigravity", "antigravity-default"),
-];
+const TEXT_DRIVERS: [(&str, &str); 2] =
+    [("codex", "gpt-6-luna"), ("claudeAgent", "claude-haiku-5-5")];
 
-fn instance_enabled(driver: &str, instance: Option<&Value>) -> bool {
+/// Whether the account is on and may write short texts, which Google's terms do not allow for
+/// Antigravity.
+fn can_write(driver: &str, instance: Option<&Value>) -> bool {
+    if driver == "antigravity" {
+        return false;
+    }
     let outer = instance
         .and_then(|i| i.get("enabled"))
         .and_then(Value::as_bool);
@@ -226,12 +228,12 @@ fn instance_enabled(driver: &str, instance: Option<&Value>) -> bool {
     if outer == Some(false) || inner == Some(false) {
         return false;
     }
-    outer.or(inner).unwrap_or(driver != "antigravity")
+    outer.or(inner).unwrap_or(true)
 }
 
 fn selection_enabled(settings: &Value, id: &str) -> bool {
     match settings["providerInstances"].get(id) {
-        Some(instance) => instance_enabled(
+        Some(instance) => can_write(
             instance["driver"].as_str().unwrap_or_default(),
             Some(instance),
         ),
@@ -252,7 +254,7 @@ fn custom_model(instance: Option<&Value>, slug: &str) -> bool {
         })
 }
 
-/// Picks another text generation model while the chosen one's provider is off.
+/// Picks another text generation model while the chosen one's provider is off or cannot write.
 pub(crate) fn resolve_text_generation(settings: &mut Value) {
     let chosen = settings["textGenerationModelSelection"]["instanceId"]
         .as_str()
@@ -274,7 +276,7 @@ pub(crate) fn resolve_text_generation(settings: &mut Value) {
         if instance.is_some_and(|instance| instance["driver"] != driver) {
             return None;
         }
-        if !instance_enabled(driver, instance) {
+        if !can_write(driver, instance) {
             return None;
         }
         let custom = thread_default["instanceId"] == id

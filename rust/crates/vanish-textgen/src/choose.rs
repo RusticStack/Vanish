@@ -25,8 +25,6 @@ fn default_model(driver: &str) -> Option<&'static str> {
     match driver {
         CODEX => Some("gpt-6-luna"),
         CLAUDE => Some("claude-haiku-5-5"),
-        // An alias of the model the account advertises.
-        ANTIGRAVITY => Some("antigravity-default"),
         _ => None,
     }
 }
@@ -43,15 +41,15 @@ impl Chooser<'_> {
         self.accounts.iter().find(|a| a.instance_id == *id)
     }
 
-    /// Whether the account is on in this project.
+    /// Whether the account may write here: it is on in this project, and it is not Antigravity's.
+    /// Google's terms allow its program in a chat, but not as a model behind other software.
     fn is_on(&self, id: &ProviderInstanceId) -> bool {
+        let instance = self.settings.provider_instances.get(id);
+        if instance.map_or(id.as_str(), |instance| instance.driver.as_str()) == ANTIGRAVITY {
+            return false;
+        }
         let in_project = self.in_project(|o| o.provider_instances.as_ref()?.get(id)?.enabled);
-        in_project.unwrap_or_else(|| {
-            self.settings
-                .provider_instances
-                .get(id)
-                .map_or_else(|| id.as_str() != ANTIGRAVITY, is_enabled)
-        })
+        in_project.unwrap_or_else(|| instance.is_none_or(is_enabled))
     }
 
     /// What the project sets for itself.
@@ -211,25 +209,6 @@ impl Chooser<'_> {
                     .strip_prefix(SCOPED_WINDOW)
                     .is_none_or(|scope| scope_token(slug).contains(scope))
             }),
-            ANTIGRAVITY => {
-                let slug = account
-                    .models
-                    .iter()
-                    .find(|m| m.aliases.iter().flatten().any(|alias| alias == slug))
-                    .map_or(slug, |m| &m.slug);
-                // Gemini and the other makers' models have an allowance each.
-                let family = ["gemini-", "claude-", "gpt-"]
-                    .into_iter()
-                    .find(|family| slug.starts_with(family));
-                exhausted.find(|window| {
-                    let pool = ["gemini-", "3p-"]
-                        .into_iter()
-                        .find(|pool| window.id.starts_with(pool));
-                    pool.is_none()
-                        || family.is_none()
-                        || (pool == Some("gemini-")) == (family == Some("gemini-"))
-                })
-            }
             _ => exhausted.next(),
         }
     }

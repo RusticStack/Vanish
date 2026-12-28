@@ -33,6 +33,8 @@ In **Settings → Threads**, **Model** sets what new chats start with.
 
 Vanish asks a model for short texts. Choose it in **Settings → Threads → Text generation model**. If its account is off or signed out, the account of the chat is used. **Writer model** in **Settings → Source control**, under **Advanced**, can use another one for commit messages and branch names.
 
+Only Claude Code and Codex write these texts. Antigravity does not, because Google's terms do not allow it. If it is the only one that is on, a chat is named after the first words of its message, and you write commit messages yourself.
+
 ## Program settings
 
 Each account has settings for its program, such as the **Program path**, the **Account folder** and **Launch arguments**, and a list of environment variables. A variable marked as sensitive is never shown again.

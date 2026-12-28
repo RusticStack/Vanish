@@ -126,7 +126,6 @@ fn input(case: &Value) -> &str {
 fn answers_are_cleaned_up_as_before() {
     compare("subjects", |case| reply::commit_subject(input(case)).into());
     compare("titles", |case| reply::thread_title(input(case)).into());
-    compare("objects", |case| reply::json_object(input(case)).into());
 }
 
 #[test]

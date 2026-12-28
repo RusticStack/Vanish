@@ -21,8 +21,6 @@ tokio = { version = "1.55.0", features = ["fs", "macros", "rt", "sync", "time"] 
 tokio-util = "0.7.20"
 tracing = "0.1.45"
 url = "2.5.9"
-uuid = "1.29.0"
-vanish-acp = { path = "../vanish-acp" }
 vanish-claude = { path = "../vanish-claude" }
 vanish-codex = { path = "../vanish-codex" }
 vanish-contracts = { path = "../vanish-contracts" }
@@ -30,9 +28,6 @@ vanish-git = { path = "../vanish-git" }
 vanish-github = { path = "../vanish-github" }
 vanish-providers = { path = "../vanish-providers" }
 vanish-settings = { path = "../vanish-settings" }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-rustix = { version = "1.1.7", features = ["fs"] }
 
 [dev-dependencies]
 flate2 = "1"

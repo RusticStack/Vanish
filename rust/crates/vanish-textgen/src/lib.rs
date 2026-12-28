@@ -1,12 +1,11 @@
 //! Short texts a model writes in one go: chat titles, commit messages and branch names.
 //!
-//! Each request runs the vendor's own program once (`claude -p`, `codex exec`, `agy acp`) with the
-//! user's account, without tools and without touching the project. Every run costs the user's
-//! allowance: change prompts, limits and timeouts with care. A failure is an [`Error`]; the caller
-//! falls back to its plain text.
+//! Each request runs the vendor's own program once (`claude -p`, `codex exec`) with the user's
+//! account, without tools and without touching the project. Every run costs the user's allowance:
+//! change prompts, limits and timeouts with care. A failure is an [`Error`]; the caller falls back
+//! to its plain text.
 
 mod accounts;
-mod antigravity;
 mod choose;
 mod claude;
 mod codex;
@@ -37,7 +36,6 @@ use vanish_git::text::js_trim;
 use vanish_github::GitHub;
 
 pub use accounts::ServerAccounts;
-pub use antigravity::Antigravity;
 use choose::Chooser;
 pub use claude::Claude;
 pub use prompt::{ForkSource, TitleSubject};
@@ -121,7 +119,6 @@ impl Attachment {
 pub enum Program {
     Claude(Claude),
     Codex(vanish_codex::Launch),
-    Antigravity(Antigravity),
 }
 
 /// An account's program that nothing updates or signs in while this is held.
@@ -409,11 +406,10 @@ impl<A: Accounts> TextGenerator<A> {
             .open(&selection, &request.cwd, origin.cwd)
             .await
             .map_err(|detail| operation.error(detail))?;
-        let (label, limit) = match &program {
-            Program::Claude(_) => ("Claude", request.limit),
-            Program::Codex(_) => ("Codex", request.limit),
-            // It times the answer alone.
-            Program::Antigravity(_) => ("Antigravity", None),
+        let limit = request.limit;
+        let label = match &program {
+            Program::Claude(_) => "Claude",
+            Program::Codex(_) => "Codex",
         };
         let text_only = Arc::clone(&self.text_only);
         let stop = CancellationToken::new();
@@ -425,9 +421,6 @@ impl<A: Accounts> TextGenerator<A> {
                 Program::Claude(claude) => claude::run(claude, &request, &text_only, &stop).await,
                 Program::Codex(launch) => {
                     codex::run(launch, account.as_ref(), &selection, &request, &stop).await
-                }
-                Program::Antigravity(antigravity) => {
-                    antigravity::run(antigravity, &selection, &request, &stop).await
                 }
             };
             drop(hold);
@@ -449,6 +442,11 @@ fn choose(
     origin: Origin<'_>,
 ) -> Result<ModelSelection, Error> {
     chooser.choose(wanted, origin.chat).ok_or_else(|| {
-        operation.error("No text generation provider is available. Enable a provider that can generate text in Settings → Providers.")
+        let text = match operation {
+            Operation::CommitMessage => "commit message",
+            Operation::BranchName => "branch name",
+            Operation::ThreadTitle => "title",
+        };
+        operation.error(format!("Only Claude Code and Codex can write a {text}. Turn one on in Settings → Providers, or choose its model in Settings → Threads → Text generation model."))
     })
 }

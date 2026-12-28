@@ -7,7 +7,7 @@ use vanish_contracts::{ModelSelection, ServerProvider, ServerSettings};
 use vanish_providers::registry::Providers;
 use vanish_settings::settings::Settings;
 
-use crate::{Accounts, Antigravity, Claude, Opened, Program};
+use crate::{Accounts, Claude, Opened, Program};
 
 /// The user's accounts and settings, as the server has them.
 pub struct ServerAccounts {
@@ -54,14 +54,6 @@ impl Accounts for ServerAccounts {
             })
         } else if let Some(codex) = account.codex() {
             Program::Codex(codex.launch(cwd))
-        } else if let Some(agy) = account.antigravity() {
-            let unusable = || "This Antigravity account cannot be started.".to_owned();
-            Program::Antigravity(Antigravity {
-                launch: agy.launch()?,
-                settings: agy.gemini_folder().ok_or_else(unusable)?,
-                data: agy.data_folder().ok_or_else(unusable)?,
-                default_model: agy.default_model(),
-            })
         } else {
             return Err(missing());
         };

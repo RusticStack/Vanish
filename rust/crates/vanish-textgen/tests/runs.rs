@@ -308,6 +308,8 @@ fn full(id: &str) -> Value {
     ]}})
 }
 
+const NOBODY_FOR_A_TITLE: &str = "Only Claude Code and Codex can write a title. Turn one on in Settings → Providers, or choose its model in Settings → Threads → Text generation model.";
+
 /// Who answers a title when the user's choice is `claude-haiku-5-5` of `claudeAgent`.
 async fn asked(
     chat: Option<Value>,
@@ -335,7 +337,7 @@ async fn only_the_chats_own_account_stands_in() {
     let codex = || account("codex", json!({}));
     let sol = || Some(json!({"instanceId": "codex", "model": "gpt-6-sol"}));
     let chosen = Ok("claudeAgent claude-haiku-5-5".to_owned());
-    let nobody = Err("No text generation provider is available. Enable a provider that can generate text in Settings → Providers.".to_owned());
+    let nobody = Err(NOBODY_FOR_A_TITLE.to_owned());
 
     let ready = account("claudeAgent", json!({}));
     assert_eq!(asked(sol(), json!({}), vec![ready, codex()]).await, chosen);
@@ -376,4 +378,52 @@ async fn only_the_chats_own_account_stands_in() {
         asked(None, json!({}), vec![signed_out(), codex()]).await,
         chosen
     );
+}
+
+/// The original has Antigravity write texts too. Google's terms allow its program in a chat, but
+/// not as a model behind other software, so a choice of it counts like an account that is off.
+#[tokio::test(flavor = "multi_thread")]
+async fn antigravity_writes_nothing() {
+    let agy = || json!({"instanceId": "antigravity", "model": "antigravity-default"});
+    let chosen = || {
+        json!({
+            "textGenerationModelSelection": agy(),
+            "sourceControlWriterModelSelection": agy(),
+            "defaultModelSelection": agy(),
+            "providerInstances": {"antigravity": {"driver": "antigravity", "enabled": true}},
+        })
+    };
+    let accounts = || {
+        vec![
+            account("antigravity", json!({})),
+            account("codex", json!({})),
+        ]
+    };
+    let nobody = Err(NOBODY_FOR_A_TITLE.to_owned());
+    assert_eq!(asked(Some(agy()), chosen(), accounts()).await, nobody);
+    assert_eq!(asked(None, chosen(), accounts()).await, nobody);
+    let sol = json!({"instanceId": "codex", "model": "gpt-6-sol"});
+    let cheap = Ok("codex gpt-6-luna".to_owned());
+    assert_eq!(asked(Some(sol), chosen(), accounts()).await, cheap);
+
+    // Nor does it stand in for the account that is off.
+    let mut off = chosen();
+    off["textGenerationModelSelection"] = json!({"instanceId": "claudeAgent", "model": "any"});
+    assert_eq!(asked(Some(agy()), off, accounts()).await, nobody);
+
+    let scene = claude_scene(&json!([]), chosen(), accounts());
+    let cwd = scene.project();
+    let changes = Changes {
+        branch: None,
+        staged_summary: "M a.txt",
+        staged_patch: "+a",
+        with_branch: false,
+    };
+    let refused = scene.texts.commit_message(origin(&cwd), &changes).await;
+    let refused = refused.unwrap_err().detail;
+    assert!(
+        refused.starts_with("Only Claude Code and Codex can write a commit message."),
+        "{refused}"
+    );
+    assert!(scene.fakes.opened.lock().unwrap().is_empty());
 }

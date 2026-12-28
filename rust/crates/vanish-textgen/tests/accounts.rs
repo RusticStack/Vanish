@@ -30,7 +30,7 @@ async fn an_account_opens_as_its_own_program() {
     let (home, project) = (path("home"), path("project"));
     let claude = script(folder.path(), "claude", "vendor.mjs");
     let codex = script(folder.path(), "codex", "vendor.mjs");
-    let agy = script(folder.path(), "agy", "agy.mjs");
+    let agy = script(folder.path(), "agy", "vendor.mjs");
     let settings = json!({"providerInstances": {
         "claudeAgent": {
             "driver": "claudeAgent",
@@ -97,13 +97,9 @@ async fn an_account_opens_as_its_own_program() {
     assert_eq!(launch.binary, codex.to_string_lossy());
     assert_eq!(launch.cwd, project);
 
+    // It writes no texts.
     let program = open("antigravity", "Gemini 3 Pro", json!({})).await;
-    let Ok(Program::Antigravity(program)) = program else {
-        panic!("{program:?}");
-    };
-    assert_eq!(program.launch.program, agy);
-    assert!(program.data.starts_with(&program.settings));
-    assert!(program.settings.starts_with(folder.path()));
+    assert!(program.is_err(), "{program:?}");
 
     let missing = open("gone", "any", json!({})).await;
     assert_eq!(

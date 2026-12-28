@@ -123,7 +123,9 @@ pub fn pulled(changed: bool, branch: &str, upstream: Option<&str>) -> Done {
 pub fn said(text: &str) -> &str {
     let rest = if text.starts_with("Git command failed in ") {
         text.split_once("): ")
-    } else if text.starts_with("Git manager failed in ") {
+    } else if text.starts_with("Git manager failed in ")
+        || text.starts_with("Text generation failed in ")
+    {
         text.split_once(": ")
     } else {
         None
@@ -200,6 +202,11 @@ mod tests {
         assert_eq!(said(git), "git push failed (remote_unreachable)");
         let manager = "Git manager failed in runStackedAction: Nothing to commit: all is clean";
         assert_eq!(said(manager), "Nothing to commit: all is clean");
+        let text = "Text generation failed in generateCommitMessage: Only Claude Code and Codex can write a commit message.";
+        assert_eq!(
+            said(text),
+            "Only Claude Code and Codex can write a commit message."
+        );
         assert_eq!(said("Branch main is gone."), "Branch main is gone.");
     }
 

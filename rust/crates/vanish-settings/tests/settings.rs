@@ -241,6 +241,28 @@ fn a_disabled_text_generation_provider_is_replaced() {
     );
 }
 
+/// The original also falls back to Antigravity. Google's terms do not allow it as a model for
+/// short texts, so a choice of it counts like one of an account that is off.
+#[test]
+fn antigravity_is_never_the_text_generation_provider() {
+    let (_folder, store) = store();
+    let chosen = |instances| {
+        let updated = store.update(&change(json!({ "providerInstances": instances })));
+        let updated = json_of(&updated.unwrap());
+        updated["textGenerationModelSelection"]["instanceId"].clone()
+    };
+    let off = |driver: &str| json!({ "driver": driver, "enabled": false });
+    let agy = json!({ "driver": "antigravity", "enabled": true });
+    let nobody = json!({ "codex": off("codex"), "claudeAgent": off("claudeAgent"), "agy": agy });
+    assert_eq!(chosen(nobody), "codex");
+
+    let selection = json!({ "instanceId": "agy", "model": "antigravity-default" });
+    let stored = json!({ "textGenerationModelSelection": selection });
+    store.update(&change(stored)).unwrap();
+    let on = json!({ "driver": "codex", "enabled": true });
+    assert_eq!(chosen(json!({ "codex": on, "agy": agy })), "codex");
+}
+
 #[test]
 fn removing_an_instance_forgets_it_and_leaves_its_account_folder() {
     let (folder, store) = store();
