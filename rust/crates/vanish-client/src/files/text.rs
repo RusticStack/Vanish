@@ -30,8 +30,10 @@ pub(super) fn edited_breaks(before: &str, after: &str, breaks: usize) -> usize {
     let a = before.as_bytes();
     let b = after.as_bytes();
     let head = a
-        .chunks_exact(BLOCK)
-        .zip(b.chunks_exact(BLOCK))
+        .as_chunks::<BLOCK>()
+        .0
+        .iter()
+        .zip(b.as_chunks::<BLOCK>().0)
         .take_while(|(a, b)| a == b)
         .count()
         * BLOCK;

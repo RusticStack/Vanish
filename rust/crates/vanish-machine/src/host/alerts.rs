@@ -166,6 +166,10 @@ impl Alarm {
 /// A PSI trigger belongs to the descriptor. Closing it removes the trigger. Kernels that
 /// lack it or deny permission still get normal readings while the host is active.
 #[cfg(target_os = "linux")]
+#[expect(
+    unsafe_code,
+    reason = "Tokio requires stable ownership of the descriptor"
+)]
 async fn stalls(path: &'static str, trigger: &'static [u8]) {
     use rustix::fs::{Mode, OFlags, open};
     use std::fs::File;
@@ -179,7 +183,8 @@ async fn stalls(path: &'static str, trigger: &'static [u8]) {
         Ok(file)
     };
     if let Ok(Ok(file)) = tokio::task::spawn_blocking(register).await
-        && let Ok(fd) = AsyncFd::with_interest(file, Interest::PRIORITY)
+        // SAFETY: File owns the open descriptor exclusively. We never replace it or expose it.
+        && let Ok(fd) = unsafe { AsyncFd::register_with_interest(file, Interest::PRIORITY) }
         && let Ok(event) = fd.ready(Interest::PRIORITY).await
         && event.ready().is_priority()
     {
