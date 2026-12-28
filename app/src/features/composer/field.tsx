@@ -2,20 +2,19 @@
 // made, so a key costs the same in a short text and in one of 100,000 characters.
 import { cleanup, computed, effect, keymap, signal, untracked, View, type PasteEvent } from "nsh";
 import { Editor, type EditorDecoration, type EditorPosition, type EditorRef } from "nsh/base";
+import { ComposerText } from "vanish-native";
 import { Button, editableFocus, trackEditable } from "../../ui";
 import { codeFont, draft, promptFont, setDraft, setting, used } from "../../shell/api";
 import type { ChatScroll } from "../../shell/chat-scroll";
 import type { Suggestion } from "./data";
-import { CHIP_BEFORE, chipsOf, continueList, isListItem, lineOf, lineShown, styledOf, triggerAt, type Styled, type Trigger } from "./logic";
+import { CHIP_BEFORE, changedRange, chipOf, chipSpansOf, continueList, isListItem, lineOf, styledOf, triggerAt, type ChipSpan, type Styled, type Trigger } from "./logic";
 
 /** The height of a line, by the size of its text. */
 const LINE = 22 / 14;
-/** Chips and Markdown are found again this long after the last key: that reads the whole text. */
+/** The editor carries decorations through edits. Refresh them after a burst of typing. */
 const READ_AFTER = 300;
-/** A shorter text is read with every key. */
+/** A shorter text is read in place with every key. */
 const SHORT = 2_000;
-/** Lines of a longer one that are drawn as Markdown above and below the middle: nine show. */
-const AROUND = 40;
 const MONO = "Consolas";
 
 const styles: Record<Styled["kind"], () => Partial<EditorDecoration>> = {
@@ -92,7 +91,7 @@ export function Field(props: FieldProps) {
   const chipBefore = signal(0);
   const recalled = signal<{ steps: number; text: string } | null>(null);
   let editor: EditorRef | undefined;
-  let text = untracked(() => draft(key));
+  let text = "";
   let caret: EditorPosition = { line: 0, column: 0 };
   let anchor = caret;
   let edited = false;
@@ -100,37 +99,75 @@ export function Field(props: FieldProps) {
   let dismissed: { line: number; start: number } | null = null;
   let plainPaste = false;
   let timer: number | null = null;
-  let scrolled: Parameters<typeof lineShown>[1] | null = null;
+  let index: ComposerText | undefined;
+  let revision = 0;
+  let request = 0;
+  let closed = false;
 
-  /** The lines of a long text that are drawn: those around the caret, or around what is scrolled to. */
-  const near = (): [number, number] => {
-    if (text.length <= SHORT) return [0, Number.POSITIVE_INFINITY];
-    const shown = scrolled ? lineShown(text, scrolled, untracked(promptFont).fontSize / 2) : caret.line;
-    const middle = Math.abs(shown - caret.line) < AROUND ? caret.line : shown;
-    return [Math.max(0, middle - AROUND), middle + AROUND];
+  const replace = (value: string) => {
+    request++;
+    if (value.length > SHORT) {
+      const { start, end, insert } = changedRange(index ? text : "", value);
+      index ??= new ComposerText();
+      if (!index.edit(++revision, start, end, insert)) {
+        index.dispose();
+        index = new ComposerText();
+        revision = 1;
+        index.edit(revision, 0, 0, changedRange("", value).insert);
+      }
+    } else if (index) {
+      index.dispose();
+      index = undefined;
+      revision = 0;
+    }
+    text = value;
+  };
+  const atLine = (line: number) => {
+    if (!index) return lineOf(text, line);
+    const start = index.lineStart(line);
+    const end = text.indexOf("\n", start);
+    return text.slice(start, end < 0 ? undefined : end);
   };
 
-  const read = () => {
+  const draw = (stylesInView: Styled[], labels: ChipSpan[]) => {
+    const range = (part: { line: number; start: number; end: number }) => ({ start: { line: part.line, column: part.start }, end: { line: part.line, column: part.end } });
+    const markdown = stylesInView.map((part): EditorDecoration => ({ range: range(part), ...untracked(styles[part.kind]) }));
+    const chips = labels.map((part): EditorDecoration => {
+      const chip = chipOf(text, part);
+      return {
+        range: range(chip),
+        label: chip.label,
+        class: chip.label === null ? "text-info-foreground" : null,
+        labelClass: chip.label === null ? null : "rounded-sm bg-info/16 px-1 text-info-foreground",
+      };
+    });
+    if (markdown.length + chips.length + untracked(drawn).length > 0) drawn.set([...markdown, ...chips]);
+  };
+  const readLong = async (field: EditorRef, draft: ComposerText, rich: boolean, current: number) => {
+    const { start, end } = await field.visibleRange();
+    if (current !== request) return;
+    const spans = await draft.read(revision, start.line, end.line, rich);
+    if (current === request && spans?.revision === revision) draw(spans.markdown, spans.chips);
+  };
+  const read = (rich = untracked(() => props.rich)) => {
+    if (closed) return;
     if (timer !== null) clearTimeout(timer);
     timer = null;
-    const range = (part: { line: number; start: number; end: number }) => ({ start: { line: part.line, column: part.start }, end: { line: part.line, column: part.end } });
-    const markdown = untracked(() => props.rich) ? styledOf(text, ...near()).map((part): EditorDecoration => ({ range: range(part), ...untracked(styles[part.kind]) })) : [];
-    const chips = chipsOf(text).map((chip): EditorDecoration => ({
-      range: range(chip),
-      label: chip.label,
-      class: chip.label === null ? "text-info-foreground" : null,
-      labelClass: chip.label === null ? null : "rounded-sm bg-info/16 px-1 text-info-foreground",
-    }));
-    if (markdown.length + chips.length + untracked(drawn).length > 0) drawn.set([...markdown, ...chips]);
+    if (!index) draw(rich ? styledOf(text, 0, Number.POSITIVE_INFINITY) : [], chipSpansOf(text));
+    else if (editor) void readLong(editor, index, rich, ++request).catch(nothing);
   };
   const readSoon = () => {
     if (timer !== null) clearTimeout(timer);
-    if (text.length <= SHORT) read();
+    if (!index) read();
     else timer = setTimeout(read, READ_AFTER);
   };
-  read();
+  replace(untracked(() => draft(key)));
+  effect(() => read(props.rich));
   cleanup(() => {
+    closed = true;
+    request++;
     if (timer !== null) clearTimeout(timer);
+    index?.dispose();
     props.ref(null);
   });
 
@@ -138,7 +175,7 @@ export function Field(props: FieldProps) {
   effect(() => {
     const value = draft(key);
     if (value === text) return;
-    text = value;
+    replace(value);
     edited = false;
     editor?.setValue(value);
     editor?.run("moveDocumentEnd");
@@ -148,9 +185,9 @@ export function Field(props: FieldProps) {
   });
 
   const look = (selected: boolean) => {
-    const line = selected ? "" : lineOf(text, caret.line).slice(0, caret.column);
+    const line = selected ? "" : atLine(caret.line).slice(0, caret.column);
     chipBefore.set(line.endsWith(")") ? (CHIP_BEFORE.exec(line)?.[0].length ?? 0) : 0);
-    const found = selected || props.literal ? null : triggerAt(line, caret.line === 0);
+    const found = selected || props.literal ? null : triggerAt(line, caret.line === 0, index?.wordStart(caret.line, caret.column));
     const at = found && { ...found, line: caret.line };
     if (!at || at.line !== dismissed?.line || at.start !== dismissed.start) dismissed = null;
     // Typing opens the list; moving the caret only closes it.
@@ -162,7 +199,7 @@ export function Field(props: FieldProps) {
   };
 
   const newLine = () => {
-    const line = lineOf(text, caret.line).slice(0, caret.column);
+    const line = atLine(caret.line).slice(0, caret.column);
     const { insert, clear } = untracked(() => props.rich) ? continueList(line) : { insert: "\n", clear: 0 };
     if (clear > 0) editor!.edit([{ range: { start: { line: caret.line, column: 0 }, end: caret }, text: "" }]);
     else editor!.insert(insert);
@@ -174,8 +211,8 @@ export function Field(props: FieldProps) {
     const outer = { from: { line: from.line, column: from.column - sign.length }, to: { line: to.line, column: to.column + sign.length } };
     const marked =
       outer.from.column >= 0 &&
-      lineOf(text, from.line).slice(outer.from.column, from.column) === sign &&
-      lineOf(text, to.line).slice(to.column, outer.to.column) === sign;
+      atLine(from.line).slice(outer.from.column, from.column) === sign &&
+      atLine(to.line).slice(to.column, outer.to.column) === sign;
     if (marked) {
       editor!.edit([
         { range: { start: outer.from, end: from }, text: "" },
@@ -223,7 +260,7 @@ export function Field(props: FieldProps) {
     if (!focused()) return;
     const mustModify = props.requiresModifier && !props.readOnly;
     const { rich } = props;
-    const inList = () => rich && isListItem(lineOf(text, caret.line));
+    const inList = () => rich && isListItem(atLine(caret.line));
     const base: Record<string, () => void> = {
       // Keys of a code editor that would surprise in a message.
       "mod+/": nothing,
@@ -291,7 +328,7 @@ export function Field(props: FieldProps) {
     insert: (value) => editor?.insert(value),
     paste: () => editor?.run("paste"),
     insertWord: (value) => {
-      const apart = /\S$/.test(lineOf(text, caret.line).slice(0, caret.column)) ? " " : "";
+      const apart = /\S$/.test(atLine(caret.line).slice(0, caret.column)) ? " " : "";
       editor?.insert(`${apart}${value} `);
       queueMicrotask(read);
     },
@@ -352,16 +389,17 @@ export function Field(props: FieldProps) {
         }}
         onChange={({ value }) => {
           if (value === text) return;
-          text = value;
+          replace(value);
           edited = true;
           used();
           setDraft(key, value);
           readSoon();
           props.onTyped(value);
         }}
-        onScroll={(view) => {
-          scrolled = view;
-          if (text.length > SHORT) readSoon();
+        onScroll={() => {
+          if (!index) return;
+          request++;
+          readSoon();
         }}
         onSelectionChange={({ selections }) => {
           const last = selections.at(-1)!;

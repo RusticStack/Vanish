@@ -450,7 +450,8 @@ interface SidebarModule {
   summary(): SidebarSummary;
   onSummary(listener: (value: SidebarSummary) => void): () => void;
   projects(): (SidebarProject)[];
-  onProjects(listener: (value: (SidebarProject)[]) => void): () => void;
+  project(key: string): SidebarProject | null;
+  onProjects(listener: (value: ListChange) => void): () => void;
   lookForPicture(project: string): Promise<void>;
   pictureFailed(project: string): void;
   setOptions(options: SidebarOptions): void;
@@ -584,7 +585,7 @@ export const NewProjects: NewProjectsModule = {
 export const Elsewhere: ElsewhereModule = { start: () => null, files: no, cloneTo: no, bringFiles: async () => [] };
 export const PullRequestChats: PullRequestChatsModule = { reference: () => null, find: no, checkOut: no };
 export const Sidebar: SidebarModule = {
-  keys: () => [], row: () => null, onChange: none, summary: () => ({ empty: "loading" }), onSummary: none, projects: () => [], onProjects: none,
+  keys: () => [], row: () => null, onChange: none, summary: () => ({ empty: "loading" }), onSummary: none, projects: () => [], project: () => null, onProjects: none,
   setOptions() {}, tick() {}, menu: () => null, details: () => null, snoozes: () => [], run: done, undo: done, next: () => null,
   dropTarget: () => null, drop: done, dropProject: () => null, dropWorkspace: () => null, canSnoozeGroup: () => false, runGroup: done, editGroup: done, iconProblem: () => null, lookForPicture: done, pictureFailed() {},
   search: () => [], recent: () => [], latest: () => null, searchProjects: () => [], rank: () => [], moveToProject: done, places: async () => [], moveAway: done, becomeProject: done, searchesMessages: () => false, searchMessages: async () => true, setProjectPinned: done,

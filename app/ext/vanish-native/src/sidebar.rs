@@ -126,7 +126,7 @@ thread_local! {
         let (_, list) = shown();
         SidebarSummary::from(&*list)
     });
-    static PROJECTS: LiveValue<Vec<SidebarProject>> = LiveValue::new(moves_rows, read_projects);
+    static PROJECTS: LiveList<SidebarProject> = LiveList::new(moves_rows, read_projects);
     static MESSAGES_FOUND: RefCell<Messages> = RefCell::new(Messages::default());
     /// Counts the searches, so that a late answer to an older one is dropped.
     static SEARCHES: Cell<u64> = const { Cell::new(0) };
@@ -221,10 +221,11 @@ fn shown() -> (side::ListOptions, Rc<side::List>) {
     })
 }
 
-fn read_projects(client: &Client) -> Vec<SidebarProject> {
+fn read_projects(client: &Client) -> Rows<SidebarProject> {
     entries(&snapshots(client))
         .iter()
         .map(SidebarProject::from)
+        .map(|project| (project.key.clone(), project))
         .collect()
 }
 
@@ -419,11 +420,16 @@ impl Sidebar {
 
     /// The projects someone can choose, in the order of the list.
     pub fn projects() -> Vec<SidebarProject> {
-        PROJECTS.with(LiveValue::now)
+        PROJECTS.with(LiveList::values)
     }
 
-    /// Hears every later state of them.
-    pub fn on_projects(#[args(projects)] listener: Callback<Vec<SidebarProject>>) -> Stop {
+    /// One project, or null when it is not in the list.
+    pub fn project(key: String) -> Option<SidebarProject> {
+        PROJECTS.with(|projects| projects.row(&key))
+    }
+
+    /// Hears which projects changed and how their order changed.
+    pub fn on_projects(#[args(change)] listener: Callback<ListChange>) -> Stop {
         PROJECTS.with(|projects| projects.on_change(listener))
     }
 
@@ -433,14 +439,14 @@ impl Sidebar {
             return;
         };
         pictures::look_for(places).await;
-        PROJECTS.with(LiveValue::refresh);
+        PROJECTS.with(LiveList::refresh);
     }
 
     /// The picture of a project did not load.
     pub fn picture_failed(project: String) {
         if let Some(places) = picture_places(&project) {
             pictures::failed(&places);
-            PROJECTS.with(LiveValue::refresh);
+            PROJECTS.with(LiveList::refresh);
         }
     }
 
@@ -459,7 +465,7 @@ impl Sidebar {
             ROWS.with(LiveList::refresh);
         }
         if projects {
-            PROJECTS.with(LiveValue::refresh);
+            PROJECTS.with(LiveList::refresh);
         }
     }
 

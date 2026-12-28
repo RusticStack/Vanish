@@ -4,17 +4,25 @@ import type * as Stub from "./stub/vanish-native";
 
 type Same<A, B> = [A, B] extends [B, A] ? true : false;
 type Check<T extends true> = T;
+type Assignable<T, U extends T> = U;
 type Base = "Live" | "Diagnostics" | "Threads" | "Projects" | "Connections";
 type Feed = "keys" | "onChange" | "find" | "marked" | "dispose";
+type ProjectFeed = "projects" | "project" | "onProjects";
+type DraftText = "edit" | "lineStart" | "wordStart" | "read" | "dispose";
 
 export type Bindings = [
   Check<Same<Exclude<keyof typeof Native, keyof typeof Stub>, never>>,
   Check<Same<Pick<typeof Native, Base>, Pick<typeof Stub, Base>>>,
-  Check<Same<Pick<Native.ChatFeed, Feed>, Pick<Stub.ChatFeed, Feed>>>,
+  Assignable<Pick<typeof Native.Sidebar, ProjectFeed>, Pick<typeof Stub.Sidebar, ProjectFeed>>,
+  Assignable<Pick<typeof Stub.Sidebar, ProjectFeed>, Pick<typeof Native.Sidebar, ProjectFeed>>,
+  Assignable<Pick<Native.ChatFeed, Feed>, Pick<Stub.ChatFeed, Feed>>,
+  Assignable<Pick<Stub.ChatFeed, Feed>, Pick<Native.ChatFeed, Feed>>,
+  Assignable<Pick<Native.ComposerText, DraftText>, Pick<Stub.ComposerText, DraftText>>,
+  Assignable<Pick<Stub.ComposerText, DraftText>, Pick<Native.ComposerText, DraftText>>,
   Check<Same<Native.ChatRow["body"]["kind"], Stub.ChatRow["body"]["kind"]>>,
 ];
 
 // A stale stand-in can still compile on its own. This one lost the asynchronous reply.
 type Broken = Omit<Stub.ChatFeed, "find"> & { find(): void };
 // @ts-expect-error The same comparison must reject the broken binding.
-export type BrokenBinding = Check<Same<Pick<Native.ChatFeed, Feed>, Pick<Broken, Feed>>>;
+export type BrokenBinding = Assignable<Pick<Native.ChatFeed, Feed>, Pick<Broken, Feed>>;

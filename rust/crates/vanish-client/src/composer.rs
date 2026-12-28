@@ -21,6 +21,7 @@ mod picture;
 mod queue;
 mod records;
 mod requests;
+pub mod rich_text;
 mod secrets;
 mod send;
 mod stash;

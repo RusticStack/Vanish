@@ -3,6 +3,7 @@
 import { batch, cleanup, signal, untracked, type Accessor, type Signal } from "nsh";
 import type { ListChange } from "vanish-native";
 import { toast } from "../ui";
+import { recent } from "./recent";
 
 type Listen<T> = (listener: (value: T) => void) => () => void;
 
@@ -29,7 +30,7 @@ export function liveValue<T>(source: { now(): T; onChange: Listen<T> }): Accesso
   return value;
 }
 
-// Rows read and not on screen any more are read again beyond this many; that is cheap.
+// In addition to rows still on screen, keep this many recent reads.
 const HELD = 512;
 
 interface Held<R> {
@@ -44,31 +45,27 @@ interface Held<R> {
 /** A list kept in Rust: its keys here, its rows as they are asked for. */
 export function liveList<R>(source: { keys(): string[]; row(key: string): R | null; onChange: Listen<ListChange> }): LiveList<R> {
   const keys = signal<readonly string[]>(source.keys());
-  const rows = new Map<string, Held<R>>();
-  let fresh = 0;
+  const rows = recent<Held<R>>(HELD);
 
   const read = (key: string) => {
-    let entry = rows.get(key);
-    if (!entry) rows.set(key, (entry = { changes: signal(0), row: undefined, stale: true, gone: false }));
+    const entry: Held<R> = rows.get(key) ?? { changes: signal(0), row: undefined, stale: true, gone: false };
+    rows.set(key, entry);
+    // NSH holds the entry through this closure until the reader goes away or runs
+    // again. Keep its last frame across the cleanup that precedes a redraw.
+    cleanup(() => {
+      if (entry.stale) rows.set(key, entry);
+    });
     entry.changes();
     if (!entry.stale) return entry;
-    if (fresh >= HELD) {
-      for (const other of rows.values()) {
-        other.stale = true;
-        other.row = undefined;
-      }
-      fresh = 0;
-    }
     const row = source.row(key);
     entry.gone = row === null;
     // The cell of a row that just left may be drawn once more.
     if (row !== null) entry.row = row;
     entry.stale = false;
-    fresh += 1;
     return entry;
   };
 
-  const redraw = (changed: readonly string[]) => {
+  const redraw = (changed: Iterable<string>) => {
     for (const key of changed) {
       const entry = rows.get(key);
       if (!entry) continue;
@@ -78,19 +75,25 @@ export function liveList<R>(source: { keys(): string[]; row(key: string): R | nu
   };
 
   source.onChange((change) => {
-    const moved: string[] = [];
+    if (!change.splices.length) {
+      batch(() => redraw(change.changed));
+      return;
+    }
+    const moved = new Set<string>();
     batch(() => {
-      if (change.splices.length > 0) {
-        const next = [...untracked(keys)];
-        for (const { at, removed, keys: added } of change.splices) {
-          moved.push(...next.splice(at, removed, ...added), ...added);
-        }
-        keys.set(next);
+      const next = [...untracked(keys)];
+      for (const { at, removed, keys: added } of change.splices) {
+        for (const key of next.splice(at, removed, ...added)) if (rows.get(key)) moved.add(key);
+        for (const key of added) if (rows.get(key)) moved.add(key);
       }
+      keys.set(next);
       redraw(change.changed);
     });
     // Once the list has let go of the cells of rows that are gone.
-    batch(() => redraw(moved));
+    if (moved.size) {
+      for (const key of moved) rows.retire(key);
+      batch(() => redraw(moved));
+    }
   });
 
   return {

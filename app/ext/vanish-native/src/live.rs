@@ -281,8 +281,9 @@ pub fn open_chat(chat: ChatKey, hear: impl Fn(&Client, &ChatChanges) + 'static) 
             hear(client, changes);
         }
     });
-    if let Some(client) = client() {
-        client.open_chat(chat.clone());
+    if let Some(client) = client()
+        && client.open_chat(chat.clone())
+    {
         listening.chat = Some(chat);
     }
     listening
@@ -514,6 +515,11 @@ impl<R: Clone + PartialEq + 'static> LiveList<R> {
     /// Every key, in order.
     pub fn keys(&self) -> Vec<SharedString> {
         self.with(|rows| rows.keys().cloned().collect())
+    }
+
+    /// The initial snapshot for a picker that needs all its choices at once.
+    pub(crate) fn values(&self) -> Vec<R> {
+        self.with(|rows| rows.values().cloned().collect())
     }
 
     /// The row under a key.

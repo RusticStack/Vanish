@@ -2,6 +2,43 @@
 // to show, `fixture.ts` does.
 import type { SidebarMark } from "./sidebar";
 import type { Provider } from "./types";
+import { chipSpansOf, lineOf, styledOf, type ChipSpan, type Styled } from "../../../src/features/composer/logic";
+
+export class ComposerText {
+  private revision = 0;
+  private text = "";
+
+  edit(revision: number, start: number, end: number, text: string) {
+    if (revision !== this.revision + 1 || start > end || end > this.text.length) return false;
+    this.revision = revision;
+    this.text = this.text.slice(0, start) + text + this.text.slice(end);
+    return true;
+  }
+
+  lineStart(line: number) {
+    let start = 0;
+    for (let row = 0; row < line; row++) {
+      const end = this.text.indexOf("\n", start);
+      if (end < 0) return this.text.length;
+      start = end + 1;
+    }
+    return start;
+  }
+
+  wordStart(line: number, column: number) {
+    const word = lineOf(this.text, line).slice(0, column);
+    let at = word.length;
+    while (at > 0 && !/\s/.test(word[at - 1]!)) at--;
+    return at;
+  }
+
+  async read(revision: number, first: number, last: number, rich: boolean): Promise<{ revision: number; markdown: Styled[]; chips: ChipSpan[] } | null> {
+    if (revision !== this.revision) return null;
+    return { revision, markdown: rich ? styledOf(this.text, Math.max(first - 40, 0), last + 41) : [], chips: chipSpansOf(this.text) };
+  }
+
+  dispose() {}
+}
 
 type ComposerRuntimeMode = "approval-required" | "auto-accept-edits" | "auto" | "full-access";
 

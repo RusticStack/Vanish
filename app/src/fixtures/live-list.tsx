@@ -7,6 +7,7 @@ import { Button } from "../ui";
 const names = new Map(Array.from({ length: 2000 }, (_, i) => [`k${i}`, `Row ${i}`]));
 let listener: (change: ListChange) => void = () => {};
 const reads = signal(0);
+const preview = signal(false);
 let count = 0;
 
 const list = liveList({
@@ -51,12 +52,41 @@ const steps = {
   Count: () => reads.set(count),
 };
 
+const cache = {
+  Preview: () => preview.update((open) => !open),
+  "Read preview": () => list.find("k900"),
+  Browse: () => {
+    for (let i = 1000; i < 2000; i++) list.find(`k${i}`);
+  },
+  Stream: () => {
+    for (let i = 0; i < 600; i++) {
+      names.set("k1999", `Update ${i}`);
+      post({ changed: ["k1999"] });
+      list.find("k1999");
+    }
+  },
+  "Read neighbor": () => list.find("k1998"),
+  "Lose row 3": () => {
+    names.delete("k3");
+    post({ changed: ["k3"] });
+  },
+};
+
 mount(() => (
   <View class="flex-1 bg-background">
     <View class="flex-row gap-1">
       {Object.entries(steps).map(([label, run]) => (
         <Button label={label} onPress={run} />
       ))}
+    </View>
+    <View class="flex-row gap-1">
+      {Object.entries(cache).map(([label, run]) => (
+        <Button label={label} onPress={run} />
+      ))}
+      <If when={preview()}>
+        <Text class="text-foreground">{`Preview ${list.find("k900")?.name}`}</Text>
+      </If>
+      <Text class="text-foreground">{list.find("k3") ? "Found" : "Missing"}</Text>
     </View>
     <Text class="text-foreground">{`${reads()} reads`}</Text>
     <List each={list.keys()} class="flex-1">

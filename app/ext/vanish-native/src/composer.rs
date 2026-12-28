@@ -5,6 +5,7 @@ mod attachments;
 mod journal;
 mod next_prompt;
 mod part;
+mod rich_text;
 mod state;
 mod types;
 
@@ -55,6 +56,7 @@ thread_local! {
 pub fn register(registry: &mut Registry) {
     registry
         .class::<Composer>()
+        .class::<rich_text::ComposerText>()
         .class::<ComposerFiles>()
         .module::<NewChats>();
 }

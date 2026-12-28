@@ -1,5 +1,6 @@
 import { expect, open, test, type OpenOptions } from "nsh/test";
 import type { FixtureChange } from "./fixture";
+import { changedRange, chipOf, chipSpansOf, styledOf } from "./logic";
 
 const settled = { "vanish.settings": JSON.stringify({ introSeen: true }) };
 const start = (options: OpenOptions = {}) =>
@@ -305,6 +306,49 @@ test("the list after @ inserts a file and gives the keys back", async () => {
   expect(sentOf(app, "send").length).toBe(0);
   await app.keyboard.press("enter");
   await app.waitUntil(() => sentOf(app, "send").length === 1);
+});
+
+test("the Markdown budget ends between complete marks, including on one dense line", async () => {
+  for (const token of ["`x` ", "`x`\n", "**x** ", "~~x~~ ", "_x_ "]) {
+    const spans = styledOf(token.repeat(5_000), 0, Infinity);
+    expect(spans.length).toBe(498);
+    expect(spans.every(({ kind }, index) => (kind === "mark") === (index % 3 !== 1))).toBe(true);
+  }
+  const dense = "`x` ".repeat(166);
+  expect(styledOf("# Title\n" + dense, 0, Infinity).length).toBe(500);
+  expect(styledOf("- item\n" + dense + "\n> quote", 0, Infinity).length).toBe(499);
+});
+
+test("code, escaped labels and citations retain the editor's UTF-16 columns", async () => {
+  const text = "🧭 **太陽** `*x*` _𝛃_ ~~no~~\n- [x] [A\\]𝛃](./x) $build model:x/abc\n~~~ts\n**ignored**\n~~~~";
+  const words = styledOf(text, 0, Infinity).filter(({ kind }) => kind !== "mark");
+  expect(words.map(({ line, start, end, kind }) => [line, start, end, kind])).toEqual([
+    [0, 11, 14, "code"], [0, 5, 7, "strong"], [0, 23, 25, "strike"], [0, 17, 19, "emphasis"], [3, 0, 11, "block"],
+  ]);
+  const links = text + "\n[x](vanish-citation:r?text=one+two) [bad](vanish-citation:r?text=%FF)";
+  const chips = chipSpansOf(links).map((part) => chipOf(links, part));
+  expect(chips.map(({ label }) => label)).toEqual(["A]𝛃", null, null, "“one two”", "bad"]);
+  expect(chips[0]).toEqual({ line: 1, start: 6, end: 18, label: "A]𝛃" });
+});
+
+test("a long edit sends only the changed range and never splits an emoji", async () => {
+  const before = "a".repeat(4_000);
+  const after = "b".repeat(5_000);
+  expect(changedRange(before, before + "!")).toEqual({ start: 4_000, end: 4_000, insert: "!" });
+  expect(changedRange(before + "😃" + after, before + "😄" + after)).toEqual({ start: 4_000, end: 4_002, insert: "😄" });
+  expect(changedRange(before + after, before + "\n🌑\n" + after)).toEqual({ start: 4_000, end: 4_000, insert: "\n🌑\n" });
+  expect(changedRange("", "\ud800x\udcff").insert).toBe("\ufffdx\ufffd");
+});
+
+test("a pasted long draft keeps the caret at a chip and continues its list", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  const prefix = "🧭 one line\n".repeat(200) + "- note ";
+  await app.paste(message, { text: prefix + "[𝛃](./x)" });
+  await app.keyboard.press("backspace");
+  expect(text(app)).toBe(prefix);
+  await app.keyboard.press("shift+enter");
+  expect(text(app)).toBe(prefix + "\n- ");
 });
 
 test("a long paste becomes a file, a short one text", async () => {

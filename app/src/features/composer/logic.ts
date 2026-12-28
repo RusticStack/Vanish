@@ -20,14 +20,17 @@ export interface Trigger {
 const AMOUNT = /^\d[\d.,]*(?:[kKmMbB]|-\d*|\/\w*)?$/;
 
 /** The list that the word before the caret opens. `line` is the caret's line up to the caret. */
-export function triggerAt(line: string, firstLine: boolean): Trigger | null {
-  let start = line.length;
-  while (start > 0 && !/\s/.test(line[start - 1]!)) start -= 1;
+export function triggerAt(line: string, firstLine: boolean, wordStart?: number): Trigger | null {
+  let start = wordStart ?? line.length;
+  if (wordStart === undefined) {
+    while (start > 0 && !/\s/.test(line[start - 1]!)) start -= 1;
+  }
   let word = line.slice(start);
   if (word.startsWith("(") && word[1] === "@") {
     start += 1;
     word = word.slice(1);
   }
+  if (!/^[@/$:]/.test(word)) return null;
   const query = word.slice(1);
   const atStart = firstLine && line.slice(0, start).trim() === "";
   switch (word[0]) {
@@ -56,6 +59,29 @@ export function lineOf(text: string, line: number): string {
   return end < 0 ? text.slice(start) : text.slice(start, end);
 }
 
+function splitsPair(text: string, at: number) {
+  const high = text.charCodeAt(at - 1);
+  const low = text.charCodeAt(at);
+  return high >= 0xd800 && high <= 0xdbff && low >= 0xdc00 && low <= 0xdfff;
+}
+
+// NSH 0.11.1 reports the new value, including after a paste, undo or multi-caret edit.
+// Compare equal blocks in the string engine. Typing at the end needs one prefix check.
+export function changedRange(previous: string, value: string) {
+  const shared = Math.min(previous.length, value.length);
+  let start = previous.startsWith(value) || value.startsWith(previous) ? shared : 0;
+  let tail = 0;
+  const block = 1024;
+  while (start + block <= shared && value.startsWith(previous.slice(start, start + block), start)) start += block;
+  while (start < shared && previous.charCodeAt(start) === value.charCodeAt(start)) start++;
+  while (start + tail + block <= shared && value.endsWith(previous.slice(previous.length - tail - block, previous.length - tail), value.length - tail)) tail += block;
+  while (start + tail < shared && previous.charCodeAt(previous.length - tail - 1) === value.charCodeAt(value.length - tail - 1)) tail++;
+  if (splitsPair(previous, start) || splitsPair(value, start)) start--;
+  if (splitsPair(previous, previous.length - tail) || splitsPair(value, value.length - tail)) tail--;
+  // Rust sees only syntax, with one placeholder for each lone unit. The original spelling stays in the editor.
+  return { start, end: previous.length - tail, insert: value.slice(start, value.length - tail).replace(/[\ud800-\udfff]/gu, "\ufffd") };
+}
+
 const ITEM = /^(\s*)(?:([-*+])|(\d{1,9})([.)]))(\s+)(\[[ xX]\]\s+)?/;
 
 /** Whether Tab indents a line rather than moving the focus. */
@@ -76,12 +102,20 @@ export function continueList(line: string): { insert: string; clear: number } {
 }
 
 /** A part of the text shown as what it means: the file of a link, a skill. */
-interface Chip {
+export interface Chip {
   line: number;
   start: number;
   end: number;
   /** Shown in place of the text; null only colors it. */
   label: string | null;
+}
+
+export interface ChipSpan {
+  line: number;
+  start: number;
+  end: number;
+  offset: number;
+  labelLength: number;
 }
 
 const CHIPS = /\[((?:[^\]\n\\]|\\.){1,200})\]\([^)\s]+\)|(?<![^\s(])(?:\$[A-Za-z][\w:-]*|model:[\w-]+\/[\w./-]*\w)/g;
@@ -103,9 +137,14 @@ function labelOf(link: string, label: string) {
   }
 }
 
-/** Every chip of a text. It reads all of it: not for every key. */
-export function chipsOf(text: string): Chip[] {
-  const chips: Chip[] = [];
+export function chipOf(text: string, { line, start, end, offset, labelLength }: ChipSpan): Chip {
+  const label = labelLength ? labelOf(text.slice(offset, offset + end - start), text.slice(offset + 1, offset + 1 + labelLength)) : null;
+  return { line, start, end, label };
+}
+
+/** Every chip of a short text. */
+export function chipSpansOf(text: string): ChipSpan[] {
+  const chips: ChipSpan[] = [];
   let line = 0;
   let lineStart = 0;
   CHIPS.lastIndex = 0;
@@ -115,7 +154,7 @@ export function chipsOf(text: string): Chip[] {
       lineStart = at + 1;
     }
     const start = match.index - lineStart;
-    chips.push({ line, start, end: start + match[0].length, label: match[1] === undefined ? null : labelOf(match[0], match[1]) });
+    chips.push({ line, start, end: start + match[0].length, offset: match.index, labelLength: match[1]?.length ?? 0 });
   }
   return chips;
 }
@@ -137,15 +176,6 @@ const PAIRS: readonly [RegExp, number, Styled["kind"]][] = [
   [/~~(?=\S)(.+?)(?<=\S)~~/g, 2, "strike"],
   [/(?<![*\w])\*(?=[^\s*])([^*]*[^\s*])\*(?![*\w])|(?<![_\w])_(?=[^\s_])([^_]*[^\s_])_(?![_\w])/g, 1, "emphasis"],
 ];
-
-/** The line in the middle of what shows of a text, about: how the editor wraps it is not known. */
-export function lineShown(text: string, view: { offset: { y: number }; contentSize: { height: number }; size: { width: number; height: number } }, charWidth: number): number {
-  const columns = Math.max(1, view.size.width / charWidth);
-  const rows = text.split("\n").map((line) => Math.max(1, Math.ceil(line.length / columns)));
-  let left = ((view.offset.y + view.size.height / 2) / Math.max(1, view.contentSize.height)) * rows.reduce((sum, count) => sum + count, 0);
-  const at = rows.findIndex((count) => (left -= count) <= 0);
-  return at < 0 ? rows.length - 1 : at;
-}
 
 /** The Markdown of a text's lines from `from` to before `to`, up to so many parts: each one costs time with every key.
  *  It reads all of the text: not for every key of a long one. */
@@ -174,22 +204,34 @@ export function styledOf(text: string, from: number, to: number): Styled[] {
     if (line < from) continue;
     const heading = /^#{1,6} (?=\S)/.exec(whole)?.[0].length;
     if (heading) {
+      if (found.length + 2 > MAX_STYLED) break;
       add(0, heading, "mark");
       add(heading, whole.length, "heading");
     } else {
       const quote = /^(?:> ?)+/.exec(whole)?.[0].length;
+      if (quote && quote < whole.length && found.length + 2 > MAX_STYLED) break;
       if (quote) add(quote, whole.length, "quote");
       add(0, quote ?? ITEM.exec(whole)?.[0].length ?? 0, "mark");
     }
     let rest = whole;
+    const masked: string[] = [];
+    let copied = 0;
     for (const [pair, size, kind] of PAIRS) {
       if (!/[`*_~]/.test(rest)) break;
       for (const { 0: all, index } of rest.matchAll(pair)) {
+        if (found.length + 3 > MAX_STYLED) return found;
         const end = index + all.length;
         add(index, index + size, "mark");
         add(index + size, end - size, kind);
         add(end - size, end, "mark");
-        if (kind === "code") rest = rest.slice(0, index) + " ".repeat(all.length) + rest.slice(end);
+        if (kind === "code") {
+          masked.push(whole.slice(copied, index), " ".repeat(all.length));
+          copied = end;
+        }
+      }
+      if (kind === "code" && copied) {
+        masked.push(whole.slice(copied));
+        rest = masked.join("");
       }
     }
   }

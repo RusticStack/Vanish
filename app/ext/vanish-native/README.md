@@ -66,6 +66,8 @@ const threads = liveList(Area);
 
 Pass `keys()` itself to `each`: `List` then keeps the cells, their height and the scroll place of everything that stayed. Read `threads.row(key())` where it is used, not once at the top. `threads.find(key)` is for a key that may not be in the list.
 
+`liveList` keeps 512 recent reads. A reader also holds its own row until it runs again or goes away. A departing cell can still draw its last frame with `row` while `find` already sees that the row is gone. Keep choices such as folds separately, keyed by chat.
+
 Both `liveValue` and `liveList` follow for as long as the component or effect that makes them, as every listener of nsh does. What one component shows is made in it. What the whole app reads is made while its module loads: made at the first use (`data ??= …`) it belongs to whoever asked first, and stops hearing changes with that one, without an error.
 
 ### A command

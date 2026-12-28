@@ -1,7 +1,7 @@
 // The sidebar of the real servers: the module `Sidebar` of vanish-native, as signals.
-import { batch, signal, untracked, type Signal } from "nsh";
+import { batch, signal, untracked } from "nsh";
 import { Sidebar, type SidebarProject, type SidebarRow } from "vanish-native";
-import { liveList, liveValue } from "../../shell/api";
+import { liveList, liveValue, type LiveList } from "../../shell/api";
 import { hour24 } from "./clock";
 import type { SidebarData } from "./data";
 
@@ -12,30 +12,49 @@ const DAY = 86_400_000;
 /** For a row that left before it was ever drawn: it has no part, so nothing of it shows. */
 const LEFT: SidebarRow = { kind: "thread", depth: 0 };
 
-/** Each project by its key. A change of one, such as its picture, redraws only what shows it. */
-function projectsByKey() {
-  const known = new Map<string, Signal<SidebarProject | undefined>>();
-  const same = (a: SidebarProject | undefined, b: SidebarProject | undefined) => JSON.stringify(a) === JSON.stringify(b);
-  const of = (key: string) => {
-    let project = known.get(key);
-    if (!project) known.set(key, (project = signal<SidebarProject | undefined>(undefined, { equals: same })));
-    return project;
+/** Pickers need the whole order. Badges follow only their own project. */
+function liveProjects() {
+  const projects = signal(Sidebar.projects());
+  const positions = (all: SidebarProject[]) => new Map(all.map(({ key }, i) => [key, i]));
+  let at = positions(untracked(projects));
+  const row = (key: string) => {
+    const i = at.get(key);
+    return i === undefined ? null : untracked(projects)[i] ?? null;
   };
-  const take = () =>
-    batch(() => {
-      const next = new Map(Sidebar.projects().map((project) => [project.key, project]));
-      for (const key of new Set([...known.keys(), ...next.keys()])) of(key).set(next.get(key));
-    });
-  take();
-  Sidebar.onProjects(take);
-  return (key: string) => of(key)();
+  const choices: LiveList<SidebarProject> = liveList({
+    keys: () => [...at.keys()],
+    row,
+    onChange: (apply) => Sidebar.onProjects((change) => {
+      batch(() => {
+        apply(change);
+        const updates = change.changed.map((key) => [key, Sidebar.project(key)] as const);
+        // Rust can be ahead of the splice that takes a project away.
+        if (change.splices.length || updates.some(([, project]) => !project)) {
+          const changed = new Map(updates);
+          const next = untracked(choices.keys).flatMap((key) => {
+            if (changed.has(key)) return changed.get(key) ?? [];
+            return row(key) ?? Sidebar.project(key) ?? [];
+          });
+          at = positions(next);
+          projects.set(next);
+        } else {
+          const next = untracked(projects).slice();
+          for (const [key, project] of updates) {
+            const i = at.get(key);
+            if (i !== undefined && project) next[i] = project;
+          }
+          projects.set(next);
+        }
+      });
+    }),
+  });
+  return { projects, project: choices.find };
 }
 
 export function liveSidebar(): SidebarData {
   const list = liveList(Sidebar);
   const summary = liveValue({ now: Sidebar.summary, onChange: Sidebar.onSummary });
-  const projects = liveValue({ now: Sidebar.projects, onChange: Sidebar.onProjects });
-  const byKey = projectsByKey();
+  const choices = liveProjects();
 
   // A thread that wakes, or a grace period that ends, changes the list without any news.
   let waiting: number | null = null;
@@ -71,8 +90,7 @@ export function liveSidebar(): SidebarData {
     keys: list.keys,
     row: (key) => list.row(key) ?? LEFT,
     summary,
-    projects,
-    project: byKey,
+    ...choices,
     lookForPicture: (project) => void Sidebar.lookForPicture(project),
     pictureFailed: Sidebar.pictureFailed,
     setOptions: Sidebar.setOptions,

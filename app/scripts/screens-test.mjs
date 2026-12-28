@@ -74,7 +74,7 @@ const take = (folder, to, isStub = false) => {
     const place = join(to, name);
     if (entry.isDirectory()) take(path, place, isStub);
     else if (!isStub && /\.tsx?$/.test(name)) {
-      const stub = slashes(relative(dirname(place), join(copy, "stub/vanish-native")));
+      const stub = slashes(relative(dirname(place), join(copy, "scripts/mirror/stub/vanish-native")));
       const text = readFileSync(path, "utf8").replaceAll('from "vanish-native"', `from "${stub.startsWith(".") ? stub : `./${stub}`}"`);
       put(place, text);
       if (/\.test\.tsx?$/.test(name)) tests.push(slashes(relative(copy, place)));
@@ -82,7 +82,7 @@ const take = (folder, to, isStub = false) => {
   }
 };
 take(app, copy);
-take(join(app, "scripts/mirror/stub"), join(copy, "stub"), true);
+take(join(app, "scripts/mirror/stub"), join(copy, "scripts/mirror/stub"), true);
 const { dependencies: _, ...config } = JSON.parse(readFileSync(join(app, "nsh.json"), "utf8"));
 put(join(copy, "nsh.json"), JSON.stringify(config, null, 2));
 const clean = (folder) => {
