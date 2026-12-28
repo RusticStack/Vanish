@@ -518,10 +518,34 @@ fn reads(branch: Option<&str>) -> Vec<(&'static str, Value)> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn status_reads_as_recorded() {
+async fn status_reads_as_recorded_1() {
+    check_partition(0).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn status_reads_as_recorded_2() {
+    check_partition(1).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn status_reads_as_recorded_3() {
+    check_partition(2).await;
+}
+
+async fn check_partition(part: usize) {
+    // Interleave the expensive remote setups. Renewal rewrites one file, so only the first
+    // partition opens it and takes all the scenarios in their original order.
+    let renew = std::env::var_os("VANISH_RENEW").is_some();
+    if renew && part != 0 {
+        return;
+    }
     let recording = Recording::open("status");
     let status = Status::new(git(), Box::new(|| Duration::from_secs(30)));
-    for scenario in SCENARIOS {
+    for scenario in SCENARIOS
+        .iter()
+        .skip(part)
+        .step_by(if renew { 1 } else { 3 })
+    {
         let mut recorded = recording.scenario(scenario.name);
         let temporary = tempfile::tempdir().unwrap();
         let root = dunce::canonicalize(temporary.path()).unwrap().join("root");

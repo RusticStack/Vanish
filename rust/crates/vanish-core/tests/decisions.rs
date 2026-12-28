@@ -1,12 +1,16 @@
 //! Replays the recorded decisions. `DECISIONS=a,b` checks only those types, and `DECISIONS_SHOW=n`
-//! prints that many differences of each.
+//! prints that many differences of each. `DECISIONS_COMPARE=1` also replays every selected
+//! case with a fresh migration and compares the results in recording order.
 
 use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
+use vanish_core::store::Store;
 use vanish_core::testing::{
-    Fixture, check_decision, decide_case, empty_store, folder, on_all_cores,
+    Fixture, check_decision, decide_case, empty_store, folder, in_parallel,
 };
+use vanish_db::Database;
 
 /// The command types.
 const TYPES: &[&str] = &[
@@ -181,7 +185,6 @@ fn recorded_decisions() {
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(2);
-    let folder = folder().expect("a folder");
     let mut tallies: BTreeMap<String, Tally> = BTreeMap::new();
     let cases = fixtures
         .iter()
@@ -199,20 +202,73 @@ fn recorded_decisions() {
     for (_, (_, case)) in skipped {
         tallies.entry(kind(case)).or_default().skipped += 1;
     }
-    let differences = on_all_cores(&cases, async |(index, (fixture, case))| {
-        let decision = match fixture.decision(case) {
-            Ok(decision) => decision,
-            Err(error) => return Some(format!("the case is not read: {error}")),
-        };
-        let store = empty_store(&folder, &format!("case{index}"))
-            .await
-            .expect("a store");
-        match decide_case(&store, decision).await {
-            Ok(result) => check_decision(case, &result),
-            Err(error) => Some(format!("the state is not loaded: {error:?}")),
+    // The case workers and SQLite's blocking pool do the work. The runtime just dispatches it.
+    let start = Instant::now();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    let built = start.elapsed();
+    let start = Instant::now();
+    let dir = folder().expect("a template folder");
+    let store = runtime
+        .block_on(empty_store(&dir, "template"))
+        .expect("a store");
+    // Closing checkpoints the WAL, so the one file contains the whole empty schema.
+    runtime
+        .block_on(store.close())
+        .expect("checkpoint the template");
+    let template = std::fs::read(dir.join("template.sqlite")).expect("the empty database");
+    println!(
+        "Runtime {built:?}, migration and template {:?}",
+        start.elapsed()
+    );
+
+    let replay = |label: &str, template: Option<&[u8]>| {
+        let dir = folder().expect("a case folder");
+        let start = Instant::now();
+        let results = in_parallel(&cases, |(index, (fixture, case))| {
+            let opening = Instant::now();
+            let path = dir.join(format!("case{index}.sqlite"));
+            if let Some(bytes) = template {
+                std::fs::write(&path, bytes)?;
+            }
+            let db = Database::open(path).expect("a case database");
+            let store = runtime.block_on(Store::open(db)).expect("a case store");
+            let opened = opening.elapsed();
+            let deciding = Instant::now();
+            let difference = match fixture.decision(case) {
+                Err(error) => Some(format!("the case is not read: {error}")),
+                Ok(decision) => match runtime.block_on(decide_case(&store, decision)) {
+                    Ok(result) => check_decision(case, &result),
+                    Err(error) => Some(format!("the state is not loaded: {error:?}")),
+                },
+            };
+            Ok((opened, deciding.elapsed(), difference))
+        })
+        .expect("replay workers");
+        let elapsed = start.elapsed();
+        let opened: Duration = results.iter().map(|(open, _, _)| *open).sum();
+        let decided: Duration = results.iter().map(|(_, decide, _)| *decide).sum();
+        println!(
+            "{label} took {elapsed:?} wall time. Worker totals were {opened:?} opening stores and {decided:?} deciding and comparing."
+        );
+        results
+            .into_iter()
+            .map(|(_, _, difference)| difference)
+            .collect::<Vec<_>>()
+    };
+    let differences = replay("Template replay", Some(&template));
+    assert_eq!(differences.len(), cases.len());
+    if std::env::var("DECISIONS_COMPARE").as_deref() == Ok("1") {
+        let fresh = replay("Fresh migrations", None);
+        assert_eq!(fresh.len(), cases.len());
+        for ((index, _), (copied, migrated)) in cases.iter().zip(differences.iter().zip(fresh)) {
+            assert_eq!(copied, &migrated, "different result for case #{index}");
         }
-    });
-    for ((index, (_, case)), difference) in cases.iter().zip(differences.expect("the runtimes")) {
+    }
+    for ((index, (_, case)), difference) in cases.iter().zip(differences) {
         let tally = tallies.entry(kind(case)).or_default();
         let command_id = case["command"]["commandId"].as_str().unwrap_or_default();
         match difference {
@@ -230,9 +286,12 @@ fn recorded_decisions() {
         }
     }
     let mut report = String::new();
-    let mut failed = 0;
+    let mut total = Tally::default();
     for (kind, tally) in &tallies {
-        failed += tally.differed;
+        total.matched += tally.matched;
+        total.accepted += tally.accepted;
+        total.skipped += tally.skipped;
+        total.differed += tally.differed;
         report.push_str(&format!(
             "{kind}: {} of {} match, {} accepted, {} skipped\n",
             tally.matched,
@@ -248,6 +307,12 @@ fn recorded_decisions() {
             report.push('\n');
         }
     }
-    println!("{report}");
-    assert_eq!(failed, 0, "{failed} recorded decisions differ");
+    println!(
+        "{} matched, {} accepted, {} skipped, {} differed",
+        total.matched, total.accepted, total.skipped, total.differed
+    );
+    if total.differed != 0 || std::env::var_os("DECISIONS").is_some() {
+        println!("{report}");
+    }
+    assert_eq!(total.differed, 0, "recorded decisions differ");
 }

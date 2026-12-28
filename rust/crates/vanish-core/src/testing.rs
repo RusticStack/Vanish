@@ -719,6 +719,22 @@ pub fn on_all_cores<T: Sync, R: Send>(
     items: &[T],
     work: impl AsyncFn(&T) -> R + Sync,
 ) -> std::io::Result<Vec<R>> {
+    in_parallel(items, |item| {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        Ok(runtime.block_on(work(item)))
+    })
+}
+
+/// Runs at most one item per core at a time, returning results in input order.
+///
+/// # Errors
+/// When the available parallelism cannot be read or a worker fails.
+pub fn in_parallel<T: Sync, R: Send>(
+    items: &[T],
+    work: impl Fn(&T) -> std::io::Result<R> + Sync,
+) -> std::io::Result<Vec<R>> {
     let next = AtomicUsize::new(0);
     let on_one_core = || {
         let mut done = Vec::new();
@@ -727,13 +743,10 @@ pub fn on_all_cores<T: Sync, R: Send>(
             let Some(item) = items.get(at) else {
                 return Ok(done);
             };
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()?;
-            done.push((at, runtime.block_on(work(item))));
+            done.push((at, work(item)?));
         }
     };
-    let cores = thread::available_parallelism()?.get();
+    let cores = thread::available_parallelism()?.get().min(items.len());
     let done: std::io::Result<Vec<_>> = thread::scope(|scope| {
         let workers: Vec<_> = (0..cores).map(|_| scope.spawn(on_one_core)).collect();
         let ended = workers.into_iter().map(|worker| {

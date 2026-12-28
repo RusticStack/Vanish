@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use support::{commit_all, git, init, run, write};
+use tokio::sync::Notify;
 use vanish_git::broadcaster::{Broadcaster, StatusSubscription};
 use vanish_git::status::{
     AutoPull, ChangeRequest, ChangeRequestLookup, ChangeRequestState, FoundChangeRequest,
@@ -27,7 +28,7 @@ const DEADLINE: Duration = Duration::from_secs(90);
 
 #[derive(Default)]
 struct Host {
-    polls: AtomicUsize,
+    polled: Notify,
     lookups: AtomicUsize,
     pulls: AtomicUsize,
     auto_pull: AtomicBool,
@@ -36,7 +37,7 @@ struct Host {
 
 impl StatusHost for Host {
     async fn should_poll(&self, _: &Path) -> bool {
-        self.polls.fetch_add(1, Ordering::SeqCst);
+        self.polled.notify_waiters();
         true
     }
 
@@ -296,7 +297,7 @@ async fn a_checkout_publishes_the_new_branch_before_returning() {
     assert!(published.is_ok(), "not published yet");
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn polls_the_remote_only_while_a_subscriber_takes_it() {
     let fixture = Fixture::new(Duration::from_secs(1));
     let mut passive = fixture.subscribe(false).await;
@@ -308,15 +309,27 @@ async fn polls_the_remote_only_while_a_subscriber_takes_it() {
     .await;
 
     fixture.push_elsewhere();
+    // Jump past the upstream cache lifetime. Run Git itself against real deadlines.
+    let polled = fixture.host.polled.notified();
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(30)).await;
+    tokio::time::resume();
+    tokio::time::timeout(DEADLINE, polled)
+        .await
+        .expect("no scheduled remote poll");
     let behind = |event: &StatusEvent| matches!(event, StatusEvent::RemoteUpdated { remote: Some(r) } if r.behind_count == 1);
     until(&mut watching, "behind", behind).await;
     // Passive observers receive what the poll found.
     until(&mut passive, "behind", behind).await;
 
     drop(watching);
-    let polls = fixture.host.polls.load(Ordering::SeqCst);
-    tokio::time::sleep(Duration::from_secs(4)).await;
-    assert_eq!(fixture.host.polls.load(Ordering::SeqCst), polls);
+    tokio::time::pause();
+    assert!(
+        tokio::time::timeout(DEADLINE, fixture.host.polled.notified())
+            .await
+            .is_err(),
+        "a passive subscriber kept the remote poller running"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
