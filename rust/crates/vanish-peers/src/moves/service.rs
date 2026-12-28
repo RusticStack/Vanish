@@ -95,6 +95,10 @@ fn refused(message: impl Into<String>) -> ThreadHandoffError {
     problem(Reason::Refused, message)
 }
 
+fn arrived(label: &str) -> ThreadHandoffError {
+    refused(format!("The thread has already arrived on {label}."))
+}
+
 fn broken(error: Error) -> ThreadHandoffError {
     tracing::warn!(%error, "a move of a chat met a problem");
     problem(Reason::Failed, error.to_string())
@@ -639,6 +643,9 @@ impl Moves {
             Some(Handoff::Departing(departing)) if is_asked(&departing.handoff_id) => {
                 return self.stop_job(thread_id).await;
             }
+            Some(Handoff::Departed(departed)) if is_asked(&departed.handoff_id) => {
+                return Err(arrived(&departed.label));
+            }
             _ => return Err(refused(NO_MOVE)),
         };
         if !is_asked(move_id) {
@@ -660,10 +667,7 @@ impl Moves {
         job.cancel.cancel();
         let _ = job.done.wait_for(|done| *done).await;
         match self.thread(thread_id).await?.handoff {
-            Some(Handoff::Departed(departed)) => Err(refused(format!(
-                "The thread has already arrived on {}.",
-                departed.label
-            ))),
+            Some(Handoff::Departed(departed)) => Err(arrived(&departed.label)),
             _ => Ok(()),
         }
     }
