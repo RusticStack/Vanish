@@ -2,3 +2,18 @@
 # Checkpoints are off by default, and nobody here uses them.
 default-filter = "not (test(checkpoint) | binary(checkpoints))"
 fail-fast = false
+
+# These start git thousands of times, and Windows starts only about 80 programs a second: more tests
+# at once only take git past its time limits.
+[[profile.default.overrides]]
+platform = 'cfg(windows)'
+filter = "package(vanish-git)"
+test-group = "git"
+
+[test-groups]
+git = { max-threads = 2 }
+
+# For GitHub Actions.
+[profile.ci]
+failure-output = "immediate-final"
+slow-timeout = { period = "60s", terminate-after = 5 }

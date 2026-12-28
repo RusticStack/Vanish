@@ -1,0 +1,209 @@
+# Tests what a push or a pull request changed, and what uses it: .github/affected.mjs decides. Everything
+# runs by hand with "all", before a release, and when the workflow, the toolchain or a dependency changed.
+name: Test
+
+on:
+  push:
+    branches: [main, ci]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      all:
+        description: Test everything, not only what changed since the last green run
+        type: boolean
+        default: true
+  workflow_call:
+    inputs:
+      all:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  # A checkout gives every file a new time, so Cargo compares what is in them.
+  CARGO_UNSTABLE_CHECKSUM_FRESHNESS: true
+  CARGO_BUILD_FINGERPRINT: content
+  # What others wrote is built the same way for every choice of our crates.
+  CARGO_UNSTABLE_FEATURE_UNIFICATION: true
+  CARGO_RESOLVER_FEATURE_UNIFICATION: workspace
+  # The linker of the toolchain is faster than Microsoft's.
+  CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  affected:
+    runs-on: ubuntu-24.04
+    outputs:
+      rust: ${{ steps.affected.outputs.rust }}
+      clippy: ${{ steps.affected.outputs.clippy }}
+      native: ${{ steps.affected.outputs.native }}
+      screens: ${{ steps.affected.outputs.screens }}
+      setup: ${{ steps.affected.outputs.setup }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # For a pull request GitHub checks out its merge, whose first parent is what it goes into.
+          fetch-depth: 2
+      # The runner's own Cargo is too old for our Cargo.toml.
+      - uses: ./.github/actions/rust
+      # A push is compared with the last one whose run was green: a run that failed or was cancelled
+      # says nothing about its changes. Runs of pull requests may come from a branch with the same name.
+      - id: affected
+        run: |
+          case $GITHUB_EVENT_NAME in
+            pull_request) since=$(git rev-parse HEAD^1) ;;
+            *) since=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?branch=$GITHUB_REF_NAME&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty') ;;
+          esac
+          [ "$ALL" != true ] || since=
+          [ -z "$since" ] || git fetch --quiet --depth=1 origin "$since" || since=
+          node .github/affected.mjs $since | tee -a "$GITHUB_OUTPUT"
+        env:
+          ALL: ${{ inputs.all }}
+          GH_TOKEN: ${{ github.token }}
+
+  rust:
+    name: ${{ matrix.name }} (${{ matrix.os }})
+    needs: affected
+    if: needs.affected.outputs.rust != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.affected.outputs.rust) }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/rust
+        with:
+          workspace: rust
+          cache: ${{ matrix.part }}
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+        with:
+          tool: cargo-nextest@0.9.154
+          fallback: none
+      # The recordings of vanish-git on Linux were made with the Git of Ubuntu; the runner has a newer one.
+      - if: matrix.part == 'git' && runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --allow-downgrades git/noble-updates git-man/noble-updates
+      # The runner's own on Windows is C:\Users\RUNNER~1\..., and programs answer with the long name.
+      # On Linux it is in memory, as the tests make thousands of small databases and repositories.
+      - run: |
+          case $RUNNER_OS in
+            Windows) printf 'TMP=%s\nTEMP=%s\n' "$RUNNER_TEMP" "$RUNNER_TEMP" ;;
+            *) echo TMPDIR=/dev/shm ;;
+          esac >>"$GITHUB_ENV"
+      - run: npm ci --no-audit --no-fund
+        if: matrix.part != 'git'
+        working-directory: rust/crates/vanish-claude/worker
+      - run: cargo nextest run --profile ci --locked --no-tests pass ${{ matrix.arguments }}
+        working-directory: rust
+      - run: .github/actions/rust/keep.sh rust
+
+  clippy:
+    needs: affected
+    if: needs.affected.outputs.clippy
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/rust
+        with:
+          workspace: rust
+          cache: clippy
+      - run: cargo fmt --all --check
+        if: runner.os == 'Linux'
+        working-directory: rust
+      - run: cargo clippy ${{ needs.affected.outputs.clippy }} --all-targets --locked -- -D warnings
+        working-directory: rust
+      - run: .github/actions/rust/keep.sh rust
+
+  native:
+    needs: affected
+    if: needs.affected.outputs.native == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: app/ext/vanish-native
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/rust
+        with:
+          workspace: app/ext/vanish-native
+          cache: native
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev
+      - run: cargo fmt --check
+        if: runner.os == 'Linux'
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+      - run: .github/actions/rust/keep.sh app/ext/vanish-native
+        working-directory: .
+
+  android:
+    needs: affected
+    if: needs.affected.outputs.native == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/rust
+        with:
+          targets: aarch64-linux-android
+          workspace: app/ext/vanish-native
+          cache: android
+      - run: |
+          bin=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin
+          export CC_aarch64_linux_android=$bin/aarch64-linux-android26-clang CXX_aarch64_linux_android=$bin/aarch64-linux-android26-clang++ AR_aarch64_linux_android=$bin/llvm-ar
+          cargo check --locked --target aarch64-linux-android
+        working-directory: app/ext/vanish-native
+      - run: .github/actions/rust/keep.sh app/ext/vanish-native
+
+  screens:
+    needs: affected
+    if: needs.affected.outputs.screens == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/nsh
+      - run: node app/scripts/screens-test.mjs --check
+        if: matrix.part == 1
+      # The windows of the tests are wider than the 1024 pixels of the runner's screen.
+      - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+        shell: powershell
+      - run: node app/scripts/screens-test.mjs --part ${{ matrix.part }}/4
+
+  setup:
+    needs: affected
+    if: needs.affected.outputs.setup == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: node --test setup/test.mjs

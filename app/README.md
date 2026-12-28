@@ -31,6 +31,8 @@ VANISH_FIXTURES=1 nsh test App.test.tsx     # one file with the real vanish-nati
 cd ext/vanish-native && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
+GitHub runs the tests of a push to `main` and of a pull request, on Windows and Linux (`.github/workflows/test.yml`): only what changed and what uses it, counted from the last push that was green. `gh workflow run Test` tests everything, `gh run watch` follows it and `gh run view --log-failed` shows what went wrong. The tests that need a real server (`scripts/*-live.mjs` and the like) do not run there.
+
 ## Package
 
 ```sh

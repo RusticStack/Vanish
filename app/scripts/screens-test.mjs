@@ -1,6 +1,7 @@
 // The tests of the screens, with a TypeScript stand-in for vanish-native (mirror/stub): no cargo, invented data.
 //   node scripts/screens-test.mjs [test files...]      all of them without names; one file after the other, because
 //                                                       together they run into the time limits of nsh
+//   node scripts/screens-test.mjs --part 1/4            a quarter of them, for four computers at the same time
 //   node scripts/screens-test.mjs --check               only the types against the stand-in
 // Files that take pictures run in the program of this system without a window; the pictures stay in the copy.
 // NSH is the program to use instead of the nsh on the PATH, SCREENS the folder of the copy.
@@ -78,14 +79,27 @@ if (process.argv[2] === "--check") {
   process.stdout.write(checked.stdout + checked.stderr);
   process.exit(checked.status ?? 1);
 }
+const source = (file) => readFileSync(join(copy, file), "utf8");
+const draws = (file) => /\.screenshot\(/.test(source(file));
+/** What each of `count` computers takes, so that all take about as long. A test that draws takes as long as five others. */
+function parts(count) {
+  const cost = new Map(tests.map((file) => [file, (draws(file) ? 5 : 1) * (source(file).match(/^test\(/gm)?.length ?? 0)]));
+  const all = Array.from({ length: count }, () => ({ files: [], cost: 0 }));
+  for (const file of [...tests].sort().sort((a, b) => cost.get(b) - cost.get(a))) {
+    const least = all.reduce((a, b) => (b.cost < a.cost ? b : a));
+    least.files.push(file);
+    least.cost += cost.get(file);
+  }
+  return all.map(({ files }) => files);
+}
+const [, part, count] = process.argv[2] === "--part" ? /^(\d+)\/(\d+)$/.exec(process.argv[3]) ?? [] : [];
 const named = process.argv.slice(2).map(slashes);
-const wanted = tests.filter((file) => (named.length === 0 ? true : named.some((name) => file.endsWith(name)))).sort();
+const wanted = (part ? (parts(Number(count))[part - 1] ?? []) : tests.filter((file) => (named.length === 0 ? true : named.some((name) => file.endsWith(name))))).sort();
 if (wanted.length === 0) throw new Error("there is no such test file");
 const host = process.platform === "win32" ? "windows" : "linux";
 let failed = 0;
 for (const file of wanted) {
-  const draws = /\.screenshot\(/.test(readFileSync(join(copy, file), "utf8"));
-  const done = run("test", file, ...(draws ? ["--target", host, "--headless"] : []));
+  const done = run("test", file, ...(draws(file) ? ["--target", host, "--headless"] : []));
   if (done.error) throw done.error;
   const said = done.stdout + done.stderr;
   if (done.status === 0) console.log(`ok      ${file}  ${said.match(/\d+ tests?: .*/)?.[0] ?? ""}`);

@@ -35,6 +35,8 @@ cargo clippy -p vanish-git --all-targets
 cargo fmt -p vanish-git              # without -p it formats everybody's files
 ```
 
+Whole suites, clippy for both systems, packages and APKs are the work of GitHub Actions, not of this computer. A push to `main` and a pull request start the tests of what changed and of what uses it (`.github/workflows/test.yml`); `gh run view --log-failed` shows what failed. `.github/affected.mjs` decides that from the `Cargo.toml` files: name a file there that a crate reads from outside its folder. A test that a runner cannot pass is left out in the profile `ci` of `rust/.config/nextest.toml`, with the reason, and keeps running here. A release is started by hand and made there too (`app/README.md`, Package).
+
 The commands of the app are in `app/README.md`. `app/ext/vanish-native` is a Cargo workspace of its own.
 
 - Tests of the app with the real server: `app/scripts/server-test.sh` and `app/scripts/*-live.mjs`; each says at its top what it needs.

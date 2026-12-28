@@ -1,0 +1,28 @@
+name: NSH
+description: The nsh that app/README.md names, from its release.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        VERSION: 0.11.1
+        WINDOWS: 1fd76c6694523373cdcc0e7fdc9c9c18d3e8d4e8bd88e7c925d0a51134435be6
+        LINUX: 2458511b198e31e2c561a5ca4ac34bc84d0f4bcf3359eff6980d3c23385087b5
+      run: |
+        case $RUNNER_OS in
+          Windows) file=nsh-windows-x86_64.zip sum=$WINDOWS ;;
+          *) file=nsh-linux-x86_64.tar.gz sum=$LINUX ;;
+        esac
+        to=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/nsh
+        mkdir -p "$to"
+        cd "$to"
+        curl -fsSL --retry 3 -o "$file" "https://github.com/longbridge/nsh/releases/download/v$VERSION/$file"
+        echo "$sum  $file" | sha256sum -c -
+        case $file in
+          *.zip) "$SYSTEMROOT/System32/tar.exe" -xf "$file" ;;
+          *) tar -xzf "$file" ;;
+        esac
+        rm "$file"
+        program=$(find "$to" -name nsh -type f -o -name nsh.exe -type f | head -1)
+        "$program" --version
+        echo "NSH=$program" >>"$GITHUB_ENV"

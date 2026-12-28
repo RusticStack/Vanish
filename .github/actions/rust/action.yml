@@ -1,0 +1,62 @@
+name: Rust
+description: The compiler of rust-toolchain.toml, and what earlier runs built. keep.sh has to run at the end of the job.
+inputs:
+  targets:
+    description: More targets than the runner's own, with commas
+    default: ""
+  workspace:
+    description: The folder of the Cargo.lock whose target folder is kept; nothing is kept without it
+    default: ""
+  cache:
+    description: A name for what is kept. Jobs that build something else need another one
+    default: ""
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        TARGETS: ${{ inputs.targets }}
+      run: |
+        # Build scripts write down short names (AWS-LC~2.0), which Windows numbers anew for every unpacking.
+        [ "$RUNNER_OS" != Windows ] || fsutil 8dot3name set C: 1
+        toolchain=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+        rustup toolchain install "$toolchain" --profile minimal --component clippy,rustfmt ${TARGETS:+--target "$TARGETS"} --no-self-update
+        # In place of rust-toolchain.toml, whose other parts only an editor needs.
+        echo "RUSTUP_TOOLCHAIN=$toolchain" >>"$GITHUB_ENV"
+    # What others wrote. It is saved again when a Cargo.lock changes.
+    - if: inputs.workspace != ''
+      id: others
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        workspaces: ${{ inputs.workspace }}
+        shared-key: ${{ inputs.cache }}
+        cache-directories: ~/.cargo/kept
+        save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci' }}
+    # The compiler does not build the same crate the same way twice, and ours fit only the very ones
+    # they were built with. So those get a name, which is kept beside them.
+    - if: inputs.workspace != ''
+      id: kept
+      shell: bash
+      env:
+        IS_COMPLETE: ${{ steps.others.outputs.cache-hit }}
+      run: |
+        mkdir -p ~/.cargo/kept
+        if [ "$IS_COMPLETE" = true ]; then touch "$RUNNER_TEMP/restored"; else echo "$GITHUB_RUN_ID-$RANDOM" >~/.cargo/kept/name; fi
+        echo "ours=ours-$RUNNER_OS-${{ inputs.cache }}-$(cat ~/.cargo/kept/name)" >>"$GITHUB_OUTPUT"
+    # Our own crates, saved with every commit: Cargo builds those again whose files have changed.
+    - if: inputs.workspace != '' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci')
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ${{ inputs.workspace }}/target/debug/build/vanish-*
+          ${{ inputs.workspace }}/target/*/debug/build/vanish-*
+        key: ${{ steps.kept.outputs.ours }}-${{ github.sha }}
+        restore-keys: ${{ steps.kept.outputs.ours }}-
+    - if: inputs.workspace != '' && github.ref != 'refs/heads/main' && github.ref != 'refs/heads/ci'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ${{ inputs.workspace }}/target/debug/build/vanish-*
+          ${{ inputs.workspace }}/target/*/debug/build/vanish-*
+        key: ${{ steps.kept.outputs.ours }}-${{ github.sha }}
+        restore-keys: ${{ steps.kept.outputs.ours }}-
