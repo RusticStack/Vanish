@@ -22,7 +22,12 @@ log, the database, the lock. Whoever started the server can wait for the lock.
 `server.getQuitEffects` tells the app what would stop with the server when
 its last window closes. A server started with `--service` answers that it goes on.
 
-While nobody is connected and no chat works, only file watches and the next due task are waited for.
+Before a deferred stop or update, and when deciding whether to keep the computer awake, the
+server checks live runs and outstanding provider tasks. An awaited command can outlive its turn.
+Waiting for an answer from a person alone permits sleep. A failed read is retried before stopping.
+
+With no connected client or active agent, the server still watches files and handles due tasks,
+scheduled cleanup, database maintenance and enabled updates.
 
 ## Which accounts it uses
 
