@@ -6,7 +6,9 @@ import { Diagnostics } from "vanish-native";
 
 // copy.mjs replaces this with the revision from the measurement-only native binding.
 const revision: string = "";
-const liveTitle = revision ? `Launch ${revision}` : "Fix the login redirect 0";
+const typing = revision === "type-short" || revision === "type-long";
+const readyToType = signal(false);
+const liveTitle = revision && !typing ? `Launch ${revision}` : "Fix the login redirect 0";
 export const uncovered = signal(false);
 export const viewport = signal<ListRef | null>(null);
 
@@ -48,10 +50,68 @@ export function measuredRow<T extends { ref(view: ViewRef): void }>(title: () =>
       if (!live && text === liveTitle) {
         live = true;
         Diagnostics.note("live title on screen");
+        if (typing) readyToType.set(true);
       }
     });
   });
   return { ...placed, ref: (view: ViewRef) => { placed.ref(view); cell.set(view); } };
+}
+
+// One edit in flight. Date.now has millisecond resolution. Keep logs out of the
+// measured loop, and check the field's own text again after both frame callbacks.
+function edits(editor: EditorRef, text: () => string) {
+  const count = 512;
+  const accepted: number[] = [];
+  const first: number[] = [];
+  const second: number[] = [];
+  let started = 0;
+  let waiting = false;
+  let expected = "";
+  let inView = 0;
+  let warmup = 8;
+  function insert() {
+    const piece = expected === "" && revision === "type-long" ? "plain **bold** text ".repeat(1000) + "\n" : "v";
+    expected += piece;
+    waiting = true;
+    started = Date.now();
+    editor.insert(piece);
+  }
+  function report(name: string, samples: number[]) {
+    samples.sort((a, b) => a - b);
+    const at = (p: number) => samples[Math.ceil(p * count) - 1];
+    Diagnostics.note(`typing ${name} ${at(0.5)} ${at(0.95)} ${at(0.99)} ${at(1)}`);
+  }
+  function changed() {
+    if (!waiting) return;
+    waiting = false;
+    const heard = Date.now() - started;
+    requestAnimationFrame(() => {
+      const elapsed = Date.now() - started;
+      requestAnimationFrame(async () => {
+        const drawn = Date.now() - started;
+        if (text() !== expected || heard < 0 || elapsed < heard || drawn < elapsed) {
+          Diagnostics.note("typing finished with a changed draft or clock");
+          return;
+        }
+        const { end } = await editor.visibleRange();
+        const offset = await editor.positionToOffset(end);
+        if (warmup > 0) warmup--;
+        else {
+          accepted.push(heard);
+          first.push(elapsed);
+          second.push(drawn);
+          if (offset >= expected.length) inView++;
+        }
+        if (accepted.length < count) return insert();
+        report("accepted", accepted);
+        report("first", first);
+        report("second", second);
+        Diagnostics.note(`typing finished ${count} ${inView} ${expected.length}`);
+      });
+    });
+  }
+  requestAnimationFrame(insert);
+  return changed;
 }
 
 // Use the editor's insertion path, without focusing the window or sending a system keystroke.
@@ -59,10 +119,18 @@ let typed = false;
 export function measuredInput(field: () => EditorRef | undefined, text: () => string, writable: () => boolean) {
   const placed = signal(false);
   const accepted = signal(false);
+  let edited: (() => void) | undefined;
   effect(() => {
     if (!revision || revision === "0" || typed || !placed() || !uncovered() || !writable()) return;
     const editor = field();
     if (!editor) return;
+    if (typing) {
+      if (readyToType() && text() === "") {
+        typed = true;
+        edited = edits(editor, text);
+      }
+      return;
+    }
     if (!accepted()) {
       if (text() === "") {
         Diagnostics.note("insert in the visible editor");
@@ -77,5 +145,5 @@ export function measuredInput(field: () => EditorRef | undefined, text: () => st
       Diagnostics.note("input on screen");
     });
   });
-  return { placed: placed.set, accepted: () => accepted.set(text() === "v") };
+  return { placed: placed.set, accepted: () => edited ? edited() : accepted.set(text() === "v") };
 }

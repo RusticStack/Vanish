@@ -8,6 +8,9 @@
 #          composer and a new title unique to this run. They are not display timestamps.
 # idle:    30 seconds in which nothing happens, with a chat open.
 # stream:  30 seconds in which three chats stream and one of them is open.
+# typing:  512 sequential single-character edits in the real composer after eight warmups.
+#          -LongDraft starts with 20,001 characters. -Streams 3 streams the three first chats.
+#          Acceptance and two frame callbacks are timed separately. No system input is sent.
 # message: estimates time to the next present after a server send. An unrelated frame can count.
 #          Needs presentmon.exe, which records only for an administrator or a member of
 #          the group Performance Log Users; for others the result has no pictures.
@@ -22,12 +25,15 @@
 # Leave out the first idle in a new -Work: it used 87 MB, later ones 65. Nothing else may run on the
 # computer: beside builds a start took 0.9 to 2 seconds. The result names the load of every start.
 param(
-  [Parameter(Mandatory)][ValidateSet('startup', 'idle', 'stream', 'message')][string]$Scenario,
+  [Parameter(Mandatory)][ValidateSet('startup', 'idle', 'stream', 'message', 'typing')][string]$Scenario,
   [Parameter(Mandatory)][string]$Exe,
   [Parameter(Mandatory)][string]$Server,
   [Parameter(Mandatory)][string]$Work,
   [ValidateSet('cold', 'warm', 'disconnected', 'recovering')][string]$StartupCase = 'warm',
   [switch]$NormalStart,
+  [switch]$LongDraft,
+  [ValidateSet(0, 3)][int]$Streams = 0,
+  [ValidateRange(1, 200)][int]$PiecesPerSecond = 30,
   [ValidateRange(1, 100000)][int]$Threads = 2000,
   [ValidateRange(1, 10000)][int]$Runs = 30,
   [ValidateRange(0, 65535)][int]$Port = 0
@@ -94,9 +100,9 @@ function Start-App($chat) {
 }
 
 # Milliseconds from the start of the process to a line of the app's log.
-function Wait-Line($text, $app) {
+function Wait-Line($text, $app, $limit = 40, $step = 25) {
   $clock = [Diagnostics.Stopwatch]::StartNew()
-  while ($clock.Elapsed.TotalSeconds -lt 40) {
+  while ($clock.Elapsed.TotalSeconds -lt $limit) {
     # In brackets it is read to its end: left halfway, it stays open and cannot be deleted.
     $line = (Get-Content $log -ErrorAction SilentlyContinue) | Where-Object { $_ -like "*$text*" } | Select-Object -First 1
     if ($line) {
@@ -104,9 +110,9 @@ function Wait-Line($text, $app) {
       return [math]::Round(($at - [DateTimeOffset]$app.StartTime).TotalMilliseconds)
     }
     if ($app.HasExited) { throw "the app ended ($($app.ExitCode)) before: $text" }
-    Start-Sleep -Milliseconds 25
+    Start-Sleep -Milliseconds $step
   }
-  throw "not in the log after 40 s: $text"
+  throw "not in the log after $limit s: $text"
 }
 
 function Sample($id) {
@@ -127,8 +133,8 @@ function Median($values) {
 }
 
 $result = [ordered]@{ scenario = $Scenario; at = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); threads = $Threads; loadBefore = (Load) }
-$streaming = @{ startup = 0; idle = 0; stream = 3; message = 1 }[$Scenario]
-$pieces = if ($Scenario -eq 'message') { 1 } else { 30 }
+$streaming = @{ startup = 0; idle = 0; stream = 3; message = 1; typing = $Streams }[$Scenario]
+$pieces = if ($Scenario -eq 'message') { 1 } else { $PiecesPerSecond }
 $app = $null; $pm = $null; $srv = $null
 try {
   if ($Scenario -eq 'startup') {
@@ -181,6 +187,26 @@ try {
       $result["${metric}WorstMs"] = ($values | Measure-Object -Maximum).Maximum
     }
     $result.markerMedianUs = Median $starts.markerUs
+  }
+  elseif ($Scenario -eq 'typing') {
+    Set-ProfileFolder $Work
+    $srv = Start-Server $streaming $pieces
+    $env:VANISH_MEASURE_REVISION = if ($LongDraft) { 'type-long' } else { 'type-short' }
+    $result.initialCharacters = if ($LongDraft) { 20001 } else { 0 }
+    $result.streams = $Streams
+    $result.requestedPiecesPerSecond = if ($Streams) { $pieces } else { 0 }
+    $app = Start-App 'thread-0'
+    $null = Wait-Line 'typing finished' $app 80 500
+    $lines = (Get-Content -LiteralPath $log) -join "`n"
+    if ($lines -notmatch 'typing finished (\d+) (\d+) (\d+)') { throw 'The draft or the clock changed.' }
+    $result.count = [int]$Matches[1]
+    $result.endInView = [int]$Matches[2]
+    $result.finalCharacters = [int]$Matches[3]
+    if ($result.count -ne 512) { throw 'Incomplete typing run' }
+    foreach ($metric in 'accepted', 'first', 'second') {
+      if ($lines -notmatch "typing $metric (\d+) (\d+) (\d+) (\d+)") { throw "Missing $metric times" }
+      $result[$metric] = @{ p50Ms = [int]$Matches[1]; p95Ms = [int]$Matches[2]; p99Ms = [int]$Matches[3]; worstMs = [int]$Matches[4] }
+    }
   }
   else {
     Set-ProfileFolder $Work

@@ -32,7 +32,7 @@ jobs:
       - name: Build the fixture server
         working-directory: rust
         run: cargo build --locked --release -p vanish-client --example fake_server
-      - name: Measure launches and thirty seconds of idle and streaming work
+      - name: Measure startup, idle, streaming and editing
         env:
           VANISH_REPLAY: 1
         run: |
@@ -41,10 +41,19 @@ jobs:
           $server = (Get-Item rust/target/release/examples/fake_server.exe).FullName
           $out = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/results"
           $failed = @()
-          foreach ($case in 'cold', 'warm', 'disconnected', 'recovering', 'idle', 'stream') {
+          foreach ($case in 'cold', 'warm', 'disconnected', 'recovering', 'idle', 'stream', 'idle-small',
+                            'short', 'long', 'short-stream', 'long-stream', 'short-burst', 'long-burst') {
             $work = "$env:RUNNER_TEMP/profile-$case"
-            $options = if ($case -in 'idle', 'stream') { @('-Scenario', $case) }
-                       else { @('-Scenario', 'startup', '-StartupCase', $case, '-Runs', '30', '-NormalStart') }
+            if ($case -in 'idle', 'stream') { $options = @('-Scenario', $case) }
+            elseif ($case -eq 'idle-small') { $options = @('-Scenario', 'idle', '-Threads', '10') }
+            elseif ($case -match '^(short|long)') {
+              $options = @('-Scenario', 'typing')
+              if ($case -like 'long*') { $options += '-LongDraft' }
+              if ($case -like '*-*') { $options += @('-Streams', '3') }
+              if ($case -like '*-burst') { $options += @('-PiecesPerSecond', '200') }
+            } else {
+              $options = @('-Scenario', 'startup', '-StartupCase', $case, '-Runs', '30', '-NormalStart')
+            }
             # The harness deliberately replaces PATH and the home for all child processes.
             $json = pwsh -NoProfile -File app/scripts/measure/run.ps1 -Exe $app[0].FullName -Server $server -Work $work @options
             $json | Set-Content -LiteralPath "$out/$case.json"
