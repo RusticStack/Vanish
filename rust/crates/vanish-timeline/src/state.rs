@@ -567,7 +567,7 @@ fn pull_request_watches(links: &[ThreadPullRequestLink]) -> Vec<BackgroundTask> 
             Some(BackgroundTask {
                 task_id: format!(
                     "pull-request-watch:{}/{}#{}",
-                    link.host.to_lowercase(),
+                    vanish_contracts::pull::host_key(&link.host),
                     link.repository.to_lowercase(),
                     link.number
                 ),

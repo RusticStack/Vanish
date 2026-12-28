@@ -723,30 +723,30 @@ fn attribute_background_tasks(
     Ok(Some(next))
 }
 
-fn link_key(host: &str, repository: &str, number: u64) -> (String, String, u64) {
-    (
-        host.trim().to_lowercase(),
-        repository.trim().to_lowercase(),
-        number,
-    )
-}
-
 /// Whether the one link older events stored names the same pull request.
 fn linked_matches(linked: &ThreadLinkedPullRequest, updated: &ThreadPullRequestLink) -> bool {
-    let host = linked.url.split_once("://").map_or("unknown", |(_, rest)| {
-        rest.split(['/', '?', '#']).next().unwrap_or("unknown")
-    });
-    link_key(host, &linked.repository, linked.number)
-        == link_key(&updated.host, &updated.repository, updated.number)
+    let host = vanish_contracts::pull::PullPage::parse(&linked.url)
+        .map(|page| page.host)
+        .unwrap_or_else(|| "unknown".to_owned());
+    crate::decide::pull_requests::same_pull_request(
+        updated,
+        &host,
+        &linked.repository,
+        linked.number,
+    )
 }
 
 /// Replaces the link of the same pull request; a link that is not there is not added.
 fn update_pull_request(thread: &mut OrchestrationV2AppThread, updated: &ThreadPullRequestLink) {
-    let key = link_key(&updated.host, &updated.repository, updated.number);
     if let Some(links) = &mut thread.pull_requests {
         let mut replaced = false;
         links.retain_mut(|link| {
-            if link_key(&link.host, &link.repository, link.number) != key {
+            if !crate::decide::pull_requests::same_pull_request(
+                link,
+                &updated.host,
+                &updated.repository,
+                updated.number,
+            ) {
                 return true;
             }
             if replaced {

@@ -11,12 +11,11 @@ use vanish_contracts::{
     UNTIL_PULL_REQUEST_CHANGES,
 };
 
-/// What names one pull request: any casing, any spacing.
+/// Repository names are case insensitive. An instance path keeps its spelling.
 #[must_use]
 pub fn key_equal(left: (&str, &str, u64), right: (&str, &str, u64)) -> bool {
     left.2 == right.2
-        && vanish_github::repo::host_key(left.0.trim())
-            == vanish_github::repo::host_key(right.0.trim())
+        && vanish_contracts::pull::same_host(left.0, right.0)
         && left.1.trim().eq_ignore_ascii_case(right.1.trim())
 }
 

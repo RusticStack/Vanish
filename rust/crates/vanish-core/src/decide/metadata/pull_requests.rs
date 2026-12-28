@@ -13,6 +13,8 @@ use vanish_contracts::{
     ThreadPullRequestWatch, ThreadPullRequestWatchAwaitingBaseline as Baseline, lit,
 };
 
+use vanish_github::repo::host_key;
+
 use crate::decide::pull_requests::{
     asleep_until_change, legacy_link, links_of, same_pull_request, snapshot_ends_watch,
 };
@@ -20,11 +22,6 @@ use crate::decide::thread_change::{Change, queued_message};
 use crate::decide::{PlanBuilder, limit_recovery, messages, thread_state};
 use crate::model::{Error, EventBody, PullRequestWake, PullRequestWatchRead};
 use crate::store::reads;
-
-/// The key of a link as it is stored.
-fn canonical(part: &str) -> String {
-    part.trim().to_lowercase()
-}
 
 /// A link nobody has read from the host yet.
 fn new_link(
@@ -36,8 +33,8 @@ fn new_link(
     now: DateTimeUtc,
 ) -> ThreadPullRequestLink {
     ThreadPullRequestLink {
-        host: canonical(host),
-        repository: canonical(repository),
+        host: host_key(host.trim()),
+        repository: repository.trim().to_lowercase(),
         number,
         url: url.to_owned(),
         repository_web_url: None,
@@ -336,8 +333,8 @@ pub(super) fn sync_link(
         return Ok(());
     };
     let mut link = links.swap_remove(at);
-    link.host = canonical(&command.host);
-    link.repository = canonical(&command.repository);
+    link.host = host_key(command.host.trim());
+    link.repository = command.repository.trim().to_lowercase();
     if let Some(url) = &command.url {
         link.url.clone_from(url);
     }
@@ -721,8 +718,8 @@ fn stamps(reads: &[Read<'_>], wake: &PullRequestWake) -> Vec<MonitorNotification
         .iter()
         .enumerate()
         .map(|(index, entry)| MonitorNotificationSourcePullRequest {
-            host: canonical(&entry.read.host),
-            repository: canonical(&entry.read.repository),
+            host: host_key(entry.read.host.trim()),
+            repository: entry.read.repository.trim().to_lowercase(),
             number: entry.read.number,
             watch_started_at: entry.read.started_at.clone(),
             head_sha: entry

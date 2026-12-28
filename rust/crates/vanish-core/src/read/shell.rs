@@ -678,7 +678,7 @@ fn watch_tasks(pull_requests: &[Value]) -> Vec<Map<String, Value>> {
                 return None;
             }
             let number = link.get("number").and_then(Value::as_u64)?;
-            let host = link.get("host").and_then(Value::as_str)?.to_lowercase();
+            let host = vanish_github::repo::host_key(link.get("host").and_then(Value::as_str)?);
             let repository = link
                 .get("repository")
                 .and_then(Value::as_str)?
@@ -1178,37 +1178,10 @@ pub(crate) fn pull_requests(thread: &OrchestrationV2AppThread) -> Result<Vec<Val
         table: "thread",
         cause: error.to_string(),
     };
-    if let Some(links) = &thread.pull_requests {
-        return links
-            .iter()
-            .map(|link| serde_json::to_value(link).map_err(encode))
-            .collect();
-    }
-    let Some(Some(linked)) = &thread.linked_pull_request else {
-        return Ok(Vec::new());
-    };
-    let linked = serde_json::to_value(linked).map_err(encode)?;
-    let url = linked
-        .get("url")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let host = url.split_once("://").map_or("unknown", |(_, rest)| {
-        rest.split(['/', '?', '#']).next().unwrap_or("unknown")
-    });
-    let repository = linked
-        .get("repository")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    Ok(vec![json!({
-        "host": host.to_lowercase(),
-        "repository": repository.trim().to_lowercase(),
-        "number": linked.get("number"),
-        "url": url,
-        "source": "manual",
-        "linkedAt": "1970-01-01T00:00:00.000Z",
-        "snapshot": null,
-        "stack": null,
-    })])
+    crate::decide::pull_requests::links_of(thread)
+        .iter()
+        .map(|link| serde_json::to_value(link).map_err(encode))
+        .collect()
 }
 
 fn put<T: serde::Serialize>(

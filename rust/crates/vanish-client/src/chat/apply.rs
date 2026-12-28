@@ -275,7 +275,7 @@ fn link_pull_request(thread: &mut Thread, updated: contracts::ThreadPullRequestL
     let mut next = Vec::with_capacity(links.len());
     for link in links {
         let same = link.number == updated.number
-            && link.host.eq_ignore_ascii_case(&updated.host)
+            && contracts::pull::same_host(&link.host, &updated.host)
             && link.repository.eq_ignore_ascii_case(&updated.repository);
         if !same {
             next.push(link);

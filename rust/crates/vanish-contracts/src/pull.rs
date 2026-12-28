@@ -15,8 +15,32 @@ pub struct PullPage {
     pub url: String,
 }
 
-fn is_instance(host: &str) -> bool {
+/// Gitea roots carry a scheme and a case-sensitive path. GitHub keys are host names.
+#[must_use]
+pub fn is_instance(host: &str) -> bool {
     host.starts_with("https://") || host.starts_with("http://")
+}
+
+/// For stored links and watch identifiers. A parsed root already has a canonical authority.
+#[must_use]
+pub fn host_key(host: &str) -> String {
+    let host = host.trim();
+    if is_instance(host) {
+        host.trim_end_matches('/').to_owned()
+    } else {
+        host.to_ascii_lowercase()
+    }
+}
+
+/// Compare stored hosts without allocating in the chat event path.
+#[must_use]
+pub fn same_host(left: &str, right: &str) -> bool {
+    let (left, right) = (left.trim(), right.trim());
+    if is_instance(left) || is_instance(right) {
+        left.trim_end_matches('/') == right.trim_end_matches('/')
+    } else {
+        left.eq_ignore_ascii_case(right)
+    }
 }
 
 /// Formats a page from an already resolved instance, repository and number.
@@ -171,6 +195,20 @@ impl PullPage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stored_host_keys_agree_with_chat_and_watch_comparisons() {
+        for (left, right, same) in [
+            (" GitHub.COM ", "github.com", true),
+            ("https://code.test/Team/", "https://code.test/Team", true),
+            ("https://code.test/Team", "https://code.test/team", false),
+            ("http://code.test/Team", "https://code.test/Team", false),
+            ("https://code.test", "code.test", false),
+        ] {
+            assert_eq!(super::same_host(left, right), same);
+            assert_eq!(host_key(left) == host_key(right), same);
+        }
+    }
 
     #[test]
     fn a_login_and_clone_url_share_only_the_same_instance_root() {

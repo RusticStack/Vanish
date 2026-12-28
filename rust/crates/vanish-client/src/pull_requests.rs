@@ -35,14 +35,8 @@ impl PullRequestPlace {
     }
 
     fn is_of(&self, link: &Link) -> bool {
-        // A Gitea host includes its case-sensitive installation path.
-        let same_host = if self.host.contains("://") {
-            link.host == self.host
-        } else {
-            link.host.eq_ignore_ascii_case(&self.host)
-        };
         link.number == self.number
-            && same_host
+            && vanish_contracts::pull::same_host(&link.host, &self.host)
             && link.repository.eq_ignore_ascii_case(&self.repository)
     }
 

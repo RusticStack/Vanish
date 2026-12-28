@@ -3,20 +3,7 @@
 use serde::{Deserialize, Serialize};
 use vanish_git::remote_url::normalize_git_remote_url;
 
-/// Gitea instance names include their scheme and case-sensitive installation path.
-#[must_use]
-pub fn is_gitea(host: &str) -> bool {
-    host.starts_with("https://") || host.starts_with("http://")
-}
-
-#[must_use]
-pub fn host_key(host: &str) -> String {
-    if is_gitea(host) {
-        host.trim_end_matches('/').to_owned()
-    } else {
-        host.to_ascii_lowercase()
-    }
-}
+pub use vanish_contracts::pull::{host_key, is_instance as is_gitea};
 
 /// One repository on one instance.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
