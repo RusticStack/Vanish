@@ -62,6 +62,8 @@
     $same = 'Nothing was changed.'
     if ($env:OS -ne 'Windows_NT') { throw "This is the setup for Windows. Linux has its own, linux.sh. $same" }
     if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') { throw "Vanish for Windows has a program for x64 only, and this is $env:PROCESSOR_ARCHITECTURE. $same" }
+    # Its server restarts, and takes its terminals and this script with it.
+    if ($env:TERM_PROGRAM -eq 'vanish') { throw "This is a terminal of Vanish, which an update would end halfway. Run this in another one. $same" }
 
     $null = New-Item $work -ItemType Directory -Force
     try {
@@ -117,6 +119,7 @@
     Write-Host "`nEverything else is done from there, with $name chosen:"
     Write-Host '  - Settings > Providers installs Claude Code, Codex and Antigravity and signs in.'
     Write-Host '  - Add project adds or clones your projects.'
+    Write-Host "`nFor a new version open Vanish here, or run this line here again."
 
     # Last, because it waits for a person, and Ctrl+C ends all of this. The server notices it by itself.
     if (-not (Test-SignedIn) -and -not [Console]::IsInputRedirected) {

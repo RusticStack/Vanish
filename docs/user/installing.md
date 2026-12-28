@@ -41,7 +41,7 @@ curl -fsSL https://raw.githubusercontent.com/RusticStack/Vanish/main/setup/linux
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/RusticStack/Vanish/main/setup/windows.ps1))) -WithoutTailscale -Yes
 ```
 
-**The same line again** updates Vanish to the newest version and adds what is missing. While an agent works there or the app is open, it leaves the old version in place and says so. Terminals and dev servers that run in Vanish there end with an update.
+**The same line again** updates Vanish to the newest version and adds what is missing. While an agent works there or the app is open, it leaves the old version in place and says so. Terminals and dev servers that run in Vanish there end with an update, so it does not run in a terminal of Vanish itself.
 
 ## Windows
 
@@ -73,7 +73,7 @@ Updates come from the public releases on GitHub. They need no account, and Vanis
 
 The phone gets the new version from one of your computers, so it has to be connected to one. Android then asks whether to install it.
 
-[Servers over SSH and Linux on a Windows PC](other-computers.md) get the version of your app as soon as no agent works there. Your other PCs update themselves with their own app. While a computer runs another version, Vanish says so.
+[Servers over SSH and Linux on a Windows PC](other-computers.md) get the version of your app as soon as no agent works there. Your other PCs update with their own app: open it there, or run [the line](#a-whole-computer-with-one-line) there again. While a computer runs another version, Vanish says so.
 
 ## Your data
 

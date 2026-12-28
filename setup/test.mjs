@@ -156,6 +156,7 @@ for (const shell of ["sh", "dash"].filter(has)) {
       PATH: at("programs") + (windows ? ";" : ":") + at("tools"),
       XDG_DATA_HOME: "",
       SUDO_USER: "",
+      TERM_PROGRAM: "",
       ...env,
     }, script);
   };
@@ -255,6 +256,7 @@ for (const shell of ["sh", "dash"].filter(has)) {
     await refused(/no program for this processor \(i686\)/, { env: { MACHINE: "i686" } });
     await refused(/runs on a Windows PC/, { env: { KERNEL: "6.6.87.2-microsoft-standard-WSL2" } });
     await refused(/systemd/, { env: { SYSTEMD: "offline" } });
+    await refused(/a terminal of Vanish/, { env: { TERM_PROGRAM: "vanish" } });
     await refused(/Go on/, { answers: "n\n" });
     await refused(/--yes does it/, { answers: null });
     const { code, said } = await linux({ answers: null, options: ["--yes"], env: { MACHINE: "aarch64" } });
@@ -337,6 +339,7 @@ ${options ? `& ([scriptblock]::Create($text)) ${options}` : "$text | Invoke-Expr
       LOCALAPPDATA: at("home"),
       TEMP: at("temp"),
       PROCESSOR_ARCHITECTURE: "AMD64",
+      TERM_PROGRAM: "",
       STATE: at("state"),
       LATER: at("later"),
       ...env,
@@ -418,6 +421,7 @@ ${options ? `& ([scriptblock]::Create($text)) ${options}` : "$text | Invoke-Expr
     offer("0.1.1");
     await refused(/GitHub cannot be reached/, { offline: true });
     await refused(/x64 only, and this is ARM64/, { env: { PROCESSOR_ARCHITECTURE: "ARM64" } });
+    await refused(/a terminal of Vanish/, { env: { TERM_PROGRAM: "vanish" } });
     await refused(/Go on\?/, { answer: "n", options: undefined });
     await refused(/-Yes does it/, { options: "" });
   });

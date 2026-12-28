@@ -86,6 +86,8 @@ main() {
   case $(systemctl is-system-running 2>/dev/null) in
     '' | offline | unknown) stop "Vanish's server can only start with a computer that has systemd. If you reach this one with ssh, use Settings > Environments > Add server in Vanish on your PC instead. $same" ;;
   esac
+  # Its server restarts, and takes its terminals and this script with it.
+  [ "${TERM_PROGRAM:-}" != vanish ] || stop "This is a terminal of Vanish, which an update would end halfway. Run this in another one. $same"
   [ "$(id -u)" != 0 ] || [ -z "${SUDO_USER:-}" ] || stop "Run this without sudo, as the account that shall run your agents. $same"
   [ ! -d "$HOME/.vanish/server/versions" ] || stop "Vanish on your PC put its server here with Add server, and keeps it up to date itself. $same"
 
@@ -182,7 +184,8 @@ main() {
   fi
   say "" "Everything else is done from there, with $name chosen:" \
     "  - Settings > Providers installs Claude Code, Codex and Antigravity and signs in." \
-    "  - Add project adds or clones your projects."
+    "  - Add project adds or clones your projects." \
+    "" "For a new version of Vanish run this line here again."
 }
 
 # The script itself may come through standard input, so the answers come from the terminal.
