@@ -232,6 +232,11 @@ impl Cmd {
         self
     }
 
+    pub(crate) fn unset(mut self, name: &str) -> Self {
+        self.env.push((name.into(), None));
+        self
+    }
+
     pub(crate) fn config(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.config.push((key.into(), value.into()));
         self

@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
@@ -163,6 +163,7 @@ fn ref_search_matcher(query: &str) -> impl Fn(&str) -> bool {
 #[derive(Debug)]
 pub(crate) struct RefsSnapshot {
     default_branch: Option<String>,
+    selected: Option<String>,
     locals: Vec<VcsRef>,
     remotes: Vec<VcsRef>,
     local_names: HashSet<String>,
@@ -176,6 +177,7 @@ struct SlotState {
     generation: u64,
     /// The repository's refs generation the snapshot belongs to.
     refs: u64,
+    config: Option<(SystemTime, u64)>,
     /// Whether anything has asked for this repository's refs.
     seen: bool,
     snapshot: Option<(Arc<RefsSnapshot>, Instant)>,
@@ -200,6 +202,7 @@ impl Slot {
         *state = SlotState {
             generation: state.generation + 1,
             refs: state.refs,
+            config: state.config,
             seen: true,
             ..SlotState::default()
         };
@@ -363,7 +366,8 @@ impl GitDriver {
         let mut other_remotes = Vec::new();
         if kind != RefKind::Local {
             // A mixed list follows checkout's precedence for ambiguous short names and hides
-            // exact local collisions; a remote-only list hides just the origin matches.
+            // exact local collisions; a remote-only list hides matching primary branches.
+            let primary = snapshot.selected.as_deref().unwrap_or("origin");
             let extra_names: HashSet<&str> = locals[..extra_count]
                 .iter()
                 .map(|item| item.name.as_str())
@@ -373,8 +377,12 @@ impl GitDriver {
             for item in &snapshot.remotes {
                 let hidden = !input.include_matching_remote_refs
                     && ((kind != RefKind::Remote && is_local(&item.name))
-                        || (item.remote_name.as_deref() == Some("origin")
-                            && is_local(local_name_of(&item.name))));
+                        || (item.remote_name.as_deref() == Some(primary)
+                            && item
+                                .name
+                                .strip_prefix(primary)
+                                .and_then(|s| s.strip_prefix('/'))
+                                .is_some_and(is_local)));
                 if !hidden {
                     if item.is_default {
                         default_remotes.push(item);
@@ -437,10 +445,14 @@ impl GitDriver {
         loop {
             let slot = self.shared.snapshots.slot(common_dir);
             let known = self.refs_generations.current(common_dir);
+            // A command-line edit in any linked checkout changes the shared config.
+            // Check on demand only, without starting Git for every search keystroke.
+            let config = crate::homes::config_stamp(common_dir).await;
             let moved = {
                 let mut state = slot.state();
                 let previous = std::mem::replace(&mut state.refs, known);
-                previous != 0 && previous != known
+                let old = std::mem::replace(&mut state.config, config);
+                previous != 0 && (previous != known || old != config)
             };
             // Status saw the refs move since this snapshot was read.
             if moved {
@@ -567,10 +579,14 @@ impl GitDriver {
         )
         .timeout(Duration::from_secs(5))
         .allow_failure();
-        let (refs, remote_list) =
-            tokio::join!(self.exec(listing, cancel), self.exec(remote_list, cancel));
+        let (refs, remote_list, selected) = tokio::join!(
+            self.exec(listing, cancel),
+            self.exec(remote_list, cancel),
+            crate::homes::primary_in(self.git(), cwd, common_dir, cancel)
+        );
         let refs = refs?;
         let remote_list = remote_list?;
+        let selected = selected?;
         let remote_stdout = if remote_list.exit_code == 0 {
             remote_list.stdout.as_str()
         } else {
@@ -587,17 +603,18 @@ impl GitDriver {
         let remote_names = parse_remote_names(remote_stdout);
 
         // Like `rev-parse --verify`, for-each-ref resolves a symref chain and skips a dangling one.
+        let preferred = selected.as_deref().unwrap_or("origin");
+        let preferred_head = format!("refs/remotes/{preferred}/HEAD\t");
         let origin_default = refs.stdout.lines().find_map(|line| {
-            let target = line
-                .strip_prefix("refs/remotes/origin/HEAD\t")?
-                .split('\t')
-                .nth(1)?;
-            default_branch_from_head_ref(target, "origin")
+            let target = line.strip_prefix(&preferred_head)?.split('\t').nth(1)?;
+            default_branch_from_head_ref(target, preferred)
         });
         // Without an origin, the first remote is primary.
-        let fallback = in_git_order
-            .first()
-            .filter(|_| origin_default.is_none() && !in_git_order.iter().any(|n| n == "origin"));
+        let fallback = in_git_order.first().filter(|_| {
+            selected.is_none()
+                && origin_default.is_none()
+                && !in_git_order.iter().any(|n| n == "origin")
+        });
         let default_branch = match fallback {
             None => origin_default,
             Some(remote) => {
@@ -605,7 +622,7 @@ impl GitDriver {
                     .await?
             }
         };
-        let default_remote = fallback.map_or("origin", String::as_str);
+        let default_remote = fallback.map_or(preferred, String::as_str);
 
         let mut locals = Vec::new();
         let mut remotes = Vec::new();
@@ -619,13 +636,22 @@ impl GitDriver {
                 continue;
             }
             if let Some(name) = full.strip_prefix("refs/heads/") {
+                let upstream_ref = upstream.map(|full| {
+                    if let Some(primary) = &selected
+                        && let Some(short) = full.strip_prefix("refs/remotes/")
+                        && let Some(remote) = parse_remote_ref(short, &remote_names)
+                    {
+                        return format!("refs/remotes/{primary}/{}", remote.branch_name);
+                    }
+                    full.to_owned()
+                });
                 locals.push((
                     committed,
                     VcsRef {
                         name: name.to_owned(),
                         is_remote: false,
                         remote_name: None,
-                        upstream_ref: upstream.map(str::to_owned),
+                        upstream_ref,
                         current: false,
                         is_default: default_branch.as_deref() == Some(name),
                         worktree_path: worktrees
@@ -666,6 +692,7 @@ impl GitDriver {
         let locals = by_recency(locals);
         Ok(RefsSnapshot {
             default_branch,
+            selected,
             local_names: locals.iter().map(|item| item.name.clone()).collect(),
             locals,
             remotes: by_recency(remotes),
@@ -770,14 +797,6 @@ pub(crate) fn default_branch_from_head_ref(value: &str, remote: &str) -> Option<
         .strip_prefix('/')
         .filter(|name| !name.is_empty() && *name != "HEAD")
         .map(str::to_owned)
-}
-
-/// The local branch name `git checkout` would give a remote ref.
-fn local_name_of(remote_ref: &str) -> &str {
-    match remote_ref.split_once('/') {
-        Some((remote, branch)) if !remote.is_empty() && !branch.is_empty() => branch,
-        _ => remote_ref,
-    }
 }
 
 pattern!(

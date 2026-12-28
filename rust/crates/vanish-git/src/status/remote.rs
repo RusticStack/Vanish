@@ -34,7 +34,7 @@ impl Status {
         cancel: &CancellationToken,
     ) {
         if let Err(error) = self
-            .refresh_upstream_if_stale(cwd, None, await_fetch, cancel)
+            .refresh_upstream_if_stale(cwd, None, None, await_fetch, cancel)
             .await
         {
             tracing::debug!(%error, "could not refresh the upstream");
@@ -45,6 +45,7 @@ impl Status {
         &self,
         cwd: &Path,
         branch: Option<&str>,
+        selected: Option<&str>,
         cancel: &CancellationToken,
     ) -> Result<Option<String>, GitCommandError> {
         let spec = format!("{}@{{upstream}}", branch.unwrap_or_default());
@@ -53,6 +54,7 @@ impl Status {
             cwd,
             ["rev-parse", "--symbolic-full-name", &spec],
         )
+        .tracking(branch, selected)
         .allow_failure()
         .run(self.git(), cancel)
         .await?;
@@ -169,6 +171,9 @@ impl Status {
             (branch_of_head_ref(&symbolic), String::new())
         };
         let origin_default = origin_default_res.ok();
+        let selected = self
+            .selected_primary(cwd, config_res.as_deref(), cancel)
+            .await?;
         let mut upstream_remote = None;
         if !require && !options.without_refresh {
             // A detached HEAD prints `HEAD`, which has no upstream to refresh.
@@ -178,7 +183,13 @@ impl Status {
                 ""
             };
             match self
-                .refresh_upstream_if_stale(cwd, Some(known), options.await_fetch, cancel)
+                .refresh_upstream_if_stale(
+                    cwd,
+                    Some(known),
+                    Some(selected.as_deref()),
+                    options.await_fetch,
+                    cancel,
+                )
                 .await
             {
                 Ok(remote) => upstream_remote = remote,
@@ -208,7 +219,8 @@ impl Status {
                 if upstream_remote.as_deref() == Some("") {
                     Ok(None)
                 } else {
-                    self.upstream_only(cwd, status_branch, cancel).await
+                    self.upstream_only(cwd, status_branch, selected.as_deref(), cancel)
+                        .await
                 }
             },
             async {
@@ -257,6 +269,7 @@ impl Status {
                 cwd,
                 ["rev-list", "--left-right", "--count", &range],
             )
+            .tracking(status_branch, selected.as_deref())
             .allow_failure()
             .run(self.git(), cancel)
             .await?;
@@ -307,10 +320,14 @@ impl Status {
         }
 
         let has_remote = match has_remote_res {
+            _ if selected.is_some() => true,
             Some(has_remote) => has_remote,
             None => self.has_any_remote(cwd, cancel).await?,
         };
-        let default_branch = if !has_remote {
+        let default_branch = if let Some(remote) = &selected {
+            self.resolve_default_branch(cwd, remote, &[], cancel)
+                .await?
+        } else if !has_remote {
             None
         } else if let Some(cached) = cached_default {
             cached

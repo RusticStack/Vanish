@@ -195,16 +195,9 @@ impl Status {
         refresh_upstream: bool,
         cancel: &CancellationToken,
     ) -> Option<PollStatus> {
-        if refresh_upstream {
-            let head_ref = branch.map_or_else(String::new, |b| format!("refs/heads/{b}"));
-            if let Err(error) = self
-                .refresh_upstream_if_stale(cwd, Some(&head_ref), false, cancel)
-                .await
-            {
-                tracing::debug!(%error, "could not refresh the upstream");
-            }
-        }
-        let inputs = self.read_inputs(cwd, branch, cancel).await?;
+        let inputs = self
+            .read_inputs(cwd, branch, refresh_upstream, cancel)
+            .await?;
         let mut details = inputs.details;
         let base_ahead = match &inputs.remote_base {
             Some(base) if !details.has_upstream || !details.is_default_branch => {
@@ -254,7 +247,7 @@ impl Status {
         if self.inner.refs.current(&poll.common_dir) == poll.refs_generation {
             return Some(poll.input_stamp.clone());
         }
-        self.read_inputs(&poll.cwd, poll.branch.as_deref(), cancel)
+        self.read_inputs(&poll.cwd, poll.branch.as_deref(), false, cancel)
             .await
             .map(|inputs| inputs.stamp)
     }
@@ -263,6 +256,7 @@ impl Status {
         &self,
         cwd: &Path,
         branch: Option<&str>,
+        refresh_upstream: bool,
         cancel: &CancellationToken,
     ) -> Option<Inputs> {
         let overridden = ["GIT_REPLACE_REF_BASE", "GIT_SHALLOW_FILE", "GIT_GRAFT_FILE"]
@@ -315,6 +309,25 @@ impl Status {
             return None;
         }
         let common_dir = paths::real_path(paths::resolve(cwd, common)).await;
+        let selected = self
+            .selected_primary(cwd, Some(&config.stdout), cancel)
+            .await
+            .ok()?;
+        if refresh_upstream {
+            let head_ref = branch.map_or_else(String::new, |b| format!("refs/heads/{b}"));
+            if let Err(error) = self
+                .refresh_upstream_if_stale(
+                    cwd,
+                    Some(&head_ref),
+                    Some(selected.as_deref()),
+                    false,
+                    cancel,
+                )
+                .await
+            {
+                tracing::debug!(%error, "could not refresh the upstream");
+            }
+        }
         let refs_generation = self.inner.refs.current(&common_dir);
 
         let branch_prefix = branch.map(|branch| format!("branch.{branch}."));
@@ -361,13 +374,14 @@ impl Status {
             .and_then(|r| r.strip_prefix("refs/remotes/"))
             .map(|rest| format!("refs/heads/{rest}"));
         let head_ref = branch.map(|branch| format!("refs/heads/{branch}"));
-        let primary = remote_names
-            .iter()
-            .find(|name| **name == "origin")
-            .or_else(|| remote_names.first())
-            .copied();
+        let primary = selected
+            .as_deref()
+            .or_else(|| crate::homes::default_remote(remote_names.iter().copied()));
         let primary_head = primary.map(|remote| format!("refs/remotes/{remote}/HEAD"));
-        let expected_upstream = match (value("remote"), value("merge")) {
+        let expected_upstream = match (
+            selected.as_deref().or_else(|| value("remote")),
+            value("merge"),
+        ) {
             (Some("."), merge) => merge.map(str::to_owned),
             (Some(remote), Some(merge)) if !remote.is_empty() => merge
                 .strip_prefix("refs/heads/")
@@ -414,6 +428,7 @@ impl Status {
             .chain(requested.iter().map(String::as_str))
             .chain(["refs/replace"]);
         let listed = Call::new(INPUTS, cwd, args)
+            .tracking(branch, selected.as_deref())
             .env("LC_ALL", "C")
             .max_output(64 * 1024)
             .run(self.git(), cancel)
@@ -516,6 +531,7 @@ impl Status {
             return None;
         }
         let default_branch = match primary {
+            _ if selected.is_some() => primary_default.clone(),
             None | Some("origin") => primary_default.clone(),
             Some(_) => default_of!("origin").or_else(|| primary_default.clone()),
         };
@@ -603,7 +619,12 @@ impl Status {
         }
 
         let explicit_oid = match explicit {
-            Some(name) if is_branch_ref(name) => oid_of!(name),
+            Some(name)
+                if is_branch_ref(name)
+                    && !(selected.is_some() && name.starts_with("refs/remotes/")) =>
+            {
+                oid_of!(name)
+            }
             _ => None,
         };
         let (local_base, remote_base) = match (explicit, explicit_oid, branch) {
@@ -745,7 +766,8 @@ impl Status {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(_) => return None,
         };
-        Some(format!("{refs}\0{}\0{shallow}", head.stdout))
+        let config = crate::homes::config_stamp(&common_dir).await;
+        Some(format!("{refs}\0{}\0{shallow}\0{config:?}", head.stdout))
     }
 
     async fn worktree_stamp(

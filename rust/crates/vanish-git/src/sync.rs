@@ -142,7 +142,7 @@ fn sanitize_remote_name(name: &str) -> String {
 }
 
 /// Fetch URLs from `git remote -v`, keeping Git's order.
-fn fetch_urls(listing: &str) -> Vec<(&str, &str)> {
+pub(crate) fn fetch_urls(listing: &str) -> Vec<(&str, &str)> {
     let mut urls: Vec<(&str, &str)> = Vec::new();
     for line in listing.lines() {
         // A tab comes before the URL and one space before the direction; partial clones append
@@ -543,6 +543,8 @@ impl GitDriver {
         fallback_remote: &str,
         cancel: &CancellationToken,
     ) -> Result<TrackingCommit> {
+        let selected = crate::homes::explicit_primary(self.git(), cwd, cancel).await?;
+        let fallback_remote = selected.as_deref().unwrap_or(fallback_remote);
         let remotes = self.list_remote_names(cwd, cancel).await?;
         let remotes = parse_remote_names(&remotes.join("\n"));
         let remote_ref_name = parse_remote_ref(ref_name, &remotes).map_or_else(
@@ -572,6 +574,7 @@ impl GitDriver {
         ref_name: &str,
         cancel: &CancellationToken,
     ) -> Result<Option<WorktreeBaseRemote>> {
+        let primary = crate::homes::explicit_primary(self.git(), cwd, cancel).await?;
         let remotes = self.list_remote_names(cwd, cancel).await?;
         let remotes = parse_remote_names(&remotes.join("\n"));
         // Upstream atoms read config even before the tracking ref has been fetched.
@@ -606,6 +609,7 @@ impl GitDriver {
         };
         let (remote_name, branch_name) =
             target.unwrap_or_else(|| ("origin".to_owned(), ref_name.to_owned()));
+        let remote_name = primary.unwrap_or(remote_name);
         // `<remote>/HEAD` is a pointer rather than a branch, and a revision expression is no
         // branch name at all.
         let valid = remotes.contains(&remote_name)
@@ -630,7 +634,19 @@ impl GitDriver {
         cancel: &CancellationToken,
     ) -> Result<Option<TrackingCommit>> {
         let remote = match remote {
-            Some(remote) => Some(remote),
+            Some(remote) => {
+                if crate::homes::explicit_primary(self.git(), cwd, cancel)
+                    .await?
+                    .is_some_and(|name| name != remote.remote_name)
+                {
+                    return Err(
+                        Cmd::new("GitVcsDriver.fetchWorktreeBaseCommit", cwd, ["fetch"])
+                            .error("The primary remote changed. Select the worktree base again.")
+                            .into(),
+                    );
+                }
+                Some(remote)
+            }
             None => {
                 self.resolve_worktree_base_remote(cwd, ref_name, cancel)
                     .await?
@@ -926,6 +942,7 @@ impl GitDriver {
     }
 
     async fn pull_unlocked(&self, cwd: &Path, cancel: &CancellationToken) -> Result<PullResult> {
+        let primary = crate::homes::explicit_primary(self.git(), cwd, cancel).await?;
         let (ref_name, upstream) = tokio::try_join!(
             self.current_branch("GitVcsDriver.pullCurrentBranch.branch", cwd, cancel),
             self.upstream_name(cwd, cancel),
@@ -959,6 +976,25 @@ impl GitDriver {
         let Some(ref_name) = ref_name else {
             return Err(refusal("Cannot pull from detached HEAD.").into());
         };
+        let selected = if let Some(remote) = &primary {
+            let merge = self
+                .read_config_value(cwd, &format!("branch.{ref_name}.merge"), cancel)
+                .await?;
+            let Some(name) = merge
+                .as_deref()
+                .and_then(|v| v.strip_prefix("refs/heads/"))
+                .filter(|v| !v.is_empty())
+            else {
+                return Err(refusal(
+                    "Current branch has no upstream configured. Push with upstream first.",
+                )
+                .into());
+            };
+            upstream = Some(format!("{remote}/{name}"));
+            Some((remote, format!("refs/heads/{name}")))
+        } else {
+            None
+        };
         let Some(upstream) = upstream else {
             return Err(refusal(
                 "Current branch has no upstream configured. Push with upstream first.",
@@ -977,9 +1013,12 @@ impl GitDriver {
                 .truncate()
                 .allow_failure()
         };
-        let mut cmd = pull(&["pull", "--ff-only"]);
+        let mut cmd = match &selected {
+            Some((remote, merge)) => pull(&["pull", "--ff-only", "--", remote, merge]),
+            None => pull(&["pull", "--ff-only"]),
+        };
         let mut output = self.exec(cmd.clone(), cancel).await?;
-        if output.exit_code != 0 && any_line(&output.stderr, &REF_LOCK_LINE) {
+        if selected.is_none() && output.exit_code != 0 && any_line(&output.stderr, &REF_LOCK_LINE) {
             let remote = self.read_config_value(cwd, &remote_key, cancel).await?;
             let merges = Cmd::new(
                 "GitVcsDriver.pullCurrentBranch.mergeRefs",

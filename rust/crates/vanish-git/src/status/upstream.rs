@@ -284,6 +284,7 @@ impl Status {
         &self,
         cwd: &Path,
         known_head_ref: Option<&str>,
+        known_primary: Option<Option<&str>>,
         await_fetch: bool,
         cancel: &CancellationToken,
     ) -> Result<Option<String>, GitCommandError> {
@@ -307,11 +308,16 @@ impl Status {
         if head_ref.is_empty() {
             return Ok(None);
         }
+        let selected = match known_primary {
+            Some(remote) => remote.map(str::to_owned),
+            None => self.selected_primary(cwd, None, cancel).await?,
+        };
         let upstream = Call::new(
             "GitVcsDriver.refreshStatusUpstreamIfStale.upstreamRemote",
             cwd,
             ["for-each-ref", "--format=%(upstream:remotename)", &head_ref],
         )
+        .tracking(head_ref.strip_prefix("refs/heads/"), selected.as_deref())
         .allow_failure()
         .run(self.git(), cancel)
         .await?;
@@ -319,6 +325,9 @@ impl Status {
             return Ok(None);
         }
         let remote = trim_ascii(&upstream.stdout).to_owned();
+        if selected.is_some_and(|name| remote != name) {
+            return Ok(Some(String::new()));
+        }
         // Empty means no upstream; `.` means the upstream is a local branch.
         if remote.is_empty() || remote == "." {
             return Ok(Some(remote));

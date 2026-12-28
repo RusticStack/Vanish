@@ -327,12 +327,16 @@ impl Git {
     ) -> Result<GitOutput, VcsError> {
         let mut args = vec![OsString::from("-C"), command.cwd.clone().into_os_string()];
         args.extend(command.args.iter().cloned());
+        let mut env = self.environment_changes(&command.env);
+        if crate::lfs::implicit_checkout(command) {
+            env.push(("GIT_LFS_SKIP_SMUDGE".into(), Some("1".into())));
+        }
         let spec = Spec {
             program: "git".into(),
             args,
             cwd: None,
             clear_env: false,
-            env: self.environment_changes(&command.env),
+            env,
             stdin: command.stdin.clone(),
             timeout: command.timeout,
             max_output_bytes: command.max_output_bytes,

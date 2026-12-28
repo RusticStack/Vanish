@@ -530,12 +530,15 @@ fn run_error(call: &Call, error: &VcsError) -> DriverError {
 }
 
 fn exit_error(call: &Call, output: &Output, pre_push: Option<String>) -> GitCommandError {
-    let reason = if pre_push.is_some() {
-        Some(GitFailureReason::PushHookFailed)
+    let (reason, detail) = if let Some(hook) = pre_push {
+        match crate::lfs::push_failure(&output.stdout, &output.stderr) {
+            Some(detail) => (Some(GitFailureReason::PushLfsFailed), detail),
+            None => (Some(GitFailureReason::PushHookFailed), hook),
+        }
     } else {
-        classify_git_failure(&output.stderr)
+        let reason = classify_git_failure(&output.stderr);
+        (reason, failure_detail(reason).to_owned())
     };
-    let detail = pre_push.unwrap_or_else(|| failure_detail(reason).to_owned());
     GitCommandError {
         exit_code: Some(output.exit_code),
         stdout_length: Some(utf16_len(&output.stdout)),

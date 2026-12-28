@@ -61,6 +61,12 @@ struct Destination {
     push_remote: Option<String>,
 }
 
+#[derive(Clone, Copy)]
+struct CheckedPush<'a> {
+    primary: Option<&'a str>,
+    lfs_confirmation: Option<&'a str>,
+}
+
 impl CommitDriver {
     /// Pushes the checked-out branch, or `fallback_branch` on a detached HEAD. Fails, pushing
     /// nothing, when the checkout is on another branch than `expected_branch`.
@@ -73,6 +79,30 @@ impl CommitDriver {
         state: &PushState,
         fallback_branch: Option<&str>,
         expected_branch: Option<&str>,
+        cancel: &CancellationToken,
+    ) -> Result<PushResult, DriverError> {
+        self.push_current_branch_with_lfs(
+            cwd,
+            state,
+            fallback_branch,
+            expected_branch,
+            None,
+            cancel,
+        )
+        .await
+    }
+
+    /// Push with confirmation of the reviewed LFS endpoint, if one was needed.
+    ///
+    /// # Errors
+    /// If the destination changed or is unsafe, the checkout moved, or Git fails.
+    pub async fn push_current_branch_with_lfs(
+        &self,
+        cwd: &Path,
+        state: &PushState,
+        fallback_branch: Option<&str>,
+        expected_branch: Option<&str>,
+        confirmed: Option<&str>,
         cancel: &CancellationToken,
     ) -> Result<PushResult, DriverError> {
         const OPERATION: &str = "GitVcsDriver.pushCurrentBranch";
@@ -111,12 +141,37 @@ impl CommitDriver {
             |upstream_branch| Ok(result(PushStatus::SkippedUpToDate, upstream_branch, None));
 
         let no_local_delta = state.ahead_count == 0 && state.behind_count == 0;
-        let destination = self
-            .push_destination(cwd, branch, state.has_upstream, cancel)
-            .await?;
+        let primary = crate::homes::push_primary(&self.git, cwd, cancel).await?;
+        let checked = CheckedPush {
+            primary: primary.as_deref(),
+            lfs_confirmation: confirmed,
+        };
+        let destination = match checked.primary {
+            Some(remote) => Some(
+                self.selected_destination(cwd, branch, remote, cancel)
+                    .await?,
+            ),
+            None => {
+                self.push_destination(cwd, branch, state.has_upstream, cancel)
+                    .await?
+            }
+        };
         if no_local_delta && state.has_upstream {
             match &destination {
                 None => return up_to_date(state.upstream_ref.clone()),
+                Some(destination) if primary.is_some() => {
+                    // The status could still describe the mirror. Ask the primary
+                    // for the exact tip without updating any tracking ref.
+                    if self
+                        .primary_is_current(cwd, destination, &source, cancel)
+                        .await?
+                    {
+                        return up_to_date(Some(format!(
+                            "{}/{}",
+                            destination.remote_name, destination.branch_name
+                        )));
+                    }
+                }
                 Some(destination) => {
                     if let Some(push_remote) = &destination.push_remote {
                         let branch_name = &destination.branch_name;
@@ -160,7 +215,7 @@ impl CommitDriver {
                     }
                 }
             }
-        } else if no_local_delta && state.has_comparable_base {
+        } else if no_local_delta && state.has_comparable_base && primary.is_none() {
             let Some(destination) = &destination else {
                 return up_to_date(None);
             };
@@ -226,6 +281,7 @@ impl CommitDriver {
                 cwd,
                 remote,
                 &format!("{source}:refs/heads/{published}"),
+                checked,
                 cancel,
             )
             .await?;
@@ -249,6 +305,7 @@ impl CommitDriver {
                 cwd,
                 remote,
                 &format!("{source}:refs/heads/{published}"),
+                checked,
                 cancel,
             )
             .await?;
@@ -269,7 +326,17 @@ impl CommitDriver {
                 "Could not resolve where to push {expected}. Nothing was pushed."
             )));
         }
+        let env = crate::lfs::guard_push(&self.git, cwd, None, confirmed, cancel).await?;
+        if crate::homes::explicit_primary(&self.git, cwd, cancel)
+            .await?
+            .is_some()
+        {
+            return Err(refuse(
+                "The primary remote changed. Review it and push again.".to_owned(),
+            ));
+        }
         let call = Call::new("GitVcsDriver.pushCurrentBranch.push", cwd, ["push"])
+            .env(&env)
             .english()
             .timeout(None)
             .pushes();
@@ -287,13 +354,112 @@ impl CommitDriver {
         cwd: &Path,
         remote: &str,
         refspec: &str,
+        checked: CheckedPush<'_>,
         cancel: &CancellationToken,
     ) -> Result<(), DriverError> {
+        let env = crate::lfs::guard_push(
+            &self.git,
+            cwd,
+            Some(remote),
+            checked.lfs_confirmation,
+            cancel,
+        )
+        .await?;
+        if crate::homes::push_primary(&self.git, cwd, cancel)
+            .await?
+            .as_deref()
+            != checked.primary
+            || checked.primary.is_some_and(|primary| primary != remote)
+        {
+            return Err(Call::new(operation, cwd, ["push"])
+                .error("The primary remote changed. Review it and push again.")
+                .into());
+        }
         let call = Call::new(operation, cwd, ["push", "--", remote, refspec])
+            .env(&env)
             .english()
             .timeout(None)
             .pushes();
         self.run(call, cancel).await.map(drop)
+    }
+
+    /// A differently named tracking branch is a base. Never publish a topic over
+    /// that base, and keep the user's tracking settings when only the home differs.
+    async fn selected_destination(
+        &self,
+        cwd: &Path,
+        branch: &str,
+        primary: &str,
+        cancel: &CancellationToken,
+    ) -> Result<Destination, DriverError> {
+        let key = format!("branch.{branch}.remote");
+        let merge_key = format!("branch.{branch}.merge");
+        let (tracked, merge) = tokio::try_join!(
+            self.config_value(cwd, &key, cancel),
+            self.config_value(cwd, &merge_key, cancel),
+        )?;
+        let mut published = publish_branch_name(branch, primary);
+        let mut publishes = true;
+        let mut upstream = None;
+        if let (Some(remote), Some(name)) = (
+            tracked.as_deref(),
+            merge
+                .as_deref()
+                .and_then(|r| r.strip_prefix("refs/heads/"))
+                .filter(|v| !v.is_empty()),
+        ) {
+            let local = remote == ".";
+            if local {
+                published = branch;
+            } else if is_alias_of_upstream_head(branch, name, &format!("{remote}/{name}")) {
+                published = name;
+                publishes = false;
+            }
+            upstream = Some(Upstream {
+                remote_name: if local { "." } else { primary }.to_owned(),
+                branch_name: name.to_owned(),
+                upstream_ref: if local {
+                    name.to_owned()
+                } else {
+                    format!("{primary}/{name}")
+                },
+            });
+        }
+        Ok(Destination {
+            remote_name: primary.to_owned(),
+            branch_name: published.to_owned(),
+            publishes,
+            upstream,
+            push_remote: None,
+        })
+    }
+
+    async fn primary_is_current(
+        &self,
+        cwd: &Path,
+        destination: &Destination,
+        source: &str,
+        cancel: &CancellationToken,
+    ) -> Result<bool, DriverError> {
+        let full = format!("refs/heads/{}", destination.branch_name);
+        let operation = "GitVcsDriver.pushCurrentBranch.primaryHead";
+        let local = Call::new(operation, cwd, ["rev-parse", "--verify", source]);
+        let primary = Call::new(
+            operation,
+            cwd,
+            [
+                "ls-remote",
+                "--heads",
+                "--",
+                &destination.remote_name,
+                &full,
+            ],
+        )
+        .timeout(Some(NETWORK_TIMEOUT));
+        let (head, listed) =
+            tokio::try_join!(self.stdout(local, cancel), self.stdout(primary, cancel))?;
+        let expected = format!("{}\t{full}", head.trim());
+        Ok(listed.lines().any(|line| line == expected))
     }
 
     async fn push_destination(
@@ -592,28 +758,15 @@ impl CommitDriver {
         or_nothing(self.primary_remote_name(cwd, cancel).await)
     }
 
-    /// `origin`, else the first remote.
+    /// Only reached without an explicit primary.
     async fn primary_remote_name(
         &self,
         cwd: &Path,
         cancel: &CancellationToken,
     ) -> Result<Option<String>, DriverError> {
-        let origin = self
-            .allowed_stdout(
-                "GitVcsDriver.remoteExists",
-                cwd,
-                &["remote", "get-url", "--", "origin"],
-                cancel,
-            )
-            .await?;
-        if origin.exit_code == 0 {
-            return Ok(Some("origin".to_owned()));
-        }
         let call = Call::new("GitVcsDriver.listRemoteNames", cwd, ["remote"]);
         let remotes = self.stdout(call, cancel).await?;
-        Ok(remote_names(&remotes)
-            .first()
-            .map(|name| (*name).to_owned()))
+        Ok(crate::homes::default_remote(remote_names(&remotes).into_iter()).map(str::to_owned))
     }
 
     async fn remote_ref_contains(

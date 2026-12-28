@@ -7,7 +7,7 @@
 
 mod base;
 mod cache;
-mod exec;
+pub(crate) mod exec;
 mod local;
 mod poll;
 mod porcelain;
@@ -414,8 +414,32 @@ impl Status {
         }
     }
 
-    /// `origin`, else the first remote; `None` in a repository that only exists here.
+    /// Reuse the config already available on the status path in the ordinary case.
+    async fn selected_primary(
+        &self,
+        cwd: &Path,
+        config: Option<&str>,
+        cancel: &CancellationToken,
+    ) -> Result<Option<String>, GitCommandError> {
+        if config.is_some_and(|config| !crate::homes::has_choice(config)) {
+            return Ok(None);
+        }
+        crate::homes::explicit_primary(self.git(), cwd, cancel).await
+    }
+
+    /// The chosen primary, or the ordinary Git default.
     async fn primary_remote(
+        &self,
+        cwd: &Path,
+        cancel: &CancellationToken,
+    ) -> Result<Option<String>, GitCommandError> {
+        if let Some(selected) = self.selected_primary(cwd, None, cancel).await? {
+            return Ok(Some(selected));
+        }
+        self.implicit_primary(cwd, cancel).await
+    }
+
+    async fn implicit_primary(
         &self,
         cwd: &Path,
         cancel: &CancellationToken,
@@ -423,22 +447,8 @@ impl Status {
         if !self.has_any_remote(cwd, cancel).await? {
             return Ok(None);
         }
-        let origin = Call::new(
-            "GitVcsDriver.remoteExists",
-            cwd,
-            ["remote", "get-url", "--", "origin"],
-        )
-        .allow_failure()
-        .run(self.git(), cancel)
-        .await?;
-        if origin.exit_code == 0 {
-            return Ok(Some("origin".to_owned()));
-        }
-        Ok(self
-            .remote_names(cwd, &[], cancel)
-            .await?
-            .into_iter()
-            .next())
+        let names = self.remote_names(cwd, &[], cancel).await?;
+        Ok(crate::homes::default_remote(names.iter().map(String::as_str)).map(str::to_owned))
     }
 
     /// Forgets the default branch and remotes of the repository `cwd` is in.

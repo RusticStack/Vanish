@@ -211,7 +211,7 @@ impl GitDriver {
         self.succeeds(cmd, cancel).await
     }
 
-    /// Origin, else the first remote; `None` without any.
+    /// The selected primary, otherwise origin or the first remote.
     ///
     /// # Errors
     /// If git cannot run.
@@ -220,14 +220,11 @@ impl GitDriver {
         cwd: &Path,
         cancel: &CancellationToken,
     ) -> Result<Option<String>> {
+        if let Some(selected) = crate::homes::explicit_primary(self.git(), cwd, cancel).await? {
+            return Ok(Some(selected));
+        }
         let remotes = self.list_remote_names(cwd, cancel).await?;
-        if remotes.is_empty() {
-            return Ok(None);
-        }
-        if self.remote_exists(cwd, "origin", cancel).await? {
-            return Ok(Some("origin".to_owned()));
-        }
-        Ok(remotes.into_iter().next())
+        Ok(crate::homes::default_remote(remotes.iter().map(String::as_str)).map(str::to_owned))
     }
 
     /// As [`Self::find_primary_remote_name`], for work that needs one.
@@ -254,6 +251,22 @@ impl GitDriver {
     /// # Errors
     /// If git cannot run.
     pub async fn resolve_configured_push_remote_name(
+        &self,
+        cwd: &Path,
+        branch: &str,
+        cancel: &CancellationToken,
+    ) -> Result<Option<String>> {
+        if let Some(selected) = crate::homes::explicit_primary(self.git(), cwd, cancel).await? {
+            return Ok(Some(selected));
+        }
+        self.git_push_remote_name(cwd, branch, cancel).await
+    }
+
+    /// Git's own push choice before applying the clone's primary, for the panel.
+    ///
+    /// # Errors
+    /// If Git cannot run.
+    pub async fn git_push_remote_name(
         &self,
         cwd: &Path,
         branch: &str,
@@ -294,20 +307,20 @@ impl GitDriver {
         branch: &str,
         cancel: &CancellationToken,
     ) -> Result<Option<String>> {
-        let push = self
-            .resolve_configured_push_remote_name(cwd, branch, cancel)
-            .await
-            .unwrap_or(None);
-        let primary = self
-            .find_primary_remote_name(cwd, cancel)
-            .await
-            .unwrap_or(None);
-        let remotes = self.list_remote_names(cwd, cancel).await?;
+        let remotes =
+            if let Some(primary) = crate::homes::explicit_primary(self.git(), cwd, cancel).await? {
+                vec![primary]
+            } else {
+                let mut names = self.list_remote_names(cwd, cancel).await?;
+                let push = self
+                    .git_push_remote_name(cwd, branch, cancel)
+                    .await
+                    .unwrap_or(None);
+                names.sort_by_key(|name| (Some(name) != push.as_ref(), name != "origin"));
+                names
+            };
         let mut candidates: Vec<String> = Vec::new();
-        for remote in push.iter().chain(&primary).chain(&remotes) {
-            if !remotes.contains(remote) {
-                continue;
-            }
+        for remote in &remotes {
             for name in [branch.to_owned(), publish_branch_name(branch, remote)] {
                 let candidate = format!("refs/remotes/{remote}/{name}");
                 if !candidates.contains(&candidate) {

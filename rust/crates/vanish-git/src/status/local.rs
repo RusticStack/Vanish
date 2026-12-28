@@ -387,6 +387,7 @@ impl Status {
             .map(|c| c.stdout)
             .unwrap_or_default();
         let known_config = (git_config_unset && config_ok).then_some(config.as_str());
+        let selected = self.selected_primary(cwd, known_config, cancel).await?;
         let values = config_values(&config);
         let value = |key: &str| values.get(key).copied().flatten().map(str::trim);
         // Hidden untracked files could not be committed; `all` stays as configured.
@@ -507,7 +508,9 @@ impl Status {
             None
         };
         let (spec_branch, spec_head) = match (combined, common_dir.as_deref()) {
-            (Some((_, _, _, git_dir)), Some(common)) if divergence || pin_head => {
+            (Some((_, _, _, git_dir)), Some(common))
+                if divergence || pin_head || selected.is_some() =>
+            {
                 let branch = std::fs::read_to_string(Path::new(git_dir).join("HEAD"))
                     .ok()
                     .and_then(|text| {
@@ -525,6 +528,11 @@ impl Status {
                 (branch, head)
             }
             _ => (None, None),
+        };
+        let spec_branch = if selected.is_some() && spec_branch.is_none() {
+            self.symbolic_branch(cwd, cancel).await?
+        } else {
+            spec_branch
         };
         let default_hint = common_dir
             .as_ref()
@@ -584,7 +592,9 @@ impl Status {
             if !divergence {
                 args.push("--no-ahead-behind");
             }
-            let status_call = reads.call("GitVcsDriver.statusDetails.status", &config, &args);
+            let status_call = reads
+                .call("GitVcsDriver.statusDetails.status", &config, &args)
+                .tracking(spec_branch.as_deref(), selected.as_deref());
             let argument_count = status_call.args.len();
             let started = Instant::now();
             let status_and_untracked = async {
@@ -651,6 +661,13 @@ impl Status {
             )
         };
         let remote = async {
+            if let Some(remote) = &selected {
+                let default = self
+                    .resolve_default_branch(cwd, remote, &[], cancel)
+                    .await
+                    .unwrap_or(None);
+                return (true, default);
+            }
             let has_remote = match &common_dir {
                 Some(common) => self.cached_remote_exists(common, cancel).await,
                 None => self

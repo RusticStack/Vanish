@@ -5,9 +5,8 @@ use std::path::Path;
 
 use super::error::MoveError;
 use super::run::{Run, command};
+use crate::lfs::POINTER_MAX_BYTES;
 
-/// Pointer files are smaller than this: the spec's limit, and git-lfs's own cutoff.
-const POINTER_MAX_BYTES: u64 = 1024;
 /// 250 SHA-256 ids are about 16,000 characters, well under Windows' 32,767 for a command line.
 const GREP_BATCH: usize = 250;
 

@@ -308,9 +308,10 @@ impl Status {
         &self,
         cwd: &Path,
         base_ref: &str,
+        selected: Option<&str>,
         cancel: &CancellationToken,
     ) -> Result<Option<Base>, GitCommandError> {
-        let comparison_ref =
+        let mut comparison_ref =
             if base_ref.starts_with("refs/heads/") || base_ref.starts_with("refs/remotes/") {
                 base_ref.to_owned()
             } else if base_ref.contains('/') && !base_ref.starts_with("refs/") {
@@ -318,6 +319,16 @@ impl Status {
             } else {
                 return Ok(None);
             };
+        if let (Some(primary), Some(short)) =
+            (selected, comparison_ref.strip_prefix("refs/remotes/"))
+        {
+            let mut names = self.remote_names(cwd, &[], cancel).await?;
+            names.sort_by_key(|name| std::cmp::Reverse(name.len()));
+            let Some(remote) = crate::refs::parse_remote_ref(short, &names) else {
+                return Ok(None);
+            };
+            comparison_ref = format!("refs/remotes/{primary}/{}", remote.branch_name);
+        }
         let exists = self
             .ref_exists(
                 "GitVcsDriver.resolveComparisonBaseRef",
@@ -327,16 +338,21 @@ impl Status {
             )
             .await?;
         Ok(exists.then(|| Base {
-            base_ref: base_ref.to_owned(),
+            base_ref: if selected.is_some() && comparison_ref.starts_with("refs/remotes/") {
+                comparison_ref.clone()
+            } else {
+                base_ref.to_owned()
+            },
             comparison_ref,
         }))
     }
 
-    /// The upstream of `ref_name` when it is on a remote, which need not be the primary one.
+    /// The upstream of `ref_name`, obeying any explicit choice of primary.
     async fn tracked_remote_base(
         &self,
         cwd: &Path,
         ref_name: &str,
+        selected: Option<&str>,
         cancel: &CancellationToken,
     ) -> Result<Option<Base>, GitCommandError> {
         let spec = format!("{ref_name}@{{upstream}}");
@@ -345,6 +361,7 @@ impl Status {
             cwd,
             ["rev-parse", "--symbolic-full-name", &spec],
         )
+        .tracking(Some(ref_name), selected)
         .allow_failure()
         .run(self.git(), cancel)
         .await?;
@@ -366,6 +383,8 @@ impl Status {
         trace: &mut Trace,
         cancel: &CancellationToken,
     ) -> Result<Option<Base>, GitCommandError> {
+        let selected = self.selected_primary(cwd, None, cancel).await?;
+        let selected = selected.as_deref();
         let configured_ref = self
             .config_value(
                 cwd,
@@ -375,13 +394,16 @@ impl Status {
             .await?;
         if let Some(configured) = configured_ref
             && (configured.starts_with("refs/heads/") || configured.starts_with("refs/remotes/"))
-            && let Some(mut base) = self.comparison_base(cwd, &configured, cancel).await?
+            && let Some(mut base) = self
+                .comparison_base(cwd, &configured, selected, cancel)
+                .await?
         {
-            let short = configured
+            let short = base
+                .comparison_ref
                 .strip_prefix("refs/remotes/")
-                .unwrap_or(&configured);
+                .unwrap_or(&base.comparison_ref);
             base.base_ref = if self.branch_exists(cwd, short, cancel).await? {
-                configured.clone()
+                base.comparison_ref.clone()
             } else {
                 short.to_owned()
             };
@@ -397,7 +419,9 @@ impl Status {
                 .await?;
         }
         let recorded = recorded.unwrap_or_default();
-        let configured = self.comparison_base(cwd, &recorded, cancel).await?;
+        let configured = self
+            .comparison_base(cwd, &recorded, selected, cancel)
+            .await?;
         if configured.is_some()
             && recorded.contains('/')
             && !recorded.starts_with("refs/")
@@ -414,17 +438,22 @@ impl Status {
         }
         if !recorded.is_empty()
             && recorded != ref_name
-            && let Some(tracked) = self.tracked_remote_base(cwd, &recorded, cancel).await?
+            && let Some(tracked) = self
+                .tracked_remote_base(cwd, &recorded, selected, cancel)
+                .await?
         {
             return Ok(Some(tracked));
         }
 
-        let primary = match self.primary_remote(cwd, cancel).await {
-            Ok(primary) => primary,
-            Err(_) => {
-                trace.degraded = true;
-                None
-            }
+        let primary = match selected {
+            Some(remote) => Some(remote.to_owned()),
+            None => match self.implicit_primary(cwd, cancel).await {
+                Ok(primary) => primary,
+                Err(_) => {
+                    trace.degraded = true;
+                    None
+                }
+            },
         };
         let primary = primary.as_deref();
         for candidate in 0..2 + DEFAULT_CANDIDATES.len() {
@@ -462,7 +491,10 @@ impl Status {
                 // Without `allow_remote_of_current` the answer it would have given is unknown.
                 trace.depends_on_remote_of_current = true;
                 if allow_remote_of_current {
-                    if let Some(tracked) = self.tracked_remote_base(cwd, ref_name, cancel).await? {
+                    if let Some(tracked) = self
+                        .tracked_remote_base(cwd, ref_name, selected, cancel)
+                        .await?
+                    {
                         return Ok(Some(tracked));
                     }
                     trace.depends_on_remote_of_current = false;

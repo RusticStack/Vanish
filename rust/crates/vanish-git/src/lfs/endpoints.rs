@@ -1,0 +1,320 @@
+//! Resolve the same address as git-lfs before running it. Raw settings never leave this module.
+
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+
+use sha2::{Digest, Sha256};
+use tokio_util::sync::CancellationToken;
+
+use super::{READ, confirmation_error};
+use crate::git::{EnvChanges, chomp};
+use crate::homes::{self, Homes};
+use crate::status::exec::Call;
+use crate::{Git, GitCommandError};
+
+/// A display address and, only outside both homes, a value the caller can return after asking.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Endpoint {
+    pub address: String,
+    pub confirmation: Option<String>,
+}
+
+pub(super) struct Target {
+    pub(super) endpoint: Endpoint,
+    value: String,
+}
+
+pub(super) struct Plan {
+    pub(super) root: PathBuf,
+    pub(super) primary: Option<String>,
+    pub(super) download: Option<Target>,
+    pub(super) upload: Option<Target>,
+}
+
+fn invalid(cwd: &Path) -> GitCommandError {
+    GitCommandError::new(
+        READ,
+        cwd,
+        "Could not verify the Git LFS address. Check .lfsconfig and Git’s LFS URL settings.",
+    )
+}
+
+async fn config(
+    git: &Git,
+    cwd: &Path,
+    source: Option<(&str, &str)>,
+    cancel: &CancellationToken,
+) -> Result<String, GitCommandError> {
+    let mut args = vec!["config", "--null"];
+    if let Some((flag, value)) = source {
+        // A checkout must not direct a local inspection to an arbitrary include file.
+        args.extend([
+            "--no-includes",
+            flag,
+            value,
+            "--get-regexp",
+            r"^(lfs\.((push)?url|gitprotocol)|remote\..+\.lfsurl|include(if\..+)?\.path)$",
+        ]);
+    } else {
+        args.extend(["--includes", "--get-regexp",
+            r"^(lfs\.((push)?url|gitprotocol)|remote\..+\.lfs(push)?url|url\..+\.(push)?insteadof|branch\..+\.(push)?remote|remote\.pushdefault)$"]);
+    }
+    let out = Call::new(READ, cwd, args)
+        .env_remove("GIT_CONFIG")
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .allow_failure()
+        .run(git, cancel)
+        .await?;
+    if !matches!(out.exit_code, 0 | 1)
+        || out.stdout_invalid_utf8
+        || out
+            .stdout
+            .split_terminator('\0')
+            .any(|entry| entry.starts_with("include"))
+    {
+        return Err(invalid(cwd));
+    }
+    Ok(out.stdout)
+}
+
+// git-lfs picks one .lfsconfig: the worktree, then the index, then the last commit.
+async fn project_config(
+    git: &Git,
+    root: &Path,
+    cancel: &CancellationToken,
+) -> Result<String, GitCommandError> {
+    match tokio::fs::symlink_metadata(root.join(".lfsconfig")).await {
+        Ok(info) if info.is_file() => {
+            return config(git, root, Some(("--file", ".lfsconfig")), cancel).await;
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        _ => return Err(invalid(root)),
+    }
+    let blobs = Call::new(READ, root, ["cat-file", "--batch-check"])
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .stdin(b":.lfsconfig\nHEAD:.lfsconfig\n".to_vec())
+        .stdout(git, cancel)
+        .await?;
+    for line in blobs.lines() {
+        if line.ends_with(" missing") {
+            continue;
+        }
+        let Some((oid, _)) = line.split_once(" blob ") else {
+            return Err(invalid(root));
+        };
+        return config(git, root, Some(("--blob", oid)), cancel).await;
+    }
+    Ok(String::new())
+}
+
+type Settings<'a> = [(&'a str, &'a str)];
+
+fn setting<'a>(settings: &Settings<'a>, key: &str) -> Option<&'a str> {
+    settings
+        .iter()
+        .rev()
+        .find_map(|&(k, v)| (k == key).then_some(v))
+}
+
+// Before a home is selected a push can still follow a tracking branch or pushRemote.
+// The push itself always supplies its resolved remote and checks the address again.
+async fn configured_push<'a>(
+    git: &Git,
+    root: &Path,
+    settings: &Settings<'a>,
+    cancel: &CancellationToken,
+) -> Result<Option<&'a str>, GitCommandError> {
+    let head = Call::new(READ, root, ["symbolic-ref", "--quiet", "--short", "HEAD"])
+        .allow_failure()
+        .run(git, cancel)
+        .await?;
+    let branch = chomp(&head.stdout);
+    Ok(setting(settings, &format!("branch.{branch}.pushremote"))
+        .or_else(|| setting(settings, "remote.pushdefault"))
+        .or_else(|| setting(settings, &format!("branch.{branch}.remote")))
+        .filter(|remote| !remote.is_empty() && *remote != "."))
+}
+
+// Git LFS applies pushInsteadOf first for uploads, then insteadOf. Each uses the
+// longest matching prefix, including for a URL explicitly supplied in .lfsconfig.
+fn rewritten(settings: &Settings<'_>, value: &str, upload: bool) -> Option<String> {
+    for suffix in [".pushinsteadof", ".insteadof"] {
+        if !upload && suffix == ".pushinsteadof" {
+            continue;
+        }
+        let mut best = None;
+        for &(key, prefix) in settings {
+            let Some(base) = key
+                .strip_prefix("url.")
+                .and_then(|k| k.strip_suffix(suffix))
+            else {
+                continue;
+            };
+            if prefix.is_empty() || !value.starts_with(prefix) {
+                continue;
+            }
+            match best {
+                Some((size, old)) if size == prefix.len() && old != base => return None,
+                Some((size, _)) if size >= prefix.len() => {}
+                _ => best = Some((prefix.len(), base)),
+            }
+        }
+        if let Some((len, base)) = best {
+            return Some(format!("{base}{}", &value[len..]));
+        }
+    }
+    Some(value.to_owned())
+}
+
+fn target(
+    settings: &Settings<'_>,
+    homes: &Homes,
+    remote: &str,
+    upload: bool,
+) -> Result<Option<Target>, ()> {
+    let get = |key: &str| setting(settings, key);
+    let global_push = if upload { get("lfs.pushurl") } else { None };
+    let remote_push = if upload {
+        get(&format!("remote.{remote}.lfspushurl"))
+    } else {
+        None
+    };
+    let value = global_push
+        .or_else(|| get("lfs.url"))
+        .or(remote_push)
+        .or_else(|| get(&format!("remote.{remote}.lfsurl")));
+    let Some(value) = value else { return Ok(None) };
+    let effective = rewritten(settings, value, upload).ok_or(())?;
+    if effective.contains(char::is_control) || effective.contains('\\') {
+        return Err(());
+    }
+    let (address, trusted) = if let Some(host) = homes::host(&effective) {
+        let trusted = [homes.primary_name(), homes.mirror.as_deref()]
+            .into_iter()
+            .flatten()
+            .filter_map(|name| homes.remote(name))
+            .any(|home| home.host.as_deref() == Some(host.as_str()));
+        (homes::display_url(&effective).ok_or(())?, trusted)
+    } else {
+        // A local file transport needs no network. Do not treat UNC shares as local.
+        let mut url = url::Url::parse(&effective).map_err(|_| ())?;
+        if url.scheme() != "file" || url.host().is_some() || url.path().starts_with("//") {
+            return Err(());
+        }
+        url.set_query(None);
+        url.set_fragment(None);
+        (url.to_string(), true)
+    };
+    let confirmation = (!trusted).then(|| {
+        // Even a query or login change, absent from the display address, invalidates the answer.
+        let mut hash = Sha256::new();
+        for part in [
+            if upload { "push" } else { "pull" },
+            remote,
+            value,
+            &effective,
+        ] {
+            hash.update(part.as_bytes());
+            hash.update([0]);
+        }
+        hash.finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    });
+    Ok(Some(Target {
+        endpoint: Endpoint {
+            address,
+            confirmation,
+        },
+        value: value.to_owned(),
+    }))
+}
+
+impl Plan {
+    pub(super) async fn read(
+        git: &Git,
+        cwd: &Path,
+        push_remote: Option<&str>,
+        cancel: &CancellationToken,
+    ) -> Result<Self, GitCommandError> {
+        let top = Call::new(READ, cwd, ["rev-parse", "--show-toplevel"]);
+        let (top, overrides) =
+            tokio::try_join!(top.run(git, cancel), config(git, cwd, None, cancel),)?;
+        if top.stdout_invalid_utf8 || top.stdout.is_empty() {
+            return Err(invalid(cwd));
+        }
+        let root = PathBuf::from(chomp(&top.stdout));
+        let (mut project, homes) = tokio::try_join!(
+            project_config(git, &root, cancel),
+            homes::read(git, cwd, cancel),
+        )?;
+        // Git settings take precedence for the same key. Global LFS addresses then take
+        // precedence over remote-specific ones, even on a branch tracking another remote.
+        project.push_str(&overrides);
+        let settings: Vec<_> = project
+            .split_terminator('\0')
+            .filter_map(|entry| entry.split_once('\n'))
+            .collect();
+        if settings
+            .iter()
+            .any(|&(key, value)| key == "lfs.gitprotocol" && !matches!(value, "https" | "http"))
+        {
+            return Err(invalid(cwd));
+        }
+        let primary = homes.primary_name();
+        let push_remote = if push_remote.is_none()
+            && homes.primary.is_none()
+            && homes.remotes.len() > 1
+            && settings.iter().any(|(key, _)| {
+                key.starts_with("lfs.") || key.ends_with("lfsurl") || key.ends_with("lfspushurl")
+            }) {
+            configured_push(git, &root, &settings, cancel).await?
+        } else {
+            push_remote
+        };
+        let download = target(&settings, &homes, primary.unwrap_or("origin"), false)
+            .map_err(|()| invalid(cwd))?;
+        let upload = target(
+            &settings,
+            &homes,
+            push_remote.or(primary).unwrap_or("origin"),
+            true,
+        )
+        .map_err(|()| invalid(cwd))?;
+        Ok(Self {
+            root,
+            primary: primary.map(str::to_owned),
+            download,
+            upload,
+        })
+    }
+
+    #[expect(clippy::result_large_err, reason = "Git's wire error")]
+    pub(super) fn environment(
+        &self,
+        git: &Git,
+        upload: bool,
+        confirmed: Option<&str>,
+    ) -> Result<EnvChanges, GitCommandError> {
+        let target = if upload { &self.upload } else { &self.download };
+        let required = target
+            .as_ref()
+            .and_then(|t| t.endpoint.confirmation.as_deref());
+        if confirmed != required {
+            return Err(confirmation_error(&self.root));
+        }
+        let mut entries = vec![
+            ("lfs.remote.autodetect", OsStr::new("false")),
+            ("lfs.remote.searchall", OsStr::new("false")),
+        ];
+        if let Some(target) = target {
+            // Pin the reviewed value in the child's Git config. Never put it in argv.
+            let key = if upload { "lfs.pushurl" } else { "lfs.url" };
+            entries.push((key, OsStr::new(&target.value)));
+        }
+        let mut env = git.config_env(&[], &entries);
+        env.push(("GIT_CONFIG".into(), None));
+        Ok(env)
+    }
+}

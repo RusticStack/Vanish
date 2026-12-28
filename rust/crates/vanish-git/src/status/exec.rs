@@ -91,6 +91,15 @@ impl<'a> Call<'a> {
         self
     }
 
+    /// Ask Git for the same merge branch and its counts on the chosen primary,
+    /// without rewriting the user's own tracking settings.
+    pub(super) fn tracking(self, branch: Option<&str>, primary: Option<&str>) -> Self {
+        match (branch, primary) {
+            (Some(branch), Some(remote)) => self.config(format!("branch.{branch}.remote"), remote),
+            _ => self,
+        }
+    }
+
     pub(crate) fn stdin(mut self, input: impl Into<Vec<u8>>) -> Self {
         self.stdin = Some(input.into());
         self

@@ -160,9 +160,84 @@ pub fn normalize_git_remote_url(value: &str) -> String {
     lower_case_remote(&format!("{scheme}://{login}{}", &url[3]))
 }
 
+/// Only hosted Git addresses are safe to display. Never fall back to the original
+/// text of an unfamiliar helper or a URL that failed to parse.
+fn hosted(value: &str) -> Option<Url> {
+    if value.contains(char::is_control)
+        || value.contains(char::REPLACEMENT_CHARACTER)
+        || captures(&REMOTE_HELPER, value).is_some()
+    {
+        return None;
+    }
+    let mut url = if captures(&URL_SCHEME, value).is_some() {
+        Url::parse(value).ok()?
+    } else {
+        if captures(&DRIVE_PREFIX, value).is_some() || value.contains("://") {
+            return None;
+        }
+        let parts = captures(&SCP_STYLE, value)?;
+        if parts[2].contains('@') {
+            return None;
+        }
+        Url::parse(&format!("ssh://{}/{}", &parts[1], &parts[2])).ok()?
+    };
+    url.host_str()?;
+    url.set_password(None).ok()?;
+    url.set_username("").ok()?;
+    url.set_query(None);
+    url.set_fragment(None);
+    Some(url)
+}
+
+/// A hosted remote URL without the login, query or fragment. SCP syntax becomes an SSH URL.
+#[must_use]
+pub fn display_url(value: &str) -> Option<String> {
+    hosted(value).map(|url| url.to_string())
+}
+
+/// The remote's host, including a non-default port.
+#[must_use]
+pub fn host(value: &str) -> Option<String> {
+    let url = hosted(value)?;
+    let name = url.host_str()?.to_ascii_lowercase();
+    match (url.scheme(), url.port()) {
+        ("ssh", Some(22)) | ("git", Some(9418)) | (_, None) => Some(name),
+        (_, Some(port)) => Some(format!("{name}:{port}")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn displays_only_hosted_remotes_without_user_information() {
+        let url = "https://user:private@git.example:3000/base/Owner/Repo.git?token=private#private";
+        assert_eq!(host(url).as_deref(), Some("git.example:3000"));
+        assert_eq!(
+            display_url(url).as_deref(),
+            Some("https://git.example:3000/base/Owner/Repo.git")
+        );
+        assert_eq!(
+            display_url("user@ssh.example:org/r.git").as_deref(),
+            Some("ssh://ssh.example/org/r.git")
+        );
+        assert_eq!(
+            host("ssh://usr@[::1]:2222/team/project").as_deref(),
+            Some("[::1]:2222")
+        );
+        for value in [
+            "helper::secret",
+            "C:/users/a/repository",
+            "/tmp/bare.git",
+            "https://user:private@",
+            "user:private@git.example:org/project",
+            "https://a/b\nsecret",
+        ] {
+            assert_eq!(display_url(value), None);
+            assert_eq!(host(value), None);
+        }
+    }
 
     #[test]
     fn spells_one_repository_one_way() {
