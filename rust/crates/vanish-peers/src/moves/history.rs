@@ -1,8 +1,10 @@
 //! The conversation that goes along, and what the chat's subagents left.
 
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
 
-use vanish_assets::Assets;
+use tokio_util::sync::CancellationToken;
 use vanish_contracts::{ChatAttachment, DateTimeUtc, ThreadId};
 use vanish_core::model::Error;
 use vanish_core::store::moved::{
@@ -11,7 +13,8 @@ use vanish_core::store::moved::{
 use vanish_db::rusqlite::Connection;
 use vanish_git::moves::{MOVED_BRANCH_PREFIX, PackedExtra};
 
-use super::MAX_ATTACHMENTS;
+use super::scratch::{Found, attachment_contents};
+use super::{MAX_ATTACHMENTS, MOVE_RESERVE, What};
 
 const MAX_MESSAGES: usize = 2_000;
 const MAX_TEXT: usize = 200_000;
@@ -22,19 +25,47 @@ const MAX_REPORT: usize = 8_000;
 const MAX_REPORTS: usize = 150_000;
 const MAX_LISTING: usize = 190_000;
 
-/// A file of a message that goes along.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Carried {
-    pub(super) id: String,
-    pub(super) path: PathBuf,
-    pub(super) size: u64,
+const CHANGED: &str = "An attachment changed during the move. Check the files and move again.";
+
+#[derive(Debug)]
+pub(super) struct Attachments {
+    pub(super) files: Vec<Found>,
+    digest: [u8; 32],
+}
+
+impl Attachments {
+    pub(super) fn take(
+        files: Vec<Found>,
+        out: &Path,
+        free: Option<u64>,
+        cancel: &CancellationToken,
+    ) -> Result<Self, String> {
+        let required = files.iter().map(|file| file.size).sum::<u64>();
+        let free =
+            free.ok_or("Could not check the space available for attachments on this computer.")?;
+        if free.saturating_sub(required) < MOVE_RESERVE {
+            return Err(
+                "Free up space on this computer to pack the attachments, then retry.".to_owned(),
+            );
+        }
+        fs::create_dir(out).map_err(|_| "Could not store the attachments for the move.")?;
+        let digest = attachment_contents(&files, Some(out), cancel)?;
+        Ok(Self { files, digest })
+    }
+
+    pub(super) fn verify(&self, cancel: &CancellationToken) -> Result<(), String> {
+        if attachment_contents(&self.files, None, cancel)? != self.digest {
+            return Err(CHANGED.to_owned());
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Default)]
 pub(super) struct Conversation {
     /// Oldest first.
     pub(super) messages: Vec<MovedMessage>,
-    pub(super) attachments: Vec<Carried>,
+    pub(super) attachments: Vec<Found>,
 }
 
 fn units(text: &str) -> usize {
@@ -45,94 +76,131 @@ fn json_size(value: &impl serde::Serialize) -> usize {
     serde_json::to_vec(value).map_or(usize::MAX / 4, |text| text.len() + 1)
 }
 
-fn name_of(attachment: &ChatAttachment) -> (&str, &str) {
-    match attachment {
-        ChatAttachment::Image(image) => (&image.id, &image.name),
-        ChatAttachment::File(file) => (&file.id, &file.name),
-        ChatAttachment::Unknown(other) => (&other.id, &other.name),
+/// Keep sizes beside the messages. We only know how much room the subagent reports
+/// take after the checkout has been packed and the database reader released.
+#[derive(Debug, Default)]
+pub(super) struct History(Vec<(MovedMessage, usize)>);
+
+impl History {
+    pub(super) fn read(conn: &Connection, thread_id: &ThreadId) -> Result<Self, Error> {
+        let mut bytes = 0;
+        let mut newest = Vec::new();
+        let limits = ConversationLimits {
+            messages: MAX_MESSAGES,
+            text: MAX_TEXT,
+        };
+        conversation(conn, thread_id, limits, |message| {
+            bytes += json_size(&message);
+            if bytes > MAX_BYTES {
+                return false;
+            }
+            newest.push((message, bytes));
+            true
+        })?;
+        Ok(Self(newest))
     }
 }
 
-/// Picks the files that fit, newest first.
-struct Files<'a> {
-    assets: &'a Assets,
+/// Keep the first decision for every id, including files that are missing or too large.
+struct Files {
     left: u64,
-    carried: Vec<Carried>,
+    slots: usize,
+    seen: HashMap<String, Option<u64>>,
+    carried: Vec<Found>,
     behind: Vec<String>,
 }
 
-impl Files<'_> {
-    fn take(&mut self, attachment: &ChatAttachment) -> bool {
-        let (id, name) = name_of(attachment);
-        if self.carried.iter().any(|carried| carried.id == id) {
-            return true;
-        }
-        let stored = self.assets.attachment_path(id).map(PathBuf::from);
-        let size = stored
-            .as_ref()
-            .and_then(|path| std::fs::metadata(path).ok());
-        let (Some(path), Some(size)) = (stored, size.map(|found| found.len())) else {
-            self.behind.push(name.to_owned());
-            return false;
+impl Files {
+    fn take(
+        &mut self,
+        attachment: &ChatAttachment,
+        find: &mut impl FnMut(&str) -> Option<PathBuf>,
+    ) -> Result<bool, String> {
+        let (id, name, size) = match attachment {
+            ChatAttachment::Image(a) => (&a.id, &a.name, a.size_bytes),
+            ChatAttachment::File(a) => (&a.id, &a.name, a.size_bytes),
+            ChatAttachment::Unknown(a) => (&a.id, &a.name, a.size_bytes),
         };
-        if size > self.left || matches!(attachment, ChatAttachment::Unknown(_)) {
-            self.behind.push(name.to_owned());
-            return false;
+        if let Some(previous) = self.seen.get(id) {
+            if previous.is_some_and(|bytes| bytes != size) {
+                return Err(CHANGED.to_owned());
+            }
+            return Ok(previous.is_some() && !matches!(attachment, ChatAttachment::Unknown(_)));
+        }
+        let stored = if size > self.left
+            || self.carried.len() == self.slots
+            || matches!(attachment, ChatAttachment::Unknown(_))
+        {
+            None
+        } else {
+            find(id).and_then(|path| {
+                let info = fs::symlink_metadata(&path).ok()?;
+                info.is_file().then_some((path, info))
+            })
+        };
+        let Some((path, info)) = stored else {
+            self.behind.push(name.clone());
+            self.seen.insert(id.clone(), None);
+            return Ok(false);
+        };
+        if info.len() != size {
+            return Err(CHANGED.to_owned());
         }
         self.left -= size;
-        self.carried.push(Carried {
-            id: id.to_owned(),
+        self.seen.insert(id.clone(), Some(size));
+        self.carried.push(Found {
+            what: What::Attachment { id: id.clone() },
             path,
             size,
+            modified: info.modified().ok(),
         });
-        true
+        Ok(true)
     }
 }
 
-/// The newest messages that fit, with `reports` put in before the last exchange: whoever has to
-/// shorten the history drops its beginning.
+/// The newest messages that fit, with reports before the last exchange. This runs
+/// on a blocking worker, outside the database snapshot.
 pub(super) fn conversation_with(
-    conn: &Connection,
-    assets: &Assets,
-    thread_id: &ThreadId,
-    reports: Vec<String>,
+    history: History,
+    mut find: impl FnMut(&str) -> Option<PathBuf>,
+    mut reports: Vec<String>,
     now: DateTimeUtc,
-) -> Result<Conversation, Error> {
+    slots: usize,
+    cancel: &CancellationToken,
+) -> Result<Conversation, String> {
     let report = |text: String, at: DateTimeUtc| MovedMessage {
         from_user: false,
         text,
         created_at: at,
         attachments: Vec::new(),
     };
-    let mut bytes: usize = reports
+    let bytes: usize = reports
         .iter()
         .map(|text| json_size(&report(text.clone(), now)))
         .sum();
     let mut files = Files {
-        assets,
         left: MAX_ATTACHMENTS,
+        slots,
+        seen: HashMap::new(),
         carried: Vec::new(),
         behind: Vec::new(),
     };
-    let mut newest_first: Vec<MovedMessage> = Vec::new();
-    let limits = ConversationLimits {
-        messages: MAX_MESSAGES,
-        text: MAX_TEXT,
-    };
+    let mut newest_first = Vec::new();
     let room = MAX_MESSAGES.saturating_sub(reports.len() + 1);
-    conversation(conn, thread_id, limits, |mut message| {
-        bytes += json_size(&message);
-        if bytes > MAX_BYTES || newest_first.len() == room {
-            return false;
+    for (mut message, cumulative) in history.0.into_iter().take(room) {
+        if cumulative > MAX_BYTES.saturating_sub(bytes) {
+            break;
         }
-        message
-            .attachments
-            .retain(|attachment| files.take(attachment));
+        for attachment in std::mem::take(&mut message.attachments) {
+            if cancel.is_cancelled() {
+                return Err("The move was cancelled.".to_owned());
+            }
+            if files.take(&attachment, &mut find)? {
+                message.attachments.push(attachment);
+            }
+        }
         newest_first.push(message);
-        true
-    })?;
-
-    let mut reports = reports;
+    }
     if !files.behind.is_empty() {
         let names = files.behind.join(", ");
         reports.insert(
@@ -342,7 +410,120 @@ pub(super) fn subagent_reports(
 
 #[cfg(test)]
 mod tests {
-    use super::{joined, moved_branch};
+    use super::*;
+    use vanish_contracts::ChatFileAttachment;
+
+    fn file(id: &str, size_bytes: u64) -> ChatAttachment {
+        ChatAttachment::File(ChatFileAttachment {
+            id: id.to_owned(),
+            name: format!("{id}.txt"),
+            mime_type: "text/plain".to_owned(),
+            size_bytes,
+            source: None,
+        })
+    }
+
+    fn message(text: &str, attachments: Vec<ChatAttachment>) -> MovedMessage {
+        MovedMessage {
+            from_user: true,
+            text: text.to_owned(),
+            created_at: DateTimeUtc::default(),
+            attachments,
+        }
+    }
+
+    #[test]
+    fn packs_each_id_once_and_rejects_late_replacements_and_deletions()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = tempfile::tempdir()?;
+        let path = root.path().join("new");
+        let original = vec![b'a'; 1024 * 1024 + 3];
+        fs::write(&path, &original)?;
+        let modified = fs::metadata(&path)?.modified()?;
+        fs::write(root.path().join("old"), "old")?;
+        let new = file("new", original.len() as u64);
+        let old = file("old", 3);
+        let absent = file("missing", 3);
+        let newest = message("newest", vec![new.clone(), absent.clone()]);
+        let earlier = message(
+            "earlier",
+            vec![
+                absent,
+                file("too-large", MAX_ATTACHMENTS),
+                old.clone(),
+                new.clone(),
+                file("no-slot", 1),
+            ],
+        );
+        let history = History(vec![(newest, 100), (earlier, 200)]);
+        let out = root.path().join("move files");
+        let mut looked_up = Vec::new();
+        let cancel = CancellationToken::new();
+        let packed = conversation_with(
+            history,
+            |id| {
+                looked_up.push(id.to_owned());
+                Some(root.path().join(id))
+            },
+            Vec::new(),
+            DateTimeUtc::default(),
+            2,
+            &cancel,
+        )?;
+        assert_eq!(looked_up, ["new", "missing", "old"]);
+        assert_eq!(
+            packed.messages[0],
+            message("earlier", vec![old, new.clone()])
+        );
+        assert!(
+            packed.messages[1]
+                .text
+                .contains("missing.txt, too-large.txt, no-slot.txt")
+        );
+        assert_eq!(packed.messages[2], message("newest", vec![new]));
+        let minimum = MOVE_RESERVE + original.len() as u64 + 3;
+        assert!(
+            Attachments::take(packed.attachments.clone(), &out, Some(minimum - 1), &cancel)
+                .is_err()
+        );
+        assert!(!out.exists());
+        let checked = Attachments::take(packed.attachments, &out, Some(minimum), &cancel)?;
+        assert_eq!(checked.files.len(), 2);
+        checked.verify(&cancel)?;
+        fs::write(&path, vec![b'b'; original.len()])?;
+        fs::File::options()
+            .write(true)
+            .open(&path)?
+            .set_modified(modified)?;
+        assert!(checked.verify(&cancel).is_err());
+        assert_eq!(fs::read(out.join("0"))?, original);
+        assert_eq!(fs::read(out.join("1"))?, b"old");
+        fs::remove_file(path)?;
+        assert!(checked.verify(&cancel).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn conflicting_sizes_for_one_id_never_reach_the_manifest()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = tempfile::tempdir()?;
+        let path = root.path().join("file");
+        fs::write(&path, "abc")?;
+        let history = History(vec![
+            (message("new", vec![file("id", 3)]), 100),
+            (message("old", vec![file("id", 2)]), 200),
+        ]);
+        let packed = conversation_with(
+            history,
+            |_| Some(path.clone()),
+            Vec::new(),
+            DateTimeUtc::default(),
+            1,
+            &CancellationToken::new(),
+        );
+        assert!(matches!(packed, Err(reason) if reason == CHANGED));
+        Ok(())
+    }
 
     #[test]
     fn names_a_subagents_branch() {

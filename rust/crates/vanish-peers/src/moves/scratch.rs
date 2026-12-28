@@ -29,7 +29,7 @@ pub(super) struct Found {
     pub(super) what: What,
     pub(super) path: PathBuf,
     pub(super) size: u64,
-    modified: Option<SystemTime>,
+    pub(super) modified: Option<SystemTime>,
 }
 
 #[derive(Debug)]
@@ -55,7 +55,7 @@ fn contents(
     let mut digest = Sha256::new();
     let mut buffer = vec![0; 64 * 1024];
     for (index, entry) in files.iter().enumerate() {
-        if !matches!(entry.what, What::File { .. }) {
+        if !matches!(entry.what, What::File { .. } | What::Attachment { .. }) {
             continue;
         }
         if cancel.is_cancelled() {
@@ -88,6 +88,18 @@ fn contents(
         check_file(entry, &input.metadata().map_err(|_| UNREADABLE)?)?;
     }
     Ok(digest.finalize().into())
+}
+
+/// Message files use the same bounded copy and content check as a private checkout.
+pub(super) fn attachment_contents(
+    files: &[Found],
+    out: Option<&Path>,
+    cancel: &CancellationToken,
+) -> Result<[u8; 32], String> {
+    contents(files, out, cancel).map_err(|reason| match reason.as_str() {
+        CHANGED | UNREADABLE => "An attachment changed or became unavailable during the move. Check the files and move again.".to_owned(),
+        _ => reason,
+    })
 }
 
 impl Snapshot {

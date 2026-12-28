@@ -1,11 +1,11 @@
 //! The computer a chat moves to: it takes the files, makes the checkout and the chat, and lets its
 //! agent go on. Every step may be cut off and asked for again.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bytes::{Buf as _, Bytes};
 use http::{Method, Request, Response, StatusCode};
@@ -24,7 +24,7 @@ use vanish_contracts::{
     OrchestrationV2LinkedSender, OrchestrationV2ThreadReference, ProjectId, ThreadId,
 };
 use vanish_core::model::Error;
-use vanish_core::store::moved::MovedChat;
+use vanish_core::store::moved::{MovedChat, MovedMessage};
 use vanish_core::store::reads;
 use vanish_core::threads::Threads;
 use vanish_db::rusqlite::{Connection, OptionalExtension as _, params};
@@ -32,9 +32,9 @@ use vanish_git::moves::{Applied, AppliedBranch, ApplyInput, MAX_BUNDLE_BYTES, Mo
 use vanish_http::{Body, empty};
 
 use super::{
-    CHECK, Choice, GitWork, HOLD_SECONDS, MAX_ATTACHMENTS, MAX_FILES, MAX_MANIFEST, Manifest,
-    Ownership, PATH, Prospect, Question, Status, Target, What, is_move_id, moved_thread_id,
-    scratch, targets,
+    CHECK, Choice, Entry, GitWork, HOLD_SECONDS, MAX_ATTACHMENTS, MAX_FILES, MAX_MANIFEST,
+    MOVE_RESERVE, Manifest, Ownership, PATH, Prospect, Question, Status, Target, What, is_move_id,
+    moved_thread_id, scratch, targets,
 };
 use crate::Host;
 use crate::http::{answer_json, read_json, refuse};
@@ -105,6 +105,19 @@ fn status_of(row: Option<Row>) -> Status {
     }
 }
 
+fn retained_uploads(conn: &Connection, now: i64) -> Result<HashSet<String>, Error> {
+    // The sender may be offline indefinitely. Never erase proof of which side won.
+    conn.execute(
+        "UPDATE peer_moves SET state = 'failed', updated_at = ?1,
+          message = 'The uploaded files expired before the move was confirmed.'
+         WHERE state = 'received' AND updated_at < ?2",
+        params![now, now - ABANDONED],
+    )?;
+    let mut statement = conn.prepare("SELECT id FROM peer_moves WHERE state = 'received'")?;
+    let ids = statement.query_map([], |row| row.get::<_, String>(0))?;
+    Ok(ids.collect::<Result<_, _>>()?)
+}
+
 /// Why something did not work. The text is shown on the computer the chat comes from.
 struct Trouble(String);
 
@@ -146,6 +159,8 @@ struct Workspace {
 struct Reader {
     body: Incoming,
     held: Bytes,
+    received: u64,
+    first: Option<Instant>,
 }
 
 impl Reader {
@@ -158,6 +173,10 @@ impl Reader {
                 .ok_or(io::ErrorKind::UnexpectedEof)?
                 .map_err(io::Error::other)?;
             self.held = frame.into_data().unwrap_or_default();
+            if !self.held.is_empty() {
+                self.first.get_or_insert_with(Instant::now);
+                self.received += self.held.len() as u64;
+            }
         }
         let most = usize::try_from(most)
             .unwrap_or(usize::MAX)
@@ -228,12 +247,37 @@ fn is_sensible(manifest: &Manifest) -> bool {
         && sizes.0 <= MAX_BUNDLE_BYTES
         && sizes.1 <= scratch::MAX_BYTES
         && sizes.2 <= MAX_ATTACHMENTS
+        && attachments_match(&manifest.files, &manifest.messages)
 }
 
-/// Space for directory entries, receipts and the database while the upload is pending.
-/// A bundle's compressed size cannot predict a full checkout or its submodules.
-const MOVE_RESERVE: u64 = 8 * 1024 * 1024;
+/// One part may be referenced by several messages, never the other way round.
+fn attachments_match(files: &[Entry], messages: &[MovedMessage]) -> bool {
+    let mut parts = HashMap::new();
+    for file in files {
+        if let What::Attachment { id } = &file.what
+            && parts.insert(id.as_str(), (file.size, false)).is_some()
+        {
+            return false;
+        }
+    }
+    for attachment in messages.iter().flat_map(|message| &message.attachments) {
+        let Some((declared, used)) = parts.get_mut(id_of(attachment)) else {
+            return false;
+        };
+        let size = match attachment {
+            ChatAttachment::Image(a) => a.size_bytes,
+            ChatAttachment::File(a) => a.size_bytes,
+            ChatAttachment::Unknown(_) => return false,
+        };
+        if *declared != size {
+            return false;
+        }
+        *used = true;
+    }
+    parts.values().all(|(_, used)| *used)
+}
 
+/// A bundle's compressed size cannot predict a full checkout or its submodules.
 fn space_for(free: Option<u64>, required: u64) -> Result<(), &'static str> {
     match free {
         None => {
@@ -513,7 +557,23 @@ impl Arrivals {
             .host
             .moves_dir()
             .join(format!("part-{}", Uuid::new_v4().simple()));
-        let received = self.store(id, &part, body).await;
+        let started = Instant::now();
+        let mut reader = Reader {
+            body,
+            held: Bytes::new(),
+            received: 0,
+            first: None,
+        };
+        let received = self.store(id, &part, &mut reader).await;
+        tracing::debug!(
+            move_id = id,
+            elapsed = ?started.elapsed(),
+            received_bytes = reader.received,
+            first_received = ?reader.first.map(|at| at.duration_since(started)),
+            complete = matches!(received, Ok(Ok(Status::Received))),
+            "move reception ended"
+        );
+        drop(reader);
         if !matches!(received, Ok(Ok(Status::Received)))
             && let Err(error) = tokio::fs::remove_dir_all(&part).await
             && error.kind() != io::ErrorKind::NotFound
@@ -531,14 +591,10 @@ impl Arrivals {
         &self,
         id: &str,
         part: &Path,
-        body: Incoming,
+        reader: &mut Reader,
     ) -> Result<Result<Status, &'static str>, Trouble> {
         const INVALID: &str = "The other computer could not read this move. Update Vanish on both.";
         tokio::fs::create_dir_all(part).await?;
-        let mut reader = Reader {
-            body,
-            held: Bytes::new(),
-        };
         let size = reader.exactly(4).await?;
         let size = <[u8; 4]>::try_from(size)
             .map(u32::from_be_bytes)
@@ -738,12 +794,13 @@ impl Arrivals {
         cancel: &CancellationToken,
         made: &mut Made,
     ) -> Result<(), Trouble> {
+        let started = Instant::now();
         let folder = self.folder(id);
         let text = tokio::fs::read(folder.join("manifest.json")).await?;
         let mut manifest = read_manifest(&text)?;
         let thread_id = moved_thread_id(&manifest.source, id)
             .ok_or_else(|| Trouble("The move has no valid id.".to_owned()))?;
-        if !matches_target(&manifest, &self.0.here) {
+        if !matches_target(&manifest, &self.0.here) || !is_sensible(&manifest) {
             return Err(Trouble(targets::UPDATE.to_owned()));
         }
         let target = manifest
@@ -836,6 +893,7 @@ impl Arrivals {
             // An earlier try made the chat, with a checkout of its own.
             self.undo(std::mem::take(made)).await;
         }
+        tracing::debug!(move_id = id, elapsed = ?started.elapsed(), created, "imported a move");
         self.go_on(id, thread_id).await;
         Ok(())
     }
@@ -1045,6 +1103,7 @@ impl Arrivals {
 
     /// From here on a failure can only delay the first turn. Never roll back the checkout.
     async fn go_on(&self, id: &str, thread_id: ThreadId) {
+        let started = Instant::now();
         let ids = (
             CommandId::new(format!("command:thread-import:{thread_id}:continue")),
             MessageId::new(format!("{thread_id}:continue")),
@@ -1094,6 +1153,7 @@ impl Arrivals {
                 }
             }
         }
+        tracing::debug!(move_id = id, elapsed = ?started.elapsed(), "processed the first instruction of a move");
         // The metadata and command receipt are authoritative, even if this acknowledgement fails.
         if let Err(error) = self
             .update(
@@ -1284,20 +1344,7 @@ impl Arrivals {
             .threads
             .env()
             .store
-            .transact(move |tx| {
-                let conn = tx.conn();
-                // The sender may be offline indefinitely. Never erase proof of which side won.
-                conn.execute(
-                    "UPDATE peer_moves SET state = 'failed', updated_at = ?1,
-                      message = 'The uploaded files expired before the move was confirmed.'
-                     WHERE state = 'received' AND updated_at < ?2",
-                    params![now, now - ABANDONED],
-                )?;
-                let mut statement =
-                    conn.prepare("SELECT id FROM peer_moves WHERE state = 'received'")?;
-                let ids = statement.query_map([], |row| row.get::<_, String>(0))?;
-                Ok(ids.collect::<Result<Vec<_>, _>>()?)
-            })
+            .transact(move |tx| retained_uploads(tx.conn(), now))
             .await?;
         let Ok(mut folders) = tokio::fs::read_dir(self.0.host.moves_dir()).await else {
             return Ok(());
@@ -1305,7 +1352,7 @@ impl Arrivals {
         while let Ok(Some(folder)) = folders.next_entry().await {
             let name = folder.file_name();
             let id = name.to_str().and_then(|name| name.strip_prefix("in-"));
-            if id.is_some_and(|id| known.iter().any(|known| known == id)) {
+            if id.is_some_and(|id| known.contains(id)) {
                 continue;
             }
             if let Err(error) = tokio::fs::remove_dir_all(folder.path()).await {
@@ -1369,7 +1416,8 @@ pub(super) fn provider_name(driver: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::{MOVE_RESERVE, space_for};
+    use super::*;
+    use vanish_contracts::ChatFileAttachment;
 
     #[test]
     fn upload_leaves_space_for_the_receipt_and_refuses_unknown_capacity() {
@@ -1377,5 +1425,69 @@ mod tests {
         assert!(space_for(Some(1), u64::MAX).is_err());
         assert!(space_for(Some(MOVE_RESERVE + 9), 10).is_err());
         assert!(space_for(Some(MOVE_RESERVE + 10), 10).is_ok());
+    }
+
+    #[test]
+    fn shared_attachments_require_one_matching_part() {
+        let part = |id: &str, size| Entry {
+            what: What::Attachment { id: id.to_owned() },
+            size,
+        };
+        let message = MovedMessage {
+            from_user: true,
+            text: String::new(),
+            created_at: Default::default(),
+            attachments: vec![ChatAttachment::File(ChatFileAttachment {
+                id: "file".to_owned(),
+                name: "work.txt".to_owned(),
+                mime_type: "text/plain".to_owned(),
+                size_bytes: 10,
+                source: None,
+            })],
+        };
+        let messages = [message.clone(), message];
+        assert!(attachments_match(&[part("file", 10)], &messages));
+        assert!(!attachments_match(&[part("other", 10)], &messages));
+        assert!(!attachments_match(&[part("file", 11)], &messages));
+        assert!(!attachments_match(
+            &[part("file", 10), part("file", 10)],
+            &messages
+        ));
+        assert!(!attachments_match(
+            &[part("file", 10), part("unused", 1)],
+            &messages
+        ));
+        assert!(!attachments_match(&[], &messages));
+    }
+
+    #[test]
+    fn expired_uploads_leave_a_failure_receipt_and_landed_chats_keep_theirs() -> Result<(), Error> {
+        let conn = Connection::open_in_memory()?;
+        for step in crate::SCHEMA.steps {
+            conn.execute_batch(step)?;
+        }
+        let now = 2 * ABANDONED;
+        conn.execute(
+            "INSERT INTO peer_moves (id, source_environment, source_thread, state, thread_id, updated_at)
+             VALUES ('old', 'a', 'one', 'received', NULL, ?1),
+                    ('new', 'a', 'two', 'received', NULL, ?2),
+                    ('done', 'a', 'three', 'landed', 'arrived', ?1)",
+            params![now - ABANDONED - 1, now - ABANDONED],
+        )?;
+        assert_eq!(
+            retained_uploads(&conn, now)?,
+            HashSet::from(["new".to_owned()])
+        );
+        assert_eq!(status_of(row(&conn, "new")?), Status::Received);
+        assert!(retained_uploads(&conn, now + 1)?.is_empty());
+        assert!(
+            matches!(status_of(row(&conn, "old")?), Status::Failed { message }
+            if message.contains("expired"))
+        );
+        assert!(
+            matches!(status_of(row(&conn, "done")?), Status::Landed { thread_id }
+            if thread_id.as_str() == "arrived")
+        );
+        Ok(())
     }
 }

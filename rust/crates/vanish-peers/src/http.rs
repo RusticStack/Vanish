@@ -3,7 +3,7 @@
 
 use std::io;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use http::{Method, Response, StatusCode, header};
@@ -24,6 +24,7 @@ const CONNECT: Duration = Duration::from_secs(5);
 const STALLED: Duration = Duration::from_secs(60);
 const MAX_ANSWER: usize = 8 * 1024 * 1024;
 const CHUNK: usize = 64 * 1024;
+const QUEUE: usize = 4;
 
 /// Where a server listens.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -195,11 +196,24 @@ pub(crate) enum Piece {
     },
 }
 
-async fn feed(mut sender: Sender<Bytes, io::Error>, pieces: Vec<Piece>) -> io::Result<()> {
+/// Bytes accepted by the bounded body channel. The peer may have read fewer.
+#[derive(Debug, Default)]
+pub(crate) struct UploadProgress {
+    pub(crate) body_bytes: u64,
+    pub(crate) queued_bytes: u64,
+    pub(crate) first_queued: Option<Duration>,
+}
+
+async fn feed(
+    mut sender: Sender<Bytes, io::Error>,
+    pieces: Vec<Piece>,
+    progress: &mut UploadProgress,
+    started: Instant,
+) -> io::Result<()> {
     let sent = async {
         for piece in pieces {
             match piece {
-                Piece::Bytes(bytes) => push(&mut sender, bytes).await?,
+                Piece::Bytes(bytes) => push(&mut sender, bytes, progress, started).await?,
                 Piece::File { path, size } => {
                     let mut file = tokio::fs::File::open(&path).await?.take(size);
                     let mut left = size;
@@ -214,7 +228,7 @@ async fn feed(mut sender: Sender<Bytes, io::Error>, pieces: Vec<Piece>) -> io::R
                             return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
                         }
                         left -= chunk.len() as u64;
-                        push(&mut sender, chunk.into()).await?;
+                        push(&mut sender, chunk.into(), progress, started).await?;
                     }
                 }
             }
@@ -231,11 +245,22 @@ async fn feed(mut sender: Sender<Bytes, io::Error>, pieces: Vec<Piece>) -> io::R
     }
 }
 
-async fn push(sender: &mut Sender<Bytes, io::Error>, bytes: Bytes) -> io::Result<()> {
+async fn push(
+    sender: &mut Sender<Bytes, io::Error>,
+    bytes: Bytes,
+    progress: &mut UploadProgress,
+    started: Instant,
+) -> io::Result<()> {
+    let len = bytes.len() as u64;
     tokio::time::timeout(STALLED, sender.send_data(bytes))
         .await
         .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))?
-        .map_err(|_| io::ErrorKind::BrokenPipe.into())
+        .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
+    progress
+        .first_queued
+        .get_or_insert_with(|| started.elapsed());
+    progress.queued_bytes += len;
+    Ok(())
 }
 
 /// Sends files, however long that takes as long as it goes on.
@@ -243,7 +268,9 @@ pub(crate) async fn upload<T: DeserializeOwned>(
     address: &Address,
     path: &str,
     pieces: Vec<Piece>,
+    progress: &mut UploadProgress,
 ) -> Result<T, CallError> {
+    let started = Instant::now();
     let size: u64 = pieces
         .iter()
         .map(|piece| match piece {
@@ -251,7 +278,8 @@ pub(crate) async fn upload<T: DeserializeOwned>(
             Piece::File { size, .. } => *size,
         })
         .sum();
-    let (sender, body) = Channel::new(4);
+    progress.body_bytes = size;
+    let (sender, body) = Channel::new(QUEUE);
     let mut request = request(address, Method::PUT, path, Either::Right(body))?;
     request
         .headers_mut()
@@ -261,7 +289,7 @@ pub(crate) async fn upload<T: DeserializeOwned>(
     let answer = tokio::select! {
         // It may refuse before everything is sent.
         answer = &mut exchange => answer?,
-        fed = feed(sender, pieces) => {
+        fed = feed(sender, pieces, progress, started) => {
             let answer = tokio::time::timeout(STALLED, exchange).await;
             match (fed, answer) {
                 (_, Ok(Ok(answer))) => answer,
@@ -272,4 +300,62 @@ pub(crate) async fn upload<T: DeserializeOwned>(
         }
     };
     read(&answer)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{io, time::Instant};
+
+    use bytes::Bytes;
+    use http_body_util::{BodyExt as _, channel::Channel};
+
+    use super::{CHUNK, Piece, QUEUE, UploadProgress, feed};
+
+    #[tokio::test]
+    async fn interrupted_files_leave_at_most_four_chunks_in_flight() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("large attachment");
+        let size = (200 * CHUNK) as u64;
+        std::fs::File::create_new(&path)?.set_len(size)?;
+        for percent in [1, 50, 95, 100] {
+            let (sender, mut body) = Channel::<Bytes, io::Error>::new(QUEUE);
+            let target = size * percent / 100;
+            let receive = async move {
+                let mut received = 0;
+                let mut first = None;
+                while received < target {
+                    let frame = body.frame().await.ok_or(io::ErrorKind::UnexpectedEof)??;
+                    let bytes = frame.into_data().map_err(|_| io::ErrorKind::InvalidData)?;
+                    first.get_or_insert_with(Instant::now);
+                    received += bytes.len() as u64;
+                }
+                Ok::<_, io::Error>((received, first))
+            };
+            let pieces = vec![Piece::File {
+                path: path.clone(),
+                size,
+            }];
+            let mut progress = UploadProgress::default();
+            let start = Instant::now();
+            let (sent, received) =
+                tokio::join!(feed(sender, pieces, &mut progress, start), receive);
+            let (received, first) = received?;
+            assert_eq!(received, target);
+            assert!(progress.first_queued.is_some());
+            assert!(progress.queued_bytes >= received);
+            assert!(progress.queued_bytes - received <= (QUEUE * CHUNK) as u64);
+            if percent == 100 {
+                sent?;
+            } else {
+                assert!(matches!(sent, Err(error) if error.kind() == io::ErrorKind::BrokenPipe));
+            }
+            println!(
+                "{percent}% received={received} queued={} first={:?} elapsed={:?}",
+                progress.queued_bytes,
+                first.map(|at| at.duration_since(start)),
+                start.elapsed()
+            );
+        }
+        Ok(())
+    }
 }

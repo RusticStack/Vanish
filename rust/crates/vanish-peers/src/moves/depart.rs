@@ -3,7 +3,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use http::Method;
@@ -22,13 +22,14 @@ use vanish_git::moves::{Capture, ExtraWork, MoveError, MoveGit, PackInput, Packa
 use vanish_workspace::lease::Lease;
 
 use super::history::{
-    Conversation, MAX_SUBAGENTS, conversation_with, moved_branch, subagent_reports,
+    Attachments, Conversation, History, MAX_SUBAGENTS, conversation_with, moved_branch,
+    subagent_reports,
 };
 use super::{
-    Branch, CHECK, Entry, GitWork, HOLD_SECONDS, Manifest, Ownership, PATH, Prospect, Question,
-    Source, Status, What, moved_thread_id, preview, scratch, targets,
+    Branch, CHECK, Entry, GitWork, HOLD_SECONDS, MAX_FILES, Manifest, Ownership, PATH, Prospect,
+    Question, Source, Status, What, moved_thread_id, preview, scratch, targets,
 };
-use crate::http::{Address, CallError, Piece, call, upload};
+use crate::http::{Address, CallError, Piece, UploadProgress, call, upload};
 use crate::{Computer, Directory, Host};
 
 const CONTINUE: &str = "This thread was just moved here from another machine, with its conversation and its uncommitted work. Continue where it left off.";
@@ -97,6 +98,7 @@ enum Snapshot {
 /// Everything a move sends.
 struct Parcel {
     pieces: Vec<Piece>,
+    attachments: Option<Attachments>,
     /// The files made for it, removed with it.
     folder: PathBuf,
 }
@@ -426,12 +428,21 @@ impl Departures {
         made.map_err(|_| Halt::Failed("No temp space for the move.".to_owned()))?;
         let parcel = Parcel {
             pieces: Vec::new(),
+            attachments: None,
             folder,
         };
         // Both halves end by themselves on a cancel; a pack that is dropped would leave its refs.
         let sent = async {
             log.step(Step::Packing).await;
-            let (parcel, lease, snapshot) = self.pack(thread, handoff, parcel, cancel).await?;
+            let started = Instant::now();
+            let packed = self.pack(thread, handoff, parcel, cancel).await;
+            tracing::debug!(
+                move_id = %handoff.handoff_id,
+                elapsed = ?started.elapsed(),
+                complete = packed.is_ok(),
+                "move packing ended"
+            );
+            let (mut parcel, lease, snapshot) = packed?;
             drop(checkout);
             drop(packing);
             if cancel.is_cancelled() {
@@ -439,14 +450,26 @@ impl Departures {
             }
             log.step(Step::Sending).await;
             let path = path(&handoff.handoff_id);
-            let sending = upload::<Status>(&address, &path, parcel.pieces.clone());
+            let pieces = std::mem::take(&mut parcel.pieces);
+            let mut progress = UploadProgress::default();
+            let started = Instant::now();
             let sent = tokio::select! {
-                sent = sending => sent,
-                () = cancel.cancelled() => return Err(self.halted()),
+                sent = upload::<Status>(&address, &path, pieces, &mut progress) => Some(sent),
+                () = cancel.cancelled() => None,
             };
+            tracing::debug!(
+                move_id = %handoff.handoff_id,
+                elapsed = ?started.elapsed(),
+                body_bytes = progress.body_bytes,
+                queued_bytes = progress.queued_bytes,
+                first_queued = ?progress.first_queued,
+                received = matches!(sent, Some(Ok(Status::Received))),
+                "move upload ended"
+            );
+            let sent = sent.ok_or_else(|| self.halted())?;
             match sent {
                 Ok(Status::Received) => {
-                    let checked = match snapshot {
+                    let mut checked = match snapshot {
                         Snapshot::Git(capture) => self
                             .git
                             .revalidate(&capture, cancel)
@@ -460,6 +483,15 @@ impl Departures {
                                 .and_then(|result| result)
                         }
                     };
+                    if checked.is_ok()
+                        && let Some(files) = parcel.attachments.take()
+                    {
+                        let cancel = cancel.clone();
+                        checked = tokio::task::spawn_blocking(move || files.verify(&cancel))
+                            .await
+                            .map_err(|error| error.to_string())
+                            .and_then(|result| result);
+                    }
                     if cancel.is_cancelled() {
                         return Err(self.halted());
                     }
@@ -515,14 +547,18 @@ impl Departures {
     ) -> Result<(Parcel, Lease, Snapshot), Halt> {
         let store = &self.threads.env().store;
         let project_id = thread.project_id.clone();
-        let project = store
-            .read(move |conn| reads::project(conn, &project_id))
-            .await?;
-        let project = project.filter(|project| project.deleted_at.is_none());
         let id = thread.id.clone();
-        let (listed, unlisted) = store
-            .read(move |conn| subagent_work(conn, &id, MAX_SUBAGENTS))
+        let (project, (listed, unlisted), history, elapsed) = store
+            .read(move |conn| {
+                let started = Instant::now();
+                let project = reads::project(conn, &project_id)?;
+                let children = subagent_work(conn, &id, MAX_SUBAGENTS)?;
+                let history = History::read(conn, &id)?;
+                Ok((project, children, history, started.elapsed()))
+            })
             .await?;
+        tracing::debug!(move_id = %handoff.handoff_id, ?elapsed, "read a move snapshot");
+        let project = project.filter(|project| project.deleted_at.is_none());
 
         let mut files: Vec<(Entry, Option<PathBuf>)> = Vec::new();
         let lease;
@@ -646,22 +682,45 @@ impl Departures {
             snapshot = Snapshot::Folder(copied);
             None
         };
-        let (assets, id) = (self.assets.clone(), thread.id.clone());
+        let assets = self.assets.clone();
+        let slots = MAX_FILES.saturating_sub(files.len());
+        let cancelled = cancel.clone();
         let Conversation {
             messages,
             attachments,
-        } = store
-            .read(move |conn| {
-                let reports = subagent_reports(&listed, unlisted, &extras);
-                conversation_with(conn, &assets, &id, reports, crate::now())
+        } = tokio::task::spawn_blocking(move || {
+            let reports = subagent_reports(&listed, unlisted, &extras);
+            conversation_with(
+                history,
+                |id| assets.attachment_path(id).map(PathBuf::from),
+                reports,
+                crate::now(),
+                slots,
+                &cancelled,
+            )
+        })
+        .await
+        .map_err(|error| Halt::Blocked(error.to_string()))?
+        .map_err(Halt::Blocked)?;
+        if !attachments.is_empty() {
+            let free = self.host.free_bytes(parcel.folder.clone()).await;
+            let folder = parcel.folder.join("attachments");
+            let out = folder.clone();
+            let cancel = cancel.clone();
+            let attachments = tokio::task::spawn_blocking(move || {
+                Attachments::take(attachments, &out, free, &cancel)
             })
-            .await?;
-        for carried in attachments {
-            let entry = Entry {
-                what: What::Attachment { id: carried.id },
-                size: carried.size,
-            };
-            files.push((entry, Some(carried.path)));
+            .await
+            .map_err(|error| Halt::Blocked(error.to_string()))?
+            .map_err(Halt::Blocked)?;
+            for (index, carried) in attachments.files.iter().enumerate() {
+                let entry = Entry {
+                    what: carried.what.clone(),
+                    size: carried.size,
+                };
+                files.push((entry, Some(folder.join(index.to_string()))));
+            }
+            parcel.attachments = Some(attachments);
         }
 
         let target = handoff

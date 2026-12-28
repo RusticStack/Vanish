@@ -74,6 +74,29 @@ departed                                    landed
   chat goes on with the confirmed account there and starts a new session of its agent with
   the conversation as context.
 
+### What a retry costs
+
+The sender reads the project, the newest 500 child tasks and the bounded conversation in one
+database snapshot. It releases that reader before looking for message files. Newest messages have
+first claim on the 200 MiB attachment allowance. One private copy per id goes into the outgoing
+folder after checking that at least 8 MiB will remain free. The history names missing and oversized
+files. The receiver checks the ids and sizes against the messages. A later change or deletion on
+the source stops the move before landing.
+
+An interrupted PUT leaves no reusable parts. A retry packs again and sends the whole body.
+For example, losing a 200 MiB upload after 1%, 50% or 95% repeats 2, 100 or 190 MiB respectively.
+Losing the reply to a landing request only repeats the status or landing request.
+
+Local debug logs group database, packing and upload times by move id. Packing includes the database
+read. The upload records total body bytes, bytes queued, time to the first queued chunk and whether
+the peer confirmed receipt. Queuing can precede a connection. The destination records body bytes
+read, time to the first nonempty frame, import time and time spent handling the first instruction.
+The last measure includes retries and can end with an instruction still pending.
+
+The test `interrupted_files_leave_at_most_four_chunks_in_flight` prints receiver counts and elapsed
+times for a synthetic file with `--nocapture`. It exercises the four-slot, 64 KiB file channel
+without a network or an account.
+
 ## Work for an agent there
 
 An agent's tool with `environmentId` goes to `POST /api/peer/tools` and runs there with at most the

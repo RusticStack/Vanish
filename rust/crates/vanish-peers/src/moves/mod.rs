@@ -36,6 +36,8 @@ const HOLD_SECONDS: u64 = 25;
 const MAX_MANIFEST: u32 = 16 * 1024 * 1024;
 /// Files of messages, all together. The newest go along.
 const MAX_ATTACHMENTS: u64 = 200 * 1024 * 1024;
+/// Leave space on either machine for directory entries, receipts and the database.
+const MOVE_RESERVE: u64 = 8 * 1024 * 1024;
 const MAX_FILES: usize = 20_000;
 
 /// Asked before anything is packed.

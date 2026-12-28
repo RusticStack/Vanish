@@ -314,34 +314,63 @@ pub fn subagent_work(
     thread_id: &ThreadId,
     limit: usize,
 ) -> Result<(Vec<SubagentWork>, usize), Error> {
-    let tasks = reads::subagents(conn, thread_id)?;
-    let left_out = tasks.len().saturating_sub(limit);
-    let mut listed = Vec::new();
-    for task in tasks.into_iter().rev().take(limit) {
-        let chat = match &task.child_thread_id {
-            Some(id) => reads::thread(conn, id)?,
-            None => None,
-        };
-        let has_result = task
-            .result
-            .as_deref()
-            .is_some_and(|text| !text.trim().is_empty());
-        let said: Option<OrchestrationV2ConversationMessage> = match &chat {
-            Some(chat) if !has_result => rows::one(
-                conn,
-                "message",
-                "SELECT body FROM messages
-                 WHERE thread_id = ?1 AND json_extract(body, '$.role') = 'assistant'
-                 ORDER BY created_at DESC, id DESC LIMIT 1",
-                [chat.id.as_str()],
-            )?,
-            _ => None,
-        };
-        listed.push(SubagentWork {
+    let total: usize = conn
+        .prepare_cached("SELECT COUNT(*) FROM subagents WHERE thread_id = ?1")?
+        .query_row([thread_id.as_str()], |row| row.get(0))?;
+    if total == 0 || limit == 0 {
+        return Ok((Vec::new(), total));
+    }
+    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    let tasks: Vec<OrchestrationV2Subagent> = rows::many(
+        conn,
+        "subagent",
+        "SELECT body FROM subagents WHERE thread_id = ?1
+         ORDER BY json_extract(body, '$.startedAt') DESC, id DESC LIMIT ?2",
+        vanish_db::rusqlite::params![thread_id.as_str(), limit],
+    )?;
+    let mut listed: Vec<_> = tasks
+        .into_iter()
+        .map(|task| SubagentWork {
             task,
-            chat,
-            last: said.map(|message| message.text),
-        });
+            chat: None,
+            last: None,
+        })
+        .collect();
+    let left_out = total.saturating_sub(listed.len());
+    // Keep the task position even if several tasks share a chat. Rust's trim also
+    // recognizes whitespace a SQL trim would mistake for a result.
+    let children: Vec<_> = listed
+        .iter()
+        .map(|work| {
+            let needs_last = work
+                .task
+                .result
+                .as_deref()
+                .is_none_or(|text| text.trim().is_empty());
+            (&work.task.child_thread_id, needs_last)
+        })
+        .collect();
+    if children.iter().all(|(id, _)| id.is_none()) {
+        return Ok((listed, left_out));
+    }
+    let children = rows::encode("subagent children", &children)?;
+    let mut statement = conn.prepare_cached(
+        "SELECT child.key, t.body, CASE WHEN json_extract(child.value, '$[1]') THEN (
+           SELECT body FROM messages
+           WHERE thread_id = t.id AND json_extract(body, '$.role') = 'assistant'
+           ORDER BY created_at DESC, id DESC LIMIT 1
+         ) END
+         FROM json_each(?1) child JOIN threads t ON t.id = json_extract(child.value, '$[0]')",
+    )?;
+    let mut found = statement.query([children])?;
+    while let Some(row) = found.next()? {
+        let index: usize = row.get(0)?;
+        let work = &mut listed[index];
+        work.chat = Some(rows::decode("thread", &row.get::<_, String>(1)?)?);
+        if let Some(body) = row.get::<_, Option<String>>(2)? {
+            let message: OrchestrationV2ConversationMessage = rows::decode("message", &body)?;
+            work.last = Some(message.text);
+        }
     }
     Ok((listed, left_out))
 }
@@ -595,7 +624,8 @@ impl Tx<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::cut;
+    use super::*;
+    use serde_json::json;
 
     #[test]
     fn cuts_between_characters() {
@@ -603,5 +633,67 @@ mod tests {
         assert_eq!(cut("abc", 2), "ab");
         assert_eq!(cut("a😀b", 2), "a");
         assert_eq!(cut("a😀b", 3), "a😀");
+    }
+
+    #[test]
+    fn newest_tasks_keep_their_own_reports_even_when_they_share_a_chat()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let conn = Connection::open_in_memory()?;
+        for step in crate::store::SCHEMA.steps {
+            conn.execute_batch(step)?;
+        }
+        let now = DateTimeUtc::default();
+        let parent = ThreadId::new("parent")?;
+        let create = serde_json::from_value(json!({
+            "type": "thread.create", "createdBy": "user", "creationSource": "server",
+            "commandId": "create-child", "threadId": "child", "projectId": "project",
+            "title": "Child", "worktreePath": "child checkout", "branch": null,
+            "modelSelection": { "instanceId": "replay", "model": "default" },
+            "runtimeMode": "full-access", "interactionMode": "default"
+        }))?;
+        let chat = new_thread(&create, now, true);
+        rows::thread(&conn, &chat)?;
+        let said = |from_user, text: &str| MovedMessage {
+            from_user,
+            text: text.to_owned(),
+            created_at: now,
+            attachments: Vec::new(),
+        };
+        let messages = vec![
+            said(false, "first"),
+            said(false, "last"),
+            said(true, "question"),
+        ];
+        for message in records(&chat.id, messages)?.messages {
+            rows::message(&conn, &message)?;
+        }
+        for (id, child, result, started) in [
+            ("z", None, None, None),
+            ("a", Some("gone"), None, Some(now)),
+            ("b", Some("child"), Some("\t\u{a0}"), Some(now)),
+            ("c", Some("child"), Some("task report"), Some(now)),
+        ] {
+            let task = serde_json::from_value(json!({
+                "id": id, "threadId": parent, "runId": null, "parentNodeId": "root",
+                "origin": "app_owned", "createdBy": "agent", "driver": "codex",
+                "providerInstanceId": "replay", "providerThreadId": null,
+                "childThreadId": child, "nativeTaskRef": null, "prompt": "Describe it",
+                "title": null, "model": null, "status": "completed", "result": result,
+                "startedAt": started, "completedAt": now, "updatedAt": now
+            }))?;
+            rows::subagent(&conn, &task)?;
+        }
+        assert_eq!(subagent_work(&conn, &parent, 0)?, (Vec::new(), 4));
+        let (listed, omitted) = subagent_work(&conn, &parent, 3)?;
+        assert_eq!(omitted, 1);
+        assert_eq!(listed.len(), 3);
+        assert_eq!(listed[0].task.id.as_str(), "c");
+        assert_eq!(listed[0].last, None);
+        assert_eq!(listed[1].task.id.as_str(), "b");
+        assert_eq!(listed[1].last.as_deref(), Some("last"));
+        assert_eq!(listed[0].chat, listed[1].chat);
+        assert!(listed[2].chat.is_none() && listed[2].last.is_none());
+        assert_eq!(subagent_folders(&conn, &parent, 3)?, ["child checkout"]);
+        Ok(())
     }
 }
