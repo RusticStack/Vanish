@@ -6,7 +6,10 @@ import { cpSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "nod
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const app = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const driver = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+// Both revisions use this driver's events and the same server.
+const baseline = process.argv[3] && resolve(process.argv[3]);
+const app = baseline || driver;
 const target = process.argv[2] && resolve(process.argv[2]);
 if (!target) throw new Error("name the folder to write to");
 
@@ -32,7 +35,8 @@ for (const found of Object.values(config.dependencies)) {
 writeFileSync(join(target, "nsh.json"), JSON.stringify(config, null, 2));
 
 function instrument(file, imports, replacements, output = file) {
-  let source = readFileSync(join(app, file), "utf8");
+  const sourceRoot = file === "scripts/measure/events.ts" ? driver : app;
+  let source = readFileSync(join(sourceRoot, file), "utf8");
   for (const [before, after] of replacements) {
     if (source.split(before).length !== 2) throw new Error(`expected one ${before} in ${file}`);
     source = source.replace(before, () => after);
@@ -47,6 +51,12 @@ const rust = relative(join(target, native), resolve(app, "../rust")).replaceAll(
 const manifest = join(target, native, "Cargo.toml");
 writeFileSync(manifest, readFileSync(manifest, "utf8").replaceAll("../../../rust/", () => rust + "/"));
 instrument(native + "/src/lib.rs", "", [
+  // The older log did not time the session marker.
+  ...(baseline ? [
+    ["let started = log::Session::start", "let began = std::time::Instant::now(); let started = log::Session::start"],
+    ["unclean_end = started.as_ref()", "let marker_us = began.elapsed().as_micros(); unclean_end = started.as_ref()"],
+    ["start of version {}, process {}", "start of version {}, process {}, session marker {marker_us} us"],
+  ] : []),
   ["impl Diagnostics {", `impl Diagnostics {
     pub fn measure_revision() -> String {
         std::env::var("VANISH_MEASURE_REVISION").unwrap_or_default()
@@ -71,9 +81,9 @@ mount(Shell);`],
 instrument("src/shell/settings.ts", "", [
   ["introSeen: false,", "introSeen: true,"],
 ]);
+const intro = '  return (\n    <>\n      <If when={show() === "first"';
 instrument("src/shell/Shell.tsx", 'import { uncovered } from "../../measure";', [
-  ['if (show() === "quick" && ready()) done();', `if (show() === "quick" && ready()) done();
-    uncovered.set(settingsLoaded() && show() === null && !setting("firstRunPending"));`],
+  [intro, '  effect(() => { uncovered.set(settingsLoaded() && show() === null && !setting("firstRunPending")); });\n' + intro],
 ]);
 instrument("src/features/sidebar/index.tsx", 'import { viewport } from "../../../measure";', [
   ["props.onList(made);", "props.onList(made); viewport.set(made);"],
@@ -81,8 +91,12 @@ instrument("src/features/sidebar/index.tsx", 'import { viewport } from "../../..
 instrument("src/features/sidebar/thread-row.tsx", 'import { measuredRow } from "../../../measure";', [
   ["{...placed(() => props.id)}", '{...measuredRow(() => props.row.thread === "thread-0" ? props.row.title : "", placed(() => props.id))}'],
 ]);
+const text = baseline ? 'let text = untracked(() => draft(key));' : 'let text = "";';
+const placed = 'measure.placed(bounds.size.height > 0 && bounds.size.width > 0);';
 instrument("src/features/composer/field.tsx", 'import { measuredInput } from "../../../measure";', [
-  ['let text = "";', 'let text = ""; const measure = measuredInput(() => editor, () => text, () => !props.readOnly && props.accessibilityLabel === "Message");'],
-  ["placed = bounds.size.height > 0;", "placed = bounds.size.height > 0; measure.placed(placed && bounds.size.width > 0);"],
+  [text, text + ' const measure = measuredInput(() => editor, () => text, () => !props.readOnly && props.accessibilityLabel === "Message");'],
+  baseline
+    ? ['<View class="px-4 pt-3.5">', '<View class="px-4 pt-3.5" onLayout={({ bounds }) => { ' + placed + ' }}>']
+    : ["placed = bounds.size.height > 0;", "placed = bounds.size.height > 0; " + placed],
   ["props.onTyped(value);", "props.onTyped(value); measure.accepted();"],
 ]);

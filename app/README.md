@@ -46,6 +46,8 @@ Changes to the binding, its Rust dependencies, its callers or the tests of that 
 
 Run the **Startup** workflow by hand to measure a Windows release copy on a hosted machine with an invented local server. It takes 30 samples each with an empty cache, a warm cache, a disconnected server and an interrupted previous run. For each launch it records the first picture, a visible thread title, a one-letter edit in the composer and, when connected, a fresh title. These are frame estimates. The `startup` artifact also includes 30-second samples at idle with 10 and 2,000 chats and with three streams. Six typing runs insert 512 characters each into an empty or a 20,001-character draft, with no streams or three streams requesting 30 or 200 pieces per second each. The app records the editor callback and the first two frame callbacks, checks the text after each change and counts how often the end was in view. These times omit hardware input and display latency. See `scripts/measure/run.ps1` for the same measurements on a dedicated machine.
 
+For a comparison, check **Time the original desktop**. The workflow builds revision `2cc72c6c` and the selected revision with the same probes. Each uses the same invented server in separate profiles. Startup runs alternate in groups of five, six groups per case. The results for the original have the prefix `before-`. Check all 30 observations together. The other cases run once per version and alternate the order between cases.
+
 ## Package
 
 ```sh

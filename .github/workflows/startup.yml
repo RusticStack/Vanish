@@ -3,6 +3,11 @@ name: Startup
 
 on:
   workflow_dispatch:
+    inputs:
+      compare:
+        description: Time the original desktop (2cc72c6c) on the same runner
+        type: boolean
+        default: false
   push:
     branches: [ci]
 
@@ -16,19 +21,38 @@ jobs:
   measure:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[startup]')
     runs-on: windows-2025
-    timeout-minutes: 90
+    timeout-minutes: 140
+    env:
+      COMPARE: ${{ inputs.compare || github.event_name == 'push' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.COMPARE == 'true'
+        with:
+          ref: 2cc72c6c88ae9efc2c00d390b8b7d05c36927e73
+          path: original
+          persist-credentials: false
       - uses: ./.github/actions/rust
       - uses: ./.github/actions/nsh
       - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
         shell: powershell
       - name: Build the instrumented copy
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/measure-target
         run: |
           node app/scripts/measure/copy.mjs measurement
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Set-Location measurement
           & $env:NSH package --target windows --out "$env:RUNNER_TEMP/package" .
+      - name: Build the original with the same probes
+        if: env.COMPARE == 'true'
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/measure-target
+        run: |
+          node app/scripts/measure/copy.mjs previous original/app
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Set-Location previous
+          & $env:NSH package --target windows --out "$env:RUNNER_TEMP/before" .
       - name: Build the fixture server
         working-directory: rust
         run: cargo build --locked --release -p vanish-client --example fake_server
@@ -36,34 +60,8 @@ jobs:
         env:
           VANISH_REPLAY: 1
         run: |
-          $app = @(Get-ChildItem -LiteralPath "$env:RUNNER_TEMP/package/Vanish Measure" -File -Filter "*.exe")
-          if ($app.Count -ne 1) { $app.FullName; throw 'Expected one packaged app' }
-          $server = (Get-Item rust/target/release/examples/fake_server.exe).FullName
-          $out = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/results"
-          $failed = @()
-          foreach ($case in 'cold', 'warm', 'disconnected', 'recovering', 'idle', 'stream', 'idle-small',
-                            'short', 'long', 'short-stream', 'long-stream', 'short-burst', 'long-burst') {
-            $work = "$env:RUNNER_TEMP/profile-$case"
-            if ($case -in 'idle', 'stream') { $options = @('-Scenario', $case) }
-            elseif ($case -eq 'idle-small') { $options = @('-Scenario', 'idle', '-Threads', '10') }
-            elseif ($case -match '^(short|long)') {
-              $options = @('-Scenario', 'typing')
-              if ($case -like 'long*') { $options += '-LongDraft' }
-              if ($case -like '*-*') { $options += @('-Streams', '3') }
-              if ($case -like '*-burst') { $options += @('-PiecesPerSecond', '200') }
-            } else {
-              $options = @('-Scenario', 'startup', '-StartupCase', $case, '-Runs', '30', '-NormalStart')
-            }
-            # The harness deliberately replaces PATH and the home for all child processes.
-            $json = pwsh -NoProfile -File app/scripts/measure/run.ps1 -Exe $app[0].FullName -Server $server -Work $work @options
-            $json | Set-Content -LiteralPath "$out/$case.json"
-            $json
-            if ($LASTEXITCODE -ne 0 -or !$json -or ($json | ConvertFrom-Json).error) {
-              $failed += $case
-              Get-ChildItem -LiteralPath $work -Recurse -Filter vanish.log | Select-Object -Last 1 | Get-Content -Tail 30
-            }
-          }
-          if ($failed) { throw "Measurement failed for $failed" }
+          $compare = $env:COMPARE -eq 'true'
+          ./app/scripts/measure/windows.ps1 -Folder $env:RUNNER_TEMP -Compare:$compare
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: "!cancelled()"
         with:
