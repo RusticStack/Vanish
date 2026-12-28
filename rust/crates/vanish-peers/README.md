@@ -59,6 +59,10 @@ departed                                    landed
 - `confirmingImport` is written before landing is asked for. From then on only the other computer
   knows whether the chat is there, so a lost answer is asked again and never answered by a guess.
 - The id of the move is the id of everything it makes there, so asking twice makes one chat.
+- On restart, finish interrupted landings and clear abandoned files before writing new parcels
+  or changing a receipt. Discovery and read-only status checks stay available during cleanup.
+  An overlapping retry can replace only the upload it saw when it began. Once landing starts,
+  even a late upload gets the ownership receipt.
 - Landing confirms ownership. The destination commits the first instruction with the chat in
   `importedTurn`. A restart checks the command receipt and reuses the same ids without needing
   the upload again. A refusal leaves a visible reason and requires a user retry. Stop or another

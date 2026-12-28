@@ -12,7 +12,7 @@ use http::{Method, Request, Response, StatusCode};
 use http_body_util::BodyExt as _;
 use hyper::body::Incoming;
 use tokio::io::AsyncWriteExt as _;
-use tokio::sync::watch;
+use tokio::sync::{OnceCell, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use uuid::Uuid;
@@ -33,8 +33,8 @@ use vanish_http::{Body, empty};
 
 use super::{
     CHECK, Choice, Entry, GitWork, HOLD_SECONDS, MAX_ATTACHMENTS, MAX_FILES, MAX_MANIFEST,
-    MOVE_RESERVE, Manifest, Ownership, PATH, Prospect, Question, Status, Target, What, is_move_id,
-    moved_thread_id, scratch, targets,
+    MOVE_RESERVE, Manifest, Ownership, PATH, Prospect, Question, Source, Status, Target, What,
+    is_move_id, moved_thread_id, scratch, targets,
 };
 use crate::Host;
 use crate::http::{answer_json, read_json, refuse};
@@ -60,6 +60,7 @@ struct Inner {
     assets: Assets,
     git: MoveGit,
     landings: Mutex<HashMap<String, Landing>>,
+    recovered: OnceCell<()>,
     tasks: TaskTracker,
     stop: CancellationToken,
 }
@@ -73,16 +74,20 @@ struct Row {
     state: String,
     thread_id: Option<String>,
     message: Option<String>,
+    updated_at: i64,
 }
 
 fn row(conn: &Connection, id: &str) -> Result<Option<Row>, Error> {
     let found = conn
-        .prepare_cached("SELECT state, thread_id, message FROM peer_moves WHERE id = ?1")?
+        .prepare_cached(
+            "SELECT state, thread_id, message, updated_at FROM peer_moves WHERE id = ?1",
+        )?
         .query_row([id], |row| {
             Ok(Row {
                 state: row.get(0)?,
                 thread_id: row.get(1)?,
                 message: row.get(2)?,
+                updated_at: row.get(3)?,
             })
         })
         .optional()?;
@@ -313,6 +318,7 @@ impl Arrivals {
             assets,
             git,
             landings,
+            recovered: OnceCell::new(),
             tasks,
             stop,
         }))
@@ -322,16 +328,18 @@ impl Arrivals {
         self.0.host.moves_dir().join(format!("in-{id}"))
     }
 
-    async fn status(&self, id: &str) -> Result<Status, Error> {
+    async fn receipt(&self, id: &str) -> Result<Option<Row>, Error> {
         let id = id.to_owned();
-        let row = self
-            .0
+        self.0
             .threads
             .env()
             .store
             .read(move |conn| row(conn, &id))
-            .await?;
-        Ok(status_of(row))
+            .await
+    }
+
+    async fn status(&self, id: &str) -> Result<Status, Error> {
+        self.receipt(id).await.map(status_of)
     }
 
     /// Answers a request below [`PATH`].
@@ -343,6 +351,13 @@ impl Arrivals {
             .unwrap_or_default()
             .to_owned();
         let (id, action) = rest.split_once('/').unwrap_or((&rest, ""));
+        if matches!(
+            (request.method(), action),
+            (&Method::PUT | &Method::DELETE, "") | (&Method::POST, "land" | "withdraw")
+        ) && let Err(error) = self.recover().await
+        {
+            return internal(&error);
+        }
         let answered = match (request.method(), id, action) {
             (&Method::POST, CHECK, "") => return self.check(request.into_body()).await,
             (_, id, _) if !is_move_id(id) => return empty(StatusCode::NOT_FOUND),
@@ -544,13 +559,18 @@ impl Arrivals {
         Ok(())
     }
 
-    /// Takes the files of a move. Sent again, they replace what came before.
+    /// A retry can replace a completed upload, never one that changed while this body arrived.
     async fn receive(&self, id: &str, body: Incoming) -> Response<Body> {
-        match self.status(id).await {
-            Ok(Status::Unknown | Status::Received) => {}
-            Ok(Status::Cancelled) => return refuse(StatusCode::CONFLICT, CANCELLED),
-            Ok(status) => return answer_json(&status),
+        let receipt = match self.receipt(id).await {
+            Ok(row) => row,
             Err(error) => return internal(&error),
+        };
+        let previous = receipt.as_ref().map(|row| row.updated_at);
+        match status_of(receipt) {
+            Status::Unknown if previous.is_none() => {}
+            Status::Received => {}
+            Status::Cancelled => return refuse(StatusCode::CONFLICT, CANCELLED),
+            status => return answer_json(&status),
         }
         let part = self
             .0
@@ -564,7 +584,7 @@ impl Arrivals {
             received: 0,
             first: None,
         };
-        let received = self.store(id, &part, &mut reader).await;
+        let received = self.store(id, previous, &part, &mut reader).await;
         tracing::debug!(
             move_id = id,
             elapsed = ?started.elapsed(),
@@ -590,6 +610,7 @@ impl Arrivals {
     async fn store(
         &self,
         id: &str,
+        previous: Option<i64>,
         part: &Path,
         reader: &mut Reader,
     ) -> Result<Result<Status, &'static str>, Trouble> {
@@ -631,33 +652,20 @@ impl Arrivals {
         let (id, part, folder) = (id.to_owned(), part.to_path_buf(), self.folder(id));
         let source = manifest.source;
         let store = &self.0.threads.env().store;
-        // The folder takes its place in the same step as the row, so that two uploads of one move
-        // cannot mix.
         let status = store
             .transact(move |tx| {
-                let conn = tx.conn();
-                let before = status_of(row(conn, &id)?);
-                if !matches!(before, Status::Unknown | Status::Received) {
-                    return Ok(Ok(before));
-                }
-                if let Err(error) = replace(&part, &folder) {
-                    return Ok(Err(error));
-                }
-                conn.execute(
-                    "INSERT OR REPLACE INTO peer_moves
-                       (id, source_environment, source_thread, state, updated_at)
-                     VALUES (?1, ?2, ?3, 'received', ?4)",
-                    params![
-                        id,
-                        source.environment_id.as_str(),
-                        source.thread_id.as_str(),
-                        crate::now().epoch_millis()
-                    ],
-                )?;
-                Ok(Ok(Status::Received))
+                commit_upload(
+                    tx.conn(),
+                    &id,
+                    &source,
+                    &part,
+                    &folder,
+                    previous,
+                    crate::now().epoch_millis(),
+                )
             })
             .await??;
-        Ok(Ok(status))
+        Ok(status.ok_or("Another upload of this move finished first. Try the move again."))
     }
 
     /// Lets a move that has arrived become a chat, and says where that is after a while.
@@ -1252,8 +1260,16 @@ impl Arrivals {
         }
     }
 
-    /// Finishes or takes back what a stop cut off, and forgets what is old.
+    /// Peer requests can arrive before the background task runs. Only transfers that can
+    /// change a parcel need to wait for this, not discovery or read-only receipt checks.
     pub(super) async fn recover(&self) -> Result<(), Error> {
+        if self.0.recovered.get().is_some() {
+            return Ok(());
+        }
+        sweep_once(&self.0.recovered, Box::pin(self.interrupted())).await
+    }
+
+    async fn interrupted(&self) -> Result<(PathBuf, HashSet<String>), Error> {
         let store = &self.0.threads.env().store;
         let open = store
             .read(|conn| {
@@ -1281,7 +1297,11 @@ impl Arrivals {
                 self.take_back(&cut).await?;
             }
         }
-        self.sweep().await
+        let now = crate::now().epoch_millis();
+        let known = store
+            .transact(move |tx| retained_uploads(tx.conn(), now))
+            .await?;
+        Ok((self.0.host.moves_dir(), known))
     }
 
     async fn finish(&self, cut: &Cut) -> Result<(), Error> {
@@ -1336,31 +1356,36 @@ impl Arrivals {
             .await?;
         Ok(())
     }
+}
 
-    async fn sweep(&self) -> Result<(), Error> {
-        let now = crate::now().epoch_millis();
-        let known = self
-            .0
-            .threads
-            .env()
-            .store
-            .transact(move |tx| retained_uploads(tx.conn(), now))
-            .await?;
-        let Ok(mut folders) = tokio::fs::read_dir(self.0.host.moves_dir()).await else {
-            return Ok(());
-        };
-        while let Ok(Some(folder)) = folders.next_entry().await {
-            let name = folder.file_name();
-            let id = name.to_str().and_then(|name| name.strip_prefix("in-"));
-            if id.is_some_and(|id| known.contains(id)) {
-                continue;
+/// Keep the recovery snapshot and its cleanup together. A failed or interrupted recovery
+/// leaves the gate closed so the next transfer retries it before writing anything.
+async fn sweep_once(
+    recovered: &OnceCell<()>,
+    interrupted: impl Future<Output = Result<(PathBuf, HashSet<String>), Error>>,
+) -> Result<(), Error> {
+    recovered
+        .get_or_try_init(|| async {
+            let (directory, known) = interrupted.await?;
+            let mut folders = match tokio::fs::read_dir(directory).await {
+                Ok(folders) => folders,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+                Err(error) => return Err(crate::invalid(error)),
+            };
+            while let Some(folder) = folders.next_entry().await.map_err(crate::invalid)? {
+                let name = folder.file_name();
+                let id = name.to_str().and_then(|name| name.strip_prefix("in-"));
+                if id.is_some_and(|id| known.contains(id)) {
+                    continue;
+                }
+                if let Err(error) = tokio::fs::remove_dir_all(folder.path()).await {
+                    tracing::warn!(%error, "could not remove files left of a move");
+                }
             }
-            if let Err(error) = tokio::fs::remove_dir_all(folder.path()).await {
-                tracing::warn!(%error, "could not remove files left of a move");
-            }
-        }
-        Ok(())
-    }
+            Ok(())
+        })
+        .await
+        .copied()
 }
 
 fn continuation(manifest: &Manifest) -> OrchestrationV2ImportedTurn {
@@ -1386,6 +1411,45 @@ struct Cut {
     thread_id: Option<String>,
     repo_root: Option<String>,
     worktree: Option<String>,
+}
+
+/// Run inside the write transaction. Only acknowledge the exact body that won the race.
+/// A landing that already started must still return its ownership receipt to the sender.
+fn commit_upload(
+    conn: &Connection,
+    id: &str,
+    source: &Source,
+    part: &Path,
+    folder: &Path,
+    previous: Option<i64>,
+    now: i64,
+) -> Result<io::Result<Option<Status>>, Error> {
+    let receipt = row(conn, id)?;
+    let current = receipt.as_ref().map(|row| row.updated_at);
+    let status = status_of(receipt);
+    if current.is_some() && status != Status::Received {
+        return Ok(Ok(Some(status)));
+    }
+    if current != previous {
+        return Ok(Ok(None));
+    }
+    // Two uploads may finish in one millisecond or across a clock adjustment.
+    let stamp = current.map_or(now, |old| now.max(old.saturating_add(1)));
+    if let Err(error) = replace(part, folder) {
+        return Ok(Err(error));
+    }
+    conn.execute(
+        "INSERT OR REPLACE INTO peer_moves
+           (id, source_environment, source_thread, state, updated_at)
+         VALUES (?1, ?2, ?3, 'received', ?4)",
+        params![
+            id,
+            source.environment_id.as_str(),
+            source.thread_id.as_str(),
+            stamp
+        ],
+    )?;
+    Ok(Ok(Some(Status::Received)))
 }
 
 fn replace(part: &Path, folder: &Path) -> io::Result<()> {
@@ -1418,6 +1482,101 @@ pub(super) fn provider_name(driver: &str) -> &str {
 mod tests {
     use super::*;
     use vanish_contracts::ChatFileAttachment;
+
+    #[tokio::test]
+    async fn a_transfer_during_restart_keeps_its_parcels() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let directory = tempfile::tempdir()?;
+        let root = directory.path();
+        let recovered = OnceCell::new();
+        let failed = || async { Err(crate::invalid("could not read receipts")) };
+        assert!(sweep_once(&recovered, failed()).await.is_err());
+        // A NUL makes the path invalid on both supported systems, even as root.
+        assert!(
+            sweep_once(&recovered, async {
+                Ok((root.join("bad\0path"), HashSet::new()))
+            })
+            .await
+            .is_err()
+        );
+        for name in ["part-stale", "out-stale", "in-stale", "in-keep"] {
+            std::fs::create_dir(root.join(name))?;
+        }
+
+        let (upload, waiting) = tokio::sync::oneshot::channel();
+        let restart = sweep_once(&recovered, async {
+            waiting.await.map_err(crate::invalid)?;
+            Ok((root.to_owned(), HashSet::from(["keep".to_owned()])))
+        });
+        let transfer = async {
+            let _ = upload.send(());
+            sweep_once(&recovered, failed()).await?;
+            for name in ["part-new", "in-new", "out-new"] {
+                std::fs::create_dir(root.join(name)).map_err(crate::invalid)?;
+            }
+            Ok::<(), Error>(())
+        };
+        let (cleaned, started) = tokio::join!(biased; restart, transfer);
+        cleaned?;
+        started?;
+        sweep_once(&recovered, failed()).await?;
+        for name in ["part-stale", "out-stale", "in-stale"] {
+            assert!(!root.join(name).exists(), "{name}");
+        }
+        for name in ["in-keep", "part-new", "in-new", "out-new"] {
+            assert!(root.join(name).is_dir(), "{name}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn late_uploads_cannot_replace_or_acknowledge_another_body()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let conn = Connection::open_in_memory()?;
+        for step in crate::SCHEMA.steps {
+            conn.execute_batch(step)?;
+        }
+        let source = Source {
+            environment_id: EnvironmentId::new("desk").map_err(crate::invalid)?,
+            label: "Desk".to_owned(),
+            thread_id: ThreadId::new("thread-one").map_err(crate::invalid)?,
+        };
+        let directory = tempfile::tempdir()?;
+        let folder = directory.path().join("in-move");
+        let upload = |name: &str, previous, now| -> Result<_, Box<dyn std::error::Error>> {
+            let part = directory.path().join(name);
+            std::fs::create_dir(&part)?;
+            std::fs::write(part.join("manifest.json"), name)?;
+            Ok(commit_upload(
+                &conn, "move", &source, &part, &folder, previous, now,
+            )??)
+        };
+        assert_eq!(upload("first", None, 100)?, Some(Status::Received));
+        assert_eq!(upload("late", None, 101)?, None);
+        assert_eq!(upload("retry", Some(100), 100)?, Some(Status::Received));
+        assert_eq!(upload("stale", Some(100), 102)?, None);
+        assert_eq!(upload("latest", Some(101), 50)?, Some(Status::Received));
+        assert_eq!(upload("older", Some(101), 103)?, None);
+        assert_eq!(row(&conn, "move")?.map(|row| row.updated_at), Some(102));
+        conn.execute("UPDATE peer_moves SET state = 'landing'", [])?;
+        assert_eq!(
+            upload("while landing", Some(101), 104)?,
+            Some(Status::Landing)
+        );
+        conn.execute(
+            "UPDATE peer_moves SET state = 'imported', thread_id = 'there'",
+            [],
+        )?;
+        assert!(matches!(
+            upload("after commit", Some(102), 105)?,
+            Some(Status::Landed { thread_id }) if thread_id.as_str() == "there"
+        ));
+        assert_eq!(
+            std::fs::read_to_string(folder.join("manifest.json"))?,
+            "latest"
+        );
+        Ok(())
+    }
 
     #[test]
     fn upload_leaves_space_for_the_receipt_and_refuses_unknown_capacity() {

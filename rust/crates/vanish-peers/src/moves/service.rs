@@ -1,7 +1,6 @@
 //! What a person and an agent can do about moving a chat, and the state it is in.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use http::{Request, Response, StatusCode};
@@ -75,8 +74,6 @@ struct Inner {
     departures: Departures,
     arrivals: Arrivals,
     jobs: Mutex<HashMap<String, Job>>,
-    /// Chats that arrive now look the same as ones that a stop cut off.
-    recovered: AtomicBool,
     tasks: TaskTracker,
     stop: CancellationToken,
 }
@@ -251,7 +248,6 @@ impl Moves {
             departures,
             arrivals,
             jobs: Mutex::default(),
-            recovered: AtomicBool::new(false),
             tasks,
             stop,
         }))
@@ -929,6 +925,14 @@ impl Moves {
         if handoff.cancel_requested.is_some() {
             job.cancel.cancel();
         }
+        // The startup sweep also removes outgoing parcels left by a previous process.
+        if handoff.confirming_import.is_none() {
+            tokio::select! {
+                biased;
+                () = job.cancel.cancelled() => {}
+                ready = self.0.arrivals.recover() => ready?,
+            }
+        }
         let recorder = Recorder {
             threads: self.0.threads.clone(),
             thread_id: id.clone(),
@@ -1142,9 +1146,7 @@ impl Moves {
 
     /// Goes on with the moves a stop cut off.
     pub(crate) async fn recover(&self) {
-        if !self.0.recovered.swap(true, Ordering::Relaxed)
-            && let Err(error) = self.0.arrivals.recover().await
-        {
+        if let Err(error) = self.0.arrivals.recover().await {
             tracing::error!(%error, "could not go on with chats that were arriving");
         }
         self.settle_all().await;
