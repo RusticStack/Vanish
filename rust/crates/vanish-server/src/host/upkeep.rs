@@ -336,9 +336,13 @@ mod tests {
     async fn changing_the_interval_reschedules_existing_checkouts_and_lookups() {
         let settings = |millis| {
             serde_json::from_value::<ServerSettings>(json!({
-            "defaultAutoPull": true,
-            "backgroundActivity": {"profile": "custom", "overrides": {"automaticGitFetchInterval": millis}},
-        })).unwrap()
+                "defaultAutoPull": true,
+                "backgroundActivity": {
+                    "profile": "custom",
+                    "overrides": {"automaticGitFetchInterval": millis},
+                },
+            }))
+            .unwrap()
         };
         let now = Instant::now();
         let mut pulls = Pulls {

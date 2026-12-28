@@ -153,9 +153,9 @@ impl Alarm {
         }
         #[cfg(target_os = "linux")]
         tokio::select! {
-            () = stalls("/proc/pressure/memory", b"full 200000 2000000") => {}
-            () = stalls("/proc/pressure/cpu", b"some 1200000 2000000") => {}
-            () = stalls("/proc/pressure/io", b"full 600000 2000000") => {}
+            () = stalls("/proc/pressure/memory", b"full 200000 2000000\0") => {}
+            () = stalls("/proc/pressure/cpu", b"some 1200000 2000000\0") => {}
+            () = stalls("/proc/pressure/io", b"full 600000 2000000\0") => {}
         }
         #[cfg(not(any(windows, target_os = "linux")))]
         pending::<()>().await;
@@ -167,16 +167,18 @@ impl Alarm {
 /// lack it or deny permission still get normal readings while the host is active.
 #[cfg(target_os = "linux")]
 async fn stalls(path: &'static str, trigger: &'static [u8]) {
-    use std::fs::OpenOptions;
+    use rustix::fs::{Mode, OFlags, open};
+    use std::fs::File;
     use std::io::Write as _;
     use tokio::io::{Interest, unix::AsyncFd};
 
-    let open = move || {
-        let mut file = OpenOptions::new().read(true).write(true).open(path)?;
+    let register = move || -> std::io::Result<File> {
+        let flags = OFlags::RDWR | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        let mut file = File::from(open(path, flags, Mode::empty())?);
         file.write_all(trigger)?;
-        std::io::Result::Ok(file)
+        Ok(file)
     };
-    if let Ok(Ok(file)) = tokio::task::spawn_blocking(open).await
+    if let Ok(Ok(file)) = tokio::task::spawn_blocking(register).await
         && let Ok(fd) = AsyncFd::with_interest(file, Interest::PRIORITY)
         && let Ok(event) = fd.ready(Interest::PRIORITY).await
         && event.ready().is_priority()
@@ -192,7 +194,7 @@ mod tests {
     use crate::host::{Availability, Observation, Tracker};
 
     #[tokio::test(start_paused = true)]
-    async fn windows_share_the_first_check_and_only_work_starts_periodic_sampling() {
+    async fn listeners_share_the_first_check_and_work_starts_periodic_sampling() {
         let host = HostResources::new([], || panic!("the recent reading should be reused"));
         let mut sample = Observation {
             refresh: Instant::now() + Duration::from_secs(3600),
