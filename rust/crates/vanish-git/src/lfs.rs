@@ -33,12 +33,9 @@ pub struct Status {
 
 // A checkout can introduce a new .lfsconfig while Git is already running its filters.
 // The previous checkout cannot authorize that address. Moves have stricter filter
-// controls of their own, and restoring a local checkpoint keeps its existing behavior.
+// controls of their own.
 pub(crate) fn implicit_checkout(command: &GitCommand) -> bool {
-    if matches!(
-        command.operation,
-        "MoveGit" | "GitVcsDriver.checkpoints.restoreCheckpoint"
-    ) {
+    if command.operation == "MoveGit" {
         return false;
     }
     let mut args = command
@@ -77,7 +74,7 @@ pub(crate) fn implicit_checkout(command: &GitCommand) -> bool {
     false
 }
 
-fn pointer_size(text: &str) -> Option<u64> {
+pub(crate) fn pointer(text: &str) -> Option<(&str, u64)> {
     let mut lines = text.lines();
     match lines.next()? {
         "version https://git-lfs.github.com/spec/v1"
@@ -91,7 +88,7 @@ fn pointer_size(text: &str) -> Option<u64> {
         return None;
     }
     let size = lines.next()?.strip_prefix("size ")?.parse().ok()?;
-    lines.next().is_none().then_some(size)
+    lines.next().is_none().then_some((oid, size))
 }
 
 // Git lists tracked paths even under a directory replaced locally by a symlink.
@@ -116,7 +113,10 @@ fn working_pointer(root: &Path, name: &str) -> std::io::Result<Option<u64>> {
     std::fs::File::open(path)?
         .take(POINTER_MAX_BYTES)
         .read_to_end(&mut bytes)?;
-    Ok(std::str::from_utf8(&bytes).ok().and_then(pointer_size))
+    Ok(std::str::from_utf8(&bytes)
+        .ok()
+        .and_then(pointer)
+        .map(|(_, size)| size))
 }
 
 async fn count(
@@ -458,7 +458,7 @@ mod tests {
         }
         let restore = GitCommand::new("GitVcsDriver.checkpoints.restoreCheckpoint", ".")
             .args(["restore", "--worktree"]);
-        assert!(!implicit_checkout(&restore));
+        assert!(implicit_checkout(&restore));
     }
 
     #[test]

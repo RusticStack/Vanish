@@ -1,5 +1,7 @@
 //! Restore: make the working tree and index match a checkpoint.
 
+mod lfs;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -156,7 +158,19 @@ impl Checkpoints {
             .args(["-z", "--"])
             .args(scope)
             .max_output(1);
-        let tracked = self.run(tracked, cancel).await?;
+        let mut attributes = lfs::Attributes::default();
+        let tracked = self
+            .git()
+            .run_streaming(
+                tracked,
+                &mut |stream, chunk| {
+                    if stream == OutputStream::Stdout {
+                        attributes.observe(chunk);
+                    }
+                },
+                cancel,
+            )
+            .await?;
         // An empty index and checkpoint have nothing for git restore's pathspec to match.
         if !tracked.stdout.is_empty() {
             let config = GitCommand::new(OPERATION, cwd)
@@ -164,20 +178,32 @@ impl Checkpoints {
                     "config",
                     "--null",
                     "--get-regexp",
-                    r"^core\.(sparsecheckout|ignorecase)$",
+                    r"^(core\.(sparsecheckout|ignorecase|attributesfile)|filter\.lfs\.(process|smudge)|lfs\.storage|url\..+\.insteadof)$",
                 ])
+                .env_remove("GIT_CONFIG")
+                .env_remove("GIT_CONFIG_PARAMETERS")
+                .fail_on_output_limit()
                 .allow_failure();
             let config = self.run(config, cancel).await?;
+            if !matches!(config.exit_code, 0 | 1) || config.stdout_invalid_utf8 {
+                return Err(VcsError::exit(
+                    OPERATION,
+                    "git config",
+                    cwd,
+                    config.exit_code,
+                    "Could not verify the checkout settings before restoring the checkpoint.",
+                ));
+            }
             let sparse = enabled(&config.stdout, "core.sparsecheckout");
             let ignore_case = enabled(&config.stdout, "core.ignorecase");
 
-            let restore = GitCommand::new(OPERATION, cwd).args(LONG_PATHS).args([
-                "restore",
-                "--source",
-                commit,
-                "--worktree",
-                "--staged",
-            ]);
+            let mut restore = GitCommand::new(OPERATION, cwd).args(LONG_PATHS);
+            if attributes.may_use_lfs(cwd, &config.stdout).await
+                && lfs::check(self, cwd, commit, scope, &config.stdout, cancel).await?
+            {
+                restore = restore.with_checkpoint_lfs().env("GIT_ATTR_SOURCE", commit);
+            }
+            let restore = restore.args(["restore", "--source", commit, "--worktree", "--staged"]);
             // restore leaves skip-worktree paths alone. Outside a sparse checkout every such bit
             // was set by hand and capture recorded the file, so override them all.
             let mut restore_all = restore.clone();

@@ -23,6 +23,9 @@ const TRANSIENT_RETRY_DELAY: Duration = Duration::from_millis(75);
 /// The operation name of a checkpoint capture, whose commands retry transient failures.
 pub const CHECKPOINT_CAPTURE_OPERATION: &str = "GitVcsDriver.checkpoints.captureCheckpoint";
 
+/// Local and deliberately not a Git repository, even if an object disappears during restore.
+pub(crate) const CHECKPOINT_LFS_URL: &str = "file:///dev/null";
+
 /// Shown when a Git command fails because another process holds the index lock.
 pub const GIT_INDEX_LOCKED_DETAIL: &str =
     "Git's index is locked. Wait for other Git operations to finish, then try again.";
@@ -122,6 +125,7 @@ pub struct GitCommand {
     output_mode: OutputMode,
     truncation_marker: &'static str,
     spawned: Option<Arc<AtomicBool>>,
+    local_lfs: bool,
 }
 
 impl GitCommand {
@@ -138,12 +142,37 @@ impl GitCommand {
             output_mode: OutputMode::Truncate,
             truncation_marker: "",
             spawned: None,
+            local_lfs: false,
         }
     }
 
     pub fn arg(mut self, arg: impl AsRef<OsStr>) -> Self {
         self.args.push(arg.as_ref().to_owned());
         self
+    }
+
+    /// Only after the checkpoint has checked its objects and the file URL's rewrite rules.
+    pub(crate) fn with_checkpoint_lfs(mut self) -> Self {
+        self.local_lfs = true;
+        self.arg("-c")
+            .arg(format!("lfs.url={CHECKPOINT_LFS_URL}"))
+            .args([
+                "-c",
+                "lfs.standalonetransferagent=lfs-standalone-file",
+                "-c",
+                "lfs.remote.autodetect=false",
+                "-c",
+                "lfs.remote.searchall=false",
+                "-c",
+                "lfs.skipdownloaderrors=false",
+                "-c",
+                "filter.lfs.required=true",
+            ])
+            .env_remove("GIT_CONFIG")
+            .env_remove("GIT_CONFIG_PARAMETERS")
+            .env("GIT_NO_LAZY_FETCH", "1")
+            .env("GIT_LFS_SKIP_SMUDGE", "0")
+            .env("GIT_LFS_SKIP_DOWNLOAD_ERRORS", "0")
     }
 
     pub fn args<I: IntoIterator<Item = S>, S: AsRef<OsStr>>(mut self, args: I) -> Self {
@@ -328,7 +357,7 @@ impl Git {
         let mut args = vec![OsString::from("-C"), command.cwd.clone().into_os_string()];
         args.extend(command.args.iter().cloned());
         let mut env = self.environment_changes(&command.env);
-        if crate::lfs::implicit_checkout(command) {
+        if !command.local_lfs && crate::lfs::implicit_checkout(command) {
             env.push(("GIT_LFS_SKIP_SMUDGE".into(), Some("1".into())));
         }
         let spec = Spec {

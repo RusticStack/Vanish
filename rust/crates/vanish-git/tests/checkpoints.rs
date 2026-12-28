@@ -767,6 +767,213 @@ fn lfs_available() -> bool {
     try_run(&std::env::temp_dir(), &["lfs", "version"]).0
 }
 
+fn local_lfs(root: &Path) -> PathBuf {
+    plain(root);
+    let repo = r(root);
+    run(&repo, &["lfs", "install", "--local", "--skip-repo"]);
+    run(&repo, &["config", "lfs.storage", "checkpoint cache"]);
+    // Never call a smudge filter with the fixture's third-party URL, even on a regression.
+    run(&repo, &["config", "--unset", "filter.lfs.process"]);
+    run(
+        &repo,
+        &[
+            "config",
+            "filter.lfs.smudge",
+            "test \"$(git config --get lfs.url)\" = file:///dev/null && test \"$(git config --get lfs.standalonetransferagent)\" = lfs-standalone-file && git-lfs smudge -- %f",
+        ],
+    );
+    write(&repo, ".gitattributes", "*.big filter=lfs -text\n");
+    write(
+        &repo,
+        ".lfsconfig",
+        "[lfs]\nurl = https://never.invalid/files\n",
+    );
+    write(&repo, "in/model one.big", "large bytes from HEAD\n");
+    write(&repo, "out/other.big", "bytes outside the scope\n");
+    commit_all(&repo, "store large files");
+    repo
+}
+
+fn remove_cached_object(repo: &Path, path: &str) {
+    let pointer = run(repo, &["show", &format!("HEAD:{path}")]);
+    let oid = pointer
+        .lines()
+        .find_map(|line| line.strip_prefix("oid sha256:"))
+        .unwrap();
+    remove(
+        repo,
+        &format!(
+            ".git/checkpoint cache/objects/{}/{}/{oid}",
+            &oid[..2],
+            &oid[2..4]
+        ),
+    );
+}
+
+#[tokio::test]
+async fn restores_cached_checkpoint_bytes_without_consulting_the_new_lfs_address() {
+    if !lfs_available() {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let repo = local_lfs(root.path());
+    let checkpoints = Checkpoints::new(git());
+    write(
+        &repo,
+        "in/model one.big",
+        "the checkpoint bytes, not HEAD\n",
+    );
+    checkpoints
+        .capture(
+            CaptureInput {
+                cwd: repo.clone(),
+                checkpoint_ref: checkpoint(1),
+                ..CaptureInput::default()
+            },
+            None,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    remove_cached_object(&repo, "out/other.big");
+    write(&repo, "out/other.big", "staged outside\n");
+    run(&repo, &["add", "out/other.big"]);
+    let staged = run(&repo, &["show", ":out/other.big"]);
+    write(&repo, "out/other.big", "edited outside\n");
+    write(&repo, "in/model one.big", "later changes\n");
+    write(
+        &repo,
+        ".lfsconfig",
+        "[lfs]\nurl = https://old.invalid/files\n",
+    );
+    let restored = checkpoints
+        .restore(RestoreInput {
+            cwd: repo.clone(),
+            checkpoint_ref: checkpoint(1),
+            exclude_paths: vec!["out".to_owned()],
+            ..RestoreInput::default()
+        })
+        .await
+        .unwrap();
+    assert!(restored);
+    assert_eq!(
+        std::fs::read_to_string(repo.join("in/model one.big")).unwrap(),
+        "the checkpoint bytes, not HEAD\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(repo.join("out/other.big")).unwrap(),
+        "edited outside\n"
+    );
+    assert_eq!(run(&repo, &["show", ":out/other.big"]), staged);
+    assert!(
+        std::fs::read_to_string(repo.join(".lfsconfig"))
+            .unwrap()
+            .contains("never.invalid")
+    );
+    assert!(!try_run(&repo, &["config", "--get", "lfs.url"]).0);
+}
+
+#[tokio::test]
+async fn missing_lfs_object_refuses_undo_before_staging_or_files_change() {
+    if !lfs_available() {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let repo = local_lfs(root.path());
+    remove_cached_object(&repo, "in/model one.big");
+    write(&repo, "a.txt", "staged before undo\n");
+    run(&repo, &["add", "a.txt"]);
+    write(&repo, "a.txt", "edited again\n");
+    write(&repo, "in/model one.big", "uncommitted large file\n");
+    write(&repo, "new.txt", "untracked\n");
+    remove(&repo, ".gitattributes");
+    let error = Checkpoints::new(git())
+        .restore(RestoreInput {
+            cwd: repo.clone(),
+            checkpoint_ref: checkpoint(9),
+            fallback_to_head: true,
+            ..RestoreInput::default()
+        })
+        .await
+        .unwrap_err();
+    assert!(error.detail().contains("Git LFS"), "{error}");
+    assert_eq!(run(&repo, &["show", ":a.txt"]), "staged before undo\n");
+    for (name, bytes) in [
+        ("a.txt", "edited again\n"),
+        ("in/model one.big", "uncommitted large file\n"),
+        ("new.txt", "untracked\n"),
+    ] {
+        assert_eq!(std::fs::read_to_string(repo.join(name)).unwrap(), bytes);
+    }
+    assert!(!repo.join(".gitattributes").exists());
+}
+
+#[tokio::test]
+async fn inherited_file_url_rewrites_cannot_redirect_checkpoint_undo() {
+    if !lfs_available() {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let repo = local_lfs(root.path());
+    write(&repo, "in/model one.big", "edited before undo\n");
+    let mut env: Vec<_> = support::git_env()
+        .into_iter()
+        .map(|(key, value)| (key, Some(value)))
+        .collect();
+    env.extend([
+        ("GIT_CONFIG_COUNT".into(), Some("1".into())),
+        (
+            "GIT_CONFIG_KEY_0".into(),
+            Some("url.file:///other/.insteadOf".into()),
+        ),
+        ("GIT_CONFIG_VALUE_0".into(), Some("file:///".into())),
+    ]);
+    let git = vanish_git::Git::new(vanish_git::GitOptions {
+        env,
+        ..Default::default()
+    });
+    let error = Checkpoints::new(git)
+        .restore(RestoreInput {
+            cwd: repo.clone(),
+            checkpoint_ref: checkpoint(9),
+            fallback_to_head: true,
+            ..RestoreInput::default()
+        })
+        .await
+        .unwrap_err();
+    assert!(error.detail().contains("redirect"), "{error}");
+    assert_eq!(
+        std::fs::read_to_string(repo.join("in/model one.big")).unwrap(),
+        "edited before undo\n"
+    );
+}
+
+#[tokio::test]
+async fn missing_lfs_objects_outside_sparse_checkout_do_not_block_undo() {
+    if !lfs_available() {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let repo = local_lfs(root.path());
+    run(&repo, &["sparse-checkout", "set", "--cone", "in"]);
+    remove_cached_object(&repo, "out/other.big");
+    write(&repo, "in/model one.big", "locally changed\n");
+    Checkpoints::new(git())
+        .restore(RestoreInput {
+            cwd: repo.clone(),
+            checkpoint_ref: checkpoint(9),
+            fallback_to_head: true,
+            ..RestoreInput::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(repo.join("in/model one.big")).unwrap(),
+        "large bytes from HEAD\n"
+    );
+    assert!(!repo.join("out/other.big").exists());
+}
+
 /// Stat data is trusted for files older than the index; make sure one file changed within it.
 fn racy(root: &Path) {
     let repo = r(root);
