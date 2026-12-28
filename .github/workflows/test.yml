@@ -84,7 +84,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/rust
+      - name: Rust toolchain and cache (restore here, upload in Post)
+        uses: ./.github/actions/rust
         with:
           workspace: rust
           cache: ${{ matrix.part }}
@@ -107,7 +108,24 @@ jobs:
       - run: npm ci --no-audit --no-fund
         if: matrix.part != 'git'
         working-directory: rust/crates/vanish-claude/worker
-      - run: cargo nextest run --profile ci --locked --no-tests pass ${{ matrix.arguments }}
+      # On a cold Windows runner these builds take several minutes. Keep the dependencies even
+      # if a test fails. Nextest uses the same binaries and Cargo graph without a second build.
+      - name: Compile tests
+        id: compile
+        if: >-
+          runner.os == 'Windows' && (matrix.part == 'server' || matrix.part == 'rest') &&
+          (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci')
+        working-directory: rust
+        run: |
+          cargo metadata --locked --format-version 1 --all-features --filter-platform x86_64-pc-windows-msvc > "$RUNNER_TEMP/cargo.json"
+          cargo nextest list --profile ci --locked ${{ matrix.arguments }} --cargo-metadata "$RUNNER_TEMP/cargo.json" \
+            --list-type binaries-only --message-format json > "$RUNNER_TEMP/binaries.json"
+      - name: Discover and run compiled tests
+        if: steps.compile.outcome == 'success'
+        working-directory: rust
+        run: bash ../.github/actions/rust/run.sh
+      - if: steps.compile.outcome == 'skipped'
+        run: cargo nextest run --profile ci --locked --no-tests pass ${{ matrix.arguments }}
         working-directory: rust
       - run: .github/actions/rust/keep.sh rust
 
