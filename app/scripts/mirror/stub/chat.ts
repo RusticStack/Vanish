@@ -659,7 +659,7 @@ export class ChatFeed {
 
   keys() { return this.order; }
   row(key: string) { return this.rows.get(key) ?? null; }
-  onChange(listener: Listen<ListChange>) { this.changes.add(listener); return () => void this.changes.delete(listener); }
+  onChange(listener: Listen<ListChange>): () => void { this.changes.add(listener); return () => void this.changes.delete(listener); }
   state() { return this.now; }
   onState(listener: Listen<ChatState>) { this.states.add(listener); return () => void this.states.delete(listener); }
   configure(_clock: ChatClock, _calls: ChatToolCalls) {}
