@@ -109,7 +109,7 @@ fn broken(error: Error) -> ThreadHandoffError {
 
 /// A command that was turned down says why; that is for the user.
 fn turned_down(error: Error) -> ThreadHandoffError {
-    refused(error.to_string())
+    refused(error.receipt_message())
 }
 
 fn state_name(handoff: &Handoff) -> &'static str {
@@ -1020,7 +1020,9 @@ impl Moves {
         if let Err(error) = change(&self.0.threads, next).await {
             // If newer instructions won the transaction, show why the chat stayed. The id
             // guard also protects a cancelled or replaced move against this late result.
-            return self.hold(id, "pending", held(error.to_string())).await;
+            return self
+                .hold(id, "pending", held(error.receipt_message()))
+                .await;
         }
         self.job(id, &pending.handoff_id);
         Ok(())

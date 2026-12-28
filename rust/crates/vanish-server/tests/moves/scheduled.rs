@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use vanish_client::contracts::{
     OrchestrationV2ShellThreadStatus as Status, OrchestrationV2ThreadHandoff as Handoff,
-    OrchestrationV2ThreadHandoffStep as Step, ThreadId, methods as m,
+    OrchestrationV2ThreadHandoffPending as Pending, OrchestrationV2ThreadHandoffStep as Step,
+    ThreadId, methods as m,
 };
 use vanish_client::{Client, Options, ServerKey, ServerTarget, ThreadShell};
 use vanish_core::store::moved::readiness;
@@ -189,7 +190,11 @@ fn stop_confirmation_is_for_one_turn_and_one_revision_only() {
     for (field, old) in [("runId", previous), ("instructionRevision", json!(0))] {
         let mut stale = input.clone();
         stale["boundary"][field] = old;
-        assert!(peer.call::<m::ThreadHandoffSchedule>(stale).is_err());
+        let error = peer.call::<m::ThreadHandoffSchedule>(stale).unwrap_err();
+        assert!(
+            error.to_string().contains("turn or instructions changed"),
+            "{error}"
+        );
         assert_eq!(world.here.handoff(), Value::Null);
     }
     let pending = peer
@@ -217,26 +222,59 @@ fn stop_confirmation_is_for_one_turn_and_one_revision_only() {
     assert_ne!(arrived, SOURCE);
 }
 
+/// A power cut just after the replay reply committed, before the move saw the turn end.
+/// Only edit the stopped test server's database, with the actual account and instruction row.
+fn after_reply(world: &mut World) -> (Connection, Pending) {
+    let options = world
+        .here
+        .peer()
+        .call::<m::ThreadHandoffOptions>(json!({"threadId": SOURCE}))
+        .unwrap();
+    world.here.kill();
+    let db = Connection::open(world.here.folders.path("data/userdata/statev2.sqlite")).unwrap();
+    let before = readiness(&db, &ThreadId::new(SOURCE).unwrap()).unwrap();
+    let pending = serde_json::from_value(json!({
+        "state": "pending", "handoffId": "0123456789abcdef0123456789abcdef",
+        "environmentId": world.id, "label": "Laptop", "projectId": "project-one",
+        "target": options["options"][0]["targets"][0], "boundary": before.boundary,
+        "previewRevision": options["preview"]["revision"],
+    }))
+    .unwrap();
+    assert_eq!(before.depart(Some(&pending)), Ok(true));
+    (db, pending)
+}
+
+fn recover(world: &mut World, db: Connection, pending: &Pending) {
+    assert_eq!(
+        db.execute(
+            "UPDATE threads SET body=json_set(body, '$.handoff', json(?1)) WHERE id=?2",
+            [serde_json::to_string(pending).unwrap(), SOURCE.to_owned()],
+        )
+        .unwrap(),
+        1
+    );
+    drop(db);
+    world.here.start("Desk");
+}
+
 #[test]
 fn after_the_turn_reconnect_and_move_back_from_the_new_owner() {
     let mut world = World::new();
-    let watch = begin(&world, "bench-stream");
-    let input = schedule(&world, false);
-    let pending = world
-        .here
-        .peer()
-        .call::<m::ThreadHandoffSchedule>(input)
-        .unwrap();
+    let (db, pending) = after_reply(&mut world);
     world.there.kill();
+    recover(&mut world, db, &pending);
+    let watch = Watch::new(&world.here);
     watch.until(SOURCE, |row| {
         matches!(&row.handoff, Some(Handoff::Departing(move_))
-        if move_.step == Some(Step::Waiting) && move_.handoff_id == pending["handoffId"])
+        if move_.step == Some(Step::Waiting) && move_.handoff_id == pending.handoff_id)
     });
     drop(watch);
     world.here.kill();
     world.there.start("Laptop");
     std::fs::write(world.here.folders.path("others.json"), "[]").unwrap();
     world.here.start("Desk");
+    // Going back needs a separately reachable route from the new owner.
+    world.there.knows(&world.here);
 
     // As with SSH, the only way to the new owner now ends on loopback and
     // is lent by the app. Close it once landing is confirmed.
@@ -260,8 +298,6 @@ fn after_the_turn_reconnect_and_move_back_from_the_new_owner() {
             .len(),
         1
     );
-    // Going back is a fresh move over a separately reachable route.
-    world.there.knows(&world.here);
     let peer = world.there.peer();
     let options = peer
         .call::<m::ThreadHandoffOptions>(json!({"threadId": received}))
@@ -283,17 +319,9 @@ fn after_the_turn_reconnect_and_move_back_from_the_new_owner() {
 #[test]
 fn a_new_instruction_or_unfinished_subagent_prevents_departure_even_without_a_live_worker() {
     let mut world = World::new();
-    let option = World::only_option(&world.here);
-    world.here.kill();
-    let db = Connection::open(world.here.folders.path("data/userdata/statev2.sqlite")).unwrap();
+    let (db, pending) = after_reply(&mut world);
     let id = ThreadId::new(SOURCE).unwrap();
     let before = readiness(&db, &id).unwrap();
-    let pending = serde_json::from_value(json!({
-        "state": "pending", "handoffId": "move-one", "environmentId": world.id, "label": "Laptop",
-        "projectId": "project-one", "target": option["targets"][0], "boundary": before.boundary,
-    }))
-    .unwrap();
-    assert_eq!(before.depart(Some(&pending)), Ok(true));
     let mut stopped = pending.clone();
     stopped.stop_first = true;
     assert!(before.depart(Some(&stopped)).is_err());
@@ -345,13 +373,7 @@ fn a_new_instruction_or_unfinished_subagent_prevents_departure_even_without_a_li
 
     // A restart finds a pending stop with no corresponding provider terminal. The
     // previously completed turn is not permission to move after a failed Stop.
-    db.execute(
-        "UPDATE threads SET body=json_set(body, '$.handoff', json(?1)) WHERE id=?2",
-        [serde_json::to_string(&stopped).unwrap(), SOURCE.to_owned()],
-    )
-    .unwrap();
-    drop(db);
-    world.here.start("Desk");
+    recover(&mut world, db, &stopped);
     let row = Watch::new(&world.here).until(SOURCE, |row| {
         matches!(row.handoff, Some(Handoff::Failed(_)))
     });

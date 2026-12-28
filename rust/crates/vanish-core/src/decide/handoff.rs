@@ -1646,7 +1646,29 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
         Some(Move::Failed(previous)) if next.is_none() => Some(&previous.handoff_id),
         _ => None,
     };
-    if owner != expected_handoff_id.as_ref() {
+    let next_id = match next {
+        Some(Move::Pending(pending)) => Some(&pending.handoff_id),
+        Some(Move::Departing(departing)) => Some(&departing.handoff_id),
+        Some(Move::Departed(departed)) => Some(&departed.handoff_id),
+        Some(Move::Failed(failed)) => Some(&failed.handoff_id),
+        None => None,
+    };
+    let legacy = |handoff: Option<&Move>| {
+        matches!(handoff, Some(Move::Departing(move_))
+            if move_.target.is_none() && move_.boundary.is_none())
+    };
+    // Older departures carried their id only in the next state. A cancellation has no
+    // next state, so it always needs an explicit id.
+    let expected_id = if expected_handoff_id.is_none() && legacy(thread.handoff.as_ref()) {
+        next_id
+    } else {
+        expected_handoff_id.as_ref()
+    };
+    if owner != expected_id
+        || owner
+            .zip(next_id)
+            .is_some_and(|(current, new)| current != new)
+    {
         return Err(refuse("That move is no longer current.".to_owned()));
     }
     if matches!(next, Some(Move::Pending(_) | Move::Departing(_))) && current != Some("departing") {
@@ -1668,10 +1690,16 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
                 Some(Move::Pending(pending)) => Some(pending),
                 _ => None,
             };
-            if !ready
-                .depart(pending)
-                .map_err(|why| refuse(why.to_owned()))?
-            {
+            // Legacy metadata required only an idle thread. A transfer cannot pack
+            // without a confirmed target, and a pending move always needs its boundary.
+            let can_depart = if pending.is_none() && legacy(next) {
+                decision.view.live_runs(thread_id)?.is_empty()
+            } else {
+                ready
+                    .depart(pending)
+                    .map_err(|why| refuse(why.to_owned()))?
+            };
+            if !can_depart {
                 return Err(refuse(
                     "A thread moves only while no turn runs or waits on it.".to_owned(),
                 ));
