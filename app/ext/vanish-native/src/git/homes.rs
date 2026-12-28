@@ -389,6 +389,7 @@ fn panel(this: Instance<GitRemotes>) -> Result<Rc<Panel>, String> {
 
 #[class]
 impl GitRemotes {
+    /// Share the first read with any open view of this checkout.
     pub fn new(place: GitPlace) -> GitRemotes {
         GitRemotes {
             panel: At::of(&place).folder.map(Panel::open),
@@ -396,6 +397,7 @@ impl GitRemotes {
         }
     }
 
+    /// The last snapshot, without starting a request.
     pub fn now(&self) -> GitRemoteState {
         self.panel.as_ref().map_or_else(
             || GitRemoteState {
@@ -406,6 +408,7 @@ impl GitRemotes {
         )
     }
 
+    /// Follow changes while the panel or dialog is visible.
     pub fn on_change(&self, #[args(state)] listener: Callback<GitRemoteState>) -> Stop {
         let Some(panel) = &self.panel else {
             return Stop::new(|| {});
@@ -420,12 +423,14 @@ impl GitRemotes {
         })
     }
 
+    /// Read the checkout again and compare the selected pair once.
     pub fn refresh(&self) {
         if let Some(panel) = &self.panel {
             panel.read(true);
         }
     }
 
+    /// One visible branch of the latest comparison.
     pub fn branch(&self, index: u32) -> Option<GitMirrorRow> {
         let panel = self.panel.as_ref()?;
         let data = panel.data.borrow();
@@ -438,6 +443,7 @@ impl GitRemotes {
         })
     }
 
+    /// Save the selected pair in this clone or clear it with two empty names.
     pub async fn save(
         this: Instance<Self>,
         revision: u32,
@@ -453,6 +459,7 @@ impl GitRemotes {
         panel.send::<methods::GitSetHomes>(input).await
     }
 
+    /// Keep the reviewed mirror tip in a new branch without switching to it.
     pub async fn rescue(
         this: Instance<Self>,
         revision: u32,
@@ -472,6 +479,7 @@ impl GitRemotes {
         panel.send::<methods::GitRescueMirror>(input).await
     }
 
+    /// Fetch the missing large files for this revision and check them out.
     pub async fn download(
         this: Instance<Self>,
         revision: u32,
