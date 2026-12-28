@@ -729,7 +729,7 @@ impl Run {
         Ending {
             run: self.reference.clone(),
             terminal,
-            failure_item_stored: false,
+            provider_reported: false,
             open: self.tracked.open.clone(),
             abandoned_turn: None,
             lost_tool_calls: Vec::new(),
@@ -745,8 +745,7 @@ impl Run {
         }
         self.lane.drain().await.map_err(|error| lost(&error))?;
         let mut ending = self.ending(terminal.clone());
-        // Storing the terminal stored its failure.
-        ending.failure_item_stored = terminal.status == TerminalStatus::Failed;
+        ending.provider_reported = true;
         write_ending(&self.deps, Arc::new(ending))
             .await
             .map_err(|error| lost(&error))?;
@@ -979,7 +978,7 @@ pub(super) async fn fail_unstarted(
     let ending = Ending {
         run: reference,
         terminal: failed_start(terminal, message, turn.provider_turn_ordinal * 100 + 1),
-        failure_item_stored: false,
+        provider_reported: false,
         open: OpenSubagents::default(),
         abandoned_turn: None,
         lost_tool_calls: Vec::new(),

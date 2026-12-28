@@ -15,17 +15,18 @@ use vanish_contracts::{
     OrchestrationV2ThreadHandoffStep as Step, ThreadId,
 };
 use vanish_core::model::{Error, ProjectRecord};
-use vanish_core::store::moved::{cut, subagent_work};
+use vanish_core::store::moved::{cut, readiness, subagent_work};
 use vanish_core::store::reads;
 use vanish_core::threads::Threads;
-use vanish_git::moves::{ExtraWork, MoveError, MoveGit, PackInput, Package};
+use vanish_git::moves::{Capture, ExtraWork, MoveError, MoveGit, PackInput, Package};
+use vanish_workspace::lease::Lease;
 
 use super::history::{
     Conversation, MAX_SUBAGENTS, conversation_with, moved_branch, subagent_reports,
 };
 use super::{
     Branch, CHECK, Entry, GitWork, HOLD_SECONDS, Manifest, Ownership, PATH, Prospect, Question,
-    Source, Status, What, moved_thread_id, scratch, targets,
+    Source, Status, What, moved_thread_id, preview, scratch, targets,
 };
 use crate::http::{Address, CallError, Piece, call, upload};
 use crate::{Computer, Directory, Host};
@@ -42,6 +43,8 @@ const LONGEST_WAIT: Duration = Duration::from_secs(300);
 pub(super) enum Halt {
     /// The text is for the user.
     Failed(String),
+    /// A safety check prevented packing. Do not start a new turn to report this.
+    Blocked(String),
     Cancelled,
     /// This server ends. The move goes on after the next start.
     Stopped,
@@ -58,6 +61,7 @@ impl From<MoveError> for Halt {
     fn from(error: MoveError) -> Self {
         match error {
             MoveError::Cancelled => Self::Cancelled,
+            MoveError::Changed => Self::Blocked(error.to_string()),
             error => Self::Failed(error.to_string()),
         }
     }
@@ -80,7 +84,14 @@ pub(super) struct Departures {
     pub(super) assets: Assets,
     pub(super) directory: Directory,
     pub(super) git: MoveGit,
+    /// All outgoing packs write to the same moves directory on this computer.
+    pub(super) packing: tokio::sync::Mutex<()>,
     pub(super) stop: CancellationToken,
+}
+
+enum Snapshot {
+    Git(Capture),
+    Folder(scratch::Snapshot),
 }
 
 /// Everything a move sends.
@@ -190,7 +201,10 @@ impl Departures {
             }
             let sent = self.hand_over(thread, handoff, cancel, log).await;
             if let Err(halt) = sent {
-                if !matches!(halt, Halt::Stopped) {
+                if cancel.is_cancelled() && !self.stop.is_cancelled() {
+                    log.cancelling().await?;
+                }
+                if !matches!(halt, Halt::Stopped | Halt::Blocked(_)) {
                     self.forget_there(handoff).await;
                 }
                 return Err(if cancel.is_cancelled() {
@@ -200,6 +214,8 @@ impl Departures {
                 });
             }
             log.confirming().await?;
+            // Hold the writer lease until the decision to request landing is durable.
+            drop(sent);
         }
         let check = Ownership {
             destination: handoff.environment_id.clone(),
@@ -322,31 +338,85 @@ impl Departures {
         handoff: &Departing,
         cancel: &CancellationToken,
         log: &impl Log,
-    ) -> Result<(), Halt> {
-        let address = self.address(&handoff.environment_id).await?;
-        let address = address.ok_or_else(|| Halt::Failed(silent(&handoff.label)))?;
-        let checkout = tokio::select! {
-            biased;
-            () = cancel.cancelled() => return Err(self.halted()),
-            slot = self.host.reserve_checkout() => slot,
-        };
+    ) -> Result<Lease, Halt> {
         let Some(target) = handoff.target.as_deref() else {
             return Err(Halt::Failed(targets::UPDATE.to_owned()));
         };
-        let mut question = Question::for_thread(&*self.host, thread)
-            .map_err(|why| Halt::Failed(why.to_owned()))?;
-        question.project_id = handoff.project_id.clone();
-        if handoff.project_id.is_some() {
-            question.repository = self.repository(thread).await?;
-        } else if !self.host.is_scratch_project(&thread.project_id).await {
-            return Err(Halt::Failed(targets::CHANGED.to_owned()));
+        let mut offers = self.directory.offers_changed();
+        let mut wait = FIRST_WAIT;
+        let (address, checkout) = loop {
+            if let Some(address) = self.address(&handoff.environment_id).await? {
+                let checkout = tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => return Err(self.halted()),
+                    slot = self.host.reserve_checkout() => slot,
+                };
+                let mut question = Question::for_thread(&*self.host, thread)
+                    .map_err(|why| Halt::Failed(why.to_owned()))?;
+                question.project_id = handoff.project_id.clone();
+                if handoff.project_id.is_some() {
+                    question.repository = self.repository(thread).await?;
+                } else if !self.host.is_scratch_project(&thread.project_id).await {
+                    return Err(Halt::Failed(targets::CHANGED.to_owned()));
+                }
+                if target.environment_id != handoff.environment_id || !question.accepts(target) {
+                    return Err(Halt::Failed(targets::CHANGED.to_owned()));
+                }
+                let prospect = tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => return Err(self.halted()),
+                    prospect = ask(&address, &question) => prospect,
+                };
+                match prospect {
+                    Ok(prospect) => {
+                        prospect.verify(target).map_err(Halt::Failed)?;
+                        break (address, checkout);
+                    }
+                    Err(CallError::Off(_) | CallError::Unreachable(_))
+                        if handoff.boundary.is_some() => {}
+                    Err(error) => return Err(failed(&handoff.label, &error)),
+                }
+            } else if handoff.boundary.is_none() {
+                return Err(Halt::Failed(silent(&handoff.label)));
+            }
+            // An SSH route may have gone away during the turn. No checkout or parcel is held.
+            log.step(Step::Waiting).await;
+            tokio::select! {
+                () = cancel.cancelled() => return Err(self.halted()),
+                _ = offers.changed() => wait = FIRST_WAIT,
+                () = tokio::time::sleep(wait) => wait = (wait * 2).min(LONGEST_WAIT),
+            }
+        };
+        let packing = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err(self.halted()),
+            packing = self.packing.lock() => packing,
+        };
+        // The source is already read-only. Recheck after any wait, including a restart, as
+        // close to packing as possible. Never use a local probe to undo a possible import.
+        if !self.host.can_move(&thread.id).await {
+            return Err(Halt::Blocked("The agent still has work here or could not confirm it was idle. Check its background work before trying again.".to_owned()));
         }
-        if target.environment_id != handoff.environment_id || !question.accepts(target) {
-            return Err(Halt::Failed(targets::CHANGED.to_owned()));
+        let id = thread.id.clone();
+        let ready = self
+            .threads
+            .env()
+            .store
+            .read(move |conn| readiness(conn, &id))
+            .await?;
+        if !ready
+            .depart(None)
+            .map_err(|why| Halt::Blocked(why.to_owned()))?
+            || handoff
+                .boundary
+                .as_deref()
+                .is_some_and(|accepted| Some(accepted) != ready.boundary.as_ref())
+        {
+            return Err(Halt::Blocked(
+                "The thread changed while waiting to move. Check it before trying again."
+                    .to_owned(),
+            ));
         }
-        let prospect = ask(&address, &question).await;
-        let prospect = prospect.map_err(|error| failed(&handoff.label, &error))?;
-        prospect.verify(target).map_err(Halt::Failed)?;
 
         let folder = self
             .host
@@ -361,8 +431,9 @@ impl Departures {
         // Both halves end by themselves on a cancel; a pack that is dropped would leave its refs.
         let sent = async {
             log.step(Step::Packing).await;
-            let parcel = self.pack(thread, handoff, parcel, cancel).await?;
+            let (parcel, lease, snapshot) = self.pack(thread, handoff, parcel, cancel).await?;
             drop(checkout);
+            drop(packing);
             if cancel.is_cancelled() {
                 return Err(self.halted());
             }
@@ -374,7 +445,34 @@ impl Departures {
                 () = cancel.cancelled() => return Err(self.halted()),
             };
             match sent {
-                Ok(_) => Ok(()),
+                Ok(Status::Received) => {
+                    let checked = match snapshot {
+                        Snapshot::Git(capture) => self
+                            .git
+                            .revalidate(&capture, cancel)
+                            .await
+                            .map_err(|error| error.to_string()),
+                        Snapshot::Folder(folder) => {
+                            let cancel = cancel.clone();
+                            tokio::task::spawn_blocking(move || folder.verify(&cancel))
+                                .await
+                                .map_err(|error| error.to_string())
+                                .and_then(|result| result)
+                        }
+                    };
+                    if cancel.is_cancelled() {
+                        return Err(self.halted());
+                    }
+                    if let Err(reason) = checked {
+                        drop(lease);
+                        self.forget_there(handoff).await;
+                        return Err(Halt::Blocked(reason));
+                    }
+                    Ok(lease)
+                }
+                // A repeated request can return a later state. Only the destination
+                // can settle ownership once it may have started landing the chat.
+                Ok(_) => Ok(lease),
                 Err(error) => {
                     tracing::warn!(?error, "a chat could not be sent to another computer");
                     Err(failed(&handoff.label, &error))
@@ -414,7 +512,7 @@ impl Departures {
         handoff: &Departing,
         mut parcel: Parcel,
         cancel: &CancellationToken,
-    ) -> Result<Parcel, Halt> {
+    ) -> Result<(Parcel, Lease, Snapshot), Halt> {
         let store = &self.threads.env().store;
         let project_id = thread.project_id.clone();
         let project = store
@@ -427,8 +525,11 @@ impl Departures {
             .await?;
 
         let mut files: Vec<(Entry, Option<PathBuf>)> = Vec::new();
-        let mut package = None;
-        if handoff.project_id.is_some() {
+        let lease;
+        let snapshot;
+        let extras;
+        let text;
+        let work = if handoff.project_id.is_some() {
             let cwd = thread
                 .worktree_path
                 .clone()
@@ -440,7 +541,7 @@ impl Departures {
                 .ok_or_else(|| {
                     Halt::Failed("The checkout for this move is unavailable.".to_owned())
                 })?;
-            let mut extras: Vec<ExtraWork> = thread
+            let mut extra_work: Vec<ExtraWork> = thread
                 .moved_subagent_branches
                 .iter()
                 .flatten()
@@ -458,7 +559,7 @@ impl Departures {
                     continue;
                 }
                 let from = chat.branch.as_deref();
-                extras.push(ExtraWork {
+                extra_work.push(ExtraWork {
                     branch: moved_branch(&handoff.handoff_id, checkouts.len(), from),
                     cwd: Some(PathBuf::from(worktree)),
                 });
@@ -469,46 +570,82 @@ impl Departures {
                 project.as_ref(),
                 &cwd,
                 handoff,
-                extras,
+                extra_work,
                 &parcel.folder,
             );
             let packed = packed.await?;
+            let mut roots = vec![cwd.clone()];
+            roots.extend(checkouts.into_iter().map(str::to_owned));
+            roots.extend(
+                packed
+                    .tracked_folders
+                    .iter()
+                    .map(|folder| folder.path.to_string_lossy().into_owned()),
+            );
+            lease = self.host.snapshot(roots).await.map_err(Halt::Blocked)?;
             let input = self.git.pack(packed, cancel).await;
             if self.stop.is_cancelled() {
                 return Err(Halt::Stopped);
             }
-            let packed = input?;
+            let mut packed = input?;
+            preview::check(
+                &cwd,
+                &mut packed.capture.files.untracked,
+                handoff.preview_revision.as_deref(),
+            )?;
             let entry = Entry {
                 what: What::Bundle,
                 size: packed.bundle_bytes,
             };
             files.push((entry, Some(packed.bundle_path.clone())));
-            package = Some(packed);
+            extras = packed.extras.clone();
+            text = continuation(handoff.continuation_prompt.as_deref(), Some(&packed));
+            let (work, captured) = work_of(packed);
+            snapshot = Snapshot::Git(captured);
+            Some(work)
         } else {
             let root = project
                 .ok_or_else(|| Halt::Failed("The No project folder is unavailable.".to_owned()))?
                 .workspace_root;
-            let folder = thread.worktree_path.clone().map(PathBuf::from);
-            let found = tokio::task::spawn_blocking(move || {
-                scratch::list(Path::new(&root), folder.as_deref())
-            });
-            let found = found
+            let cwd = thread
+                .worktree_path
+                .as_deref()
+                .ok_or_else(|| Halt::Blocked("The No project folder is unavailable.".to_owned()))?;
+            lease = self
+                .host
+                .snapshot(vec![cwd.to_owned()])
                 .await
-                .map_err(|error| Halt::Failed(error.to_string()))?;
-            for found in found.map_err(Halt::Failed)? {
+                .map_err(Halt::Blocked)?;
+            let folder = PathBuf::from(cwd);
+            let out = parcel.folder.clone();
+            let cancel = cancel.clone();
+            let copied = tokio::task::spawn_blocking(move || {
+                scratch::Snapshot::take(PathBuf::from(root), folder, &out, &cancel)
+            })
+            .await
+            .map_err(|error| Halt::Blocked(error.to_string()))?
+            .map_err(Halt::Blocked)?;
+            preview::check(
+                cwd,
+                &mut preview::scratch_files(copied.files()).untracked,
+                handoff.preview_revision.as_deref(),
+            )?;
+            for (index, found) in copied.files().iter().enumerate() {
                 let is_file = matches!(found.what, What::File { .. });
                 let entry = Entry {
-                    what: found.what,
+                    what: found.what.clone(),
                     size: found.size,
                 };
-                files.push((entry, is_file.then_some(found.path)));
+                files.push((
+                    entry,
+                    is_file.then(|| parcel.folder.join(index.to_string())),
+                ));
             }
-        }
-
-        let extras = package
-            .as_ref()
-            .map(|package| package.extras.clone())
-            .unwrap_or_default();
+            extras = Vec::new();
+            text = continuation(handoff.continuation_prompt.as_deref(), None);
+            snapshot = Snapshot::Folder(copied);
+            None
+        };
         let (assets, id) = (self.assets.clone(), thread.id.clone());
         let Conversation {
             messages,
@@ -543,8 +680,8 @@ impl Departures {
             interaction_mode: thread.interaction_mode,
             group: thread.group.clone().flatten(),
             messages,
-            continuation: continuation(handoff.continuation_prompt.as_deref(), package.as_ref()),
-            work: package.map(work_of),
+            continuation: text,
+            work,
             files: files.iter().map(|(entry, _)| entry.clone()).collect(),
         };
         let manifest =
@@ -560,7 +697,7 @@ impl Departures {
                 parcel.pieces.push(Piece::File { path, size });
             }
         }
-        Ok(parcel)
+        Ok((parcel, lease, snapshot))
     }
 
     async fn bundle(
@@ -590,8 +727,8 @@ impl Departures {
     }
 }
 
-fn work_of(package: Package) -> GitWork {
-    GitWork {
+fn work_of(package: Package) -> (GitWork, Capture) {
+    let work = GitWork {
         branch: package.branch,
         tip: package.tip,
         snapshot: package.snapshot,
@@ -605,7 +742,8 @@ fn work_of(package: Package) -> GitWork {
                 })
             })
             .collect(),
-    }
+    };
+    (work, package.capture)
 }
 
 /// What the agent there starts with.

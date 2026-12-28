@@ -11,6 +11,7 @@ mod exec;
 mod local;
 mod poll;
 mod porcelain;
+pub(crate) use porcelain::record_path;
 mod remote;
 mod totals;
 mod types;

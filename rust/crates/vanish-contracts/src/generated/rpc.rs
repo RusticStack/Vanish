@@ -97,9 +97,47 @@ pub struct ServerUpdateSettingsInput {
 
 pub type ThreadHandoffOptionsInput = OrchestrationV2GetNativeChildWorkInput;
 
+/// The turn and the last instruction when the user asked where this thread could go.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Read)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadHandoffBoundary {
+    pub run_id: RunId,
+    pub instruction_revision: i64,
+}
+
+/// A separate method keeps older servers from mistaking a scheduled move for an immediate one.
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadHandoffScheduleInput {
+    pub thread_id: ThreadId,
+    pub target: ThreadHandoffTarget,
+    pub boundary: ThreadHandoffBoundary,
+    pub stop_first: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continuation_prompt: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_revision: Option<String>,
+}
+
+/// A local estimate before compression, Git history, messages or attachments.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Read)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadHandoffPreview {
+    pub estimated_bytes: u64,
+    pub untracked: Vec<String>,
+    pub untracked_count: u64,
+    pub omissions: Vec<String>,
+    /// Covers all untracked paths, including those beyond the displayed sample.
+    pub revision: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadHandoffOptionsOutput {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<ThreadHandoffPreview>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boundary: Option<ThreadHandoffBoundary>,
     pub options: Vec<ThreadHandoffOptionsOutputOptionsItem>,
     #[serde(
         default,
@@ -149,6 +187,10 @@ pub struct ThreadHandoffOptionsOutputOptionsItemProjectChoicesItem {
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadHandoffStartInput {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continuation_prompt: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_revision: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<ThreadHandoffTarget>,
     pub thread_id: ThreadId,

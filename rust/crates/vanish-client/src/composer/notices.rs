@@ -256,13 +256,20 @@ fn handoff(data: &ChatData) -> Option<Notice> {
         Handoff::Pending(pending) => notice(
             &pending.handoff_id,
             Tone::Info,
-            format!("Moving to {} when this turn ends", pending.label),
-            Detail::None,
+            if pending.stop_first {
+                format!(
+                    "Waiting for the agent to stop before moving to {}",
+                    pending.label
+                )
+            } else {
+                format!("Moving to {} when this turn ends", pending.label)
+            },
+            Detail::Text("Sending another instruction cancels this move.".to_owned()),
             vec![(
                 Action::CancelHandoff {
                     handoff: pending.handoff_id.clone(),
                 },
-                "Stay here",
+                "Cancel move",
             )],
             false,
         ),
@@ -292,6 +299,12 @@ fn handoff(data: &ChatData) -> Option<Notice> {
                     MoveStep::Packing => "Collecting its files and changes.".to_owned(),
                     MoveStep::Sending => "Sending its files and changes.".to_owned(),
                     MoveStep::Arriving => format!("Setting it up on {}.", departing.label),
+                    MoveStep::Waiting if departing.confirming_import.is_none() => {
+                        format!(
+                            "Waiting for connection to {}. Reconnect it or cancel the move.",
+                            departing.label
+                        )
+                    }
                     MoveStep::Waiting => {
                         format!(
                             "Waiting for {} to confirm. This copy stays read-only.",
@@ -321,9 +334,22 @@ fn handoff(data: &ChatData) -> Option<Notice> {
         Handoff::Failed(failed) => notice(
             &failed.handoff_id,
             Tone::Error,
-            format!("Could not move to {}", failed.label),
+            format!("Move to {} needs attention", failed.label),
             Detail::Text(failed.last_error.clone()),
-            vec![(Action::MoveAgain, "Try again")],
+            if data.runs.values().next_back().is_some_and(|run| {
+                matches!(
+                    run.status,
+                    RunStatus::Queued
+                        | RunStatus::Preparing
+                        | RunStatus::Starting
+                        | RunStatus::Running
+                        | RunStatus::Waiting
+                )
+            }) {
+                vec![]
+            } else {
+                vec![(Action::MoveAgain, "Try again")]
+            },
             true,
         ),
     }

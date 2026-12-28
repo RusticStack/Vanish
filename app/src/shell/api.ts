@@ -9,6 +9,7 @@ export { draft, draftCarries, draftEdits, flushDrafts, hasUnsent, readDraft, res
 export { holdMessage, readMessage, savedMessage } from "./unsent";
 export { PullRequestBadge } from "./PullRequestBadge";
 export { moveTarget, MoveTarget } from "./move-target";
+export { askPlace, movingAway, type MoveChoice } from "./moved";
 export { chatFolder, type ChatFolderState } from "./folder";
 export { copyReference } from "./copy";
 export { saveAs, shareAs } from "./copies";

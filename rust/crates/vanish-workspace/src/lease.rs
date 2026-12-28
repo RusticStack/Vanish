@@ -160,6 +160,32 @@ impl Leases {
         lease
     }
 
+    /// Reserve every checkout of a move together, or leave them all free. A restore may
+    /// target a parent or a subfolder, independently of the checkout's Git lease.
+    pub fn try_snapshot(&self, roots: &[String]) -> Option<Lease> {
+        let keys: HashSet<_> = roots.iter().map(|root| key(root)).collect();
+        let overlaps = |path: &str| {
+            keys.iter()
+                .any(|key| Path::new(path).starts_with(key) || Path::new(key).starts_with(path))
+        };
+        let mut state = self.0.lock();
+        if state.held.iter().any(|(_, path, _)| overlaps(path))
+            || state.reserved.iter().any(|(path, _)| overlaps(path))
+        {
+            return None;
+        }
+        let mut lease = self.lease();
+        for key in keys {
+            state.held.push((Lane::Workspace, key.clone(), EXCLUSIVE));
+            lease
+                .held
+                .push(Held::Lane(Lane::Workspace, key.clone(), EXCLUSIVE));
+            state.reserved.push((key.clone(), true));
+            lease.held.push(Held::Reservation(key, true));
+        }
+        Some(lease)
+    }
+
     /// Opening a terminal can recreate a removed worktree, so opens on one path exclude
     /// each other; they hold the folder shared so they do not wait for Git work.
     pub fn terminal(&self, cwd: &str) -> Lease {
@@ -311,6 +337,25 @@ mod tests {
             taken.recv_timeout(Duration::from_millis(100)).is_err(),
             taken,
         )
+    }
+
+    #[test]
+    fn a_move_reserves_all_its_checkouts_or_none() {
+        let leases = Leases::default();
+        let roots = ["/work/a".to_owned(), "/work/b".to_owned()];
+        let writer = leases.git_checkout(&roots[1]);
+        assert!(leases.try_snapshot(&roots).is_none());
+        assert!(leases.try_snapshot(&roots[..1]).is_some());
+        drop(writer);
+        let restore = leases.checkpoint_restore("/work/a/sub");
+        assert!(leases.try_snapshot(&roots).is_none());
+        drop(restore);
+        let snapshot = leases.try_snapshot(&roots);
+        assert!(snapshot.is_some());
+        assert!(leases.try_snapshot(&roots[1..]).is_none());
+        assert!(leases.try_snapshot(&["/work/ab".into()]).is_some());
+        drop(snapshot);
+        assert!(leases.try_snapshot(&roots).is_some());
     }
 
     #[test]

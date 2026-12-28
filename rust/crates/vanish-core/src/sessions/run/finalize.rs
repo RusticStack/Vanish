@@ -46,8 +46,8 @@ pub(super) struct Ref {
 pub(super) struct Ending {
     pub run: Ref,
     pub terminal: TurnTerminal,
-    /// Ingesting the terminal already stored its failure row.
-    pub failure_item_stored: bool,
+    /// A real terminal acknowledges an interrupt and already stored any failure row.
+    pub provider_reported: bool,
     pub open: OpenSubagents,
     /// The root turn's last snapshot, written with the run when we end it ourselves.
     pub abandoned_turn: Option<Box<OrchestrationV2ProviderTurn>>,
@@ -252,6 +252,7 @@ fn stop_result(
     root: &OrchestrationV2ExecutionNode,
     reason: Option<String>,
     at: DateTimeUtc,
+    move_confirmation: Option<String>,
 ) -> OrchestrationV2TurnItem {
     let mut base = signal_base(
         run,
@@ -264,6 +265,7 @@ fn stop_result(
     );
     base.parent_item_id = Some(ids::run_signal_turn_item(&run.run_id, STOP_REQUEST));
     turn_item!(base, RunInterruptResult(OrchestrationV2TurnItemRunInterruptResult) {
+        move_confirmation: move_confirmation,
         message: reason.unwrap_or_else(|| STOPPED_BY_PROVIDER.to_owned()),
     })
 }
@@ -347,7 +349,7 @@ pub(super) fn finalize(
             && stop_requested(tx, &run.run_id)?
         {
             let reason = stop_reason(tx, &run.run_id)?;
-            let item = stop_result(run, &stored, &root, reason, out.at);
+            let item = stop_result(run, &stored, &root, reason, out.at, None);
             out.item(item)?;
         }
         restore_handoffs(&mut out, &terminal, &ending.inline_handoffs)?;
@@ -420,7 +422,20 @@ pub(super) fn finalize(
     }
     if status == TerminalStatus::Interrupted {
         let reason = stop_reason(tx, &run.run_id)?.or_else(|| terminal.reason.clone());
-        let item = stop_result(run, &stored, &root, reason, at);
+        let confirmed = match thread.as_ref().and_then(|thread| thread.handoff.as_ref()) {
+            Some(vanish_contracts::OrchestrationV2ThreadHandoff::Pending(pending))
+                if ending.provider_reported
+                    && pending.stop_first
+                    && pending
+                        .boundary
+                        .as_deref()
+                        .is_some_and(|b| b.run_id == run.run_id) =>
+            {
+                Some(pending.handoff_id.clone())
+            }
+            _ => None,
+        };
+        let item = stop_result(run, &stored, &root, reason, at, confirmed);
         out.item(item)?;
     }
     // Codex reports a hook that stops the turn as completed; keep its reason visible.
@@ -445,7 +460,7 @@ pub(super) fn finalize(
         out.item(item)?;
     }
     if status == TerminalStatus::Failed
-        && !ending.failure_item_stored
+        && !ending.provider_reported
         && let Some(item) = failure_item(
             &terminal.driver,
             &terminal,

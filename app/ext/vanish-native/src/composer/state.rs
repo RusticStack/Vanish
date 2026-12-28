@@ -106,7 +106,7 @@ pub struct Local {
     pub sent: Vec<Id>,
     pub pending: Option<logic::PendingSend>,
     /// Where the chat can go, by request.
-    places: HashMap<Id, Vec<logic::HandoffPlace>>,
+    places: HashMap<Id, logic::HandoffReview>,
     asked_places: HashSet<Id>,
     /// The notices as they stand, with what their actions do.
     pub notices: Vec<logic::Notice>,
@@ -824,23 +824,15 @@ impl Shared {
         let answer = logic::handoff_options(client, chat);
         let shared = Rc::clone(self);
         keep_running(async move {
-            let places = answer.await;
-            {
-                let mut local = shared.local.borrow_mut();
-                match &places {
-                    Ok(options) => {
-                        let places = logic::handoff_places(options);
-                        local.places.insert(request, places);
-                    }
-                    // The next change of the chat asks again.
-                    Err(_) => {
-                        local.asked_places.remove(&request);
-                    }
-                }
-            }
-            if places.is_ok() {
-                shared.reread(Stale::CHAT);
-            }
+            let review = match answer.await {
+                Ok(options) => logic::HandoffReview::new(&options, logic::handoff_places(&options)),
+                Err(error) => logic::HandoffReview {
+                    problem: Some(error.to_string()),
+                    ..Default::default()
+                },
+            };
+            shared.local.borrow_mut().places.insert(request, review);
+            shared.reread(Stale::CHAT);
         });
     }
 

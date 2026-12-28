@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use vanish_contracts::{
     Empty, OrchestrationV2ThreadHandoff, ThreadHandoffCancelInput, ThreadHandoffError,
-    ThreadHandoffOptionsInput, ThreadHandoffOptionsOutput, ThreadHandoffStartInput,
+    ThreadHandoffOptionsInput, ThreadHandoffOptionsOutput, ThreadHandoffScheduleInput,
+    ThreadHandoffStartInput,
 };
 
 use crate::server::Server;
@@ -21,6 +22,13 @@ pub(super) async fn start(
     input: ThreadHandoffStartInput,
 ) -> Result<OrchestrationV2ThreadHandoff, ThreadHandoffError> {
     server.peers.moves.start(input).await
+}
+
+pub(super) async fn schedule(
+    server: Arc<Server>,
+    input: ThreadHandoffScheduleInput,
+) -> Result<OrchestrationV2ThreadHandoff, ThreadHandoffError> {
+    server.peers.moves.schedule(input).await
 }
 
 pub(super) async fn cancel(

@@ -7,16 +7,19 @@ use vanish_contracts::{
     OrchestrationV2ConversationMessage, OrchestrationV2CreationSource,
     OrchestrationV2DomainEventThreadArchivedType as ThreadEvent, OrchestrationV2ImportedTurn,
     OrchestrationV2LatestVisibleMessageSummaryRole as Role,
-    OrchestrationV2PendingBackgroundTask as PendingTask, OrchestrationV2Run,
-    OrchestrationV2Subagent, OrchestrationV2ThreadHistoryOrigin, OrchestrationV2TurnItem,
+    OrchestrationV2PendingBackgroundTask as PendingTask, OrchestrationV2RunStatus as RunStatus,
+    OrchestrationV2Subagent, OrchestrationV2ThreadHandoffPending as Pending,
+    OrchestrationV2ThreadHistoryOrigin, OrchestrationV2TurnItem,
     OrchestrationV2TurnItemAssistantMessage, OrchestrationV2TurnItemHandoffRequest,
     OrchestrationV2TurnItemStatus, OrchestrationV2TurnItemUserMessage,
-    OrchestrationV2UserMessageInputIntent, ThreadId, TurnItemId,
+    OrchestrationV2UserMessageInputIntent, ThreadHandoffBoundary as Boundary, ThreadId, TurnItemId,
 };
 use vanish_db::rusqlite::Connection;
 
 use super::{Tx, commit, load, reads, rows};
 use crate::decide::metadata::new_thread;
+use crate::decide::{View, thread_state::is_active_run};
+use crate::ids::run_signal_turn_item;
 use crate::model::{Error, EventBody, EventMeta, Records};
 
 /// One message of the conversation a moved chat brings along.
@@ -110,53 +113,146 @@ pub fn conversation(
     Ok(())
 }
 
-/// What decides whether a chat may go now.
+const CHANGED: &str = "The turn or instructions changed. The thread stays here.";
+const UNCONFIRMED: &str = "The agent did not confirm the requested stop. The thread stays here.";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Stop {
+    None,
+    Requested,
+    Confirmed(String),
+    Unanswered,
+}
+
+/// Read again inside the command that makes the source read-only.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Readiness {
-    /// A turn runs, or is about to.
     pub running: bool,
-    pub queued: bool,
-    /// Its subagents outlive their turn and still change its files.
-    pub subagents_work: bool,
-    /// When the newest run was asked for.
-    pub asked_at: Option<DateTimeUtc>,
-    /// When the newest message to its agent was written.
-    pub written_at: Option<DateTimeUtc>,
+    pub boundary: Option<Boundary>,
+    status: Option<RunStatus>,
+    stop: Stop,
+    blocked: Option<&'static str>,
+}
+
+impl Readiness {
+    /// A stop must target the very turn the user confirmed, before it ends or changes.
+    pub fn schedule(&self, pending: &Pending) -> Result<(), &'static str> {
+        self.check(pending)?;
+        if !self.running || self.stop != Stop::None {
+            return Err("That turn has ended or is already stopping. Check the thread first.");
+        }
+        if pending.stop_first && self.status != Some(RunStatus::Running) {
+            return Err("Wait for the agent to start before asking it to stop and move.");
+        }
+        Ok(())
+    }
+
+    fn check(&self, pending: &Pending) -> Result<(), &'static str> {
+        if let Some(reason) = self.blocked {
+            return Err(reason);
+        }
+        if pending.boundary.is_none() || pending.boundary.as_deref() != self.boundary.as_ref() {
+            return Err(CHANGED);
+        }
+        if self.stop == Stop::Unanswered {
+            return Err(UNCONFIRMED);
+        }
+        Ok(())
+    }
+
+    /// False while the accepted turn is still running. Any other impediment cancels the move.
+    pub fn depart(&self, pending: Option<&Pending>) -> Result<bool, &'static str> {
+        let Some(pending) = pending else {
+            return self.blocked.map_or(Ok(!self.running), Err);
+        };
+        self.check(pending)?;
+        if self.running {
+            return Ok(false);
+        }
+        if pending.stop_first {
+            if self.status != Some(RunStatus::Interrupted)
+                || !matches!(&self.stop, Stop::Confirmed(id) if *id == pending.handoff_id)
+            {
+                return Err(UNCONFIRMED);
+            }
+        } else if self.status != Some(RunStatus::Completed) || self.stop != Stop::None {
+            return Err("The turn did not finish normally. Check the thread before moving it.");
+        }
+        Ok(true)
+    }
+}
+
+fn stop(conn: &Connection, run: &vanish_contracts::RunId) -> Result<Stop, Error> {
+    let signal = |kind| reads::turn_item(conn, &run_signal_turn_item(run, kind));
+    let Some(OrchestrationV2TurnItem::RunInterruptRequest(request)) = signal("interrupt-request")?
+    else {
+        return Ok(Stop::None);
+    };
+    if request.unresponsive_at.is_some() {
+        return Ok(Stop::Unanswered);
+    }
+    Ok(match signal("interrupt-result")? {
+        Some(OrchestrationV2TurnItem::RunInterruptResult(result))
+            if result.status == OrchestrationV2TurnItemStatus::Interrupted =>
+        {
+            result
+                .move_confirmation
+                .map_or(Stop::Requested, Stop::Confirmed)
+        }
+        _ => Stop::Requested,
+    })
 }
 
 pub fn readiness(conn: &Connection, thread_id: &ThreadId) -> Result<Readiness, Error> {
     let id = [thread_id.as_str()];
-    let mut statement = conn.prepare_cached(
-        "SELECT status FROM runs WHERE thread_id = ?1
-           AND status IN ('queued', 'preparing', 'starting', 'running', 'waiting')",
-    )?;
-    let live = statement
-        .query_map(id, |row| row.get::<_, String>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
-    let newest: Option<OrchestrationV2Run> = rows::one(
-        conn,
-        "run",
-        "SELECT body FROM runs WHERE thread_id = ?1 ORDER BY ordinal DESC LIMIT 1",
-        id,
-    )?;
-    let written: Option<OrchestrationV2ConversationMessage> = rows::one(
-        conn,
-        "message",
-        "SELECT body FROM messages
-         WHERE thread_id = ?1 AND json_extract(body, '$.role') = 'user'
-         ORDER BY created_at DESC, id DESC LIMIT 1",
-        id,
-    )?;
+    let view = View::new(conn);
+    let live = view.live_runs(thread_id)?;
+    let running = live.iter().any(is_active_run);
+    let queued = live.iter().any(|run| run.status == RunStatus::Queued);
+    let newest = view.latest_unqueued_run(thread_id)?;
+    // A turn may be steered twice in the same millisecond. Message rows keep their insertion
+    // order even when delivery later changes an item's position or the clock goes backwards.
+    let instruction_revision = conn
+        .prepare_cached(
+            "SELECT COALESCE(MAX(row), 0) FROM messages INDEXED BY messages_user
+         WHERE thread_id = ?1 AND json_extract(body, '$.role') = 'user'",
+        )?
+        .query_row(id, |row| row.get::<_, i64>(0))?;
+    let boundary = newest.as_ref().map(|run| Boundary {
+        run_id: run.id.clone(),
+        instruction_revision,
+    });
     let shell = crate::read::thread_shell(conn, thread_id)?;
+    let blocked = if queued {
+        Some("A queued message keeps this thread here. Let the queue finish before moving.")
+    } else if running && (live.len() != 1 || newest.as_ref().is_none_or(|run| !is_active_run(run))) {
+        Some(CHANGED)
+    } else if conn.prepare_cached(
+        "SELECT 1 FROM records WHERE thread_id = ?1 AND kind = 'request' AND status = 'pending'",
+    )?.exists(id)? || shell.as_ref().is_some_and(|s| s.pending_runtime_request.is_some()) {
+        Some("Answer the pending approval or question before moving this thread.")
+    } else if conn.prepare_cached(
+        "SELECT 1 FROM subagents WHERE thread_id = ?1 AND status IN ('pending', 'running', 'waiting')",
+    )?.exists(id)? || shell.as_ref().is_some_and(|s| s.running_subagent_count.unwrap_or(0) > 0) {
+        Some("Subagents are still working. Finish or stop them before moving this thread.")
+    } else if conn.prepare_cached(
+        "SELECT 1 FROM records WHERE thread_id = ?1 AND pending = 1 AND kind = 'provider_thread'",
+    )?.exists(id)? || shell.is_some_and(|s| s.pending_background_tasks.iter().any(|task| {
+        !matches!(task, PendingTask::Monitor(watch) if watch.task_id.starts_with("pull-request-watch:"))
+    })) {
+        Some("Background work is still running. Finish or stop it before moving this thread.")
+    } else {
+        None
+    };
     Ok(Readiness {
-        running: live.iter().any(|status| status != "queued"),
-        queued: live.iter().any(|status| status == "queued"),
-        subagents_work: shell.is_some_and(|shell| {
-            let mut tasks = shell.pending_background_tasks.iter();
-            tasks.any(|task| matches!(task, PendingTask::Subagent(_)))
-        }),
-        asked_at: newest.map(|run| run.requested_at),
-        written_at: written.map(|message| message.created_at),
+        running,
+        boundary,
+        stop: match &newest {
+            Some(run) => stop(conn, &run.id)?,
+            None => Stop::None,
+        },
+        status: newest.map(|run| run.status),
+        blocked,
     })
 }
 
@@ -179,6 +275,27 @@ pub fn move_requests(
             _ => None,
         })
         .collect())
+}
+
+/// The move picker needs the child folders, without opening their conversations.
+pub fn subagent_folders(
+    conn: &Connection,
+    thread_id: &ThreadId,
+    limit: usize,
+) -> Result<Vec<String>, Error> {
+    let mut statement = conn.prepare_cached(
+        "SELECT DISTINCT threads.worktree FROM (
+            SELECT child_thread_id FROM subagents WHERE thread_id = ?1
+            ORDER BY json_extract(body, '$.startedAt') DESC, id DESC LIMIT ?2
+         ) children JOIN threads ON threads.id = children.child_thread_id
+         WHERE threads.worktree IS NOT NULL",
+    )?;
+    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    let folders = statement.query_map(
+        vanish_db::rusqlite::params![thread_id.as_str(), limit],
+        |row| row.get(0),
+    )?;
+    Ok(folders.collect::<Result<Vec<_>, _>>()?)
 }
 
 /// A subagent of a chat, with what a chat that goes on elsewhere has to know of it.
@@ -227,6 +344,21 @@ pub fn subagent_work(
         });
     }
     Ok((listed, left_out))
+}
+
+/// Check the sparse index before reading anything from an ordinary chat on a new message.
+pub fn moving_handoff(
+    conn: &Connection,
+    thread_id: &ThreadId,
+) -> Result<Option<vanish_contracts::OrchestrationV2ThreadHandoff>, Error> {
+    rows::one(
+        conn,
+        "moving thread",
+        "SELECT json_extract(body, '$.handoff') FROM threads INDEXED BY threads_moving
+         WHERE id = ?1 AND json_extract(body, '$.handoff.state') IN ('pending', 'departing')
+           AND archived_at IS NULL AND deleted_at IS NULL",
+        [thread_id.as_str()],
+    )
 }
 
 /// The chats whose move waits for a turn or is under way.

@@ -314,8 +314,18 @@ export interface ComposerHandoffPlace {
   addTo?: string | null;
 }
 
-interface ComposerHandoffAsk {
+export interface ComposerHandoffPreview {
+  estimate: string;
+  included: string;
+  paths: string;
+  omissions: string;
+  revision: string;
+}
+export interface ComposerHandoffAsk {
   places?: (ComposerHandoffPlace)[] | null;
+  preview?: ComposerHandoffPreview | null;
+  proposed?: string | null;
+  problem?: string | null;
 }
 
 interface ComposerRequest {
@@ -539,7 +549,7 @@ export class Composer {
   dismissPlan: (request: string) => void = () => {};
   answerSecret: (request: string, values: Record<string, string> | null) => Promise<void> = idle;
   refreshHandoff: (request: string) => void = () => {};
-  answerHandoff: (request: string, selection: string | null) => Promise<void> = idle;
+  answerHandoff: (request: string, selection?: string | null, prompt?: string | null, revision?: string | null) => Promise<void> = idle;
   act: (notice: string, action: string | null) => Promise<void> = idle;
   nextPrompt: () => string | null = () => null;
   onNextPrompt: (listener: (value: string | null) => void) => () => void = none;

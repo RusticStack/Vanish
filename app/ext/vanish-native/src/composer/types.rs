@@ -921,6 +921,37 @@ impl From<logic::HandoffPlace> for ComposerHandoffPlace {
 pub struct ComposerHandoffAsk {
     /// Null while the machines are being asked.
     pub places: Option<Vec<ComposerHandoffPlace>>,
+    pub preview: Option<ComposerHandoffPreview>,
+    pub proposed: Option<String>,
+    pub problem: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ComposerHandoffPreview {
+    pub estimate: String,
+    pub included: String,
+    pub paths: String,
+    pub omissions: String,
+    pub revision: String,
+}
+
+impl From<Option<logic::HandoffReview>> for ComposerHandoffAsk {
+    fn from(review: Option<logic::HandoffReview>) -> Self {
+        let ready = review.is_some();
+        let review = review.unwrap_or_default();
+        Self {
+            places: ready.then(|| all(review.places)),
+            proposed: review.proposed,
+            problem: review.problem,
+            preview: review.preview.map(|preview| ComposerHandoffPreview {
+                estimate: preview.estimate,
+                included: preview.included,
+                paths: preview.paths,
+                omissions: preview.omissions,
+                revision: preview.revision,
+            }),
+        }
+    }
 }
 
 /// One thing the agent waits for. Exactly one of the parts after `problem` is set.
@@ -969,9 +1000,7 @@ impl ComposerRequest {
             }
             logic::Ask::Secret(secret) => made.secret = Some(secret.into()),
             logic::Ask::Handoff(places) => {
-                made.handoff = Some(ComposerHandoffAsk {
-                    places: places.map(all),
-                });
+                made.handoff = Some(ComposerHandoffAsk::from(places.map(|review| *review)));
             }
         }
         made

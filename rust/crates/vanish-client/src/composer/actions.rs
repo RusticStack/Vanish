@@ -133,6 +133,8 @@ pub fn answer_handoff(
     chat: ChatKey,
     item: &Id,
     place: Option<ThreadHandoffTarget>,
+    prompt: Option<String>,
+    revision: Option<String>,
 ) -> Reply<()> {
     let mut input = json!({ "threadId": &*chat.thread, "turnItemId": &**item });
     if let Some(target) = &place {
@@ -141,6 +143,12 @@ pub fn answer_handoff(
             input["projectId"] = json!(project.id);
         }
         input["target"] = json!(target);
+        if let Some(prompt) = prompt {
+            input["continuationPrompt"] = json!(prompt);
+        }
+        if let Some(revision) = revision {
+            input["previewRevision"] = json!(revision);
+        }
     }
     run(client, move |core| async move {
         if place.is_some() {

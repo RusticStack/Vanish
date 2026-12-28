@@ -225,6 +225,7 @@ pub(super) fn run_interrupt(
         };
         let result = OrchestrationV2TurnItem::RunInterruptResult(Box::new(
             OrchestrationV2TurnItemRunInterruptResult {
+                move_confirmation: None,
                 tool_non_execution_kind: None,
                 tool_surface: None,
                 tool_icon: None,
@@ -679,6 +680,7 @@ pub(super) fn settle_interrupted(
         };
         let result = OrchestrationV2TurnItem::RunInterruptResult(Box::new(
             OrchestrationV2TurnItemRunInterruptResult {
+                move_confirmation: None,
                 tool_non_execution_kind: None,
                 tool_surface: None,
                 tool_icon: None,

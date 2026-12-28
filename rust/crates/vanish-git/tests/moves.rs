@@ -220,6 +220,111 @@ fn assert_contains(text: &str, part: &str) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn preview_and_revalidation_preserve_staging_and_cover_the_whole_checkout() {
+    let world = World::new();
+    let source = &world.laptop;
+    write(source, ".gitignore", "*.secret\n");
+    write(source, "private.secret", "local only");
+    write(source, "app.ts", V2);
+    run(source, &["add", "app.ts", ".gitignore"]);
+    write(source, "app.ts", V3);
+    write(source, "notes/a b.md", "one\n");
+    let index = source.join(".git/index");
+    let before = std::fs::read(&index).unwrap();
+    let preview = world
+        .moves
+        .preview(&source.join("notes"), &[], &world.cancel)
+        .await
+        .unwrap();
+    assert_eq!(preview.untracked, ["notes/a b.md"]);
+    assert_eq!(preview.ignored, 1);
+    assert!(preview.estimated_bytes >= 4 + V3.len() as u64);
+    assert_eq!(
+        std::fs::read_dir(world.root.join("out")).unwrap().count(),
+        0
+    );
+    assert_eq!(std::fs::read(&index).unwrap(), before);
+
+    let package = world.pack("capture").await;
+    let verify = || world.moves.revalidate(&package.capture, &world.cancel);
+    write(source, "private.secret", "still local");
+    verify().await.unwrap();
+    write(source, "notes/a b.md", "two\n");
+    assert!(matches!(verify().await, Err(MoveError::Changed)));
+    write(source, "notes/a b.md", "one\n");
+    write(source, "app.ts", "export const version = 4;\n");
+    assert!(matches!(verify().await, Err(MoveError::Changed)));
+    assert_eq!(std::fs::read(&index).unwrap(), before);
+
+    // Keep the working files fixed while changing only the staged contents.
+    run(source, &["add", "app.ts"]);
+    write(source, "app.ts", V3);
+    assert!(matches!(verify().await, Err(MoveError::Changed)));
+    let package = world.pack("branch").await;
+    run(source, &["switch", "-q", "-c", "same-tip"]);
+    assert!(matches!(
+        world
+            .moves
+            .revalidate(&package.capture, &world.cancel)
+            .await,
+        Err(MoveError::Changed)
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_during_git_add_stops_the_move_and_discards_the_bundle() {
+    let world = World::new();
+    let source = &world.laptop;
+    write(source, ".gitattributes", "*.trigger filter=edit\n");
+    write(source, "a.txt", "before");
+    write(source, "z.trigger", "trigger\n");
+    // An untracked file reaches the clean filter only in the private index.
+    run(
+        source,
+        &["config", "filter.edit.clean", "printf edited > a.txt; cat"],
+    );
+    let index = source.join(".git/index");
+    let before = std::fs::read(&index).unwrap();
+    let result = world
+        .moves
+        .pack(world.pack_input("changed"), &world.cancel)
+        .await;
+    assert!(matches!(result, Err(MoveError::Changed)), "{result:?}");
+    assert_eq!(read(source, "a.txt"), "edited");
+    assert_eq!(std::fs::read(&index).unwrap(), before);
+    assert!(!world.root.join("out/changed.bundle").exists());
+    assert!(!run(source, &["for-each-ref"]).contains("refs/vanish/moves"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_case_conflict_in_the_index_must_survive_or_refuse_the_whole_move() {
+    let world = World::new();
+    let source = &world.laptop;
+    run(source, &["config", "core.ignorecase", "false"]);
+    let blob = sh(source, &["rev-parse", "HEAD:app.ts"]);
+    let duplicate = format!("100644,{blob},APP.ts");
+    run(
+        source,
+        &["update-index", "--add", "--cacheinfo", &duplicate],
+    );
+    let before = run(source, &["ls-files", "--stage"]);
+    assert!(before.contains("APP.ts") && before.contains("app.ts"));
+    let package = world.pack("case").await;
+    let input = world.apply_input("case", &package);
+    if world.root.join("DESK").exists() {
+        let error = world.refused(input).await;
+        assert_contains(&error.to_string(), "differ only by case");
+    } else {
+        let applied = world.apply(input).await;
+        assert_eq!(
+            run(&world.worktree("case"), &["ls-files", "--stage"]),
+            before
+        );
+        applied.undo().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn carries_commits_edits_staging_and_new_files_exactly() {
     let world = World::new();
     let laptop = &world.laptop;

@@ -16,6 +16,8 @@ mod ownership;
 #[allow(dead_code, reason = "shared with the other tests")]
 #[path = "common/peer.rs"]
 mod peer;
+#[path = "moves/scheduled.rs"]
+mod scheduled;
 #[path = "moves/targets.rs"]
 mod targets;
 

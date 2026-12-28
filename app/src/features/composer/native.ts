@@ -127,7 +127,7 @@ export function nativeComposing(target: Target): Composing {
     dismissPlan: async (request) => rust.dismissPlan(request.id),
     answerSecret: (request, values) => rust.answerSecret(request.id, values),
     refreshHandoff: (request) => rust.refreshHandoff(request.id),
-    answerHandoff: (request, selection) => rust.answerHandoff(request.id, selection),
+    answerHandoff: (request, selection, prompt, revision) => rust.answerHandoff(request.id, selection, prompt, revision),
     act: (notice, action) => rust.act(notice, action),
     setGoal: (action) => rust.setGoal(action),
     stash: (text, slot) => rust.stash(text, slot),

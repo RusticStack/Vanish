@@ -5,9 +5,14 @@ import { chatKey, client, findThread, sameChat, type ChatRef } from "./client";
 import { currentChat, navigate, replace } from "./navigation";
 import { moveMessage } from "./unsent";
 
-/** The chat whose next computer is being chosen. */
-export const movingAway = signal<ChatRef | null>(null);
-export const askPlace = (chat: ChatRef) => movingAway.set(chat);
+export interface MoveChoice {
+  chat: ChatRef;
+  schedule?: { run: string; stopFirst: boolean };
+}
+
+/** The menu captures the turn. Opening the picker cannot retarget a later one. */
+export const movingAway = signal<MoveChoice | null>(null);
+export const askPlace = (chat: ChatRef, schedule?: MoveChoice["schedule"]) => movingAway.set({ chat, schedule });
 
 const place = (chat: ChatRef) => ({ chat, server: chat.server, projectId: null });
 const moving = new Map<string, Promise<void>>();

@@ -69,6 +69,8 @@ Radius: 4 (checkbox, kbd), 6 (rows, small buttons), 8 (buttons, fields, menus), 
 
 The composer adds one: a request of an agent fades in over 150 ms, without travel, because the text under it must not move twice. The field, chips, waiting messages, notices and the suggestion list change at once.
 
+A scheduled move uses the same menus, destination dialog and buttons as an idle move. Stopping adds the standard confirmation dialog. On the phone they use the usual sheets. A change to the move notice replaces its text in place, including when a machine reconnects.
+
 The files and diff panels add none: tabs, folds, the tree, the find bar and a changed diff appear at once, because their lines must not move under the pointer. Their dialogs, menus and tooltips move like all others.
 
 The browser adds three, all of opacity and at most 4 points of travel: the agent's pointer fades out 0.7 s after it rested (150 ms), the zoom shows for 1.5 s after a change (200 ms), and the line under the address moves only while a page loads. The console under the page opens and fills at once, because its lines must not move under the pointer. The page itself, the floating player and what is dragged follow the pointer at once, without a spring: the picture under them comes from a server and would lag behind twice.
@@ -116,7 +118,7 @@ Every action works by keyboard. Icon-only buttons carry `accessibilityLabel` and
 
 ## Logo
 
-The mark, the word and the start animation live in `src/shell/brand` (shape and colors in `mark.ts`). Rust `#e0613a`, hot `#ffe2ad`, paper `#f3f1ee` on `#161616`, only inside the logo and the app icon: the theme's rust is a little darker, so that white text on it can be read. The first start plays RusticStack and then Vanish (5.6 s, any key or click skips); later starts a 0.35 s version that takes no input; with reduced motion the first start shows the finished picture and later starts nothing.
+The mark, the word and the start animation live in `src/shell/brand` (shape and colors in `mark.ts`). Rust `#e0613a`, hot `#ffe2ad`, paper `#f3f1ee` on `#161616`, only inside the logo and the app icon. The theme's rust is a little darker, so that white text can be read on it. The first start plays RusticStack and then Vanish (5.6 s, any key or click skips). On later starts the mark stays for at most 0.35 s. It goes away as soon as the user begins interacting or any chats or projects are ready, and the app handles the very first input. With reduced motion the first start shows the finished picture and later starts show nothing.
 
 ## Limits
 

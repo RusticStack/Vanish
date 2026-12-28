@@ -23,7 +23,7 @@ use vanish_client::{
 };
 
 pub use self::attachments::{files_folder, give_back, has_room};
-pub use self::types::ComposerHandoffPlace;
+pub use self::types::ComposerHandoffAsk;
 
 use self::attachments::folder;
 use self::part::Part;
@@ -1434,6 +1434,8 @@ impl Composer {
         this: Instance<Self>,
         request: String,
         selection: Option<String>,
+        prompt: Option<String>,
+        revision: Option<String>,
     ) -> Result<(), String> {
         let started = this.with(|composer| {
             let client = client()?;
@@ -1447,7 +1449,7 @@ impl Composer {
                 return Ok(None);
             };
             let id: Id = request.as_str().into();
-            let reply = logic::answer_handoff(&client, chat, &id, place);
+            let reply = logic::answer_handoff(&client, chat, &id, place, prompt, revision);
             Ok::<_, String>(Some(composer.answered(request, command, reply)))
         })?;
         match started {

@@ -13,14 +13,18 @@ use vanish_projects::Workspaces;
 use vanish_providers::registry::Providers;
 use vanish_workspace::folders;
 use vanish_workspace::identity::RepositoryIdentities;
+use vanish_workspace::lease::Lease;
 use vanish_workspace::taskfolders::TaskFolders;
 
 use super::records::{Records, project_settings, submodule_mode};
+use super::source::GitHost;
 use crate::environment::Environment;
 use crate::rpc::blocking;
 
 pub(crate) struct PeerHost {
+    pub(crate) source: Arc<GitHost>,
     pub(crate) environment: Arc<Environment>,
+    pub(crate) sessions: Arc<vanish_core::sessions::Sessions>,
     pub(crate) records: Records,
     pub(crate) git: Git,
     pub(crate) moves_dir: PathBuf,
@@ -32,6 +36,14 @@ pub(crate) struct PeerHost {
 }
 
 impl Host for PeerHost {
+    fn snapshot(&self, roots: Vec<String>) -> BoxFuture<'_, Result<Lease, String>> {
+        Box::pin(self.source.snapshot(roots))
+    }
+
+    fn can_move<'a>(&'a self, thread: &'a ThreadId) -> BoxFuture<'a, bool> {
+        Box::pin(self.sessions.can_move(thread))
+    }
+
     fn label(&self) -> String {
         self.environment.label()
     }

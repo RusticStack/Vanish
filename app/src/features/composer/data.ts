@@ -1,6 +1,6 @@
 // What the composer reads and asks, by the names of vanish-contracts. A module of vanish-native
 // fills it in; `fixture.ts` does with invented data for tests and pictures.
-import type { ComposerHandoffPlace as HandoffPlace } from "vanish-native";
+import type { ComposerHandoffAsk as HandoffAsk, ComposerHandoffPlace as HandoffPlace } from "vanish-native";
 import type { ChatRef, DraftContext, DraftFile, Provider } from "../../shell/api";
 import type { DraftGroup } from "../../shell/draft-group";
 import type { WorkspaceChoice } from "../../shell/git";
@@ -228,11 +228,6 @@ interface SecretAsk {
 }
 
 export type { HandoffPlace };
-
-interface HandoffAsk {
-  /** Null while the machines are being asked. */
-  places: readonly HandoffPlace[] | null;
-}
 
 /** One thing the agent waits for. Exactly one of the parts after `problem` is set. */
 export interface AgentRequest {
@@ -479,7 +474,7 @@ export interface Composing extends Files {
   answerSecret(request: AgentRequest, values: Record<string, string> | null): Promise<void>;
   refreshHandoff(request: AgentRequest): void;
   /** Null declines. */
-  answerHandoff(request: AgentRequest, selection: string | null): Promise<void>;
+  answerHandoff(request: AgentRequest, selection: string | null, prompt?: string | null, revision?: string | null): Promise<void>;
 
   act(notice: string, action: string | null): Promise<void>;
   setGoal(action: "resume" | "clear"): Promise<void>;

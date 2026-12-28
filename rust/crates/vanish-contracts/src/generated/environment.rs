@@ -71,6 +71,13 @@ pub struct ExecutionEnvironmentCapabilities {
         deserialize_with = "de_null_default_bool"
     )]
     pub pull_request_snooze: bool,
+    /// A user can reserve a move for one specific turn.
+    #[serde(
+        default,
+        skip_serializing_if = "std::ops::Not::not",
+        deserialize_with = "de_null_default_bool"
+    )]
+    pub scheduled_handoff: bool,
     /// `server.updateItself` works there.
     #[serde(
         default,

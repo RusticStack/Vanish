@@ -10,12 +10,12 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use nsh_core::prelude::*;
-use vanish_client::composer::handoff_places;
+use vanish_client::composer::{handoff_places, scheduled_move, scheduled_places};
 use vanish_client::contracts::{self, OrchestrationThreadSearchMatch as Found, methods};
 use vanish_client::sidebar::{self as side, drop, groups, search, snooze};
 use vanish_client::{Changes, ChatKey, Client, Phase, ServerKey, ServerSnapshot, ThreadCommand};
 
-use crate::composer::ComposerHandoffPlace;
+use crate::composer::ComposerHandoffAsk;
 use crate::live::{self, ListChange, LiveList, LiveValue, Rows};
 use crate::pictures::{self, Place};
 use crate::threads::Provider;
@@ -501,15 +501,21 @@ impl Sidebar {
     pub async fn places(
         server: String,
         thread: String,
-    ) -> Result<Vec<ComposerHandoffPlace>, String> {
+        run: Option<String>,
+    ) -> Result<ComposerHandoffAsk, String> {
         let input = serde_json::json!({ "threadId": thread }).to_string();
         let input: contracts::ThreadHandoffOptionsInput = contracts::json::from_str(&input)
             .map_err(|error: serde_json::Error| error.to_string())?;
         let options = live::command(|client| {
             client.call::<methods::ThreadHandoffOptions>(ServerKey::new(server), &input)
         });
-        let places = handoff_places(&options.await?);
-        Ok(places.into_iter().map(Into::into).collect())
+        let options = options.await?;
+        let places = match run {
+            Some(run) => scheduled_places(&options, &run)?,
+            None => handoff_places(&options),
+        };
+        let review = vanish_client::composer::HandoffReview::new(&options, places);
+        Ok(ComposerHandoffAsk::from(Some(review)))
     }
 
     /// Starts to move a thread to another computer, with its conversation and its files. The
@@ -518,11 +524,27 @@ impl Sidebar {
         server: String,
         thread: String,
         selection: String,
+        stop_first: Option<bool>,
+        continuation_prompt: Option<String>,
+        preview_revision: Option<String>,
     ) -> Result<(), String> {
+        let thread_id = contracts::ThreadId::new(thread).map_err(|error| error.to_string())?;
+        if let Some(stop_first) = stop_first {
+            let mut input = scheduled_move(thread_id, &selection, stop_first)?;
+            input.continuation_prompt = continuation_prompt;
+            input.preview_revision = preview_revision;
+            return live::command(|client| {
+                client.call::<methods::ThreadHandoffSchedule>(ServerKey::new(server), &input)
+            })
+            .await
+            .map(drop);
+        }
         let target: contracts::ThreadHandoffTarget =
             contracts::json::from_str(&selection).map_err(|error| error.to_string())?;
         let input = contracts::ThreadHandoffStartInput {
-            thread_id: contracts::ThreadId::new(thread).map_err(|error| error.to_string())?,
+            thread_id,
+            continuation_prompt,
+            preview_revision,
             environment_id: target.environment_id.clone(),
             project_id: target.project.as_ref().map(|project| project.id.clone()),
             target: Some(target),

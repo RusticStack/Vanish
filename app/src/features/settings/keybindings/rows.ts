@@ -33,7 +33,7 @@ const defaults: readonly KeyRule[] = DEFAULT_KEYBINDINGS.map((rule) => ({ ...rul
 /** Commands without a shortcut of their own at first. */
 const unbound = [
   "composer.cycleHost", "chat.citeSelection", "thread.previousTurn", "thread.nextTurn", "thread.recent.next", "thread.recent.previous",
-  "thread.toggleRead", "thread.popout", "thread.regenerateTitle",
+  "thread.toggleRead", "thread.popout", "thread.regenerateTitle", "thread.moveAfterTurn", "thread.stopThenMove",
 ];
 const known = new Set([...defaults.map((rule) => rule.command), ...unbound]);
 
@@ -47,6 +47,8 @@ const names: Record<string, string> = {
   "usage.period.month": "Usage: 30 Days",
   "usage.period.quarter": "Usage: 90 Days",
   "thread.toggleRead": "Thread: Toggle Read/Unread",
+  "thread.moveAfterTurn": "Move after this turn",
+  "thread.stopThenMove": "Stop, then move",
   "thread.popout": "Thread: Pop Out into Window",
   "thread.goToAgents": "Thread: Go to Running Subagents",
   "chat.newOnBranch": "Chat: New on This Branch",

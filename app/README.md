@@ -4,6 +4,14 @@ For Windows, Linux and Android, built with NSH 0.11.1 (`nsh` below; NSH changes 
 
 `src/ui` holds the controls (`src/ui/README.md`), `src/shell` the window, navigation and shortcuts, `src/features/<name>` the screens, `src/fixtures` invented data, `ext/vanish-native` the Rust binding. The design is in `DESIGN.md`.
 
+## Moving a thread to another computer
+
+On desktop or phone, open the thread menu while the agent is working. Choose **Move after this turn** to let it finish, or **Stop, then move** to ask it to stop. Choose a machine, project and account. Stopping needs a separate confirmation. Both commands are in the command palette and can be assigned shortcuts in Settings. On an older server, wait for the turn to finish and use **Continue on another machine**.
+
+The thread shows the destination. Use **Cancel move** there to keep working on this computer. Cancelling a move won’t restart a stopped turn. A new message, queued instruction, unanswered question or unfinished background task can prevent departure. Check the message in the thread before trying again.
+
+After arrival the original stays readable. To move back, start another move from the new owner. It needs a route to the original computer. An SSH connection in the other direction alone won’t provide one.
+
 ## Before building
 
 Run builds inside the checkout so rustup uses the nightly pinned in `rust-toolchain.toml` for both NSH and `ext/vanish-native`. The repository's `.cargo/config.toml` sets the number of compiler frontend threads and links the Windows C runtime statically.

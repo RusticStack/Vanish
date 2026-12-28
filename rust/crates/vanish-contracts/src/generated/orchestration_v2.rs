@@ -511,6 +511,12 @@ Failed(OrchestrationV2ThreadHandoffFailed) = Some("failed"),
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadHandoffPending {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_revision: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boundary: Option<Box<ThreadHandoffBoundary>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stop_first: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<Box<ThreadHandoffTarget>>,
     pub state: lit::Pending,
     #[serde(deserialize_with = "de_string_2")]
@@ -528,6 +534,10 @@ pub struct OrchestrationV2ThreadHandoffPending {
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadHandoffDeparting {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_revision: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boundary: Option<Box<ThreadHandoffBoundary>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<Box<ThreadHandoffTarget>>,
     pub state: lit::Departing,
@@ -5271,6 +5281,9 @@ pub struct OrchestrationV2TurnItemRunInterruptRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemRunInterruptResult {
+    /// A provider terminal acknowledged the stop requested by this move.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub move_confirmation: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use tokio_util::sync::CancellationToken;
 
+use super::capture::{self, Capture};
 use super::error::MoveError;
 use super::lfs::{self, CheckoutTrees};
 use super::no_hooks::{HookSwitches, hookless};
@@ -53,6 +54,7 @@ pub struct ExtraWork {
 /// The work a chat hands off: its branch tip and the working tree on top of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Package {
+    pub capture: Capture,
     pub bundle_path: PathBuf,
     pub bundle_bytes: u64,
     /// The branch the work is on; `None` for a detached checkout.
@@ -148,6 +150,14 @@ impl MoveGit {
             return Err(MoveError::NotARepository { cwd: input.cwd });
         }
         let top_level = run.top_level(&input.cwd).await?;
+        let (files, checkout) = capture::record(run, &top_level).await?;
+        let mut captured = Capture {
+            main: checkout,
+            extras: Vec::new(),
+            tracked: input.tracked_folders.clone(),
+            branches: Vec::new(),
+            files,
+        };
         let tip = run.text(&top_level, ["rev-parse", "HEAD"]).await?;
         for folder in &input.tracked_folders {
             require_clean(run, folder, &top_level).await?;
@@ -195,7 +205,7 @@ impl MoveGit {
             snapshot: &taken.commit,
             remote,
         };
-        let mut extras = pack_extras(run, &main, &input, branch_limit(&tip)).await?;
+        let mut extras = pack_extras(run, &main, &input, branch_limit(&tip), &mut captured).await?;
 
         let bundle_path = paths::join(&input.out_dir, format!("{}.bundle", input.move_id));
         let bundle = Bundle {
@@ -223,7 +233,12 @@ impl MoveGit {
             let _ = tokio::fs::remove_file(&bundle_path).await;
             return Err(MoveError::TooLarge { bundle_bytes });
         }
+        if let Err(error) = self.revalidate(&captured, cancel).await {
+            let _ = tokio::fs::remove_file(&bundle_path).await;
+            return Err(error);
+        }
         Ok(Package {
+            capture: captured,
             base_remote_url: base.map(|(_, url)| url),
             uncommitted: taken.uncommitted,
             snapshot: taken.commit,
@@ -259,7 +274,7 @@ fn scratch_index(git_dir: &Path, id: &str) -> PathBuf {
     git_dir.join(format!("vanish-move-index-{id}"))
 }
 
-async fn require_clean(
+pub(super) async fn require_clean(
     run: Run<'_>,
     folder: &TrackedFolder,
     packed: &Path,
@@ -292,6 +307,7 @@ async fn pack_extras(
     main: &Main<'_>,
     input: &PackInput,
     limit: usize,
+    captured: &mut Capture,
 ) -> Result<Vec<PackedExtra>, MoveError> {
     let mut extras = Vec::with_capacity(input.extras.len());
     let mut carried = 0;
@@ -302,9 +318,9 @@ async fn pack_extras(
             continue;
         }
         let id = format!("{}-{index}", input.move_id);
-        let packed = match pack_extra(run, main, extra, &id).await {
+        let packed = match pack_extra(run, main, extra, &id, captured).await {
             Ok(packed) => packed,
-            Err(MoveError::Cancelled) => return Err(MoveError::Cancelled),
+            Err(error @ (MoveError::Cancelled | MoveError::Changed)) => return Err(error),
             Err(error) => {
                 let reason = error.to_string();
                 let end = utf16_floor(&reason, LEFT_REASON_MAX);
@@ -323,9 +339,16 @@ async fn pack_extra(
     main: &Main<'_>,
     extra: &ExtraWork,
     id: &str,
+    captured: &mut Capture,
 ) -> Result<PackedExtra, MoveError> {
     let Some(cwd) = &extra.cwd else {
-        return pack_branch(run, main, extra).await;
+        let packed = pack_branch(run, main, extra).await?;
+        if let Some(commit) = &packed.commit {
+            captured
+                .branches
+                .push((format!("refs/heads/{}", extra.branch), commit.clone()));
+        }
+        return Ok(packed);
     };
     if !tokio::fs::try_exists(cwd).await.unwrap_or(false) || !has_commit(run, cwd).await? {
         return Ok(PackedExtra::left(
@@ -343,6 +366,9 @@ async fn pack_extra(
             "It is a checkout of another repository.",
         ));
     }
+    let (files, checkout) = capture::record(run, &top_level).await?;
+    captured.files.include(&top_level, files);
+    captured.extras.push(checkout);
     let tip = run.text(&top_level, ["rev-parse", "HEAD"]).await?;
     let hooks = HookSwitches::read(run, &top_level).await?;
     let taken = snapshot::take(
@@ -451,9 +477,19 @@ impl Bundle<'_> {
             .envs(self.env)
             .stdin(changes);
         run.run(update).await?;
-        let mut bundle = command(self.top_level, ["bundle", "create"])
-            .arg(self.path)
-            .args(refs.iter().map(|(name, _)| name));
+        let mut bundle = command(
+            self.top_level,
+            [
+                "-c",
+                "pack.threads=1",
+                "-c",
+                "pack.windowMemory=32m",
+                "bundle",
+                "create",
+            ],
+        )
+        .arg(self.path)
+        .args(refs.iter().map(|(name, _)| name));
         if let Some(remote) = self.remote {
             // Only what the remote lacks: the receiver fetches the rest from it.
             bundle = bundle.args(["--not", &format!("--remotes={remote}")]);

@@ -46,7 +46,7 @@ pub(super) fn parse_numstat(output: &str) -> Vec<Stat<'_>> {
 }
 
 /// The path of a status record; it follows a fixed number of fields and may hold spaces.
-pub(super) fn record_path(record: &str) -> Option<&str> {
+pub(crate) fn record_path(record: &str) -> Option<&str> {
     let fields = match record.chars().next()? {
         '1' => 8,
         '2' => 9,

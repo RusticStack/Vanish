@@ -436,6 +436,26 @@ impl Arrivals {
             .map_err(Trouble)
     }
 
+    pub(super) async fn check_import(&self, id: &ThreadId) -> Result<(), String> {
+        let id = id.clone();
+        let pending = self
+            .0
+            .threads
+            .env()
+            .store
+            .read(move |conn| {
+                Ok(reads::thread(conn, &id)?.and_then(|thread| thread.imported_turn.flatten()))
+            })
+            .await
+            .map_err(|error| error.to_string())?;
+        // A replay of an accepted command still goes to its receipt. A stale second click
+        // is refused in the dispatch transaction.
+        if let Some(target) = pending.and_then(|turn| turn.target) {
+            self.validate(&target).await.map_err(|error| error.0)?;
+        }
+        Ok(())
+    }
+
     /// Takes the files of a move. Sent again, they replace what came before.
     async fn receive(&self, id: &str, body: Incoming) -> Response<Body> {
         match self.status(id).await {

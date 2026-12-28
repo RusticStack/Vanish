@@ -1,5 +1,6 @@
 //! A move can commit just as the connection to the destination breaks.
 
+use std::path::PathBuf;
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::time::Duration;
 
@@ -11,20 +12,29 @@ use hyper::service::service_fn;
 use hyper_util::rt::TokioIo;
 use serde_json::{Value, json};
 use tokio::net::{TcpListener, TcpStream};
-use vanish_client::contracts::methods as m;
+use vanish_client::contracts::{OrchestrationV2ThreadHandoff as Handoff, methods as m};
 use vanish_db::rusqlite::Connection;
 
-use super::World;
+use super::{World, scheduled::Watch};
 
-/// Forward to the actual recipient. After it commits, lose both answers.
+#[derive(Clone)]
+enum Interruption {
+    LoseReplies {
+        landed: SyncSender<Value>,
+        withdrew: SyncSender<()>,
+    },
+    EditAfterUpload(PathBuf),
+}
+
+/// Forward to the actual recipient, intervening only at the selected boundary.
 async fn through(
     mut request: Request<Incoming>,
     port: u16,
-    landed: SyncSender<Value>,
-    withdrew: SyncSender<()>,
+    interruption: Interruption,
 ) -> Result<Response<Full<Bytes>>, Box<dyn std::error::Error + Send + Sync>> {
     let path = request.uri().path().to_owned();
-    if path.ends_with("/status") {
+    let upload = request.method() == http::Method::PUT;
+    if path.ends_with("/status") && matches!(interruption, Interruption::LoseReplies { .. }) {
         // The last observation before the commit, so the sender asks to cancel.
         request.into_body().collect().await?;
         return Ok(Response::new(Full::new(Bytes::from_static(
@@ -41,7 +51,15 @@ async fn through(
     let answer = client.send_request(request).await?;
     let code = answer.status();
     let bytes = answer.into_body().collect().await?.to_bytes();
-    if path.ends_with("/land") || path.ends_with("/withdraw") {
+    if upload
+        && code.is_success()
+        && let Interruption::EditAfterUpload(file) = &interruption
+    {
+        std::fs::write(file, "alt\n")?;
+    }
+    if let Interruption::LoseReplies { landed, withdrew } = interruption
+        && (path.ends_with("/land") || path.ends_with("/withdraw"))
+    {
         let body: Value = serde_json::from_slice(&bytes)?;
         if body["state"] == "landed" {
             if path.ends_with("/withdraw") {
@@ -57,9 +75,7 @@ async fn through(
     Ok(Response::builder().status(code).body(Full::new(bytes))?)
 }
 
-#[test]
-fn losing_the_landing_and_cancellation_replies_keeps_the_source_read_only() {
-    let mut world = World::new();
+fn relay(world: &mut World, interruption: Interruption) -> tokio::runtime::Runtime {
     world.here.kill();
     let port = world.there.program.as_ref().unwrap().port;
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -71,13 +87,10 @@ fn losing_the_landing_and_cancellation_replies_keeps_the_source_read_only() {
         .block_on(TcpListener::bind(("127.0.0.1", 0)))
         .unwrap();
     let via = listener.local_addr().unwrap().port();
-    let (land, landed) = sync_channel(1);
-    let (withdraw, withdrew) = sync_channel(1);
     runtime.spawn(async move {
         while let Ok((socket, _)) = listener.accept().await {
-            let (land, withdraw) = (land.clone(), withdraw.clone());
-            let handle =
-                service_fn(move |request| through(request, port, land.clone(), withdraw.clone()));
+            let interruption = interruption.clone();
+            let handle = service_fn(move |request| through(request, port, interruption.clone()));
             tokio::spawn(async move {
                 let _ = hyper::server::conn::http1::Builder::new()
                     .serve_connection(TokioIo::new(socket), handle)
@@ -88,6 +101,65 @@ fn losing_the_landing_and_cancellation_replies_keeps_the_source_read_only() {
     let list = json!([{ "name": "other", "host": "127.0.0.1", "port": via }]);
     std::fs::write(world.here.folders.path("others.json"), list.to_string()).unwrap();
     world.here.start("Desk");
+    runtime
+}
+
+#[test]
+fn an_edit_between_upload_and_landing_keeps_the_chat_here() {
+    let mut world = World::new();
+    let file = world.here.folders.path("project").join("new.txt");
+    let _runtime = relay(&mut world, Interruption::EditAfterUpload(file.clone()));
+    let watch = Watch::new(&world.here);
+    let peer = world.here.peer();
+    let options = peer
+        .call::<m::ThreadHandoffOptions>(json!({"threadId": "thread-one"}))
+        .unwrap();
+    let preview = &options["preview"];
+    assert_eq!(preview["untracked"], json!(["new.txt"]));
+    assert!(preview["estimatedBytes"].as_u64().unwrap() >= 12);
+    let start = peer
+        .call::<m::ThreadHandoffStart>(json!({
+            "threadId": "thread-one", "environmentId": world.id,
+            "target": options["options"][0]["targets"][0],
+            "previewRevision": preview["revision"], "continuationPrompt": "Finish the notes."
+        }))
+        .unwrap();
+    assert_eq!(start["continuationPrompt"], "Finish the notes.");
+    let shell = watch.until("thread-one", |row| {
+        matches!(row.handoff, Some(Handoff::Failed(_) | Handoff::Departed(_)))
+    });
+    let Some(Handoff::Failed(failure)) = &shell.handoff else {
+        panic!("Moved a checkout that changed after upload");
+    };
+    assert!(
+        failure.last_error.contains("checkout changed"),
+        "{failure:?}"
+    );
+    assert_eq!(std::fs::read_to_string(file).unwrap(), "alt\n");
+    let other = world.there.peer();
+    assert!(
+        other
+            .client
+            .server(&other.key)
+            .unwrap()
+            .chats
+            .threads
+            .is_empty()
+    );
+}
+
+#[test]
+fn losing_the_landing_and_cancellation_replies_keeps_the_source_read_only() {
+    let mut world = World::new();
+    let (land, landed) = sync_channel(1);
+    let (withdraw, withdrew) = sync_channel(1);
+    let runtime = relay(
+        &mut world,
+        Interruption::LoseReplies {
+            landed: land,
+            withdrew: withdraw,
+        },
+    );
     let start = world.here.start_move(&world.id);
     let moved = landed.recv_timeout(Duration::from_secs(90)).unwrap();
     let cancel = json!({ "threadId": "thread-one", "handoffId": start["handoffId"] });

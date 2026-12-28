@@ -565,7 +565,41 @@ fn a_computer_whose_project_is_still_to_be_chosen_can_be_chosen_itself() {
         },
         { "environmentId": "laptop", "label": "Laptop", "projectId": null, "reason": "Offline" },
     ] });
-    let places = handoff_places(&serde_json::from_value(options).unwrap());
+    let mut options: vanish_contracts::ThreadHandoffOptionsOutput =
+        serde_json::from_value(options).unwrap();
+    let places = handoff_places(&options);
+    options.preview = Some(vanish_contracts::ThreadHandoffPreview {
+        estimated_bytes: 4096,
+        untracked: vec!["file with spaces.md".into()],
+        untracked_count: 7,
+        revision: "complete-set".into(),
+        omissions: vec!["No ignored files".into()],
+    });
+    let preview = HandoffReview::new(&options, places.clone())
+        .preview
+        .unwrap();
+    assert_eq!(preview.paths, "file with spaces.md");
+    assert_eq!(
+        preview.included,
+        "7 untracked files included (first 1 shown)"
+    );
+    assert_eq!(preview.revision, "complete-set");
+    assert!(scheduled_places(&options, "run").is_err());
+    options.boundary =
+        Some(serde_json::from_value(json!({"runId":"run", "instructionRevision":92})).unwrap());
+    assert!(scheduled_places(&options, "new-run").is_err());
+    let scheduled = scheduled_places(&options, "run").unwrap();
+    let thread = vanish_contracts::ThreadId::new("thread-one").unwrap();
+    assert!(scheduled_move(thread.clone(), &places[0].accounts[0].selection, true).is_err());
+    for stop in [false, true] {
+        let input =
+            scheduled_move(thread.clone(), &scheduled[0].accounts[0].selection, stop).unwrap();
+        assert_eq!(input.stop_first, stop);
+        assert_eq!(input.boundary.run_id.as_str(), "run");
+        assert_eq!(input.boundary.instruction_revision, 92);
+        assert_eq!(input.target.instance_id.as_str(), "office");
+        assert_eq!(input.target.project.unwrap().id.as_str(), "p1");
+    }
     let account = &places[0].accounts[0];
     assert!(!account.suggested);
     let target: vanish_contracts::ThreadHandoffTarget =

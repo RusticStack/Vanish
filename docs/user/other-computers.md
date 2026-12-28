@@ -50,7 +50,20 @@ Windows can run Linux in a WSL distribution. **Settings → Environments** lists
 
 ## Move a chat to another computer
 
-Ask the agent to go on with the chat on another of your computers. A card asks you which one and in which project: press **Move** or **Not now**. The conversation and the code go along, also changes that are not committed. The chat here can then only be read.
+In a chat menu, choose **Continue on another machine…**. If an agent is working, choose
+**Move after this turn…** to let it finish, or **Stop, then move…** to confirm a stop first.
+Vanish waits for the agent to release the checkout. A new instruction cancels a scheduled
+move. A chat can also show a request from the agent with **Move** and **Not now**.
+
+Use **Review files** to see included paths and exclusions. The size estimate covers the
+working files being sent. Git history, messages, file downloads and attachments can add more.
+Nonignored untracked files can include work from another editor. Give parallel chats their
+own worktrees and keep the checkout steady during the move. If files change, check the
+preview again. The destination uses a separate checkout.
+
+In **Continuation note**, describe what the next agent should do first. You can edit an
+agent's suggested instruction. The note stays here until the move is requested. Once the
+other computer takes ownership, this copy is read-only.
 
 Check the destination project, account and model before confirming. With several accounts,
 choose the one to use on the other computer. Vanish checks the choice again before starting.

@@ -25,6 +25,23 @@ confirmingImport          POST moves/<id>/land   landing: branch, worktree, chat
 departed                                    landed
 ```
 
+- A user can schedule a move for the current turn. Keep the chosen destination, run id and latest
+  instruction row together. Check the boundary again in the command that makes the thread read-only.
+  A queue, open request, working subagent or mutable background task prevents departure. The outgoing
+  session must also confirm it is idle before packing.
+- **Stop, then move** records the user's confirmed stop with the pending move. Only an interrupted
+  terminal reported by the provider for that move counts. A missing worker, a restart or an
+  unanswered interrupt leaves the thread here.
+- Resume pending moves and connection waits from storage. To go back after arrival, start a new
+  move from the current owner. SSH alone supplies no reverse route.
+- The picker estimates changed file bytes and shows up to 32 untracked paths within 8 KiB.
+  The choice covers the entire list, including subagent worktrees. A new or missing path
+  requires another review. The continuation summary travels with pending and departing moves.
+- Only one pack writes to the outgoing volume at a time. Reserve the source checkouts together
+  against Git operations, turn starts and restores. Other active chats keep the move here.
+  Use dedicated worktrees for parallel work. No project uploads use private copies of the
+  allowed files. Check the source after packing and again after upload, before recording
+  `confirmingImport`. A changed checkout stays here for review.
 - Both the sidebar and the agent's request show the destination project, folder, account, instance
   and model. A matching public sign-in can be suggested only when unique. An instance id means
   something only on its own machine. Without a unique match, choose an account explicitly.

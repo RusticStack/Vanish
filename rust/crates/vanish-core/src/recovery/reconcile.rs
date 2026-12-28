@@ -844,6 +844,7 @@ impl Pass<'_> {
                 Interrupted,
                 "Interrupted",
                 format!("The server {} during worktree setup.", self.trigger.verb()),
+                move_confirmation: None,
                 r#type: lit::RunInterruptResult
             )));
         }

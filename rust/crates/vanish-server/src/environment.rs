@@ -22,6 +22,7 @@ const CAPABILITIES: &[&str] = &[
     "localServerStop",
     "messageModes",
     "pullRequestSnooze",
+    "scheduledHandoff",
 ];
 
 pub(crate) struct Environment {

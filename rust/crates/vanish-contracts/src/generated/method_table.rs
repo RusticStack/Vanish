@@ -28,6 +28,7 @@ ServerReclaimDatabaseSpace = "server.reclaimDatabaseSpace", Unary, Empty => (), 
 ServerUpdateSettings = "server.updateSettings", Unary, ServerUpdateSettingsInput => ServerSettings, ServerSettingsError;
 ThreadHandoffOptions = "threadHandoff.options", Unary, ThreadHandoffOptionsInput => ThreadHandoffOptionsOutput, ThreadHandoffError;
 ThreadHandoffStart = "threadHandoff.start", Unary, ThreadHandoffStartInput => OrchestrationV2ThreadHandoff, ThreadHandoffError;
+ThreadHandoffSchedule = "threadHandoff.schedule", Unary, ThreadHandoffScheduleInput => OrchestrationV2ThreadHandoff, ThreadHandoffError;
 ThreadHandoffCancel = "threadHandoff.cancel", Unary, ThreadHandoffCancelInput => Empty, ThreadHandoffError;
 ServerDiscoverSourceControl = "server.discoverSourceControl", Unary, Empty => SourceControlDiscoveryResult, Never;
 ServerGetProviderRuntimeModeLimits = "server.getProviderRuntimeModeLimits", Unary, ProviderRuntimeModeLimitsInput => ProviderRuntimeModeLimitsResult, Never;

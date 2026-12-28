@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 use vanish_contracts::{
-    CommandId, DateTimeUtc, EnvironmentId, MessageId,
+    CommandId, EnvironmentId, MessageId,
     MonitorNotificationSourcePullRequestSectionOutcome as Outcome, OrchestrationV2AppThread,
     OrchestrationV2Command, OrchestrationV2CommandMessageDispatch,
     OrchestrationV2CommandMessageDispatchDispatchMode as DispatchMode,
@@ -23,13 +23,15 @@ use vanish_contracts::{
     OrchestrationV2ThreadHandoffDeparting as Departing,
     OrchestrationV2ThreadHandoffFailed as Failed, OrchestrationV2ThreadHandoffPending as Pending,
     OrchestrationV2ThreadHandoffStep as Step, OrchestrationV2TurnItemHandoffRequest as Card,
-    ProjectId, ProviderInstanceId, ThreadHandoffCancelInput, ThreadHandoffError,
-    ThreadHandoffErrorReason as Reason, ThreadHandoffOptionsOutput,
-    ThreadHandoffOptionsOutputOptionsItem as Place, ThreadHandoffStartInput, ThreadId, TurnItemId,
-    lit,
+    ProjectId, ProviderInstanceId, ThreadHandoffBoundary as Boundary, ThreadHandoffCancelInput,
+    ThreadHandoffError, ThreadHandoffErrorReason as Reason, ThreadHandoffOptionsOutput,
+    ThreadHandoffOptionsOutputOptionsItem as Place, ThreadHandoffScheduleInput,
+    ThreadHandoffStartInput, ThreadId, TurnItemId, lit,
 };
 use vanish_core::model::{DomainEvent, Error, Publication, ServerCommand};
-use vanish_core::store::moved::{Readiness, move_requests, moving_threads, readiness};
+use vanish_core::store::moved::{
+    Readiness, move_requests, moving_handoff, moving_threads, readiness,
+};
 use vanish_core::store::reads;
 use vanish_core::threads::{Threads, is_terminal_run};
 use vanish_git::moves::MoveGit;
@@ -44,10 +46,10 @@ use crate::{Computer, Directory, Parts, invalid};
 const NOT_GIT: &str =
     "This thread's folder is not a Git repository with a commit, so it cannot move.";
 const CHOOSE: &str = "Choose the destination project for this thread.";
-const SUBAGENTS_WORK: &str = "Background subagents are still working in this thread. Move it once they finish, or stop them and move it: it brings their reports and, where it can, the files they changed so far.";
 const ANSWERED: &str = "This request to move the thread was already answered.";
 const ARCHIVED: &str = "Unarchive the thread to move it.";
-const RUNNING: &str = "The thread is running a turn. Stop it, then move it.";
+const RUNNING: &str =
+    "The thread is running a turn. Choose Move after this turn or wait until it ends.";
 const WRITTEN: &str = "A message sent in the meantime keeps this thread here.";
 const NO_MOVE: &str = "This thread has no move to cancel.";
 
@@ -144,6 +146,9 @@ async fn change(threads: &Threads, change: Change<'_>) -> Result<(), Error> {
         command_id: command_id.map_err(invalid)?,
         thread_id: thread_id.clone(),
         expected: expected.map(str::to_owned),
+        expected_handoff_id: (matches!(expected, Some("pending" | "departing"))
+            || (expected == Some("failed") && next.is_none()))
+        .then(|| move_id.to_owned()),
         handoff: next.map(Box::new),
         accept_request_id: accept,
     };
@@ -230,6 +235,7 @@ impl Moves {
             assets: assets.clone(),
             directory,
             git: MoveGit::new(host.git()),
+            packing: tokio::sync::Mutex::new(()),
             stop: stop.clone(),
         };
         let arrivals = Arrivals::new(
@@ -253,6 +259,14 @@ impl Moves {
 
     pub(crate) async fn answer(&self, request: Request<Incoming>) -> Response<Body> {
         self.0.arrivals.answer(request).await
+    }
+
+    /// Checks the target again before a manual retry of the first message.
+    ///
+    /// # Errors
+    /// When the destination account or project no longer matches.
+    pub async fn check_import(&self, id: &ThreadId) -> Result<(), String> {
+        self.0.arrivals.check_import(id).await
     }
 
     async fn thread(&self, id: &ThreadId) -> Result<OrchestrationV2AppThread, ThreadHandoffError> {
@@ -327,6 +341,7 @@ impl Moves {
         thread_id: &ThreadId,
     ) -> Result<ThreadHandoffOptionsOutput, ThreadHandoffError> {
         let thread = self.thread(thread_id).await?;
+        let ready = self.readiness(thread_id).await.map_err(broken)?;
         let computers = self.0.departures.directory.all().await.map_err(broken)?;
         let kind = self.kind(&thread).await.map_err(broken)?;
         let question = Arc::new(self.question(&thread, kind).await?);
@@ -335,9 +350,21 @@ impl Moves {
             let question = Arc::clone(&question);
             asked.spawn(async move { (index, place(computer, kind, &question).await) });
         }
+        let preview = match kind {
+            Kind::Neither => None,
+            _ => Some(
+                self.0
+                    .departures
+                    .preview(&thread, kind == Kind::Scratch)
+                    .await
+                    .map_err(refused)?,
+            ),
+        };
         let mut places = asked.join_all().await;
         places.sort_by_key(|(index, _)| *index);
         Ok(ThreadHandoffOptionsOutput {
+            preview,
+            boundary: ready.boundary.filter(|_| ready.running),
             options: places.into_iter().map(|(_, place)| place).collect(),
             scratch: Some(kind == Kind::Scratch),
         })
@@ -510,9 +537,43 @@ impl Moves {
         &self,
         input: ThreadHandoffStartInput,
     ) -> Result<Handoff, ThreadHandoffError> {
+        self.start_with(input, None).await
+    }
+
+    /// Schedules exactly the turn shown by the client. Never falls back to an immediate move.
+    ///
+    /// # Errors
+    /// If this turn, its instructions or the confirmed destination changed.
+    pub async fn schedule(
+        &self,
+        input: ThreadHandoffScheduleInput,
+    ) -> Result<Handoff, ThreadHandoffError> {
+        let start = ThreadHandoffStartInput {
+            thread_id: input.thread_id,
+            continuation_prompt: input.continuation_prompt,
+            preview_revision: input.preview_revision,
+            environment_id: input.target.environment_id.clone(),
+            project_id: input
+                .target
+                .project
+                .as_ref()
+                .map(|project| project.id.clone()),
+            target: Some(input.target),
+            turn_item_id: None,
+        };
+        self.start_with(start, Some((input.boundary, input.stop_first)))
+            .await
+    }
+
+    async fn start_with(
+        &self,
+        input: ThreadHandoffStartInput,
+        schedule: Option<(Boundary, bool)>,
+    ) -> Result<Handoff, ThreadHandoffError> {
         let thread_id = &input.thread_id;
         let thread = self.thread(thread_id).await?;
         let current = Self::may_start(&thread)?;
+        let ready = self.readiness(thread_id).await.map_err(broken)?;
         let request = match &input.turn_item_id {
             None => None,
             Some(id) => {
@@ -553,10 +614,26 @@ impl Moves {
         let target = Some(Box::new(target));
 
         let handoff_id = Uuid::new_v4().simple().to_string();
-        let ready = self.readiness(thread_id).await.map_err(broken)?;
-        let continuation_prompt = request
-            .as_ref()
-            .and_then(|request| request.continuation_prompt.clone());
+        let continuation_prompt = input
+            .continuation_prompt
+            .as_deref()
+            .map(str::trim)
+            .filter(|text| !text.is_empty());
+        if continuation_prompt.is_some_and(|text| text.encode_utf16().count() > 4_000) {
+            return Err(refused(
+                "Shorten the continuation summary to 4,000 characters.",
+            ));
+        }
+        let continuation_prompt = continuation_prompt.map(str::to_owned).or_else(|| {
+            request
+                .as_ref()
+                .and_then(|request| request.continuation_prompt.clone())
+        });
+        if input.preview_revision.as_ref().is_some_and(|revision| {
+            revision.len() != 64 || !revision.bytes().all(|byte| byte.is_ascii_hexdigit())
+        }) {
+            return Err(refused("Review the files in the move again."));
+        }
         let accept = request.as_ref().map(|request| request.id.clone());
         let first = |next: Handoff| {
             let step = state_name(&next);
@@ -570,13 +647,24 @@ impl Moves {
             }
         };
         let threads = &self.0.threads;
-        if ready.running || ready.queued {
-            // The agent that asked is still in its turn. Anything else the user stops first.
-            if request.is_none() {
-                return Err(refused(RUNNING));
-            }
+        if schedule.is_some() || ready.running {
+            let (boundary, stop_first) = match schedule {
+                Some((boundary, stop_first)) => (Some(boundary), stop_first),
+                None => {
+                    let card = request.as_ref().ok_or_else(|| refused(RUNNING))?;
+                    if card.run_id.as_ref()
+                        != ready.boundary.as_ref().map(|boundary| &boundary.run_id)
+                    {
+                        return Err(refused(WRITTEN));
+                    }
+                    (ready.boundary, false)
+                }
+            };
             let pending = Handoff::Pending(Pending {
                 state: lit::Pending,
+                preview_revision: input.preview_revision,
+                boundary: boundary.map(Box::new),
+                stop_first,
                 target,
                 handoff_id: handoff_id.clone(),
                 environment_id: input.environment_id.clone(),
@@ -586,13 +674,12 @@ impl Moves {
                 accepted_at: Some(crate::now().to_string()),
             });
             change(threads, first(pending)).await.map_err(turned_down)?;
-            // The turn may have ended while the other computer was asked.
+            // A stop can settle before this command returns.
             self.settle(thread_id).await.map_err(broken)?;
         } else {
-            if ready.subagents_work {
-                return Err(refused(SUBAGENTS_WORK));
-            }
             let departing = Handoff::Departing(Box::new(Departing {
+                boundary: None,
+                preview_revision: input.preview_revision,
                 state: lit::Departing,
                 target,
                 handoff_id: handoff_id.clone(),
@@ -607,15 +694,15 @@ impl Moves {
             change(threads, first(departing))
                 .await
                 .map_err(turned_down)?;
-            if request.is_none()
-                && let Err(error) = self.close_cards(thread_id).await
-            {
-                tracing::warn!(
-                    error = error.message,
-                    "an open request to move a chat stays open"
-                );
-            }
             self.job(thread_id, &handoff_id);
+        }
+        if request.is_none()
+            && let Err(error) = self.close_cards(thread_id).await
+        {
+            tracing::warn!(
+                error = error.message,
+                "an open request to move a chat stays open"
+            );
         }
         self.thread(thread_id)
             .await?
@@ -660,7 +747,22 @@ impl Moves {
             step,
             accept: None,
         };
-        change(&self.0.threads, clear).await.map_err(turned_down)
+        if let Err(error) = change(&self.0.threads, clear).await {
+            // The same move may have crossed the safe boundary after the read above.
+            if expected == "pending" {
+                match self.thread(thread_id).await?.handoff {
+                    Some(Handoff::Departing(now)) if now.handoff_id == *move_id => {
+                        return self.stop_job(thread_id, move_id).await;
+                    }
+                    Some(Handoff::Departed(now)) if now.handoff_id == *move_id => {
+                        return Err(arrived(&now.label));
+                    }
+                    _ => {}
+                }
+            }
+            return Err(turned_down(error));
+        }
+        Ok(())
     }
 
     async fn stop_job(
@@ -752,9 +854,10 @@ impl Moves {
             label,
             ..
         } = *handoff;
+        let held = matches!(outcome, Err(Halt::Blocked(_)));
         let (next, step) = match outcome {
             Err(Halt::Stopped) => return Ok(()),
-            Err(Halt::Failed(last_error)) => {
+            Err(Halt::Failed(last_error) | Halt::Blocked(last_error)) => {
                 let failed = Failed {
                     state: Default::default(),
                     handoff_id,
@@ -762,7 +865,11 @@ impl Moves {
                     label,
                     last_error,
                 };
-                return self.fail(id, "departing", failed).await;
+                return if held {
+                    self.hold(id, "departing", failed).await
+                } else {
+                    self.fail(id, "departing", failed).await
+                };
             }
             Err(Halt::Cancelled) => (None, "cancel-by-user"),
             Ok(thread_id) => {
@@ -787,6 +894,29 @@ impl Moves {
         change(&self.0.threads, end).await
     }
 
+    /// A safety check must not start another turn, even when the move came from an agent.
+    async fn hold(
+        &self,
+        id: &ThreadId,
+        expected: &'static str,
+        failed: Failed,
+    ) -> Result<(), Error> {
+        let move_id = failed.handoff_id.clone();
+        let end = Change {
+            thread_id: id,
+            expected: Some(expected),
+            next: Some(Handoff::Failed(failed)),
+            move_id: &move_id,
+            step: if expected == "pending" {
+                "held"
+            } else {
+                "failed"
+            },
+            accept: None,
+        };
+        change(&self.0.threads, end).await
+    }
+
     /// Ends a move as failed. An agent whose request the user accepted waits for the move since
     /// its turn ended, so it is woken with the reason.
     async fn fail(
@@ -801,15 +931,7 @@ impl Moves {
             last_error,
             ..
         } = failed.clone();
-        let end = Change {
-            thread_id: id,
-            expected: Some(expected),
-            next: Some(Handoff::Failed(failed)),
-            move_id: &handoff_id,
-            step: "failed",
-            accept: None,
-        };
-        change(&self.0.threads, end).await?;
+        self.hold(id, expected, failed).await?;
         let read = id.clone();
         let store = &self.0.threads.env().store;
         let (thread, cards) = store
@@ -852,10 +974,8 @@ impl Moves {
     async fn settle(&self, id: &ThreadId) -> Result<(), Error> {
         let read = id.clone();
         let store = &self.0.threads.env().store;
-        let thread = store.read(move |conn| reads::thread(conn, &read)).await?;
-        let thread =
-            thread.filter(|thread| thread.archived_at.is_none() && thread.deleted_at.is_none());
-        let pending = match thread.and_then(|thread| thread.handoff) {
+        let current = store.read(move |conn| moving_handoff(conn, &read)).await?;
+        let pending = match current {
             Some(Handoff::Departing(departing)) => {
                 self.job(id, &departing.handoff_id);
                 return Ok(());
@@ -863,62 +983,46 @@ impl Moves {
             Some(Handoff::Pending(pending)) => pending,
             _ => return Ok(()),
         };
-        let ready = self.readiness(id).await?;
-        if ready.running {
-            return Ok(());
+        let held = |reason: String| Failed {
+            state: Default::default(),
+            handoff_id: pending.handoff_id.clone(),
+            environment_id: pending.environment_id.clone(),
+            label: pending.label.clone(),
+            last_error: reason,
+        };
+        match self.readiness(id).await?.depart(Some(&pending)) {
+            Ok(false) => return Ok(()),
+            Err(reason) => return self.hold(id, "pending", held(reason.to_owned())).await,
+            Ok(true) => {}
         }
-        // Whoever wrote after the user accepted gave new instructions, and those win.
-        let accepted = pending.accepted_at.as_deref().and_then(DateTimeUtc::parse);
-        let written = accepted
-            .or(ready.asked_at)
-            .zip(ready.written_at)
-            .is_some_and(|(asked, written)| written > asked);
-        let Pending {
-            target,
-            handoff_id,
-            environment_id,
-            label,
-            project_id,
-            continuation_prompt,
-            ..
-        } = pending;
-        if ready.subagents_work && !written && !ready.queued {
-            let failed = Failed {
-                state: Default::default(),
-                handoff_id,
-                environment_id,
-                label,
-                last_error: SUBAGENTS_WORK.to_owned(),
-            };
-            return self.fail(id, "pending", failed).await;
-        }
-        let goes = !written && !ready.queued;
-        let next = goes.then(|| {
-            Handoff::Departing(Box::new(Departing {
-                state: lit::Departing,
-                target,
-                handoff_id: handoff_id.clone(),
-                environment_id,
-                label,
-                project_id,
-                continuation_prompt,
-                confirming_import: None,
-                cancel_requested: None,
-                step: Some(Step::Packing),
-            }))
-        });
+        let departing = Departing {
+            boundary: pending.boundary,
+            preview_revision: pending.preview_revision,
+            state: lit::Departing,
+            target: pending.target,
+            handoff_id: pending.handoff_id.clone(),
+            environment_id: pending.environment_id.clone(),
+            label: pending.label.clone(),
+            project_id: pending.project_id,
+            continuation_prompt: pending.continuation_prompt,
+            confirming_import: None,
+            cancel_requested: None,
+            step: Some(Step::Packing),
+        };
         let next = Change {
             thread_id: id,
             expected: Some("pending"),
-            next,
-            move_id: &handoff_id,
-            step: if goes { "departing" } else { "cancel-by-user" },
+            next: Some(Handoff::Departing(Box::new(departing))),
+            move_id: &pending.handoff_id,
+            step: "departing",
             accept: None,
         };
-        change(&self.0.threads, next).await?;
-        if goes {
-            self.job(id, &handoff_id);
+        if let Err(error) = change(&self.0.threads, next).await {
+            // If newer instructions won the transaction, show why the chat stayed. The id
+            // guard also protects a cancelled or replaced move against this late result.
+            return self.hold(id, "pending", held(error.to_string())).await;
         }
+        self.job(id, &pending.handoff_id);
         Ok(())
     }
 
@@ -958,7 +1062,7 @@ impl Moves {
     }
 }
 
-/// The chats whose turn ended, or that were taken back out of the archive.
+/// A turn ended, an instruction or approval arrived, or an unanswered stop needs attention.
 fn released(publication: &Publication) -> Vec<ThreadId> {
     publication
         .events
@@ -966,6 +1070,25 @@ fn released(publication: &Publication) -> Vec<ThreadId> {
         .filter_map(|stored| match &stored.event {
             DomainEvent::RunUpdated(event) if is_terminal_run(event.payload.status) => {
                 Some(event.payload.thread_id.clone())
+            }
+            DomainEvent::MessageUpdated(event)
+                if event.payload.role
+                    == vanish_contracts::OrchestrationV2LatestVisibleMessageSummaryRole::User =>
+            {
+                Some(event.thread_id.clone())
+            }
+            DomainEvent::RuntimeRequestUpdated(event)
+                if event.payload.status
+                    == vanish_contracts::OrchestrationV2RuntimeRequestStatus::Pending =>
+            {
+                Some(event.thread_id.clone())
+            }
+            DomainEvent::TurnItemUpdated(event)
+                if matches!(&event.payload,
+                vanish_contracts::OrchestrationV2TurnItem::RunInterruptRequest(request)
+                    if request.unresponsive_at.is_some()) =>
+            {
+                Some(event.thread_id.clone())
             }
             DomainEvent::ThreadArchived(event) if event.r#type.as_str() == "thread.unarchived" => {
                 Some(event.thread_id.clone())

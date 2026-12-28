@@ -1107,6 +1107,8 @@ pub struct SidebarMenu {
     pub can_move: bool,
     /// A single thread can go on on another computer.
     pub can_move_away: bool,
+    /// A turn the user can choose to move after.
+    pub move_after_run: Option<String>,
     /// The folder of a single chat without a project can become one.
     pub can_become_project: bool,
 }
@@ -1137,6 +1139,9 @@ impl From<side::Menu> for SidebarMenu {
             }),
             can_move: single.as_ref().is_some_and(|single| single.can_move),
             can_move_away: single.as_ref().is_some_and(|single| single.can_move_away),
+            move_after_run: single
+                .as_ref()
+                .and_then(|single| single.move_after_run.clone()),
             can_become_project: single
                 .as_ref()
                 .is_some_and(|single| single.can_become_project),

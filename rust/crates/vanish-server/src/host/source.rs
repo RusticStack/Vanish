@@ -7,7 +7,7 @@ use std::sync::Arc;
 use tokio::runtime::Handle;
 use tokio_util::sync::CancellationToken;
 use vanish_contracts::{ProjectId, ThreadId};
-use vanish_core::model::{Error, SettingsSource as _};
+use vanish_core::model::{Error, ProjectRecord, SettingsSource as _};
 use vanish_git::branches::CreateRefInput;
 use vanish_git::broadcaster::Broadcaster;
 use vanish_git::checkout_guard::{
@@ -228,6 +228,37 @@ impl GitHost {
         blocking(move || leases.git_action(&root)).await
     }
 
+    pub(crate) async fn snapshot(&self, mut folders: Vec<String>) -> Result<Lease, String> {
+        let cwd = folders
+            .first()
+            .cloned()
+            .ok_or("The checkout is unavailable.")?;
+        let mut roots = Vec::new();
+        for folder in &folders {
+            if let Some(root) = self.root(folder).await {
+                roots.push(root);
+            }
+        }
+        folders.extend(roots);
+        folders.sort_unstable();
+        folders.dedup();
+        let leases = self.leases.clone();
+        let (lease, roots) = blocking(move || (leases.try_snapshot(&folders), folders)).await;
+        let lease = lease.ok_or("A checkout is busy. Wait for it to finish or use a separate worktree, then move again.")?;
+        let unknown = |error: Error| {
+            tracing::warn!(%error, "could not check for other writers before a move");
+            "Could not check which chats are working in this checkout. Try again."
+        };
+        let working = self.working().await.map_err(unknown)?;
+        if !working.is_empty() {
+            let projects = self.records.projects().await.map_err(unknown)?;
+            self.check_idle("MoveGit", &cwd, roots, working, projects)
+                .await
+                .map_err(|error| error.detail)?;
+        }
+        Ok(lease)
+    }
+
     /// Switching a shared checkout's branch moves every thread working in it, mid-turn included.
     pub(crate) async fn assert_idle(
         &self,
@@ -242,7 +273,19 @@ impl GitHost {
             return Ok(());
         }
         let projects = self.records.projects().await.unwrap_or_default();
-        let root = self.root(cwd).await;
+        let roots = self.root(cwd).await.into_iter().collect();
+        self.check_idle(operation, cwd, roots, working, projects)
+            .await
+    }
+
+    async fn check_idle(
+        &self,
+        operation: &'static str,
+        cwd: &str,
+        roots: Vec<String>,
+        working: Vec<Working>,
+        projects: Vec<ProjectRecord>,
+    ) -> Result<(), GitCommandError> {
         let look = Look {
             git: self.git.clone(),
             runtime: Handle::current(),
@@ -251,10 +294,7 @@ impl GitHost {
         let task_folders = Arc::clone(&self.task_folders);
         let cwd = cwd.to_owned();
         blocking(move || {
-            let mut roots: Vec<String> = Vec::new();
-            if let Some(root) = root {
-                roots = distinct([real(&root), root]);
-            }
+            let roots = distinct(roots.into_iter().flat_map(|root| [real(&root), root]));
             let checkouts = distinct([cwd.clone(), real(&cwd)].into_iter().chain(roots.clone()));
             let mut places = checkouts.clone();
             for checkout in &checkouts {

@@ -12,7 +12,8 @@ use vanish_contracts::{
     OrchestrationV2SecretRequestStatus as SecretStatus, OrchestrationV2TurnItemApprovalRequest,
     OrchestrationV2TurnItemSecretRequest, OrchestrationV2TurnItemUserInputRequest,
     ProviderApprovalDecision, ProviderApprovalFullAccessOverride as Override,
-    ProviderInteractionMode, ThreadHandoffOptionsOutput,
+    ProviderInteractionMode, ThreadHandoffBoundary, ThreadHandoffOptionsOutput,
+    ThreadHandoffScheduleInput, ThreadId,
 };
 
 use super::turn::{active_run, latest_executed};
@@ -43,7 +44,7 @@ pub enum Ask {
     Plan(ProposedPlan),
     Secret(SecretAsk),
     /// The places to move to; `None` while they are not known.
-    Handoff(Option<Vec<HandoffPlace>>),
+    Handoff(Option<Box<HandoffReview>>),
 }
 
 /// An action to allow or decline.
@@ -120,6 +121,58 @@ pub struct SecretField {
     pub placeholder: Option<String>,
     pub secret: bool,
     pub optional: bool,
+}
+
+/// One source preview, shared by every destination in the picker.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HandoffReview {
+    pub places: Vec<HandoffPlace>,
+    pub preview: Option<HandoffPreview>,
+    pub proposed: Option<String>,
+    pub problem: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HandoffPreview {
+    pub estimate: String,
+    pub included: String,
+    pub paths: String,
+    pub omissions: String,
+    pub revision: String,
+}
+
+impl HandoffReview {
+    /// Keep a revision with what the user saw, including paths beyond the displayed sample.
+    #[must_use]
+    pub fn new(options: &ThreadHandoffOptionsOutput, places: Vec<HandoffPlace>) -> Self {
+        let preview = options.preview.as_ref().map(|preview| {
+            let count = preview.untracked_count;
+            let name = if options.scratch == Some(true) {
+                "file"
+            } else {
+                "untracked file"
+            };
+            let plural = if count == 1 { "" } else { "s" };
+            let shown = preview.untracked.len();
+            let limit = if count > shown as u64 {
+                format!(" (first {shown} shown)")
+            } else {
+                String::new()
+            };
+            HandoffPreview {
+                estimate: crate::panel::machine::bytes(preview.estimated_bytes),
+                included: format!("{count} {name}{plural} included{limit}"),
+                paths: preview.untracked.join("\n"),
+                omissions: preview.omissions.join("\n"),
+                revision: preview.revision.clone(),
+            }
+        });
+        Self {
+            places,
+            preview,
+            ..Self::default()
+        }
+    }
 }
 
 /// A machine the chat could go on at.
@@ -386,6 +439,50 @@ fn plan(data: &ChatData) -> Option<(Id, ProposedPlan)> {
 /// The machines to move to. The one the agent proposed comes first.
 #[must_use]
 pub fn handoff_places(options: &ThreadHandoffOptionsOutput) -> Vec<HandoffPlace> {
+    places(options, None)
+}
+
+/// The run is the one the menu showed, even if a different turn started before preflight.
+///
+/// # Errors
+/// If the server can no longer offer that turn.
+pub fn scheduled_places(
+    options: &ThreadHandoffOptionsOutput,
+    run: &str,
+) -> Result<Vec<HandoffPlace>, String> {
+    let boundary = options
+        .boundary
+        .as_ref()
+        .filter(|boundary| boundary.run_id.as_str() == run)
+        .ok_or("That turn has ended or changed. Check the thread before moving it.")?;
+    Ok(places(options, Some(boundary)))
+}
+
+/// Reunite the selected account with its turn and the user's explicit stop choice.
+///
+/// # Errors
+/// When the selection is incomplete or from the idle dialog.
+pub fn scheduled_move(
+    thread_id: ThreadId,
+    selection: &str,
+    stop_first: bool,
+) -> Result<ThreadHandoffScheduleInput, String> {
+    let (target, boundary) =
+        vanish_contracts::json::from_str(selection).map_err(|error| error.to_string())?;
+    Ok(ThreadHandoffScheduleInput {
+        thread_id,
+        target,
+        boundary,
+        stop_first,
+        continuation_prompt: None,
+        preview_revision: None,
+    })
+}
+
+fn places(
+    options: &ThreadHandoffOptionsOutput,
+    boundary: Option<&ThreadHandoffBoundary>,
+) -> Vec<HandoffPlace> {
     options
         .options
         .iter()
@@ -417,7 +514,11 @@ pub fn handoff_places(options: &ThreadHandoffOptionsOutput) -> Vec<HandoffPlace>
                         suggested: problem.is_none()
                             && option.suggested_instance_id.as_ref() == Some(&target.instance_id),
                         problem,
-                        selection: serde_json::to_string(target).ok()?,
+                        selection: match boundary {
+                            None => serde_json::to_string(target),
+                            Some(boundary) => serde_json::to_string(&(target, boundary)),
+                        }
+                        .ok()?,
                     })
                 })
                 .collect();
@@ -491,7 +592,7 @@ pub fn child_requests(data: &ChatData, title: &str) -> Vec<AgentRequest> {
 /// Everything a chat waits for. `places` are the known answers to where a chat can move, by the
 /// id of the request.
 #[must_use]
-pub fn requests(data: &ChatData, places: &HashMap<Id, Vec<HandoffPlace>>) -> Vec<AgentRequest> {
+pub fn requests(data: &ChatData, places: &HashMap<Id, HandoffReview>) -> Vec<AgentRequest> {
     let chat: Id = data.thread.id.as_str().into();
     let own = |id: Id, ask: Ask| AgentRequest {
         id,
@@ -508,10 +609,13 @@ pub fn requests(data: &ChatData, places: &HashMap<Id, Vec<HandoffPlace>>) -> Vec
             }
             TurnItem::HandoffRequest(item) if item.handoff_status == HandoffStatus::Pending => {
                 let id: Id = item.id.as_str().into();
-                let places = places.get(&id).cloned().map(|mut places| {
+                let places = places.get(&id).cloned().map(|mut review| {
                     let proposed = item.environment_id.as_ref().map(|id| id.as_str());
-                    places.sort_by_key(|place| Some(place.environment.as_str()) != proposed);
-                    places
+                    review
+                        .places
+                        .sort_by_key(|place| Some(place.environment.as_str()) != proposed);
+                    review.proposed.clone_from(&item.continuation_prompt);
+                    Box::new(review)
                 });
                 found.push(own(id, Ask::Handoff(places)));
             }

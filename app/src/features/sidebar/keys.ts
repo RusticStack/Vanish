@@ -1,12 +1,11 @@
 // The commands of the open thread and of moving between threads, for the shortcuts, the palette
 // and the title's menu.
 import { untracked } from "nsh";
-import { chatInFront, type ChatRef, client, type Command, findThread, modHeld, registerCommands, setSetting, setting } from "../../shell/api";
-import { askPlace } from "../../shell/moved";
+import { askPlace, chatInFront, type ChatRef, client, type Command, findThread, modHeld, registerCommands, setSetting, setting } from "../../shell/api";
 import { openProjectSettings } from "../../shell/project-settings";
 import { act, newThreadIn, openDraft, openThread } from "./actions";
 import { sidebarData, type Action, type MenuState, type Row } from "./data";
-import { becomeProject, copy, threadBeside } from "./menus";
+import { becomeProject, copy, scheduledMoves, threadBeside } from "./menus";
 import { askMove } from "./move-dialog";
 import { switchRecent, useRecent } from "./recent";
 import { askSnooze } from "./snooze-dialog";
@@ -63,6 +62,14 @@ function menuCommands(): Command[] {
     { id: "thread.ungroup", title: "Remove from group", icon: "ungroup", enabled: () => (offered()?.grouped ?? 0) > 0, run: () => void act([chat()], { verb: "ungroup" }) },
     { id: "thread.move", title: "Move to project…", icon: "folder-input", enabled: () => offered()?.canMove === true && offered()!.running === 0, run: () => askMove(chat()) },
     { id: "thread.moveAway", title: "Continue on another machine…", icon: "monitor-up", enabled: () => offered()?.canMoveAway === true && offered()!.running === 0, run: () => askPlace(chat()) },
+    ...scheduledMoves.map(({ id, title, stopFirst }): Command => ({
+      id, title, icon: "monitor-up",
+      enabled: () => !!offered()?.moveAfterRun,
+      run: () => {
+        const run = untracked(offered)?.moveAfterRun;
+        if (run) askPlace(chat(), { run, stopFirst });
+      },
+    })),
     { id: "thread.becomeProject", title: "Turn into project", icon: "folder-plus", enabled: () => offered()?.canBecomeProject === true && offered()!.running === 0, run: () => void becomeProject(chat()) },
     { id: "thread.snoozeUntilPullRequest", title: "Snooze until the PR changes", icon: "git-pull-request", enabled: () => offered()?.canSnooze === true && offered()!.untilPullRequest != null && offered()!.snoozed === 0, run: () => void act([chat()], { verb: "snooze", until: untracked(offered)!.untilPullRequest! }) },
     { id: "thread.wake", title: "Wake thread", icon: "alarm-clock-off", enabled: () => (offered()?.snoozed ?? 0) > 0, run: () => void act([chat()], { verb: "wake" }) },

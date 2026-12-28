@@ -23,6 +23,13 @@ repository.
 
 ## Good to know
 
+- A move previews changed working files and nonignored untracked paths with read-only Git
+  status and file sizes. The estimate excludes history and compression. Packing still uses a
+  private index and internal commits. It never switches or commits to the source branch.
+- The sender records the branch, HEAD, logical index entries and contents of changed,
+  untracked and flag-hidden files. It checks them after packing and again after upload,
+  including subagent worktrees. A change stops the move for review. The delta search uses
+  one worker and a 32 MiB window.
 - No pull request or GitHub API work (`vanish-github`); git is the only kind of version control.
 - A non-UTF-8 path in status is shown lossily.
 - The `GitDriver` operations are cancelled through their token; dropping the future skips their cleanup.

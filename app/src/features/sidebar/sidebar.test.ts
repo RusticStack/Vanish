@@ -14,6 +14,47 @@ test("the list shows pinned, active and settled threads with what they wait for"
   await app.waitFor("role:button[Settled]");
 });
 
+test("scheduling a move leaves the agent running unless Stop, then move is confirmed", async () => {
+  const app = await start();
+  const row = "role:button[Fix the flaky upload test]";
+  const choose = async () => {
+    await app.press("Laptop");
+    await app.press("label:Destination account");
+    await app.press("Dev · work");
+    await app.waitFor("Dev · work · example");
+  };
+  await app.rightClick(row);
+  await app.press("role:menuitem[Move after this turn…]");
+  await choose();
+  await app.waitFor("2 untracked files included");
+  await app.press("role:button[Review files]");
+  await app.waitFor("Ignored files stay here. Large files may need a separate download.");
+  await app.press("role:button[Done]");
+  await app.type("label:Continuation note", "Finish the Windows check");
+  await app.press("role:button[Refresh]");
+  await app.waitFor("label:Continuation note");
+  await app.waitUntil(() => app.value("label:Continuation note") === "Finish the Windows check");
+  await app.press("label:Destination account");
+  await app.press("Dev · work");
+  await app.press("role:button[Schedule move]");
+  await app.waitUntil(() => !app.shows("role:button[Schedule move]"));
+
+  await app.press(row);
+  await app.waitFor("role:header[Fix the flaky upload test]");
+  await app.keyboard.press("mod+k");
+  await app.type("label:Commands", "Stop, then move");
+  await app.waitFor("Stop, then move…");
+  await app.keyboard.press("enter");
+  await choose();
+  await app.press("role:button[Stop, then move…]");
+  await app.waitFor("Stop this turn and move to Laptop?");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("Stop this turn and move to Laptop?"));
+  await app.press("role:button[Stop, then move…]");
+  await app.press("role:button[Stop, then move]");
+  await app.waitUntil(() => !app.shows("role:button[Stop, then move…]"));
+});
+
 test("settling the open thread moves on to the next one, and undo brings it back", async () => {
   const app = await start();
   await app.press("role:button[Fix the flaky upload test]");

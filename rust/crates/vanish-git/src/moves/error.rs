@@ -11,6 +11,9 @@ const MIB: u64 = 1024 * 1024;
 /// Why git work did not move.
 #[derive(Debug, thiserror::Error)]
 pub enum MoveError {
+    /// The branch, staging area or included files changed during the move.
+    #[error("The checkout changed during the move. Review the files and move again.")]
+    Changed,
     /// `cwd` has no commit to hand off.
     #[error("{} is not a git checkout with a commit.", .cwd.display())]
     NotARepository { cwd: PathBuf },

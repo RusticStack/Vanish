@@ -10,26 +10,31 @@ const isOpen = (place: HandoffPlace) => !place.problem || !!place.addTo;
 
 /** The agent asks to go on with this chat on another machine. */
 export function HandoffCard(props: RequestCardProps) {
-  const places = () => props.request.handoff!.places;
+  const review = () => props.request.handoff;
+  const places = () => review()?.places ?? null;
   const machine = signal<string | null>(null);
   const place = computed(() => places()?.find((item) => item.environmentId === machine()) ?? places()?.find((item) => !item.problem) ?? places()?.find(isOpen));
-  const choice = moveTarget(place);
+  const { chat, id } = props.request;
+  const choice = moveTarget(place, review, JSON.stringify([chat.server, chat.thread, id]));
   const refresh = () => {
     choice.reset();
     props.data.refreshHandoff(props.request);
   };
-  const ready = () => !props.disabled && (!!place()?.addTo || !!choice.account());
+  const ready = () => !props.disabled && (!!place()?.addTo || (!!choice.account() && choice.valid()));
   const move = () => {
     const to = place();
     if (!to || !ready()) return;
     if (to.addTo) {
-      const { chat } = props.request;
       const projectId = findThread(chat)?.projectId;
       if (projectId) addElsewhere({ server: chat.server, projectId }, to.addTo, refresh);
       return;
     }
     const selection = choice.account()?.selection;
-    if (selection) void answerOnce(props.state, props.request, () => props.data.answerHandoff(props.request, selection));
+    if (selection) void answerOnce(props.state, props.request, async () => {
+      const note = choice.take();
+      await props.data.answerHandoff(props.request, selection, note.prompt, note.revision);
+      note.done();
+    });
   };
   const decline = () => void answerOnce(props.state, props.request, () => props.data.answerHandoff(props.request, null));
   return (
@@ -37,7 +42,7 @@ export function HandoffCard(props: RequestCardProps) {
       icon="monitor-up"
       title="Move this chat to another machine?"
       onFold={props.onFold}
-      problem={props.request.problem ?? props.state.failures().get(props.request.id)}
+      problem={props.request.problem ?? review()?.problem ?? props.state.failures().get(props.request.id)}
       footer={
         <>
           <Button size="sm" label={place()?.addTo ? "Add project…" : "Move"} disabled={!ready()} onPress={move} />
@@ -53,7 +58,7 @@ export function HandoffCard(props: RequestCardProps) {
           <Text class="text-sm text-muted-foreground">Asking linked machines…</Text>
         </View>
       </If>
-      <If when={places()?.length === 0}>
+      <If when={places()?.length === 0 && !review()?.problem}>
         <Text class="text-sm text-foreground">No other machine is linked.</Text>
       </If>
       <If when={(places()?.length ?? 0) > 0}>

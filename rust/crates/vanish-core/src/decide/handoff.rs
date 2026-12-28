@@ -1601,6 +1601,8 @@ pub(crate) fn state_name(handoff: Option<&OrchestrationV2ThreadHandoff>) -> Opti
 
 /// `thread.handoff.update`: the states of a move to another machine.
 pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<(), Error> {
+    use OrchestrationV2ThreadHandoff as Move;
+
     let Command::Server(command) = command else {
         return Ok(());
     };
@@ -1608,6 +1610,7 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
         command_id,
         thread_id,
         expected,
+        expected_handoff_id,
         handoff,
         accept_request_id,
     } = command.as_ref()
@@ -1636,17 +1639,47 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
         }));
     }
     let next = handoff.as_deref();
-    let runs = decision.view.runs(thread_id)?;
-    if state_name(next) == Some("departing")
-        && runs.iter().any(|run| {
-            thread_state::is_active_run(run) || run.status == OrchestrationV2RunStatus::Queued
-        })
-    {
-        return Err(refuse(
-            "A thread moves only while no turn runs or waits on it.".to_owned(),
-        ));
+    // A slow probe, cancel or result from a previous move must not settle its replacement.
+    let owner = match &thread.handoff {
+        Some(Move::Pending(previous)) => Some(&previous.handoff_id),
+        Some(Move::Departing(previous)) => Some(&previous.handoff_id),
+        Some(Move::Failed(previous)) if next.is_none() => Some(&previous.handoff_id),
+        _ => None,
+    };
+    if owner != expected_handoff_id.as_ref() {
+        return Err(refuse("That move is no longer current.".to_owned()));
+    }
+    if matches!(next, Some(Move::Pending(_) | Move::Departing(_))) && current != Some("departing") {
+        if thread.archived_at.is_some() {
+            return Err(refuse("Unarchive the thread to move it.".to_owned()));
+        }
+        let ready = crate::store::moved::readiness(decision.view.conn(), thread_id)?;
+        if let Some(Move::Pending(pending)) = next {
+            ready
+                .schedule(pending)
+                .map_err(|why| refuse(why.to_owned()))?;
+            if pending.stop_first
+                && let Some(boundary) = &pending.boundary
+            {
+                super::stop::for_move(plan, command_id, thread_id, &boundary.run_id)?;
+            }
+        } else {
+            let pending = match &thread.handoff {
+                Some(Move::Pending(pending)) => Some(pending),
+                _ => None,
+            };
+            if !ready
+                .depart(pending)
+                .map_err(|why| refuse(why.to_owned()))?
+            {
+                return Err(refuse(
+                    "A thread moves only while no turn runs or waits on it.".to_owned(),
+                ));
+            }
+        }
     }
     if let Some(request_id) = accept_request_id {
+        let runs = decision.view.runs(thread_id)?;
         let (handoff_id, environment_id, label) = match next {
             Some(OrchestrationV2ThreadHandoff::Pending(next)) => {
                 (&next.handoff_id, &next.environment_id, &next.label)
@@ -1698,6 +1731,7 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
     }
     // The agent that asked reads its card, not the thread's move.
     if let Some(OrchestrationV2ThreadHandoff::Failed(failed)) = next {
+        let runs = decision.view.runs(thread_id)?;
         for item in decision
             .view
             .turn_items_of_type(thread_id, "handoff_request")?

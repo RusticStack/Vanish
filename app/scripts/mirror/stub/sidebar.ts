@@ -260,6 +260,7 @@ export interface SidebarMenu {
   autoSettles: boolean;
   canMove: boolean;
   canMoveAway: boolean;
+  moveAfterRun?: string | null;
   canBecomeProject: boolean;
 }
 
@@ -458,8 +459,8 @@ interface SidebarModule {
   tick(): void;
   menu(chats: (SidebarChat)[]): SidebarMenu | null;
   moveToProject(server: string, thread: string, project: string): Promise<void>;
-  places(server: string, thread: string): Promise<(import("./composer").ComposerHandoffPlace)[]>;
-  moveAway(server: string, thread: string, selection: string): Promise<void>;
+  places(server: string, thread: string, run?: string | null): Promise<import("./composer").ComposerHandoffAsk>;
+  moveAway(server: string, thread: string, selection: string, stopFirst?: boolean | null, continuationPrompt?: string | null, previewRevision?: string | null): Promise<void>;
   becomeProject(server: string, thread: string): Promise<void>;
   details(server: string, thread: string): SidebarDetails | null;
   snoozes(server: string, utcOffset: number, hour24: boolean): (SidebarSnooze)[];
@@ -588,7 +589,7 @@ export const Sidebar: SidebarModule = {
   keys: () => [], row: () => null, onChange: none, summary: () => ({ empty: "loading" }), onSummary: none, projects: () => [], project: () => null, onProjects: none,
   setOptions() {}, tick() {}, menu: () => null, details: () => null, snoozes: () => [], run: done, undo: done, next: () => null,
   dropTarget: () => null, drop: done, dropProject: () => null, dropWorkspace: () => null, canSnoozeGroup: () => false, runGroup: done, editGroup: done, iconProblem: () => null, lookForPicture: done, pictureFailed() {},
-  search: () => [], recent: () => [], latest: () => null, searchProjects: () => [], rank: () => [], moveToProject: done, places: async () => [], moveAway: done, becomeProject: done, searchesMessages: () => false, searchMessages: async () => true, setProjectPinned: done,
+  search: () => [], recent: () => [], latest: () => null, searchProjects: () => [], rank: () => [], moveToProject: done, places: async () => ({ places: [] }), moveAway: done, becomeProject: done, searchesMessages: () => false, searchMessages: async () => true, setProjectPinned: done,
 };
 
 export type FamilyKind = "parent" | "parentAgent" | "fork" | "sideChat" | "transfer" | "agent" | "started" | "workflow" | "phase" | "member";

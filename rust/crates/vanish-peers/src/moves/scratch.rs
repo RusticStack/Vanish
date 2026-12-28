@@ -1,10 +1,13 @@
 //! The files of a chat without a project, which has a folder and no repository.
 
 use std::fs;
-use std::io;
+use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use ignore::WalkBuilder;
+use sha2::{Digest as _, Sha256};
+use tokio_util::sync::CancellationToken;
 use vanish_workspace::paths;
 
 use super::What;
@@ -15,6 +18,8 @@ pub(super) const MAX_BYTES: u64 = 50 * 1024 * 1024;
 const TOO_LARGE: &str = "The No project folder exceeds the move limit of 50 MiB or 10,000 entries.";
 const UNSUPPORTED: &str = "A No project move cannot include links or special files.";
 const UNREADABLE: &str = "Could not read the No project folder.";
+const CHANGED: &str =
+    "The No project folder changed during the move. Review the files and move again.";
 const UNSAFE: &str = "The No project folder could not be unpacked safely.";
 const NAMES: &str = "The destination cannot preserve all file names in this folder. Check for names that differ only by case.";
 
@@ -24,6 +29,99 @@ pub(super) struct Found {
     pub(super) what: What,
     pub(super) path: PathBuf,
     pub(super) size: u64,
+    modified: Option<SystemTime>,
+}
+
+#[derive(Debug)]
+pub(super) struct Snapshot {
+    root: PathBuf,
+    folder: PathBuf,
+    files: Vec<Found>,
+    digest: [u8; 32],
+}
+
+fn check_file(entry: &Found, info: &fs::Metadata) -> Result<(), String> {
+    if !info.is_file() || info.len() != entry.size || info.modified().ok() != entry.modified {
+        return Err(CHANGED.to_owned());
+    }
+    Ok(())
+}
+
+fn contents(
+    files: &[Found],
+    out: Option<&Path>,
+    cancel: &CancellationToken,
+) -> Result<[u8; 32], String> {
+    let mut digest = Sha256::new();
+    let mut buffer = vec![0; 64 * 1024];
+    for (index, entry) in files.iter().enumerate() {
+        if !matches!(entry.what, What::File { .. }) {
+            continue;
+        }
+        if cancel.is_cancelled() {
+            return Err("The move was cancelled.".to_owned());
+        }
+        let current = fs::symlink_metadata(&entry.path).map_err(|_| CHANGED)?;
+        check_file(entry, &current)?;
+        let mut input = fs::File::open(&entry.path).map_err(|_| UNREADABLE)?;
+        check_file(entry, &input.metadata().map_err(|_| UNREADABLE)?)?;
+        let mut frozen = out
+            .map(|folder| fs::File::create_new(folder.join(index.to_string())))
+            .transpose()
+            .map_err(|_| "Could not store the files for the move.")?;
+        let mut left = entry.size;
+        while left > 0 {
+            if cancel.is_cancelled() {
+                return Err("The move was cancelled.".to_owned());
+            }
+            let n = input.read(&mut buffer).map_err(|_| UNREADABLE)?;
+            if n == 0 || n as u64 > left {
+                return Err(CHANGED.to_owned());
+            }
+            left -= n as u64;
+            digest.update(&buffer[..n]);
+            if let Some(file) = &mut frozen {
+                file.write_all(&buffer[..n])
+                    .map_err(|_| "Could not store the files for the move.")?;
+            }
+        }
+        check_file(entry, &input.metadata().map_err(|_| UNREADABLE)?)?;
+    }
+    Ok(digest.finalize().into())
+}
+
+impl Snapshot {
+    /// Upload only the private copies. A late edit can invalidate a move but cannot
+    /// change a part while the destination is reading it.
+    pub(super) fn take(
+        root: PathBuf,
+        folder: PathBuf,
+        out: &Path,
+        cancel: &CancellationToken,
+    ) -> Result<Self, String> {
+        let files = list(&root, Some(&folder))?;
+        let digest = contents(&files, Some(out), cancel)?;
+        let snapshot = Self {
+            root,
+            folder,
+            files,
+            digest,
+        };
+        snapshot.verify(cancel)?;
+        Ok(snapshot)
+    }
+
+    pub(super) fn files(&self) -> &[Found] {
+        &self.files
+    }
+
+    pub(super) fn verify(&self, cancel: &CancellationToken) -> Result<(), String> {
+        let files = list(&self.root, Some(&self.folder))?;
+        if files != self.files || contents(&files, None, cancel)? != self.digest {
+            return Err(CHANGED.to_owned());
+        }
+        Ok(())
+    }
 }
 
 fn is_left_behind(name: &str) -> bool {
@@ -71,7 +169,7 @@ pub(super) fn list(root: &Path, folder: Option<&Path>) -> Result<Vec<Found>, Str
         .filter_entry(|entry| !is_left_behind(&entry.file_name().to_string_lossy()))
         .build();
     let mut found = Vec::new();
-    let mut bytes = 0;
+    let mut bytes = 0_u64;
     for entry in walk {
         let entry = entry.map_err(|error| unreadable(&error))?;
         let relative = entry
@@ -99,7 +197,7 @@ pub(super) fn list(root: &Path, folder: Option<&Path>) -> Result<Vec<Found>, Str
         } else {
             return Err(UNSUPPORTED.to_owned());
         };
-        bytes += size;
+        bytes = bytes.saturating_add(size);
         if bytes > MAX_BYTES || found.len() == MAX_ENTRIES {
             return Err(TOO_LARGE.to_owned());
         }
@@ -107,8 +205,14 @@ pub(super) fn list(root: &Path, folder: Option<&Path>) -> Result<Vec<Found>, Str
             what,
             path: entry.into_path(),
             size,
+            modified: if metadata.is_file() {
+                metadata.modified().ok()
+            } else {
+                None
+            },
         });
     }
+    found.sort_unstable_by(|a, b| a.path.cmp(&b.path));
     Ok(found)
 }
 
@@ -237,6 +341,36 @@ mod tests {
             "a"
         );
         assert!(there.path().join("empty").is_dir());
+    }
+
+    #[test]
+    fn a_late_edit_cannot_change_the_private_copy_or_pass_verification() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("chat");
+        fs::create_dir(&folder).unwrap();
+        let source = folder.join("draft file.txt");
+        fs::write(&source, "first").unwrap();
+        fs::write(folder.join(".env"), "private").unwrap();
+        let out = tempfile::tempdir().unwrap();
+        let cancel = CancellationToken::new();
+        let snapshot =
+            Snapshot::take(root.path().to_owned(), folder.clone(), out.path(), &cancel).unwrap();
+        assert_eq!(snapshot.files().len(), 1);
+        fs::write(folder.join(".env"), "changed").unwrap();
+        snapshot.verify(&cancel).unwrap();
+        let modified = fs::metadata(&source).unwrap().modified().unwrap();
+        fs::write(&source, "later").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&source)
+            .unwrap()
+            .set_times(fs::FileTimes::new().set_modified(modified))
+            .unwrap();
+        assert_eq!(snapshot.verify(&cancel).unwrap_err(), CHANGED);
+        assert_eq!(fs::read_to_string(out.path().join("0")).unwrap(), "first");
+        assert_eq!(fs::read_to_string(source).unwrap(), "later");
+        fs::remove_file(source).unwrap();
+        assert_eq!(snapshot.verify(&cancel).unwrap_err(), CHANGED);
     }
 
     #[test]

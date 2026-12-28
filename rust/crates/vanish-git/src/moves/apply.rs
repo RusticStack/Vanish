@@ -427,6 +427,29 @@ async fn add_worktree(
     Ok(())
 }
 
+/// An insensitive disk can collapse two names even when Git reports a successful checkout.
+/// Include directory names so that A/x and a/y cannot silently become siblings.
+async fn check_case(run: Run<'_>, worktree: &Path, tree: &str) -> Result<bool, MoveError> {
+    let listing = command(worktree, ["ls-tree", "-r", "-t", "-z", "--name-only", tree]);
+    let mut siblings: Vec<HashSet<String>> = Vec::new();
+    let mut collision = false;
+    run.records(listing, 0, |path| {
+        let depth = path.bytes().filter(|byte| *byte == b'/').count();
+        let name = path.rsplit_once('/').map_or(path, |(_, name)| name);
+        // ls-tree visits a directory just before its children.
+        siblings.resize_with(depth + 1, HashSet::new);
+        collision |= !siblings[depth].insert(name.to_lowercase());
+    })
+    .await?;
+    if collision {
+        return Err(MoveError::refused(
+            "checkout",
+            "The destination cannot preserve names that differ only by case. Rename the conflicting files or directories and move again.",
+        ));
+    }
+    Ok(!siblings.is_empty())
+}
+
 /// Checks out the sent working tree and its submodules, then sets the index to the staged version,
 /// so that changes show as staged or not as they did.
 async fn fill(
@@ -453,8 +476,18 @@ async fn fill(
             ("filter.lfs.required", "false"),
         ],
     );
-    let files = ["ls-tree", "-z", "--name-only", &input.snapshot];
-    let has_files = !run.run(command(worktree, files)).await?.stdout.is_empty();
+    let index = beside.staged.as_deref().unwrap_or(&input.tip);
+    // The empty worktree already has .git. Test the actual destination volume.
+    let insensitive = tokio::fs::try_exists(worktree.join(".GIT"))
+        .await
+        .map_err(|error| MoveError::failed("checkout", error))?;
+    let has_files = if insensitive {
+        check_case(run, worktree, index).await?;
+        check_case(run, worktree, &input.snapshot).await?
+    } else {
+        let files = ["ls-tree", "-z", "--name-only", &input.snapshot];
+        !run.run(command(worktree, files)).await?.stdout.is_empty()
+    };
     if has_files {
         let checkout = [
             "checkout",
@@ -476,7 +509,6 @@ async fn fill(
         reset = reset.args(["-c", "core.sparseCheckout=false"]);
     }
     // By path, which leaves the branch alone: someone may have moved it since.
-    let index = beside.staged.as_deref().unwrap_or(&input.tip);
     let reset = reset.args(["reset", "--quiet", index, "--", "."]);
     run.run(reset.envs(&env)).await.map(drop)
 }

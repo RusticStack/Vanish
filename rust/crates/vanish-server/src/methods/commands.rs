@@ -41,7 +41,20 @@ pub(super) async fn dispatch(
     // A command is not left half done when the window closes.
     let result = joined(tokio::spawn(async move {
         match command {
-            Command::Client(command) => server.intake.dispatch(*command).await,
+            Command::Client(command) => {
+                if let OrchestrationV2Command::MessageDispatch(message) = &*command
+                    && message.message_id.as_str().strip_suffix(":continue")
+                        == Some(message.thread_id.as_str())
+                {
+                    server
+                        .peers
+                        .moves
+                        .check_import(&message.thread_id)
+                        .await
+                        .map_err(IntakeError::Refused)?;
+                }
+                server.intake.dispatch(*command).await
+            }
             Command::Server(_) => Err(IntakeError::Refused(
                 "This command is not for clients.".to_owned(),
             )),

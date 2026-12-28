@@ -6,6 +6,7 @@
 //! existing branch only forward, runs no hook, and undoes what it did when a step fails.
 
 mod apply;
+mod capture;
 mod error;
 mod exact;
 mod lfs;
@@ -20,6 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub use apply::{AppliedBranch, ApplyInput};
+pub use capture::{Capture, Preview};
 pub use error::{MoveError, StepCause};
 pub use pack::{ExtraWork, PackInput, Package, PackedExtra, TrackedFolder};
 pub use undo::Applied;

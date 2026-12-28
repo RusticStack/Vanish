@@ -1,11 +1,10 @@
 // The menus of a thread, a group and a project folder. They read their state when they open.
 import { Clipboard, untracked } from "nsh";
-import { attempt, chatKey, confirm, draftKey, findThread, prompt, runCommand, setting, shortcutFor, type ChatRef } from "../../shell/api";
+import { askPlace, attempt, chatKey, confirm, draftKey, findThread, prompt, runCommand, setting, shortcutFor, type ChatRef } from "../../shell/api";
 import { setDraftGroup } from "../../shell/draft-group";
 import { editorEntries, openInEditor, preferredEditor } from "../../shell/files";
 import { deleteWorktree, worktreeLosses } from "../../shell/git";
 import { commandEntry } from "../../shell/menu";
-import { askPlace } from "../../shell/moved";
 import { popOut } from "../../shell/popout";
 import { openProjectSettings } from "../../shell/project-settings";
 import { onPhone, toast, type MenuEntry } from "../../ui";
@@ -87,6 +86,21 @@ export function threadBeside(chat: ChatRef, state: MenuState) {
   startAt(chat.server, projectId, { mode: "local", branch: state.branch ?? null, worktreePath: state.worktree ?? null });
 }
 
+export const scheduledMoves = [
+  { id: "thread.moveAfterTurn", title: "Move after this turn…", stopFirst: false },
+  { id: "thread.stopThenMove", title: "Stop, then move…", stopFirst: true },
+] as const;
+
+function machineMoves(chat: ChatRef, state: MenuState): MenuEntry[] {
+  const run = state.moveAfterRun;
+  if (run) return scheduledMoves.map(({ id, title, stopFirst }) => ({
+    label: title, icon: "monitor-up", keys: shortcutFor(id), onSelect: () => askPlace(chat, { run, stopFirst }),
+  }));
+  return [state.canMoveAway && {
+    label: "Continue on another machine…", icon: "monitor-up", disabled: state.running > 0, onSelect: () => askPlace(chat),
+  }];
+}
+
 /** The menu of the chat on screen, at its title. It has more than its row in the list. */
 export function chatEntries(chat: ChatRef, rename: () => void): MenuEntry[] {
   const chats = [chat];
@@ -111,7 +125,7 @@ export function chatEntries(chat: ChatRef, rename: () => void): MenuEntry[] {
     { label: state.retitling > 0 ? "Regenerating…" : "Regenerate title", icon: "sparkles", disabled: state.retitling > 0, onSelect: () => void act(chats, { verb: "retitle" }) },
     state.canMarkUnread > 0 && { label: "Mark unread", icon: "mail-open", onSelect: () => void act(chats, { verb: "markUnread" }) },
     state.canMove && { label: "Move to project…", icon: "folder", disabled: running, onSelect: () => askMove(chat) },
-    state.canMoveAway && { label: "Continue on another machine…", icon: "monitor-up", disabled: running, onSelect: () => askPlace(chat) },
+    ...machineMoves(chat, state),
     state.canBecomeProject && { label: "Turn into project", icon: "folder-plus", disabled: running, onSelect: () => void becomeProject(chat) },
     { label: "Auto-settle behavior", icon: "timer", items: [
       { label: "Follow settings", checked: state.autoSettles, onSelect: () => void act(chats, { verb: "autoSettle" }) },
@@ -150,7 +164,7 @@ export function threadEntries(row: ThreadRow): MenuEntry[] {
     state.groups != null && { label: state.grouped > 0 ? "Move to group" : "Add to group", icon: "folder-input", items: groupItems(chats, state) },
     state.grouped > 0 && { label: "Remove from group", icon: "ungroup", onSelect: () => void act(chats, { verb: "ungroup" }) },
     state.canMove && { label: "Move to project…", icon: "folder", disabled: state.running > 0, onSelect: () => askMove(chat) },
-    state.canMoveAway && { label: "Continue on another machine…", icon: "monitor-up", disabled: state.running > 0, onSelect: () => askPlace(chat) },
+    ...machineMoves(chat, state),
     state.canBecomeProject && { label: "Turn into project", icon: "folder-plus", disabled: state.running > 0, onSelect: () => void becomeProject(chat) },
     "separator",
     !many && !onPhone() && setting("threadPopoutWindowsEnabled") && { label: "Pop out", icon: "app-window", onSelect: () => popOut(chat) },

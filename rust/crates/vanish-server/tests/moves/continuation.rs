@@ -164,4 +164,14 @@ fn a_restart_cannot_activate_a_pending_move_in_a_different_repository() {
     let instruction = &chat["thread"]["importedTurn"];
     assert_eq!(instruction["target"]["instanceId"], "devReplay");
     assert!(instruction["problem"].is_string());
+    let refused = peer.call::<m::DispatchCommand>(json!({
+        "type": "message.dispatch", "commandId": "retry-at-unrelated-project",
+        "createdBy": "user", "creationSource": "web", "threadId": id,
+        "messageId": format!("{id}:continue"), "text": instruction["text"],
+        "attachments": [], "dispatchMode": { "type": "start_immediately" }
+    }));
+    assert!(refused.is_err(), "Retry must check the repository too");
+    let after = world.there.thread(id);
+    assert_eq!(&after["thread"]["importedTurn"], instruction);
+    assert!(after["runs"].as_array().unwrap().is_empty());
 }

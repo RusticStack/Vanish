@@ -8,6 +8,7 @@ use vanish_core::model::{BoxFuture, ProjectRecord};
 use vanish_git::Git;
 use vanish_git::moves::TrackedFolder;
 use vanish_git::worktree::SubmoduleMode;
+use vanish_workspace::lease::Lease;
 
 /// How a project's new worktrees are made.
 #[derive(Debug, Clone)]
@@ -26,6 +27,12 @@ pub trait Host: Send + Sync + 'static {
 
     /// Where files are kept while they come and go.
     fn moves_dir(&self) -> PathBuf;
+
+    /// The chat is read-only before we ask, so another send cannot race the probe.
+    fn can_move<'a>(&'a self, thread: &'a ThreadId) -> BoxFuture<'a, bool>;
+
+    /// Exclude checkout writers and refuse a move if another chat is already working there.
+    fn snapshot(&self, roots: Vec<String>) -> BoxFuture<'_, Result<Lease, String>>;
 
     /// The public catalog reported by the programs on this computer.
     fn providers(&self) -> Arc<[ServerProvider]>;

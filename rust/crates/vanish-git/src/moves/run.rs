@@ -18,7 +18,7 @@ const STEP_TIMEOUT: Duration = Duration::from_secs(120);
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Run<'a> {
     pub(super) git: &'a Git,
-    cancel: &'a CancellationToken,
+    pub(super) cancel: &'a CancellationToken,
 }
 
 pub(super) fn command<I, S>(cwd: &Path, args: I) -> GitCommand

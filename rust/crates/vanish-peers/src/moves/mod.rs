@@ -10,6 +10,7 @@
 mod arrive;
 mod depart;
 mod history;
+mod preview;
 mod scratch;
 mod service;
 mod targets;

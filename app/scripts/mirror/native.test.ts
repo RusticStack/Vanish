@@ -103,3 +103,25 @@ test("finding a match in a folded file opens the correct side", async () => {
   await app.waitFor("label:Collapse src/queue/retry.ts");
   await app.screenshot(".nsh/test/native-diff.png");
 });
+
+test("reviewing a move shows the exact project, account and included files before stopping", async () => {
+  const app = await open("../../App.tsx", {
+    width: 1100, height: 780, storage: { "vanish.settings": JSON.stringify({ introSeen: true, sidebarProjectFolders: false }) },
+  });
+  const row = "role:button[Fix the flaky upload test]";
+  await app.waitFor(row);
+  await app.rightClick(row);
+  await app.press("role:menuitem[Move after this turn…]");
+  await app.press("Laptop");
+  await app.waitFor("label:Destination account");
+  await app.press("label:Destination account");
+  await app.press("Dev · work");
+  await app.waitFor("Dev · work · example");
+  await app.type("label:Continuation note", "Finish the Windows check");
+  await app.screenshot(".nsh/test/native-move.png");
+  await app.press("role:button[Review files]");
+  await app.waitFor("Ignored files stay here. Large files may need a separate download.");
+  await app.screenshot(".nsh/test/native-review.png");
+  await app.press("role:button[Done]");
+  await app.press("role:button[Cancel]");
+});

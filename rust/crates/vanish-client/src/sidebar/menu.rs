@@ -61,6 +61,8 @@ pub struct Single {
     pub can_move: bool,
     /// It can go on on another computer once nothing runs, and there is one.
     pub can_move_away: bool,
+    /// Only servers with scheduled moves can bind a choice to this exact turn.
+    pub move_after_run: Option<String>,
     /// A chat without a project whose own folder can become one, once nothing runs.
     pub can_become_project: bool,
 }
@@ -124,6 +126,11 @@ fn single(servers: &[ServerSnapshot], thread: &Thread) -> Single {
     let project = server.chats.projects.get(shell.project_id.as_str());
     let root = project.map(|project| project.workspace_root.as_str());
     let is_scratch = root.is_some_and(|root| is_scratch(server, root));
+    let movable = servers.len() > 1 && shell.archived_at.is_none() && can_change_project(thread);
+    let schedules = server
+        .config
+        .as_ref()
+        .is_some_and(|config| config.environment.capabilities.scheduled_handoff);
     Single {
         title: shell.title.clone(),
         branch: shell.branch.clone(),
@@ -131,9 +138,12 @@ fn single(servers: &[ServerSnapshot], thread: &Thread) -> Single {
         worktree: shell.worktree_path.clone(),
         auto_settles: thread.auto_settles(),
         can_move: can_change_project(thread),
-        can_move_away: servers.len() > 1
-            && shell.archived_at.is_none()
-            && can_change_project(thread),
+        can_move_away: movable && shell.handoff_blocked.is_none() && shell.active_run_id.is_none(),
+        move_after_run: shell
+            .active_run_id
+            .as_ref()
+            .filter(|_| movable && schedules && shell.latest_run_stop_requested != Some(true))
+            .map(ToString::to_string),
         can_become_project: !thread.is_side_chat() && is_scratch && shell.worktree_path.is_some(),
     }
 }
@@ -189,4 +199,42 @@ pub(crate) fn joinable_groups<'a>(world: &World<'a>) -> Vec<&'a ThreadGroup> {
         .collect();
     groups.sort_by(|left, right| collate::compare(&left.name, &right.name));
     groups
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::ServerKey;
+    use crate::sidebar::sample::{NOW, chat, home, with_config};
+
+    #[test]
+    fn only_a_capable_owner_can_schedule_a_running_turn() {
+        let single = |fields, capability: bool| {
+            let server = with_config(home(&[("a", fields)]), |config| {
+                if capability {
+                    config["environment"]["capabilities"]["scheduledHandoff"] = json!(true);
+                }
+            });
+            let mut other = home(&[]);
+            other.key = ServerKey::new("other");
+            menu(&[server, other], &[chat("a")], NOW)
+                .unwrap()
+                .single
+                .unwrap()
+        };
+        let running =
+            json!({"activeRunId": "run-one", "status": "running", "handoffBlocked": true});
+        let old = single(running.clone(), false);
+        assert!(old.move_after_run.is_none());
+        assert!(!old.can_move_away);
+        assert!(single(json!({}), false).can_move_away);
+        let new = single(running.clone(), true);
+        assert_eq!(new.move_after_run.as_deref(), Some("run-one"));
+        assert!(!new.can_move_away);
+        let mut stopping = running;
+        stopping["latestRunStopRequested"] = json!(true);
+        assert!(single(stopping, true).move_after_run.is_none());
+    }
 }

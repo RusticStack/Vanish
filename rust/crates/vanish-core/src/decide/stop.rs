@@ -173,6 +173,36 @@ fn run_interrupt(
     Ok(())
 }
 
+/// Record the stop and the user's pending move as one command. A later turn is never stopped.
+pub(super) fn for_move(
+    plan: &mut PlanBuilder<'_>,
+    command_id: &CommandId,
+    thread_id: &ThreadId,
+    run_id: &RunId,
+) -> Result<(), Error> {
+    let interrupt = interrupt::Interrupt {
+        stop: Stop {
+            command_id,
+            thread_id,
+            reason: Some("Stopped to move this thread to another machine"),
+            stopped_by: None,
+        },
+        run_id,
+        hold_queue: false,
+        allow_already_settled: false,
+    };
+    let cancellation = interrupt::run_interrupt(plan, &interrupt)?;
+    // An ordinary Stop can close a run whose provider vanished. A move needs a live reply.
+    if plan.events().iter().any(|event| matches!(event,
+        crate::model::DomainEvent::RunUpdated(event) if event.payload.id == *run_id && event.payload.status == RunStatus::Interrupted
+    )) {
+        return Err(super::policy::refused(command_id, "thread.handoff.update",
+            "The agent cannot confirm a stop. Check the thread before moving it.".to_owned()));
+    }
+    cancel(plan, cancellation);
+    Ok(())
+}
+
 fn cancel(plan: &mut PlanBuilder<'_>, cancellation: Option<EffectCancellation>) {
     if let Some(cancellation) = cancellation {
         plan.cancel_effects(cancellation);

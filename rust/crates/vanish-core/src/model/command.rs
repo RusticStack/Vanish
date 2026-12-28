@@ -127,6 +127,8 @@ server_commands! {
         expected: Option<String>,
         handoff: Option<Box<OrchestrationV2ThreadHandoff>>,
         #[serde(skip_serializing_if = "Option::is_none")]
+        expected_handoff_id: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         accept_request_id: Option<TurnItemId>,
     }
     DelegatedTaskRemoteRequest("delegated_task.remote.request", parent_thread_id) {

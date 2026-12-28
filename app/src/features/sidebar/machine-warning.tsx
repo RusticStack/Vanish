@@ -1,9 +1,8 @@
 // The notice under the list that a computer is short of memory, disk or processors, with the
 // largest agents there.
 import { signal, Text, View } from "nsh";
-import { attempt, type ChatRef } from "../../shell/api";
+import { askPlace, attempt, type ChatRef } from "../../shell/api";
 import { Button, Popover, toast } from "../../ui";
-import { askPlace } from "../../shell/moved";
 import { openThread } from "./actions";
 import { sidebarData } from "./data";
 import { machines, type MachineWarning } from "./machines";
@@ -24,11 +23,12 @@ function tomorrow() {
 function AgentLine(props: { machine: Machine; agent: Agent; close: () => void }) {
   const stopping = signal(false);
   const chat = (): ChatRef | null => (props.agent.thread == null ? null : { server: props.machine.server, thread: props.agent.thread });
-  /** Only a thread that rests can move. */
   const movable = () => {
     const at = chat();
     const menu = at && sidebarData().menu([at]);
-    return menu?.canMoveAway && menu.running === 0 ? at : null;
+    if (!at || !menu) return null;
+    if (menu.moveAfterRun) return { chat: at, schedule: { run: menu.moveAfterRun, stopFirst: false } };
+    return menu.canMoveAway && menu.running === 0 ? { chat: at, schedule: undefined } : null;
   };
   const stop = async (chat: ChatRef) => {
     stopping.set(true);
@@ -48,7 +48,7 @@ function AgentLine(props: { machine: Machine; agent: Agent; close: () => void })
       </If>
       <Text class="shrink-0 text-xs tabular-nums text-muted-foreground">{props.agent.usage}</Text>
       <If when={movable()}>
-        {(at) => <Button variant="ghost-muted" size="micro" label="Move" hint="Continue on another machine" onPress={() => { props.close(); askPlace(at()); }} />}
+        {(at) => <Button variant="ghost-muted" size="micro" label={at().schedule ? "Move after turn" : "Move"} hint="Continue on another machine" onPress={() => { props.close(); askPlace(at().chat, at().schedule); }} />}
       </If>
       <If when={chat()}>
         {(at) => <Button variant="ghost-muted" size="micro" label={stopping() ? "Force stopping…" : "Force stop"} disabled={stopping()} onPress={() => void stop(at())} />}
