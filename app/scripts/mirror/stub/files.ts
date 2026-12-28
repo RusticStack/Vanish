@@ -132,7 +132,7 @@ export class Comparison implements ComparisonClass {
     return { hits: this.#hits.length, more: false };
   }
   cancelFind() { this.#hits = []; this.#sides.clear(); }
-  hit(index: number) { return this.#hits[index] ?? null; }
+  hit(index: number): DiffHit | null { return this.#hits[index] ?? null; }
   hitsIn(old: DiffLines[], fresh: DiffLines[]) {
     const matches = new Set<DiffHit>();
     for (const [side, runs] of [["old", old], ["new", fresh]] as const) {
