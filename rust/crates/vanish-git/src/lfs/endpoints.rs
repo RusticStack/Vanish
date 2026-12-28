@@ -33,6 +33,7 @@ pub(super) enum Check<'a> {
 
 pub(super) struct Plan {
     pub(super) git_push_remote: Option<String>,
+    check_submodules: bool,
     pub(super) root: PathBuf,
     pub(super) primary: Option<String>,
     pub(super) download: Option<Target>,
@@ -65,7 +66,7 @@ async fn config(
         ]);
     } else {
         args.extend(["--includes", "--get-regexp",
-            r"^(lfs\.((push)?url|gitprotocol)|remote\..+\.lfs(push)?url|url\..+\.(push)?insteadof|branch\..+\.(push)?remote|remote\.pushdefault)$"]);
+            r"^(lfs\.((push)?url|gitprotocol)|remote\..+\.lfs(push)?url|url\..+\.(push)?insteadof|branch\..+\.(push)?remote|remote\.pushdefault|push\.recursesubmodules|submodule\.recurse)$"]);
     }
     let out = Call::new(READ, cwd, args)
         .env_remove("GIT_CONFIG")
@@ -259,7 +260,7 @@ impl Plan {
         project.push_str(&overrides);
         let settings: Vec<_> = project
             .split_terminator('\0')
-            .filter_map(|entry| entry.split_once('\n'))
+            .map(|entry| entry.split_once('\n').unwrap_or((entry, "")))
             .collect();
         if settings
             .iter()
@@ -267,6 +268,26 @@ impl Plan {
         {
             return Err(invalid(cwd));
         }
+        // A pre-push check approves only this checkout. Git can otherwise
+        // run another push (and its LFS hook) in a changed submodule.
+        let recursive = setting(&settings, "push.recursesubmodules");
+        if matches!(check, Check::Push(_))
+            && recursive.is_some_and(|mode| mode.eq_ignore_ascii_case("only"))
+        {
+            return Err(GitCommandError::new(
+                READ,
+                cwd,
+                "Git is set to push only submodules. Push them separately and change push.recurseSubmodules before pushing this repository.",
+            ));
+        }
+        let check_submodules = recursive
+            .or_else(|| setting(&settings, "submodule.recurse"))
+            .is_some_and(|mode| {
+                !matches!(
+                    mode.to_ascii_lowercase().as_str(),
+                    "no" | "false" | "0" | "off"
+                )
+            });
         let overrides_lfs = settings.iter().any(|(key, _)| {
             key.starts_with("lfs.") || key.ends_with("lfsurl") || key.ends_with("lfspushurl")
         });
@@ -276,6 +297,7 @@ impl Plan {
             return Ok(Self {
                 root,
                 git_push_remote: None,
+                check_submodules,
                 primary: None,
                 download: None,
                 upload: None,
@@ -326,6 +348,7 @@ impl Plan {
             root,
             primary: primary.map(str::to_owned),
             git_push_remote,
+            check_submodules,
             download,
             upload,
         })
@@ -348,6 +371,12 @@ impl Plan {
             ("lfs.remote.autodetect", OsStr::new("false")),
             ("lfs.remote.searchall", OsStr::new("false")),
         ];
+        if upload {
+            entries.push((
+                "push.recurseSubmodules",
+                OsStr::new(if self.check_submodules { "check" } else { "no" }),
+            ));
+        }
         if let Some(target) = target {
             // Pin the reviewed value in the child's Git config. Never put it in argv.
             let key = if upload { "lfs.pushurl" } else { "lfs.url" };

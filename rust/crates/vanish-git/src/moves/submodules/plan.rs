@@ -135,15 +135,23 @@ impl<'a> Own<'a> {
             Err(MoveError::Cancelled) => return Err(MoveError::Cancelled),
             read => read.unwrap_or_default(),
         };
-        let configured = run.configured_remote(repository, branch).await?;
-        let names = configured.into_iter().chain(["origin".to_owned()]);
+        let remote_url =
+            if let Some(primary) = crate::moves::pack::primary_remote(run, repository).await? {
+                Some(
+                    run.text(repository, ["remote", "get-url", "--", &primary])
+                        .await?,
+                )
+            } else {
+                let configured = run.configured_remote(repository, branch).await?;
+                let names = configured.into_iter().chain(["origin".to_owned()]);
+                run.first_remote(repository, names)
+                    .await?
+                    .map(|(_, url)| url)
+            };
         Ok(Self {
             repository,
             declared,
-            remote_url: run
-                .first_remote(repository, names)
-                .await?
-                .map(|(_, url)| url),
+            remote_url,
         })
     }
 

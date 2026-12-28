@@ -1272,6 +1272,28 @@ async fn checks_out_submodules_as_the_receiver_wants_them() {
     run(&module, &["stash", "-q"]);
     let bumped = sh(&module, &["rev-parse", "HEAD"]);
 
+    // Only the chosen primary has the sibling repositories named by
+    // relative URLs. The receiving branch still tracks the mirror.
+    run(
+        desk,
+        &[
+            "remote",
+            "add",
+            "source",
+            &slashed(&world.root.join("origin.git")),
+        ],
+    );
+    run(
+        desk,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            &slashed(&world.root.join("elsewhere/origin.git")),
+        ],
+    );
+    run(desk, &["config", "vanish.primaryRemote", "source"]);
+    run(desk, &["config", "vanish.mirrorRemote", "origin"]);
     let package = world.pack("s").await;
     let input = |mode: Option<SubmoduleMode>| ApplyInput {
         submodules: mode,

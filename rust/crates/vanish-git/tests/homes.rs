@@ -308,6 +308,15 @@ async fn indirect_or_missing_push_targets_stop_before_either_repository_changes(
         ..Default::default()
     };
     let push = || driver.push_current_branch(work, &state, None, None, cancel);
+    run(work, &["config", "push.recurseSubmodules", "only"]);
+    assert!(
+        push()
+            .await
+            .unwrap_err()
+            .detail()
+            .contains("push only submodules")
+    );
+    run(work, &["config", "--unset-all", "push.recurseSubmodules"]);
     for (key, value) in [
         ("remote.factory.pushurl", "../mirror.git"),
         ("url.../mirror.git.pushInsteadOf", "../factory.git"),
