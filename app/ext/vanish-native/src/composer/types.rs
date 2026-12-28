@@ -442,6 +442,8 @@ pub enum ComposerAttachmentState {
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ComposerAttachment {
     pub id: String,
+    /// The local UI handle changes on restart. The prepared file keeps its id.
+    pub prepared_id: Option<String>,
     pub name: String,
     pub kind: ComposerAttachmentKind,
     pub size_bytes: f64,
@@ -489,6 +491,7 @@ pub fn stored(attachment: ChatAttachment) -> Option<ComposerAttachment> {
         ChatAttachment::Unknown(_) => return None,
     };
     Some(ComposerAttachment {
+        prepared_id: Some(id.clone()),
         id,
         name,
         kind,

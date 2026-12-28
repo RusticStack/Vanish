@@ -2,9 +2,9 @@
 
 use vanish_client::composer::{Destination, PendingSend};
 
+use super::client;
 use super::state::Shared;
 use super::types::{ComposerMessage, ComposerModelSelection, ComposerRecovery};
-use super::{client, told};
 
 impl Shared {
     /// Do not retire a field until its message, files and every destination are on disk.
@@ -14,8 +14,8 @@ impl Shared {
         models: Vec<ComposerModelSelection>,
     ) -> Result<String, String> {
         let thread = self.chat_to_be().thread;
-        let id = {
-            let mut local = self.local.borrow_mut();
+        let pending = {
+            let local = self.local.borrow();
             let mut files = Vec::with_capacity(message.attachments.len());
             for id in &message.attachments {
                 let file = local
@@ -39,11 +39,10 @@ impl Shared {
                 &thread,
                 models.into_iter().map(Into::into).collect(),
             );
-            let id = pending.id.clone();
-            local.pending = Some(pending);
-            id
+            pending
         };
-        told(self.persist()?.await)?;
+        let id = pending.id.clone();
+        self.stage_pending(pending).await?;
         Ok(id)
     }
 
@@ -61,12 +60,13 @@ impl Shared {
         Ok(pending.destinations.clone())
     }
 
-    pub fn recover(&self) -> Result<Option<ComposerRecovery>, String> {
+    pub async fn recover(&self) -> Result<Option<ComposerRecovery>, String> {
         let Some(mut pending) = self.local.borrow().pending.clone() else {
             return Ok(None);
         };
         let client = client()?;
         pending.reconcile(&client, &self.target.server, self.target.thread.is_none());
+        drop(client);
         let arrived = pending.destinations.is_empty();
         let missing_files = {
             let local = self.local.borrow();
@@ -85,8 +85,10 @@ impl Shared {
             }
         } else {
             self.local.borrow_mut().pending = Some(pending.clone());
-            self.keep();
         }
+        // A failed local receipt must never turn a confirmed send into a failed send.
+        // The journal keeps that revision dirty and offers a retry in the shell.
+        let _ = self.persist().await;
         Ok(Some(ComposerRecovery {
             id: pending.id,
             text: pending.text,
@@ -103,12 +105,12 @@ impl Shared {
         }))
     }
 
-    pub fn restored(&self, id: &str) {
+    pub async fn restored(&self, id: &str) -> Result<(), String> {
         if let Some(pending) = &mut self.local.borrow_mut().pending
             && pending.id == id
         {
             pending.restored = true;
         }
-        self.keep();
+        self.persist().await
     }
 }

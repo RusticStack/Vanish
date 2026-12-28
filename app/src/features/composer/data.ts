@@ -249,6 +249,7 @@ export type Answers = Record<string, string | readonly string[]>;
 
 export interface Attachment {
   id: string;
+  preparedId?: string | null;
   name: string;
   kind: "image" | "file";
   sizeBytes: number;

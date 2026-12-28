@@ -28,7 +28,7 @@ loadPart(NAME, (stored) => {
 
 export const readLater = () => readPart(NAME);
 export const contentsOf = (key: string, files: readonly Attachment[]) =>
-  JSON.stringify([draft(key).trim(), draftContexts(key), files.map((file) => [file.name, file.sizeBytes])]);
+  JSON.stringify([draft(key).trim(), draftContexts(key), files.map((file) => [file.preparedId ?? file.id, file.name, file.sizeBytes])]);
 
 function change(list: readonly Later[]) {
   kept.set(list);

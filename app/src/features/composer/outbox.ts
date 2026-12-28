@@ -263,14 +263,28 @@ export function outbox(options: {
 
   const saveEdit = async ({ runId, before, selection, modes }: Editing, intent: Intent) => {
     const slot = editKey(runId);
-    const text = untracked(() => draft(slot)).trim();
+    const revision = untracked(() => draft(slot));
+    const text = revision.trim();
+    const files = data.filesOf(slot);
+    const submitted = new Set(untracked(files.attachments).map((file) => file.id));
     const contexts = untracked(() => draftContexts(slot));
     if (tooLong(text.length) !== null || (!text && contexts.length === 0 && options.files().length === 0)) return;
     state.sending.set(true);
     try {
       await data.editQueued(runId, slot, { text, contexts, selection: selection === before.selection ? null : selection, modes: modes === before.modes ? null : modes });
+      const editing = untracked(state.editing);
+      if (editing?.before !== before || editing.runId !== runId) return;
+      if (revision !== untracked(() => draft(slot)) || contexts !== untracked(() => draftContexts(slot)) ||
+          editing.selection !== selection || editing.modes !== modes ||
+          untracked(files.attachments).some((file) => !submitted.has(file.id))) {
+        state.editing.set({ ...editing, before: { text, contexts, selection, modes } });
+        toast({ type: "info", title: "Your newer edits are still in the field", description: "Save again to include them." });
+        return;
+      }
       batch(() => {
         state.editing.set(null);
+        data.closeQueued(runId);
+        files.clear();
         setDraft(slot, "");
         clearContexts(slot);
       });

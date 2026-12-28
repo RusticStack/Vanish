@@ -59,6 +59,9 @@ impl PendingSend {
         });
         if let Some(last) = retry {
             self.id.clone_from(&last.id);
+        } else if previous.is_some_and(|last| last.id == self.id) {
+            // A stale caller may have reused the id of a message the server already accepted.
+            self.id = crate::new_id().to_string();
         }
         let mut available = retry.map_or_else(Vec::new, |last| last.destinations.clone());
         let mut choose = |model: Option<Selection>| {
@@ -216,6 +219,15 @@ mod tests {
         changed.files = vec!["b.txt".into()];
         changed.plan(Some(&original), "another", vec![]);
         assert_eq!(changed.destinations[0].message, "other-file");
+
+        let mut replacement = original.clone();
+        replacement.files = vec!["another-prepared-id".into()];
+        replacement.plan(Some(&original), "original", vec![]);
+        assert_ne!(replacement.id, original.id);
+        assert_eq!(replacement.destinations[0].message, replacement.id);
+        let mut retry = replacement.clone();
+        retry.plan(Some(&replacement), "original", vec![]);
+        assert_eq!(retry, replacement);
     }
 
     #[test]

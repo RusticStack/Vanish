@@ -148,12 +148,11 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
   effect(() => {
     // The message being edited went out: what was changed stays with the chat's draft.
     const editing = state.editing();
-    if (editing === null || data.queue().some((message) => message.runId === editing.runId)) return;
+    if (editing === null || state.sending() || data.queue().some((message) => message.runId === editing.runId)) return;
     untracked(() => {
-      if (state.sending()) return;
       const slot = editKey(editing.runId);
       const left = draft(slot).trim();
-      const changed = left !== editing.before.text.trim();
+      const changed = left !== editing.before.text.trim() || JSON.stringify(draftContexts(slot)) !== JSON.stringify(editing.before.contexts);
       state.editing.set(null);
       data.closeQueued(editing.runId);
       setDraft(slot, "");

@@ -49,6 +49,24 @@ test("a message whose answer got lost is sent again as the same one", async () =
   expect(app.value(message)).toBe("");
 });
 
+test("a replacement file with the same name and size needs a fresh send", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  const file = (preparedId: string) => ({
+    id: "slot", preparedId, name: "notes.txt", sizeBytes: 123, kind: "file", preview: null, text: false,
+    state: "ready", progress: null, problem: null,
+  });
+  await app.host.send("composer", { thread: "queue", set: { connected: false, attachments: [file("original")] } });
+  await app.type(message, "Please check this file");
+  await app.press("Send");
+  await app.waitFor("Sent once your computer is back");
+  await app.host.send("composer", { thread: "queue", set: { attachments: [file("replacement")] } });
+  await app.host.send("composer", { thread: "queue", set: { connected: true } });
+  await app.waitFor("Check the changed draft before sending it again");
+  expect(sent(app).length).toBe(0);
+  expect(app.value(message)).toBe("Please check this file");
+});
+
 test("typing on takes a waiting message back", async () => {
   const app = await start();
   await openChat(app, "Refactor the event queue");

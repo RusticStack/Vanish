@@ -230,6 +230,27 @@ test("a waiting message is edited in the field and the draft is kept", async () 
   expect(app.count("label:Remove run.log")).toBe(0);
 });
 
+test("saving a queued edit leaves newer typing and its attachments in the field", async () => {
+  const app = await start();
+  await openChat(app, "Fix the flaky upload test");
+  await app.press("id:queue >> label:Edit >> nth=0");
+  await app.waitFor("Editing a waiting message");
+  await app.dropFiles("id:composer", ["file:///C:/work/queue.log"]);
+  await app.waitFor("queue.log");
+  await change(app, { thread: "flaky", holdEdit: true });
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => sentOf(app, "editQueued").length === 1);
+  await app.type(message, " after lunch");
+  await change(app, { thread: "flaky", holdEdit: false });
+  await app.waitFor("Your newer edits are still in the field");
+  expect(text(app)).toBe("Then run the whole suite twice after lunch");
+  expect(sentOf(app, "closeQueued")).toEqual([]);
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => sentOf(app, "closeQueued").length === 1);
+  expect(sentOf(app, "editQueued")[1].text).toBe("Then run the whole suite twice after lunch");
+  expect(sentOf(app, "editQueued")[1].files).toEqual(["queue.log"]);
+});
+
 test("a waiting message tells its own mode and permissions, and is edited with them", async () => {
   const app = await start();
   await openChat(app, "Fix the flaky upload test");

@@ -17,6 +17,8 @@ interface UnsentChat {
   /** How much it carries besides its text. */
   files?: number;
   contexts?: number;
+  /** A new location reserved before Rust can transfer file ownership. */
+  incoming?: boolean;
 }
 
 const NEW = "new/";
@@ -30,9 +32,10 @@ const isDiscarded = ({ key }: UnsentChat) => key.includes(DISCARDED);
 
 /** New chats with text or something attached, newest first. It follows typing a little behind, so a list that shows
  *  them is not redrawn at every key. */
-export const unsentChats = computed(() => unsent().filter((item) => !isDiscarded(item)));
+export const unsentChats = computed(() => unsent().filter((item) => !item.incoming && !isDiscarded(item)));
 /** The keys of those that wait to be forgotten. */
-export const discardedDrafts = () => unsent().filter(isDiscarded).map((item) => item.key);
+export const discardedDrafts = () => unsent().filter((item) => !item.incoming && isDiscarded(item)).map((item) => item.key);
+export const interruptedMoves = () => unsent().filter((item) => item.incoming).map((item) => item.key);
 
 const isUnsent = (item: unknown): item is UnsentChat =>
   typeof item === "object" && item !== null &&
@@ -86,7 +89,7 @@ export function draftCarries(key: string, what: "files" | "contexts", count: num
   void Promise.all([readDraft(key), readUnsent()]).then(() => list([key]), () => {});
 }
 
-function list(keys: readonly string[]) {
+function list(keys: readonly string[], arrived = false) {
   const before = untracked(unsent);
   const typedBefore = untracked(typedIn);
   let next = before;
@@ -103,9 +106,10 @@ function list(keys: readonly string[]) {
     const text = (untracked(entry(key)).trim().split("\n", 1)[0] ?? "").slice(0, PREVIEW);
     const preview = text || (things > 0 ? `${things} attachment${things === 1 ? "" : "s"}` : "");
     const known = next.find((item) => item.key === key);
-    if ((!known && !preview) || (known?.preview === preview && known.files === files && known.contexts === contexts)) continue;
+    if (known?.incoming && !arrived) continue;
+    if ((!known && !preview) || (!known?.incoming && known?.preview === preview && known.files === files && known.contexts === contexts)) continue;
     if (!preview) next = next.filter((item) => item.key !== key);
-    else if (known) next = next.map((item) => (item === known ? { ...item, preview, files, contexts } : item));
+    else if (known) next = next.map((item) => (item === known ? { key, preview, startedAt: item.startedAt, files, contexts } : item));
     else next = [{ key, preview, startedAt: Date.now(), files, contexts }, ...next];
   }
   if (typed !== typedBefore) {
@@ -146,6 +150,22 @@ const { entry, read: draft, loaded: readDraft } = draftValues(PREFIX, "", (key, 
 
 export { draft, readDraft, entry as draftCell };
 
+/** A random set-aside key must be recoverable even if the app stops inside handOver. */
+export function reserveDraft(from: string, to: string) {
+  const all = untracked(unsent);
+  if (!to.startsWith(NEW) || all.some((item) => item.key === to)) return false;
+  const source = all.find((item) => item.key === from);
+  const slot = { key: to, startedAt: source?.startedAt ?? Date.now(), preview: "", incoming: true };
+  keepListed(source ? all.flatMap((item) => item === source ? [slot, item] : [item]) : [slot, ...all]);
+  return true;
+}
+
+export function settleDraft(key: string, files: number) {
+  if (!untracked(interruptedMoves).includes(key)) return;
+  carried.set(key, { ...carriedBy(key), files });
+  list([key], true);
+}
+
 /** Copy first. Only the caller who has saved the destination may retire the source. */
 export function copyDraft(from: string, to: string, files: number) {
   const all = untracked(unsent);
@@ -158,7 +178,7 @@ export function copyDraft(from: string, to: string, files: number) {
   const text = untracked(() => draft(from));
   const previous = untracked(() => draft(to));
   if (text && previous !== text && !previous.endsWith("\n\n" + text)) setDraft(to, previous ? previous + "\n\n" + text : text);
-  list([to]);
+  list([to], true);
   return () => {
     if (text === untracked(() => draft(from))) setDraft(from, "");
     list([from, to]);

@@ -5,26 +5,137 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
-use tokio::sync::watch;
+use nsh_core::prelude::timer;
+use tokio::sync::{Mutex, watch};
 use vanish_client::composer::{
     self as logic, FileKind, Intake, NewFile, Prepared, ServerPlace, Unsent,
 };
 use vanish_client::contracts::ChatAttachment;
-use vanish_client::{ChatKey, Id, Phase};
+use vanish_client::{ChatKey, CommandError, Id, Phase};
 
 use super::state::{Shared, Stale, keep_running, now};
 use super::types::{ComposerAttachment, ComposerAttachmentKind, ComposerAttachmentState};
 use crate::live::{self, Kept};
 
 thread_local! {
-    /// What all composers hold unsent, as it is on disk. None until it was read.
+    /// What all composers hold unsent. Only acknowledged revisions are safe on disk.
     static KEPT: RefCell<Option<logic::Kept>> = const { RefCell::new(None) };
+    static WRITER: Rc<Mutex<()>> = Rc::default();
+    static SAVES: RefCell<Saves> = RefCell::default();
     static READY: watch::Sender<Option<Result<(), String>>> = watch::Sender::new(None);
+}
+
+#[derive(Default)]
+struct Saves {
+    revision: u64,
+    saved: u64,
+    scheduled: bool,
+}
+
+impl Saves {
+    fn dirty(&self) -> bool {
+        self.saved != self.revision
+    }
+
+    fn schedule(&mut self) -> bool {
+        if self.scheduled || !self.dirty() {
+            return false;
+        }
+        self.scheduled = true;
+        true
+    }
+
+    fn acknowledge(&mut self, revision: u64) {
+        self.saved = self.saved.max(revision);
+    }
+}
+
+/// A proposed send must not appear in another composer's write if its own write fails.
+fn proposed(kept: &logic::Kept, stage: Option<(&str, &logic::PendingSend)>) -> logic::Kept {
+    let mut snapshot = kept.clone();
+    if let Some((name, pending)) = stage {
+        snapshot.entry(name.to_owned()).or_default().pending = Some(pending.clone());
+    }
+    snapshot
+}
+
+/// The writer lock covers the disk acknowledgement too. A full client queue has not
+/// admitted anything, so retry briefly with the latest snapshot, then let the user retry.
+async fn write_snapshot(stage: Option<(&str, &logic::PendingSend)>) -> Result<u64, String> {
+    let mut backoff = [16, 64].into_iter();
+    loop {
+        let revision = SAVES.with_borrow(|saves| saves.revision);
+        let kept = KEPT
+            .with_borrow(|current| current.as_ref().map(|all| proposed(all, stage)))
+            .ok_or("Drafts have not loaded yet.")?;
+        let client = super::client()?;
+        let write = logic::write_kept(&client, folder()?, kept);
+        drop(client);
+        match write.await {
+            Ok(()) => return Ok(revision),
+            Err(error) => {
+                if matches!(error, CommandError::Busy)
+                    && let Some(delay) = backoff.next()
+                {
+                    timer(Duration::from_millis(delay)).await;
+                    continue;
+                }
+                return Err(logic::error_text(&error));
+            }
+        }
+    }
+}
+
+fn acknowledge(revision: u64) {
+    let clean = SAVES.with_borrow_mut(|saves| {
+        saves.acknowledge(revision);
+        !saves.dirty()
+    });
+    if clean {
+        super::journal_problem(None);
+    }
+}
+
+pub async fn flush() -> Result<(), String> {
+    let writer = WRITER.with(Rc::clone);
+    let _guard = writer.lock().await;
+    if !SAVES.with_borrow(Saves::dirty) {
+        return Ok(());
+    }
+    match write_snapshot(None).await {
+        Ok(revision) => {
+            acknowledge(revision);
+            Ok(())
+        }
+        Err(problem) => {
+            super::journal_problem(Some(problem.clone()));
+            Err(problem)
+        }
+    }
+}
+
+fn schedule() {
+    if !SAVES.with_borrow_mut(Saves::schedule) {
+        return;
+    }
+    keep_running(async {
+        loop {
+            let result = flush().await;
+            if result.is_err() || !SAVES.with_borrow(Saves::dirty) {
+                SAVES.with_borrow_mut(|saves| saves.scheduled = false);
+                break;
+            }
+        }
+    });
 }
 
 /// A cold composer must not move or send a draft before its files have been read.
 pub async fn ready() -> Result<(), String> {
+    if KEPT.with_borrow(Option::is_some) {
+        return Ok(());
+    }
     let client = super::client()?;
     super::start(&client);
     drop(client);
@@ -130,6 +241,7 @@ impl Item {
         let size_bytes = prepared.map_or(0, |file| file.size) as f64;
         ComposerAttachment {
             id: self.id.to_string(),
+            prepared_id: prepared.map(|file| file.id.clone()),
             name: prepared.map_or_else(|| self.name.clone(), |file| file.name.clone()),
             kind: if image {
                 ComposerAttachmentKind::Image
@@ -249,7 +361,7 @@ impl Shared {
     }
 
     /// A message on its way still has its files.
-    fn snapshot(&self) -> bool {
+    fn snapshot(&self) {
         let unsent = {
             let local = self.local.borrow();
             let items = local.items.iter().filter_map(|item| item.prepared.clone());
@@ -267,45 +379,47 @@ impl Shared {
         let name = self.name();
         KEPT.with_borrow_mut(|kept| {
             let Some(all) = kept.as_mut() else {
-                return false;
+                return;
             };
             if all.get(&name).unwrap_or(&Unsent::default()) == &unsent {
-                return false;
+                return;
             }
             if unsent == Unsent::default() {
                 all.remove(&name);
             } else {
                 all.insert(name, unsent);
             }
-            true
-        })
+            SAVES.with_borrow_mut(|saves| saves.revision += 1);
+        });
     }
 
-    pub fn persist(&self) -> Result<logic::Reply<()>, String> {
+    pub async fn persist(&self) -> Result<(), String> {
         self.snapshot();
-        Self::write_snapshot()
+        flush().await
     }
 
-    fn write_snapshot() -> Result<logic::Reply<()>, String> {
-        let all = KEPT
-            .with_borrow(Clone::clone)
-            .ok_or("Drafts have not loaded yet.")?;
-        let client = super::client()?;
-        Ok(logic::write_kept(&client, folder()?, all))
+    pub async fn stage_pending(&self, pending: logic::PendingSend) -> Result<(), String> {
+        let writer = WRITER.with(Rc::clone);
+        let _guard = writer.lock().await;
+        self.snapshot();
+        let name = self.name();
+        let written = write_snapshot(Some((&name, &pending))).await?;
+        let current = SAVES.with_borrow(|saves| saves.revision == written);
+        self.local.borrow_mut().pending = Some(pending);
+        self.snapshot();
+        // A file or choice may have changed while the proposed send was on its way.
+        if current {
+            acknowledge(SAVES.with_borrow(|saves| saves.revision));
+        } else {
+            acknowledge(written);
+            schedule();
+        }
+        Ok(())
     }
 
     pub fn keep(&self) {
-        if !self.snapshot() {
-            return;
-        }
-        let Ok(written) = Self::write_snapshot() else {
-            return;
-        };
-        keep_running(async move {
-            if let Err(error) = written.await {
-                eprintln!("vanish: {error}");
-            }
-        });
+        self.snapshot();
+        schedule();
     }
 
     fn connected(&self) -> bool {
@@ -396,7 +510,7 @@ impl Shared {
             self.set_stage(&id, Stage::Failed(problem));
         }
         self.show_attachments();
-        super::told(self.persist()?.await)?;
+        self.persist().await?;
         Ok(links.join(" "))
     }
 
@@ -674,6 +788,23 @@ impl Shared {
         self.show_attachments();
     }
 
+    /// A user may still be typing in the edit slot when the server saves its previous contents.
+    /// Keep the saved attachments as server-owned files in front of anything just added.
+    pub fn saved_edit(&self, mut taken: Taken) {
+        self.has_left(&taken);
+        let files = taken.files();
+        for item in &mut taken.0 {
+            item.prepared = None;
+            item.held = true;
+            if let Stage::Ready { at, .. } = &mut item.stage {
+                *at = i64::MAX;
+            }
+        }
+        self.local.borrow_mut().items.splice(0..0, taken.0);
+        self.show_attachments();
+        self.retire(files);
+    }
+
     /// Takes every file out to put it aside.
     pub fn take_for_stash(&self) -> Result<Taken, String> {
         let mut local = self.local.borrow_mut();
@@ -786,9 +917,9 @@ impl Shared {
             self.keep();
             return;
         }
-        let Ok(written) = self.persist() else { return };
+        self.snapshot();
         keep_running(async move {
-            if written.await.is_ok() {
+            if flush().await.is_ok() {
                 for file in files {
                     discard(&file);
                 }
@@ -841,6 +972,56 @@ fn discard(prepared: &Prepared) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rejected_write_stays_dirty_and_an_old_acknowledgement_cannot_clear_a_new_edit() {
+        let mut saves = Saves {
+            revision: 1,
+            ..Saves::default()
+        };
+        assert!(saves.schedule());
+        assert!(!saves.schedule());
+        // A refused enqueue finishes without an acknowledgement.
+        saves.scheduled = false;
+        assert!(saves.schedule());
+        saves.revision += 1;
+        saves.acknowledge(1);
+        assert!(saves.dirty());
+        saves.acknowledge(2);
+        saves.acknowledge(1);
+        assert!(!saves.dirty());
+    }
+
+    #[test]
+    fn a_failed_stage_leaves_the_previous_restored_message_for_an_unrelated_save() {
+        let mut previous = logic::PendingSend {
+            id: "original".into(),
+            text: "A".into(),
+            contexts: serde_json::json!([]),
+            files: vec!["file".into()],
+            destinations: Vec::new(),
+            restored: true,
+        };
+        previous.plan(None, "chat", vec![]);
+        let mut next = logic::PendingSend {
+            id: "next".into(),
+            text: "edited".into(),
+            restored: false,
+            ..previous.clone()
+        };
+        next.plan(Some(&previous), "chat", vec![]);
+        let mut saved = logic::Kept::new();
+        saved.entry("chat".to_owned()).or_default().pending = Some(previous.clone());
+        let attempt = proposed(&saved, Some(("chat", &next)));
+        assert_eq!(attempt["chat"].pending.as_ref(), Some(&next));
+        // Drop the proposed write as if the client refused it, then another composer saves.
+        drop(attempt);
+        saved.entry("other".to_owned()).or_default();
+        assert_eq!(
+            proposed(&saved, None)["chat"].pending.as_ref(),
+            Some(&previous)
+        );
+    }
 
     #[test]
     fn an_address_for_a_picture_keeps_every_character_of_its_path() {

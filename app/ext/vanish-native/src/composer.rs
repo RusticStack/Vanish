@@ -49,8 +49,13 @@ const EARLIER_WAITS: usize = 200;
 
 thread_local! {
     static STASH: Rc<Part<Vec<ComposerStashed>>> = Rc::default();
+    static JOURNAL_PROBLEM: Rc<Part<Option<String>>> = Rc::default();
     /// The folder was read and cleaned once.
     static STARTED: Cell<bool> = const { Cell::new(false) };
+}
+
+fn journal_problem(problem: Option<String>) {
+    JOURNAL_PROBLEM.with(|part| part.set(problem));
 }
 
 pub fn register(registry: &mut Registry) {
@@ -477,17 +482,32 @@ impl Composer {
         attachments::ready().await?;
         let to = shared_at(to);
         shared_at(from).hand_over(&to)?;
-        told(to.persist()?.await)?;
+        to.persist().await?;
         Ok(u32::try_from(to.local.borrow().items.len()).unwrap_or(u32::MAX))
+    }
+
+    pub async fn draft_file_count(place: ComposerPlace) -> Result<u32, String> {
+        attachments::ready().await?;
+        Ok(u32::try_from(shared_at(place).local.borrow().items.len()).unwrap_or(u32::MAX))
     }
 
     pub async fn recover(place: ComposerPlace) -> Result<Option<ComposerRecovery>, String> {
         attachments::ready().await?;
-        shared_at(place).recover()
+        shared_at(place).recover().await
     }
 
-    pub fn restored(place: ComposerPlace, id: String) {
-        shared_at(place).restored(&id);
+    pub async fn restored(place: ComposerPlace, id: String) -> Result<(), String> {
+        attachments::ready().await?;
+        let shared = shared_at(place);
+        keep_running(async move { shared.restored(&id).await }).await
+    }
+
+    pub fn on_journal_error(#[args(problem)] listener: Callback<Option<String>>) -> Stop {
+        JOURNAL_PROBLEM.with(|part| part.on_change(listener))
+    }
+
+    pub async fn retry_journal() -> Result<(), String> {
+        attachments::flush().await
     }
 
     pub async fn stage(
@@ -497,7 +517,7 @@ impl Composer {
     ) -> Result<String, String> {
         attachments::ready().await?;
         let shared = this.with(|composer| Rc::clone(&composer.shared));
-        shared.stage(message, models).await
+        keep_running(async move { shared.stage(message, models).await }).await
     }
 
     /// Throws away what was attached at a place.
@@ -1033,17 +1053,20 @@ impl Composer {
             let shared = Rc::clone(&composer.shared);
             Ok::<_, String>(keep_running(async move {
                 let outcome = sending.reply.await;
-                let mut local = shared.local.borrow_mut();
-                local.sent.retain(|message| *message != sending.message);
-                if outcome.is_ok() {
-                    local.pending = None;
+                {
+                    let mut local = shared.local.borrow_mut();
+                    local.sent.retain(|message| *message != sending.message);
+                    if outcome.is_ok() {
+                        local.pending = None;
+                    }
                 }
-                drop(local);
                 if outcome.is_ok() {
                     shared.release(files, true);
                     if shared.target.thread.is_none() {
                         shared.forget_choices();
                     }
+                    // Report local storage trouble separately from the server receipt.
+                    let _ = shared.persist().await;
                 } else {
                     shared.give_back(files);
                 }
@@ -1099,12 +1122,18 @@ impl Composer {
                 for sending in replies {
                     let problem = told(sending.reply.await).err();
                     if problem.is_none() {
-                        if let Some(pending) = &mut shared.local.borrow_mut().pending {
-                            pending
-                                .destinations
-                                .retain(|to| to.message != *sending.message);
+                        let more = {
+                            let mut local = shared.local.borrow_mut();
+                            local.pending.as_mut().is_some_and(|pending| {
+                                pending
+                                    .destinations
+                                    .retain(|to| to.message != *sending.message);
+                                !pending.destinations.is_empty()
+                            })
+                        };
+                        if more {
+                            let _ = shared.persist().await;
                         }
-                        shared.keep();
                     }
                     problems.push(problem);
                 }
@@ -1112,6 +1141,7 @@ impl Composer {
                     shared.local.borrow_mut().pending = None;
                     shared.release(files, true);
                     shared.forget_choices();
+                    let _ = shared.persist().await;
                 } else {
                     shared.give_back(files);
                 }
@@ -1243,8 +1273,7 @@ impl Composer {
             Ok::<_, String>(keep_running(async move {
                 let outcome = reply.await;
                 if outcome.is_ok() {
-                    client.set_editing(chat, run_id.as_str().into(), false);
-                    shared.release(files, true);
+                    shared.saved_edit(files);
                 } else {
                     shared.give_back(files);
                 }

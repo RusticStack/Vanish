@@ -163,6 +163,7 @@ type ComposerAttachmentState = "preparing" | "uploading" | "ready" | "failed";
 
 interface ComposerAttachment {
   id: string;
+  preparedId?: string | null;
   name: string;
   kind: ComposerAttachmentKind;
   sizeBytes: number;
@@ -475,8 +476,11 @@ export class Composer {
   constructor(_server: string, _thread: string | null, _project: string | null) {}
   static chatLink = (thread: string, title: string) => `[${title}](vanish-context://v1/thread/thread_${thread})`;
   static handOver = async (_from: ComposerPlace, _to: ComposerPlace) => 0;
+  static draftFileCount = async (_at: ComposerPlace) => 0;
   static recover = async (_at: ComposerPlace): Promise<ComposerRecovery | null> => null;
-  static restored = (_at: ComposerPlace, _id: string) => {};
+  static restored = async (_at: ComposerPlace, _id: string) => {};
+  static onJournalError: (listener: (problem: string | null) => void) => () => void = none;
+  static retryJournal = async () => {};
   static dropFiles = (_place: ComposerPlace) => {};
   close: () => void = () => {};
   status: () => ComposerStatus = () => ({ connected: false, server: "", givenUp: false, blocked: null, started: false });

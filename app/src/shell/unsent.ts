@@ -3,11 +3,11 @@
 // it from the list swaps the two, so the composer and the panels know only one new chat per project.
 import { batch, effect, untracked } from "nsh";
 import { Composer } from "vanish-native";
-import { toast } from "../ui";
+import { dismissToast, toast } from "../ui";
 import type { ChatRef } from "./client";
 import { clearContexts, contextCell, contextId, copyContexts, draftContexts, draftKey, offerFiles, readContexts, restoreContexts, takeOfferedFiles, type DraftContext } from "./contexts";
 import { draftGroup, setDraftGroup } from "./draft-group";
-import { copyDraft, discardedDrafts, draft, draftCarries, draftCell, flushDrafts, readDraft, readUnsent, restoreDraft, setDraft, unsentChats } from "./drafts";
+import { copyDraft, discardedDrafts, draft, draftCarries, draftCell, flushDrafts, interruptedMoves, readDraft, readUnsent, reserveDraft, restoreDraft, setDraft, settleDraft, unsentChats } from "./drafts";
 import { choicesLoaded, clearWorkspaceChoice, hasWorkspaceChoice, setWorkspaceChoice, workspaceChoice, type WorkspaceChoice } from "./git";
 import { navigate, replace } from "./navigation";
 import { moveNewChatId } from "./new-chat";
@@ -22,15 +22,35 @@ interface Place {
 type NewChat = Omit<Place, "chat">;
 
 interface Files {
+  count?(at: Place): Promise<number>;
   recover?(at: Place): ReturnType<typeof Composer.recover>;
-  restored?(at: Place, id: string): void;
+  restored?(at: Place, id: string): Promise<void>;
   /** They go to another place, with what was chosen for a new chat. */
   move(from: Place, to: Place): number | Promise<number>;
   drop(at: Place): void;
 }
+const JOURNAL = "composer-journal";
+const describe = (error: unknown) => error instanceof Error ? error.message : String(error);
+let stopWatching: (() => void) | undefined;
+
+function journalError(problem: string | null | undefined) {
+  if (!problem) return dismissToast(JOURNAL);
+  toast({
+    id: JOURNAL,
+    type: "error",
+    title: "Could not save local draft changes",
+    description: `${problem} Keep Vanish open and retry saving. This will not resend a message.`,
+    actions: [{ label: "Retry", onPress: () => void Composer.retryJournal().catch((error) => journalError(describe(error))) }],
+  });
+}
+
 const inRust = ({ chat, server, projectId }: Place) => (chat ? { server: chat.server, thread: chat.thread } : { server, project: projectId ?? undefined });
 let files: Files = {
-  recover: (at) => Composer.recover(inRust(at)),
+  count: (at) => Composer.draftFileCount(inRust(at)),
+  recover: (at) => {
+    stopWatching ??= Composer.onJournalError(journalError);
+    return Composer.recover(inRust(at));
+  },
   restored: (at, id) => Composer.restored(inRust(at), id),
   move: (from, to) => Composer.handOver(inRust(from), inRust(to)),
   drop: (at) => Composer.dropFiles(inRust(at)),
@@ -53,7 +73,22 @@ export function holdMessage(key: string) {
 }
 
 export async function savedMessage(at: Place, id: string) {
-  if (await flushDrafts()) files.restored?.(at, id);
+  if (!(await flushDrafts())) {
+    toast({
+      id: `restore-draft/${draftKey(at)}`,
+      type: "error",
+      title: "Could not save the restored draft",
+      description: "Keep Vanish open until the draft is saved.",
+      actions: [{ label: "Retry", onPress: () => void savedMessage(at, id) }],
+    });
+    return;
+  }
+  dismissToast(`restore-draft/${draftKey(at)}`);
+  try {
+    await files.restored?.(at, id);
+  } catch (error) {
+    journalError(describe(error));
+  }
 }
 
 async function recover(at: Place) {
@@ -112,6 +147,22 @@ export function projectOfDraft(key: string): NewChat {
   return { server, projectId: projectId?.split("#", 1)[0] || null };
 }
 
+async function finishMove(key: string) {
+  if (inUse.has(key) || !untracked(interruptedMoves).includes(key)) return;
+  const release = holdMessage(key);
+  try {
+    const place = placeOf(key);
+    await readMessage(place);
+    settleDraft(key, await files.count?.(place) ?? 0);
+    await flushDrafts();
+  } catch (error) {
+    toast({ type: "error", title: "Could not recover a moved draft", description: describe(error),
+      actions: [{ label: "Retry", onPress: () => void finishMove(key) }] });
+  } finally {
+    release();
+  }
+}
+
 /** All of a message goes to another place, under what is there already. With a new chat go the terminals and panels
  *  that are open beside it. */
 export async function moveMessage(from: Place, to: Place, what: "message" | "chat") {
@@ -119,9 +170,12 @@ export async function moveMessage(from: Place, to: Place, what: "message" | "cha
   if (a === b) return;
   const release = holdMessage(a);
   let releaseTo: (() => void) | undefined;
+  let reserved = false;
   try {
     releaseTo = holdMessage(b);
     await Promise.all([readMessage(from), readMessage(to)]);
+    reserved = reserveDraft(a, b);
+    if (!(await flushDrafts())) throw new Error("Could not save the draft before moving it. Your files are still here.");
     const total = await files.move(from, to);
     const text = untracked(() => draft(a));
     const contexts = untracked(() => draftContexts(a));
@@ -152,6 +206,7 @@ export async function moveMessage(from: Place, to: Place, what: "message" | "cha
   } finally {
     releaseTo?.();
     release();
+    if (reserved) await finishMove(b);
   }
 }
 
@@ -270,6 +325,7 @@ export async function discardMessage(key: string) {
 /** Forgets what was discarded shortly before the app ended, while the caller lives. */
 export function useDiscarded() {
   effect(() => {
+    for (const key of interruptedMoves()) void untracked(() => finishMove(key));
     for (const key of discardedDrafts()) if (!discardedNow.has(key)) void untracked(() => forget(key)).catch((error) => console.warn("A discarded draft could not be removed", error));
   });
 }
