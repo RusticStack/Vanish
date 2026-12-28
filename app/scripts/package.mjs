@@ -21,7 +21,7 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { installer } from "./installer.mjs";
-import { checksum, packages } from "./release-files.mjs";
+import { checksum, deploymentIndex, packages } from "./release-files.mjs";
 import { version as readVersion } from "./version.mjs";
 
 const app = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -230,13 +230,10 @@ function pack(files) {
 // An SSH probe can compare the installed files before asking for a download. These hashes are
 // covered by the desktop archive's signature. The download has its own signed manifest as well.
 const index = join(folder, "server/deployment");
-const pins = [];
 for (const arch of Object.keys(names.servers)) {
   if (windows || arch !== local) rmSync(join(folder, "server", arch), { recursive: true, force: true });
-  const digest = (file) => checksum(join(linux, arch, file));
-  pins.push(`${version} ${arch} ${await digest("vanish")} ${await digest("claude.tar.zst")}`);
 }
-writeFileSync(index, `${pins.join("\n")}\n`);
+writeFileSync(index, await deploymentIndex(version, names.servers, (arch, file) => checksum(join(linux, arch, file))));
 pack(names.compact);
 rmSync(index);
 for (const file of linuxFiles) {

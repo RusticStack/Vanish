@@ -24,7 +24,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, 
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { checksum, packages as packageNames } from "./release-files.mjs";
+import { checkDeployments, checksum, packages as packageNames } from "./release-files.mjs";
 import { version as readVersion } from "./version.mjs";
 
 const REPOSITORY = "RusticStack/Vanish";
@@ -122,16 +122,17 @@ function onLinux(line, { from, to } = {}) {
 
 /** The package for Linux; gives the folder with the servers that the Windows package carries too. */
 function linuxPackage() {
-  const given = values.linux && resolve(values.linux);
-  const servers = given ?? at("linux");
-  if (!missing(...linuxFiles) && existsSync(servers)) return servers;
+  const servers = at("linux");
+  const supplied = values.linux ? resolve(values.linux) : servers;
+  if (!missing(...linuxFiles) && existsSync(supplied)) return supplied;
   const source = at("source.tar");
   git("archive", "--format=tar", `--output=${source}`, "HEAD", "app", "rust", "skills", "LICENSE", ".cargo", "rust-toolchain.toml");
   onLinux("rm -rf ~/vanish-release/src ~/vanish-release/out && mkdir -p ~/vanish-release/src && tar -x -C ~/vanish-release/src", { from: source });
   rmSync(source);
   onLinux("cd ~/vanish-release && CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-3} CARGO_TARGET_DIR=$HOME/vanish-release/target nice node src/app/scripts/package.mjs linux --out $HOME/vanish-release/out");
   for (const file of linuxFiles) onLinux(`cat ~/vanish-release/out/${file}`, { to: at(file) });
-  if (!given) {
+  // When WSL remade the Linux archives, the Windows desktop must pin the files of that build.
+  if (missing(...windowsFiles)) {
     const packed = at("linux.tar");
     onLinux("tar -c -C ~/vanish-release/target/parts/linux --exclude=claude .", { to: packed });
     mkdirSync(servers, { recursive: true });
@@ -215,8 +216,13 @@ mkdirSync(out, { recursive: true });
 if (existsSync(madeFrom) && readFileSync(madeFrom, "utf8").trim() !== commit) stop(`${out} was made from another commit. Delete it, or name another folder with --out.`);
 writeFileSync(madeFrom, `${commit}\n`);
 
+if (!upload) packages();
+try {
+  await checkDeployments(out, version);
+} catch (error) {
+  stop(error.message);
+}
 if (!upload) {
-  packages();
   checkKey(at(android));
   whatIsNew();
   for (const file of readdirSync(out)) if (file.endsWith(".patch")) rmSync(at(file));
