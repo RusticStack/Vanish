@@ -35,6 +35,8 @@ test("the Git menu reaches a plain checkout and saving a pair waits for an expli
   await app.press(row);
   await app.press("label:Primary");
   await app.press("role:option[gitea · git.harbor.test:3000]");
+  // The closing primary list and the opening mirror list share the origin row.
+  await app.waitFor("role:option[origin · github.com]", { state: "gone" });
   await app.press("label:Mirror");
   await app.press("role:option[origin · github.com]");
   await app.press("role:button[Save remotes]");
