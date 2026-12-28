@@ -31,4 +31,4 @@ Port discovery, opening editors and the resource monitor are in `vanish-machine`
 
 `tests/fixtures` holds recordings of the sanitizer, history limits, restored history and unfinished
 sequences; `src/parity.rs` compares. `tests/` runs the service on a fake PTY and on the
-real one. `examples/measure.rs` measures memory and CPU.
+real one. `examples/measure_terminal.rs` measures memory and CPU.

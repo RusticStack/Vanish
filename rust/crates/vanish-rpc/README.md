@@ -35,7 +35,7 @@ idle connection's compressor is freed.
 
 ## Measured
 
-`cargo run --release --example measure`, Windows 11, i7-13700KF, other builds running, 1000
+`cargo run --release --example measure_rpc`, Windows 11, i7-13700KF, other builds running, 1000
 loopback connections, private memory of the server per connection, this crate's client:
 
 | KiB per connection      | deflate | plain |

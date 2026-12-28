@@ -1,5 +1,5 @@
 //! Memory and CPU of the terminal service with 100 MB of output and with ten idle terminals:
-//! `cargo run --release -p vanish-terminal --example measure [-- idle | <megabytes>]`.
+//! `cargo run --release -p vanish-terminal --example measure_terminal [-- idle | <megabytes>]`.
 //! Started as a terminal's shell (with `VANISH_EMIT` set) it is the program that writes.
 
 use std::io::Write;

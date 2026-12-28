@@ -1,7 +1,7 @@
 //! Measures the server's memory per idle connection and the throughput of a stream of small
 //! messages:
 //!
-//! `cargo run --release -p vanish-rpc --example measure`
+//! `cargo run --release -p vanish-rpc --example measure_rpc`
 //!
 //! The server is always a process of its own, and the client is this crate's.
 

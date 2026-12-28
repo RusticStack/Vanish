@@ -58,5 +58,5 @@ an image is taken for one.
 ## Tests
 
 `cargo test -p vanish-workspace` needs `git`. `tests/fixtures` holds recorded
-answers for a tree of odd names. `examples/measure.rs` times listing and search.
+answers for a tree of odd names. `examples/measure_workspace.rs` times listing and search.
 File-link cases print `SKIPPED` on a Windows user that cannot create symbolic links.

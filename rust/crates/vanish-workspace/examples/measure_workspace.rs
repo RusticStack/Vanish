@@ -1,5 +1,5 @@
 //! Lists and searches a folder and writes the results, times and memory as JSON:
-//! `cargo run --release --example measure -- <folder> <queries.json> <out.json>`.
+//! `cargo run --release --example measure_workspace -- <folder> <queries.json> <out.json>`.
 //! `queries.json` is `{"search":[[text, kind]],"content":[[text, flags c/w/r]]}`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
