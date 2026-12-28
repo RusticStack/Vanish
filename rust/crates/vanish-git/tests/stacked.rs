@@ -20,13 +20,14 @@ use support::{Recording, commit_all, remove, run, write, write_hook};
 use tokio_util::sync::CancellationToken;
 use vanish_git::branch_name::unused_feature_branch_name;
 use vanish_git::branches::CreateRefInput;
+use vanish_git::lfs::{for_panel, upload_endpoint};
 use vanish_git::push::PushState;
 use vanish_git::stacked::{
     ActionEvent, CheckoutStatus, CommitMessageRequest, Event, GeneratedCommitMessage, StackedError,
     StackedHost, StackedInput, run_stacked_action,
 };
 use vanish_git::status::{LocalOptions, Status};
-use vanish_git::{DriverPaths, GitCommandError, GitDriver};
+use vanish_git::{DriverPaths, GitCommandError, GitDriver, GitFailureReason};
 
 /// What other parts of the server provide.
 struct Host {
@@ -140,18 +141,12 @@ fn settled(mut outcome: Value) -> Value {
     outcome
 }
 
-/// Returns the events the action reported.
-async fn act(recording: &Recording, name: &str, scenario: &Scenario) -> Vec<ActionEvent> {
-    let mut case = Case::new(recording, name, scenario.setup);
-    let mut request = scenario.input.clone();
-    request["cwd"] = json!(case.work());
-    request["actionId"] = json!("action-1");
-    let input: StackedInput = serde_json::from_value(request).unwrap();
+fn action_host(state: &Path) -> Host {
     let paths = DriverPaths {
-        worktrees_dir: case.state.join("worktrees"),
-        home_dir: case.state.join("home"),
+        worktrees_dir: state.join("worktrees"),
+        home_dir: state.join("home"),
     };
-    let host = Host {
+    Host {
         status: Status::new(git(), Box::new(|| Duration::from_secs(30))),
         driver: GitDriver::new(git(), paths),
         generated: json!({
@@ -160,7 +155,17 @@ async fn act(recording: &Recording, name: &str, scenario: &Scenario) -> Vec<Acti
             "branch": "feature/add-the-thing",
         }),
         requests: Mutex::default(),
-    };
+    }
+}
+
+/// Returns the events the action reported.
+async fn act(recording: &Recording, name: &str, scenario: &Scenario) -> Vec<ActionEvent> {
+    let mut case = Case::new(recording, name, scenario.setup);
+    let mut request = scenario.input.clone();
+    request["cwd"] = json!(case.work());
+    request["actionId"] = json!("action-1");
+    let input: StackedInput = serde_json::from_value(request).unwrap();
+    let host = action_host(&case.state);
     let events = Mutex::new(Vec::<ActionEvent>::new());
     let record = |event: &ActionEvent| events.lock().unwrap().push(event.clone());
     let result = run_stacked_action(
@@ -234,6 +239,89 @@ fn topic(root: &Path) {
     let work = root.join("work");
     run(&work, &["checkout", "-q", "-b", "topic"]);
     write(&work, "a.txt", "on topic\n");
+}
+
+#[tokio::test]
+async fn a_topic_tracks_upstream_but_reviews_its_origin_lfs_upload_before_committing() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(directory.path()).unwrap();
+    published(&root);
+    let work = root.join("work");
+    run(&root, &["clone", "-q", "--bare", "remote.git", "base.git"]);
+    run(&work, &["remote", "add", "upstream", "../base.git"]);
+    run(&work, &["fetch", "-q", "upstream"]);
+    run(
+        &work,
+        &["branch", "--set-upstream-to=upstream/main", "main"],
+    );
+    let address = "https://uploads.example.invalid/files";
+    run(&work, &["config", "remote.origin.lfspushurl", address]);
+    let cancel = CancellationToken::new();
+    let git = git();
+    // main publishes to its own upstream. A topic based on the same ref publishes to origin.
+    assert!(
+        upload_endpoint(&git, &work, &cancel)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    run(
+        &work,
+        &["checkout", "-q", "-b", "topic", "--track", "upstream/main"],
+    );
+    write(&work, "a.txt", "topic changes\n");
+    hook(
+        &root,
+        "pre-push",
+        "echo \"$1\" > hook-remote\ngit config --get lfs.pushurl > hook-address",
+    );
+    let host = action_host(&root.join("state"));
+    let mut input: StackedInput = serde_json::from_value(json!({
+        "cwd": work, "actionId": "publish", "action": "commit_push",
+        "commitMessage": "Publish topic", "expectedBranch": "topic"
+    }))
+    .unwrap();
+    let head = || run(&work, &["rev-parse", "HEAD"]);
+    let before = head();
+    let config = std::fs::read(work.join(".git/config")).unwrap();
+    let refused = run_stacked_action(&driver(), &host, &input, None, &cancel).await;
+    assert!(matches!(refused, Err(StackedError::Driver(error))
+        if error.command_error().unwrap().reason == Some(GitFailureReason::LfsConfirmationRequired)));
+    assert_eq!(head(), before);
+    assert_eq!(std::fs::read(work.join(".git/config")).unwrap(), config);
+    assert!(!work.join("hook-remote").exists());
+
+    let review = upload_endpoint(&git, &work, &cancel)
+        .await
+        .unwrap()
+        .unwrap();
+    let panel = for_panel(&git, &work, &cancel).await.unwrap();
+    assert_eq!(
+        panel.large_files.unwrap().unwrap().upload.as_ref(),
+        Some(&review)
+    );
+    assert_eq!(review.address, address);
+    input.lfs_confirmation = Some(review.confirmation.unwrap());
+    run_stacked_action(&driver(), &host, &input, None, &cancel)
+        .await
+        .unwrap();
+    host.status.shutdown();
+    assert_eq!(
+        std::fs::read_to_string(work.join("hook-remote"))
+            .unwrap()
+            .trim(),
+        "origin"
+    );
+    assert_eq!(
+        std::fs::read_to_string(work.join("hook-address"))
+            .unwrap()
+            .trim(),
+        address
+    );
+    assert_eq!(
+        run(&root.join("remote.git"), &["rev-parse", "refs/heads/topic"]),
+        head()
+    );
 }
 
 fn taken_names(root: &Path) {

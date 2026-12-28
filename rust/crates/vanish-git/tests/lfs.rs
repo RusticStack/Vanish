@@ -33,6 +33,8 @@ async fn plain_panel_reads_skip_the_extra_config_read_and_git_lfs() {
     let work = root.join("repo");
     init(&work, &[("nested/file", "text")]);
     run(&work, &["remote", "add", "origin", "../bare.git"]);
+    // Multiple remotes alone must not trigger LFS publication lookups.
+    run(&work, &["remote", "add", "upstream", "../base.git"]);
     let trace = root.join("trace");
     std::fs::create_dir(&trace).unwrap();
     let mut env: Vec<_> = git_env().into_iter().map(|(k, v)| (k, Some(v))).collect();

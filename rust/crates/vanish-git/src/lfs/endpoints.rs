@@ -10,7 +10,7 @@ use super::{READ, confirmation_error};
 use crate::git::{EnvChanges, chomp};
 use crate::homes::{self, Homes};
 use crate::status::exec::Call;
-use crate::{Git, GitCommandError};
+use crate::{CommitDriver, Git, GitCommandError};
 
 /// A display address and, only outside both homes, a value the caller can return after asking.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,23 +125,31 @@ fn setting<'a>(settings: &Settings<'a>, key: &str) -> Option<&'a str> {
         .find_map(|&(k, v)| (k == key).then_some(v))
 }
 
-// Before a home is selected a push can still follow a tracking branch or pushRemote.
-// The push itself always supplies its resolved remote and checks the address again.
-async fn configured_push<'a>(
+async fn configured_push(
     git: &Git,
     root: &Path,
-    settings: &Settings<'a>,
+    settings: &Settings<'_>,
+    show_git_default: bool,
     cancel: &CancellationToken,
-) -> Result<Option<&'a str>, GitCommandError> {
-    let head = Call::new(READ, root, ["symbolic-ref", "--quiet", "--short", "HEAD"])
+) -> Result<Option<String>, GitCommandError> {
+    let head = Call::new(READ, root, ["symbolic-ref", "--quiet", "HEAD"])
         .allow_failure()
         .run(git, cancel)
         .await?;
-    let branch = chomp(&head.stdout);
+    let branch = crate::push::branch_from_head_ref(&head.stdout).unwrap_or_default();
+    // The panel compares an explicit choice with Git's own default. Otherwise review
+    // the actual publication, since a topic's upstream can be just its comparison base.
+    if !show_git_default && !branch.is_empty() {
+        return CommitDriver::new(git.clone())
+            .publication_remote(root, branch, cancel)
+            .await
+            .map_err(|_| invalid(root));
+    }
     Ok(setting(settings, &format!("branch.{branch}.pushremote"))
         .or_else(|| setting(settings, "remote.pushdefault"))
         .or_else(|| setting(settings, &format!("branch.{branch}.remote")))
-        .filter(|remote| !remote.is_empty() && *remote != "."))
+        .filter(|remote| !remote.is_empty() && *remote != ".")
+        .map(str::to_owned))
 }
 
 // Git LFS applies pushInsteadOf first for uploads, then insteadOf. Each uses the
@@ -358,19 +366,22 @@ impl Plan {
                 && homes.remotes.len() > 1
                 && overrides_lfs)
         {
-            configured_push(git, &root, &settings, cancel).await?
+            configured_push(git, &root, &settings, show_choice, cancel).await?
         } else {
             None
         };
         let git_push_remote = if show_choice {
             configured
+                .as_deref()
                 .or_else(|| homes::default_remote(homes.remotes.iter().map(|r| r.name.as_str())))
                 .filter(|name| homes.remote(name).is_some())
                 .map(str::to_owned)
         } else {
             None
         };
-        let push_remote = push_remote.or(homes.primary.as_deref()).or(configured);
+        let push_remote = push_remote
+            .or(homes.primary.as_deref())
+            .or(configured.as_deref());
         let download = target(&settings, homes, primary.unwrap_or("origin"), false)
             .map_err(|()| invalid(cwd))?;
         let upload = target(

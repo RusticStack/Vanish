@@ -152,7 +152,7 @@ impl CommitDriver {
                     .await?,
             ),
             None => {
-                self.push_destination(cwd, branch, state.has_upstream, cancel)
+                self.push_destination(cwd, branch, Some(state), cancel)
                     .await?
             }
         };
@@ -462,15 +462,39 @@ impl CommitDriver {
         Ok(listed.lines().any(|line| line == expected))
     }
 
+    /// Resolve a publication before a push status is available, without refreshing any refs.
+    pub(crate) async fn publication_remote(
+        &self,
+        cwd: &Path,
+        branch: &str,
+        cancel: &CancellationToken,
+    ) -> Result<Option<String>, DriverError> {
+        Ok(self
+            .push_destination(cwd, branch, None, cancel)
+            .await?
+            .map(|destination| destination.remote_name))
+    }
+
     async fn push_destination(
         &self,
         cwd: &Path,
         branch: &str,
-        has_upstream: bool,
+        state: Option<&PushState>,
         cancel: &CancellationToken,
     ) -> Result<Option<Destination>, DriverError> {
         let remote_key = format!("branch.{branch}.remote");
-        if !has_upstream {
+        // Review reads the local tracking ref. At push time honor the refreshed status,
+        // including a deleted upstream, and do not guess if the ref has since disappeared.
+        let upstream_ref = if state.is_some_and(|s| !s.has_upstream) {
+            None
+        } else {
+            let current = self.current_upstream_ref(cwd, branch, cancel).await?;
+            if state.is_some() && current.is_none() {
+                return Ok(None);
+            }
+            current
+        };
+        let Some(upstream_ref) = upstream_ref else {
             // A deleted upstream keeps its config: republish to it when it was this branch's own,
             // otherwise it was the base, so keep that before publishing.
             let mut gone_upstream = None;
@@ -515,7 +539,7 @@ impl CommitDriver {
                 upstream: gone_base,
                 push_remote: None,
             }));
-        }
+        };
 
         if self
             .config_value(cwd, &remote_key, cancel)
@@ -523,9 +547,6 @@ impl CommitDriver {
             .as_deref()
             == Some(".")
         {
-            let Some(local) = self.current_upstream_ref(cwd, branch, cancel).await? else {
-                return Ok(None);
-            };
             // A local upstream is a base; publish under the full local name so `origin/main` never
             // lands on remote `main`.
             let remote_name = or_nothing(self.push_remote_name(cwd, branch, None, cancel).await)?;
@@ -535,17 +556,13 @@ impl CommitDriver {
                 publishes: true,
                 upstream: Some(Upstream {
                     remote_name: ".".to_owned(),
-                    branch_name: local.clone(),
-                    upstream_ref: local,
+                    branch_name: upstream_ref.clone(),
+                    upstream_ref,
                 }),
                 push_remote: None,
             }));
         }
 
-        // Read the named branch's upstream, not HEAD's, which may have moved since `branch` was.
-        let Some(upstream_ref) = self.current_upstream_ref(cwd, branch, cancel).await? else {
-            return Ok(None);
-        };
         let remotes = Call::new("GitVcsDriver.listRemoteNames", cwd, ["remote"]);
         let remotes = or_nothing(self.stdout(remotes, cancel).await.map(Some))?.unwrap_or_default();
         let mut names = remote_names(&remotes);
