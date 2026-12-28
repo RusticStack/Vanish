@@ -34,7 +34,7 @@ use vanish_core::model::{
 use vanish_core::sessions::codex::{CodexAdapter, CodexConfig, CodexHost};
 use vanish_core::sessions::mcp::{McpServer, McpSession, McpSessions, Reach};
 use vanish_core::store::Store;
-use vanish_core::testing::{FixedClock, FixedSettings, folder};
+use vanish_core::testing::{FixedClock, FixedSettings, folder, on_all_cores};
 use vanish_db::Database;
 
 /// Virtual time a step may take: longer than any wait of the bridge, such as the 10 minutes of a
@@ -2122,21 +2122,14 @@ async fn silences(reports: Vec<(u64, (&str, Value))>) -> Result<Vec<u64>, String
 fn replays_the_codex_adapter_tests() {
     let only = std::env::var("VANISH_CODEX_TEST").unwrap_or_default();
     let (mut passed, mut skipped, mut failures) = (0, Vec::new(), Vec::new());
-    for (name, rows) in recording() {
-        if !name.contains(&only) {
-            continue;
-        }
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .start_paused(true)
-            .build()
-            .expect("a runtime");
-        let started = std::time::Instant::now();
-        let result = runtime.block_on(replay(&name, &rows));
+    let mut tests: Vec<_> = recording().into_iter().collect();
+    tests.retain(|(name, _)| name.contains(&only));
+    let results = on_all_cores(&tests, async |(name, rows)| {
         // Under a paused clock a replay takes no time of its own.
-        if started.elapsed() > Duration::from_secs(5) {
-            eprintln!("slow: {} s for {name}", started.elapsed().as_secs());
-        }
+        tokio::time::pause();
+        replay(name, rows).await
+    });
+    for ((name, _), result) in tests.iter().zip(results.expect("the runtimes")) {
         match result {
             Err(error) if error.contains("thread/inject_items.items") => skipped.push(format!(
                 "{name}: the core hands history over as one rendered text, not as messages"

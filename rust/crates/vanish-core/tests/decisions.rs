@@ -4,7 +4,9 @@
 use std::collections::BTreeMap;
 
 use serde_json::Value;
-use vanish_core::testing::{Fixture, check_decision, decide_case, empty_store, folder};
+use vanish_core::testing::{
+    Fixture, check_decision, decide_case, empty_store, folder, on_all_cores,
+};
 
 /// The command types.
 const TYPES: &[&str] = &[
@@ -170,8 +172,8 @@ fn skipped(case: &Value) -> bool {
     case["replay"] == true || tag.contains("AboveModeLimit") || tag.contains("AboveCeiling")
 }
 
-#[tokio::test]
-async fn recorded_decisions() {
+#[test]
+fn recorded_decisions() {
     let fixtures =
         ["decisions", "commands"].map(|name| Fixture::load(name).expect("the recording"));
     let types = selected();
@@ -184,29 +186,35 @@ async fn recorded_decisions() {
     let cases = fixtures
         .iter()
         .flat_map(|fixture| fixture.cases.iter().map(move |case| (fixture, case)));
-    for (index, (fixture, case)) in cases.enumerate() {
-        let kind = case["command"]["type"].as_str().unwrap_or_default();
-        if !types.iter().any(|name| name == kind) {
-            continue;
-        }
-        let tally = tallies.entry(kind.to_owned()).or_default();
-        if skipped(case) {
-            tally.skipped += 1;
-            continue;
-        }
-        let command_id = case["command"]["commandId"].as_str().unwrap_or_default();
-        let difference = match fixture.decision(case) {
-            Ok(decision) => {
-                let store = empty_store(&folder, &format!("case{index}"))
-                    .await
-                    .expect("a store");
-                match decide_case(&store, decision).await {
-                    Ok(result) => check_decision(case, &result),
-                    Err(error) => Some(format!("the state is not loaded: {error:?}")),
-                }
-            }
-            Err(error) => Some(format!("the case is not read: {error}")),
+    let kind = |case: &Value| {
+        case["command"]["type"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let (skipped, cases): (Vec<_>, Vec<_>) = cases
+        .enumerate()
+        .filter(|(_, (_, case))| types.contains(&kind(case)))
+        .partition(|(_, (_, case))| skipped(case));
+    for (_, (_, case)) in skipped {
+        tallies.entry(kind(case)).or_default().skipped += 1;
+    }
+    let differences = on_all_cores(&cases, async |(index, (fixture, case))| {
+        let decision = match fixture.decision(case) {
+            Ok(decision) => decision,
+            Err(error) => return Some(format!("the case is not read: {error}")),
         };
+        let store = empty_store(&folder, &format!("case{index}"))
+            .await
+            .expect("a store");
+        match decide_case(&store, decision).await {
+            Ok(result) => check_decision(case, &result),
+            Err(error) => Some(format!("the state is not loaded: {error:?}")),
+        }
+    });
+    for ((index, (_, case)), difference) in cases.iter().zip(differences.expect("the runtimes")) {
+        let tally = tallies.entry(kind(case)).or_default();
+        let command_id = case["command"]["commandId"].as_str().unwrap_or_default();
         match difference {
             None => tally.matched += 1,
             Some(_) if ACCEPTED.iter().any(|(id, _)| *id == command_id) => tally.accepted += 1,

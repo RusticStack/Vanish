@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 use vanish_contracts::ThreadId;
 use vanish_core::read;
-use vanish_core::testing::{Fixture, decode, diff};
+use vanish_core::testing::{Fixture, decode, diff, on_all_cores};
 
 mod common;
 use common::{Failures, apply, without_asked_words};
@@ -45,23 +45,18 @@ fn thread_id(id: &str) -> ThreadId {
     ThreadId::new(id).unwrap()
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn recorded_reads() {
+#[test]
+fn recorded_reads() {
     let fixture = Fixture::load("projections").unwrap();
     let only: Option<usize> = std::env::var("CASE").ok().map(|case| case.parse().unwrap());
     let mut failures = Failures::default();
     let mut checked = BTreeMap::<&str, usize>::new();
-    for (index, case) in fixture.cases.iter().enumerate() {
-        if only.is_some_and(|only| only != index) {
-            continue;
-        }
-        let store = match apply(case).await {
-            Ok(applied) => applied,
-            Err(error) => {
-                failures.add(index, "apply", &error);
-                continue;
-            }
-        };
+    let cases = fixture.cases.iter().enumerate();
+    let cases: Vec<_> = cases
+        .filter(|(index, _)| only.is_none_or(|only| only == *index))
+        .collect();
+    let replayed = on_all_cores(&cases, async |(_, case)| {
+        let store = apply(case).await.map_err(|error| ("apply", error))?;
         let reads = case["reads"].clone();
         let found = store
             .read(move |conn| {
@@ -191,6 +186,10 @@ async fn recorded_reads() {
                 Ok::<_, vanish_core::model::Error>((found, checked))
             })
             .await;
+        found.map_err(|error| ("read", format!("{error:?}")))
+    });
+    for ((index, _), found) in cases.iter().zip(replayed.unwrap()) {
+        let index = *index;
         match found {
             Ok((found, seen)) => {
                 for (what, difference) in found {
@@ -200,7 +199,7 @@ async fn recorded_reads() {
                     *checked.entry(what).or_default() += 1;
                 }
             }
-            Err(error) => failures.add(index, "read", &format!("{error:?}")),
+            Err((what, error)) => failures.add(index, what, &error),
         }
     }
     println!("checked {checked:?}");

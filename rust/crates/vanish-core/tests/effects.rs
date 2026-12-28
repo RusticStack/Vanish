@@ -34,13 +34,13 @@ use vanish_core::model::{
 use vanish_core::sessions::Sessions;
 use vanish_core::store::{Store, reads};
 use vanish_core::streams::Live;
-use vanish_core::testing::{FixedSettings, Fixture, decode, folder};
+use vanish_core::testing::{FixedSettings, Fixture, decode, folder, on_all_cores};
 use vanish_db::Database;
 use vanish_git::checkpoint::{CHECKPOINT_REFS_PREFIX, Checkpoints};
 use vanish_git::{Git, GitOptions};
 
-type Outcome = Result<(), Box<dyn std::error::Error>>;
-type Failed<T> = Result<T, Box<dyn std::error::Error>>;
+type Outcome = Failed<()>;
+type Failed<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 struct Now;
 
@@ -1053,16 +1053,17 @@ async fn restart(dir: &Path) -> Failed<Server> {
     Ok(server)
 }
 
-#[tokio::test]
-async fn a_turn_start_cut_at_any_point_is_never_sent_twice() -> Outcome {
-    for point in [
+#[test]
+fn a_turn_start_cut_at_any_point_is_never_sent_twice() -> Outcome {
+    let points = [
         "claimed",
         "open:before",
         "open:after",
         "start_turn:before",
         "start_turn:after",
         "executed",
-    ] {
+    ];
+    let ended = on_all_cores(&points, async |point| -> Outcome {
         let dir = folder()?;
         prepare(&dir).await?;
         crash(&dir, point)?;
@@ -1085,12 +1086,13 @@ async fn a_turn_start_cut_at_any_point_is_never_sent_twice() -> Outcome {
                 .any(|kept| status == *kept),
             "{point}: {status}"
         );
-    }
-    Ok(())
+        Ok(())
+    })?;
+    ended.into_iter().collect()
 }
 
-#[tokio::test]
-async fn a_cleanup_cut_at_any_point_is_done_after_the_restart() -> Outcome {
+#[test]
+fn a_cleanup_cut_at_any_point_is_done_after_the_restart() -> Outcome {
     let cleanups = [
         ("terminals", EffectRequest::TerminalCleanup {}),
         ("previews", EffectRequest::PreviewCleanup {}),
@@ -1103,31 +1105,35 @@ async fn a_cleanup_cut_at_any_point_is_done_after_the_restart() -> Outcome {
             },
         ),
     ];
-    for (call, request) in cleanups {
-        let before = format!("{call}:before");
-        let after = format!("{call}:after");
-        for point in ["claimed", before.as_str(), after.as_str(), "executed"] {
-            let dir = folder()?;
-            prepare(&dir).await?;
-            let server = serve(&dir, None).await?;
-            server.skip().await?;
-            server.enqueue("cleanup", request.clone()).await?;
-            crash(&dir, point)?;
-            let server = restart(&dir).await?;
-            assert!(server.trace.count(&after) >= 1, "{call} {point}");
-            let outbox = server.outbox().await?;
-            assert!(
-                outbox.last().is_some_and(|row| row.ends_with(" succeeded")),
-                "{call} {point}: {outbox:?}"
-            );
+    let mut cuts = Vec::new();
+    for (call, request) in &cleanups {
+        let [before, after] = ["before", "after"].map(|side| format!("{call}:{side}"));
+        for point in ["claimed", &before, &after, "executed"] {
+            cuts.push((*call, request, point.to_owned(), after.clone()));
         }
     }
-    Ok(())
+    let ended = on_all_cores(&cuts, async |(call, request, point, after)| -> Outcome {
+        let dir = folder()?;
+        prepare(&dir).await?;
+        let server = serve(&dir, None).await?;
+        server.skip().await?;
+        server.enqueue("cleanup", (*request).clone()).await?;
+        crash(&dir, point)?;
+        let server = restart(&dir).await?;
+        assert!(server.trace.count(after) >= 1, "{call} {point}");
+        let outbox = server.outbox().await?;
+        assert!(
+            outbox.last().is_some_and(|row| row.ends_with(" succeeded")),
+            "{call} {point}: {outbox:?}"
+        );
+        Ok(())
+    })?;
+    ended.into_iter().collect()
 }
 
-#[tokio::test]
-async fn a_purge_cut_short_is_finished_after_the_restart() -> Outcome {
-    for point in ["claimed", "executed"] {
+#[test]
+fn a_purge_cut_short_is_finished_after_the_restart() -> Outcome {
+    let ended = on_all_cores(&["claimed", "executed"], async |point| -> Outcome {
         let dir = folder()?;
         prepare(&dir).await?;
         let server = serve(&dir, None).await?;
@@ -1158,20 +1164,22 @@ async fn a_purge_cut_short_is_finished_after_the_restart() -> Outcome {
             .read(move |conn| reads::turn_items(conn, &id))
             .await?;
         assert!(left.is_empty(), "{point}: {left:?}");
-    }
-    Ok(())
+        Ok(())
+    })?;
+    ended.into_iter().collect()
 }
 
 /// A title is replay safe, as it was: a crash after the program answered and before the answer
 /// was stored asks again, which is a second model call. Once stored, it is never asked again.
-#[tokio::test]
-async fn a_title_cut_at_any_point_is_reported_once() -> Outcome {
-    for (point, calls) in [
+#[test]
+fn a_title_cut_at_any_point_is_reported_once() -> Outcome {
+    let points = [
         ("claimed", 1),
         ("title:before", 2),
         ("title:after", 2),
         ("executed", 1),
-    ] {
+    ];
+    let ended = on_all_cores(&points, async |&(point, calls)| -> Outcome {
         let dir = folder()?;
         prepare(&dir).await?;
         let server = serve(&dir, None).await?;
@@ -1181,8 +1189,9 @@ async fn a_title_cut_at_any_point_is_reported_once() -> Outcome {
         let server = restart(&dir).await?;
         assert_eq!(server.trace.count("title:before"), calls, "{point}");
         assert_eq!(server.trace.count("title-result:renamed"), 1, "{point}");
-    }
-    Ok(())
+        Ok(())
+    })?;
+    ended.into_iter().collect()
 }
 
 /// The state after the first turn ended, its checkpoint capture still waiting.
@@ -1307,19 +1316,20 @@ async fn with_checkpoints_off_a_turn_saves_no_files_and_the_chat_still_goes_back
     Ok(())
 }
 
-#[tokio::test]
-async fn a_rewind_cut_at_any_point_is_finished_after_the_restart() -> Outcome {
-    rewind_cut_at_any_point(false).await
+#[test]
+fn a_rewind_cut_at_any_point_is_finished_after_the_restart() -> Outcome {
+    rewind_cut_at_any_point(false)
 }
 
-#[tokio::test]
+#[test]
 #[ignore = "checkpoints are off by default"]
-async fn a_rewind_with_its_files_cut_at_any_point_is_finished_after_the_restart() -> Outcome {
-    rewind_cut_at_any_point(true).await
+fn a_rewind_with_its_files_cut_at_any_point_is_finished_after_the_restart() -> Outcome {
+    rewind_cut_at_any_point(true)
 }
 
-async fn rewind_cut_at_any_point(files: bool) -> Outcome {
-    for point in ["claimed", "rollback:before", "rollback:after", "executed"] {
+fn rewind_cut_at_any_point(files: bool) -> Outcome {
+    let points = ["claimed", "rollback:before", "rollback:after", "executed"];
+    let ended = on_all_cores(&points, async |point| -> Outcome {
         let dir = folder()?;
         let server = after_the_turn(&dir, files).await?;
         server.step().await?;
@@ -1379,8 +1389,9 @@ async fn rewind_cut_at_any_point(files: bool) -> Outcome {
             "rewind cut at {point}: {} native rollbacks",
             server.trace.count("rollback:before")
         );
-    }
-    Ok(())
+        Ok(())
+    })?;
+    ended.into_iter().collect()
 }
 
 #[tokio::test]

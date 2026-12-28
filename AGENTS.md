@@ -30,7 +30,7 @@ Rustup installs the nightly pinned in `rust-toolchain.toml`. Move to another day
 ```sh
 cd rust
 cargo check -p vanish-git --tests    # while you work
-cargo test -p vanish-git             # one crate at a time; the whole workspace takes very long
+cargo nextest run -p vanish-git --test status   # only the tests your change touches, never a whole suite
 cargo clippy -p vanish-git --all-targets
 cargo fmt -p vanish-git              # without -p it formats everybody's files
 ```

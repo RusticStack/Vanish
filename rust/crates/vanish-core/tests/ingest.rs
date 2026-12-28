@@ -3,35 +3,38 @@
 
 use std::sync::Arc;
 
+use serde_json::Value;
 use vanish_core::Env;
 use vanish_core::model::IngestInput;
 use vanish_core::sessions::Sessions;
 use vanish_core::store::Store;
 use vanish_core::streams::Live;
 use vanish_core::testing::{
-    FixedClock, FixedSettings, Fixture, RecordedIds, compare, decode, folder, time,
+    FixedClock, FixedSettings, Fixture, RecordedIds, compare, decode, folder, on_all_cores, time,
 };
 use vanish_db::Database;
 
-type Outcome = Result<(), Box<dyn std::error::Error>>;
+type Failed = Box<dyn std::error::Error + Send + Sync>;
+type Outcome = Result<(), Failed>;
 
-#[tokio::test]
-async fn recorded_updates_are_stored_as_today() -> Outcome {
+#[test]
+fn recorded_updates_are_stored_as_today() -> Outcome {
     let fixture = Fixture::load("ingest")?;
     let dir = folder()?;
     let only = std::env::var("INGEST").ok();
-    let mut checked = 0;
-    let mut failures = Vec::new();
-    for (index, case) in fixture.cases.iter().enumerate() {
-        let kind = case["input"]["event"]["type"].as_str().unwrap_or_default();
-        if only.as_deref().is_some_and(|only| only != kind) {
-            continue;
-        }
+    let kind = |case: &Value| {
+        case["input"]["event"]["type"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let cases = fixture.cases.iter().enumerate();
+    let cases: Vec<_> = cases
+        .filter(|(_, case)| only.as_ref().is_none_or(|only| *only == kind(case)))
         // The recorded call was cut off by the test's own teardown: there is no output of it.
-        if case["out"]["error"]["tag"] == "Interrupted" {
-            continue;
-        }
-        checked += 1;
+        .filter(|(_, case)| case["out"]["error"]["tag"] != "Interrupted")
+        .collect();
+    let replay = async |&(index, case): &(usize, &Value)| -> Result<Option<String>, Failed> {
         let input: IngestInput = decode(&case["input"], "input")?;
         let records = fixture.state(&case["state"])?;
         let database = Database::open(dir.join(format!("{index}.sqlite")))?;
@@ -52,11 +55,16 @@ async fn recorded_updates_are_stored_as_today() -> Outcome {
             Err(_) if !case["out"]["error"].is_null() => None,
             Err(error) => Some(error.to_string()),
         };
-        if let Some(difference) = difference {
-            let test = case["test"].as_str().unwrap_or_default();
+        Ok(difference)
+    };
+    let mut failures = Vec::new();
+    for ((index, case), replayed) in cases.iter().zip(on_all_cores(&cases, replay)?) {
+        if let Some(difference) = replayed? {
+            let (kind, test) = (kind(case), case["test"].as_str().unwrap_or_default());
             failures.push(format!("case {index} ({kind}, {test}):\n{difference}"));
         }
     }
+    let checked = cases.len();
     assert!(checked > 0, "no case of {only:?}");
     assert!(
         failures.is_empty(),

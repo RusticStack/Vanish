@@ -1,0 +1,4 @@
+[profile.default]
+# Checkpoints are off by default, and nobody here uses them.
+default-filter = "not (test(checkpoint) | binary(checkpoints))"
+fail-fast = false

@@ -5,8 +5,9 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
 
 use flate2::read::GzDecoder;
 use serde::Serialize;
@@ -707,6 +708,44 @@ pub fn folder() -> std::io::Result<PathBuf> {
     let path = folder.path().to_path_buf();
     FOLDERS.with_borrow_mut(|folders| folders.push(folder));
     Ok(path)
+}
+
+/// Does `work` for every item, on all cores at once and each in a runtime of its own. The results
+/// are in the order of the items.
+///
+/// # Errors
+/// When a runtime cannot be started.
+pub fn on_all_cores<T: Sync, R: Send>(
+    items: &[T],
+    work: impl AsyncFn(&T) -> R + Sync,
+) -> std::io::Result<Vec<R>> {
+    let next = AtomicUsize::new(0);
+    let on_one_core = || {
+        let mut done = Vec::new();
+        loop {
+            let at = next.fetch_add(1, Ordering::Relaxed);
+            let Some(item) = items.get(at) else {
+                return Ok(done);
+            };
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?;
+            done.push((at, runtime.block_on(work(item))));
+        }
+    };
+    let cores = thread::available_parallelism()?.get();
+    let done: std::io::Result<Vec<_>> = thread::scope(|scope| {
+        let workers: Vec<_> = (0..cores).map(|_| scope.spawn(on_one_core)).collect();
+        let ended = workers.into_iter().map(|worker| {
+            // A failed assertion of the work is one of the test.
+            let ended = worker.join();
+            ended.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+        });
+        ended.collect()
+    });
+    let mut done: Vec<_> = done?.into_iter().flatten().collect();
+    done.sort_unstable_by_key(|(at, _)| *at);
+    Ok(done.into_iter().map(|(_, result)| result).collect())
 }
 
 /// An empty store in a database file of its own under `dir`.

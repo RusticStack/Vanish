@@ -11,7 +11,7 @@ use vanish_core::model::{
     Write,
 };
 use vanish_core::store::{Store, reads};
-use vanish_core::testing::{Fixture, decode, diff, folder};
+use vanish_core::testing::{Fixture, decode, diff, folder, on_all_cores};
 use vanish_db::Database;
 
 async fn open(records: Records) -> Store {
@@ -90,14 +90,15 @@ fn read_all(
     Ok(())
 }
 
-#[tokio::test]
-async fn recorded_writes_store_the_recorded_events() {
+#[test]
+fn recorded_writes_store_the_recorded_events() {
     let fixture = Fixture::load("writes").unwrap();
-    let mut failures = Vec::new();
-    for (index, case) in fixture.cases.iter().enumerate() {
-        if OTHER_OPTIONS.contains(&index) {
-            continue;
-        }
+    let cases = fixture.cases.iter().enumerate();
+    let cases: Vec<_> = cases
+        .filter(|(index, _)| !OTHER_OPTIONS.contains(index))
+        .collect();
+    let failures = on_all_cores(&cases, async |&(index, case)| {
+        let mut failures = Vec::new();
         let records = fixture.state(&case["state"]).unwrap();
         let events: Vec<DomainEvent> = decode(&case["events"], "events").unwrap();
         let effects: Vec<PendingEffect> = decode(&case["effects"], "effects").unwrap();
@@ -125,7 +126,7 @@ async fn recorded_writes_store_the_recorded_events() {
             Ok(stored) => stored.unwrap_or_default(),
             Err(error) => {
                 failures.push(format!("case {index} {}: {error:?}", case["method"]));
-                continue;
+                return failures;
             }
         };
         store
@@ -140,7 +141,7 @@ async fn recorded_writes_store_the_recorded_events() {
                 case["from"]["file"],
                 stored.len()
             ));
-            continue;
+            return failures;
         }
         for (position, stored) in stored.iter().enumerate() {
             let expected = case["rewritten"]
@@ -162,7 +163,9 @@ async fn recorded_writes_store_the_recorded_events() {
                 ));
             }
         }
-    }
+        failures
+    });
+    let failures: Vec<String> = failures.unwrap().into_iter().flatten().collect();
     assert!(
         failures.is_empty(),
         "{} of {} cases differ:\n{}",

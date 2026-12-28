@@ -1,5 +1,5 @@
 //! A child process writes commands as fast as it can and is killed at a random moment, many
-//! times over one database. Whatever survives, each command is there whole or not at all: its
+//! times over one database, and several databases at once. Whatever survives, each command is there whole or not at all: its
 //! receipt, its events, its rows and its effect.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -11,12 +11,14 @@ use serde_json::{Value, json};
 use vanish_contracts::{CommandId, DateTimeUtc, ThreadId};
 use vanish_core::model::{ClaimOptions, Commit, DomainEvent, Error, PendingEffect, Plan};
 use vanish_core::store::{Store, reads};
-use vanish_core::testing::{Fixture, decode, folder};
+use vanish_core::testing::{Fixture, decode, folder, on_all_cores};
 use vanish_db::Database;
 use vanish_db::rusqlite::Connection;
 
 const DATABASE: &str = "VANISH_CRASH_DB";
-const KILLS: usize = 60;
+const DATABASES: [usize; 5] = [0, 1, 2, 3, 4];
+/// Of each database.
+const KILLS: usize = 12;
 const THREAD: &str = "import:codex:active";
 
 async fn open(path: &str) -> Store {
@@ -159,8 +161,12 @@ fn check(conn: &Connection) -> Result<i64, Error> {
     Ok(commands)
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_killed_writer_never_leaves_half_a_command() {
+#[test]
+fn a_killed_writer_never_leaves_half_a_command() {
+    on_all_cores(&DATABASES, async |_| kill_a_writer().await).unwrap();
+}
+
+async fn kill_a_writer() {
     let dir = folder().unwrap();
     let path = dir.join("store.sqlite");
     let path = path.to_str().unwrap().to_owned();

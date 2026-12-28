@@ -26,6 +26,16 @@ debug = "line-tables-only"
 debug = false
 incremental = false
 
+# Tests spend their time in these; without optimizations they are many times slower.
+[profile.dev.package.libsqlite3-sys]
+opt-level = 3
+
+[profile.dev.package.serde_json]
+opt-level = 2
+
+[profile.dev.package.zlib-rs]
+opt-level = 2
+
 # Our own crates small, what they use fast: a third less program in a third of the time, and no
 # slower in chats, diffs and search.
 [profile.release]

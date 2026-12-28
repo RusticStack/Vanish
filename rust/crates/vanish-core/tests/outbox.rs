@@ -10,7 +10,7 @@ use vanish_core::model::{
     ClaimOptions, EffectCancellation, EffectLane, EffectType, Error, PendingEffect,
 };
 use vanish_core::store::{Store, reads};
-use vanish_core::testing::{Fixture, decode, diff, folder, outbox_snapshot};
+use vanish_core::testing::{Fixture, decode, diff, folder, on_all_cores, outbox_snapshot};
 use vanish_db::Database;
 
 /// The recordings keep no timestamps in their rows.
@@ -356,23 +356,23 @@ async fn seed_before(store: &Store, fixture: &Fixture, op: &Value) {
         .unwrap();
 }
 
-#[tokio::test]
-async fn recorded_sequences_replay() {
+#[test]
+fn recorded_sequences_replay() {
     let fixture = Fixture::load("outbox").unwrap();
     let dir = folder().unwrap();
-    let mut failures = Vec::new();
-    let (mut operations, mut later, mut skipped) = (0, 0, 0);
-    for (index, case) in fixture.cases.iter().enumerate() {
-        let ops = case["ops"].as_array().unwrap();
+    let cases = fixture.cases.iter().enumerate();
+    let (skipped, cases): (Vec<_>, Vec<_>) = cases.partition(|(_, case)| {
+        let first = &case["ops"][0];
         // Seeds 1,203 rows behind the recorder's back; `settled_rows_are_pruned` covers it.
-        if ops[0]["op"] == "pruneSettled"
-            || ops[0]["args"][0]["id"]
+        first["op"] == "pruneSettled"
+            || first["args"][0]["id"]
                 .as_str()
                 .is_some_and(|id| id.starts_with(ROLLED_BACK))
-        {
-            skipped += 1;
-            continue;
-        }
+    });
+    // How many rows were read ahead, or the first difference.
+    let replayed = on_all_cores(&cases, async |&(index, case)| {
+        let ops = case["ops"].as_array().unwrap();
+        let mut later = 0;
         let store = open(&dir, &format!("{index}.sqlite")).await;
         // A test that filled the table itself: its first operation changed nothing there.
         if ops[0]["op"] != "enqueue" {
@@ -381,7 +381,6 @@ async fn recorded_sequences_replay() {
         let mut answers = Vec::new();
         let mut tables = Vec::new();
         for (position, op) in ops.iter().enumerate() {
-            operations += 1;
             purge(&store, &fixture, ops, position).await;
             answers.push(perform(&store, op).await.unwrap());
             tables.push(table(&store).await);
@@ -398,15 +397,22 @@ async fn recorded_sequences_replay() {
                 },
             };
             if let Some(difference) = difference {
-                failures.push(format!(
+                return Err(format!(
                     "case {index} {} op {position} {} {}: {difference}",
                     case["test"], op["op"], op["args"]
                 ));
-                break;
             }
         }
-    }
-    println!("{operations} operations, {skipped} sequences skipped, {later} rows read ahead");
+        Ok(later)
+    });
+    let (later, failures): (Vec<_>, Vec<_>) =
+        replayed.unwrap().into_iter().partition(Result::is_ok);
+    let failures: Vec<String> = failures.into_iter().filter_map(Result::err).collect();
+    println!(
+        "{} sequences skipped, {} rows read ahead",
+        skipped.len(),
+        later.into_iter().flatten().sum::<usize>()
+    );
     assert!(
         failures.is_empty(),
         "{} of {} sequences differ:\n{}",

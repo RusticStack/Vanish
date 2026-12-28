@@ -7,17 +7,18 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedReceiver;
-use tokio::task::{JoinHandle, JoinSet};
+use tokio::task::JoinHandle;
 use vanish_contracts::{OrchestrationV2ShellStreamItem, OrchestrationV2ThreadStreamItem};
 use vanish_core::streams::{CoreStreams, Live, testing};
-use vanish_core::testing::{Fixture, decode, diff};
+use vanish_core::testing::{Fixture, decode, diff, on_all_cores};
 use vanish_rpc::{Exit, Json};
 
 mod common;
 use common::{Failures, apply_batch, empty_store, env, without_asked_words};
 
-/// How long nothing may arrive before a step counts as answered; far longer than the 50 ms a
-/// subscription gathers changes for, since builds may be running beside the test.
+/// How long nothing may arrive before a step counts as answered; longer than the 50 ms a
+/// subscription gathers changes for. The clock is paused: it moves on only when every task waits,
+/// and stands still while the database works, so a busy computer changes nothing.
 const SETTLE: Duration = Duration::from_millis(250);
 
 struct Subscription {
@@ -73,7 +74,8 @@ struct Received {
 }
 
 /// What each subscription of one case received, beside what was recorded.
-async fn replay(scenario: Value, recorded: Value) -> Vec<Received> {
+async fn replay(scenario: &Value, recorded: &Value) -> Vec<Received> {
+    tokio::time::pause();
     let store = empty_store().await;
     let env = env(store.clone());
     // The recording ran in milliseconds. Waiting for quiet here passes the time after which an
@@ -223,30 +225,23 @@ fn untimed(case: usize, name: &str, expected: &mut Vec<Value>, actual: &mut Vec<
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn recorded_streams() {
+#[test]
+fn recorded_streams() {
     let scenarios = Fixture::load("projections").unwrap().cases;
     let cases = Fixture::load("streams").unwrap().cases;
     let only: Option<usize> = std::env::var("CASE").ok().map(|case| case.parse().unwrap());
-    let mut running = JoinSet::new();
-    let mut results = Vec::new();
-    for (index, case) in cases.into_iter().enumerate() {
-        if only.is_some_and(|only| only != index) {
-            continue;
-        }
-        let scenario = scenarios[case["scenario"].as_u64().unwrap() as usize].clone();
-        while running.len() >= 8 {
-            results.push(running.join_next().await.unwrap().unwrap());
-        }
-        running.spawn(async move { (index, replay(scenario, case).await) });
-    }
-    while let Some(result) = running.join_next().await {
-        results.push(result.unwrap());
-    }
-    results.sort_by_key(|(index, _)| *index);
+    let cases: Vec<_> = cases
+        .into_iter()
+        .enumerate()
+        .filter(|(index, _)| only.is_none_or(|only| only == *index))
+        .collect();
+    let results = on_all_cores(&cases, async |(index, case)| {
+        let scenario = &scenarios[case["scenario"].as_u64().unwrap() as usize];
+        (*index, replay(scenario, case).await)
+    });
     let mut failures = Failures::default();
     let mut checked = 0;
-    for (index, subscriptions) in results {
+    for (index, subscriptions) in results.unwrap() {
         for Received {
             name,
             mut expected,

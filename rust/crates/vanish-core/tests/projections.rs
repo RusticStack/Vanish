@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use vanish_contracts::{ApplicationProjectEvent, DateTimeUtc, ProjectId, ThreadId};
 use vanish_core::model::{DomainEvent, Error, ProjectCommit, Write};
 use vanish_core::store::{STEPS_AT_ONCE, Store, reads, threads_with_old_steps};
-use vanish_core::testing::{Fixture, decode, diff, folder};
+use vanish_core::testing::{Fixture, decode, diff, folder, on_all_cores};
 use vanish_db::Database;
 use vanish_db::rusqlite::Connection;
 
@@ -183,14 +183,15 @@ fn normalize(key: &str, value: &Value) -> Value {
     )
 }
 
-#[tokio::test]
-async fn recorded_batches_give_the_recorded_threads() {
+#[test]
+fn recorded_batches_give_the_recorded_threads() {
     let fixture = Fixture::load("projections").unwrap();
     let dir = folder().unwrap();
-    // By key, so that one kind of difference is shown once.
-    let mut failures: BTreeMap<String, (usize, String)> = BTreeMap::new();
-    let mut threads = 0;
-    for (index, case) in fixture.cases.iter().enumerate() {
+    let cases: Vec<_> = fixture.cases.iter().enumerate().collect();
+    // How many threads a case has, and what differs, by key.
+    let replayed = on_all_cores(&cases, async |&(index, case)| {
+        let mut threads = 0;
+        let mut found: Vec<(&str, String)> = Vec::new();
         let db = Database::open(dir.join(format!("{index}.sqlite"))).unwrap();
         let store = Store::open(db).await.unwrap();
         let mut sequences = BTreeMap::new();
@@ -215,17 +216,14 @@ async fn recorded_batches_give_the_recorded_threads() {
                 .unwrap();
             let recorded = reads["snapshot"]["snapshotSequence"].as_u64();
             if sequences.get(&sequence).copied() != recorded {
-                failures
-                    .entry("snapshotSequence".to_owned())
-                    .or_insert((
-                        0,
-                        format!(
-                            "case {index} {}: {:?}, recorded {recorded:?}",
-                            case["test"],
-                            sequences.get(&sequence)
-                        ),
-                    ))
-                    .0 += 1;
+                let sequence = sequences.get(&sequence);
+                found.push((
+                    "snapshotSequence",
+                    format!(
+                        "case {index} {}: {sequence:?}, recorded {recorded:?}",
+                        case["test"]
+                    ),
+                ));
             }
             for key in COMPARED {
                 let mut expected = normalize(key, &expected[key]);
@@ -233,15 +231,22 @@ async fn recorded_batches_give_the_recorded_threads() {
                 as_stored(key, &mut expected);
                 as_stored(key, &mut actual);
                 if let Some(difference) = diff(&expected, &actual, &[]) {
-                    failures
-                        .entry(key.to_owned())
-                        .or_insert((
-                            0,
-                            format!("case {index} {} {id}: {difference}", case["test"]),
-                        ))
-                        .0 += 1;
+                    found.push((
+                        key,
+                        format!("case {index} {} {id}: {difference}", case["test"]),
+                    ));
                 }
             }
+        }
+        (threads, found)
+    });
+    // So that one kind of difference is shown once.
+    let mut failures: BTreeMap<&str, (usize, String)> = BTreeMap::new();
+    let mut threads = 0;
+    for (count, found) in replayed.unwrap() {
+        threads += count;
+        for (key, difference) in found {
+            failures.entry(key).or_insert((0, difference)).0 += 1;
         }
     }
     println!(
@@ -279,16 +284,17 @@ fn kept_and_foldable(conn: &Connection, id: &ThreadId) -> Result<(i64, i64, i64)
     ))
 }
 
-#[tokio::test]
-async fn the_steps_of_idle_threads_go_and_what_was_said_stays() {
+#[test]
+fn the_steps_of_idle_threads_go_and_what_was_said_stays() {
     let fixture = Fixture::load("projections").unwrap();
     let dir = folder().unwrap();
     let (long_ago, later) = (
         DateTimeUtc::parse("1970-01-01T00:00:00.000Z").unwrap(),
         DateTimeUtc::parse("2100-01-01T00:00:00.000Z").unwrap(),
     );
-    let mut gone = 0;
-    for (index, case) in fixture.cases.iter().enumerate() {
+    let cases: Vec<_> = fixture.cases.iter().enumerate().collect();
+    let gone = on_all_cores(&cases, async |&(index, case)| {
+        let mut gone = 0;
         let db = Database::open(dir.join(format!("{index}.sqlite"))).unwrap();
         let store = Store::open(db).await.unwrap();
         for batch in case["batches"].as_array().unwrap() {
@@ -345,6 +351,8 @@ async fn the_steps_of_idle_threads_go_and_what_was_said_stays() {
             assert!(after.2 == 0 || removed > 0, "case {index} {id}: {after:?}");
             gone += removed;
         }
-    }
+        gone
+    });
+    let gone: i64 = gone.unwrap().into_iter().sum();
     assert!(gone > 100, "{gone}");
 }
