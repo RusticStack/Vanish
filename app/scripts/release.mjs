@@ -4,7 +4,10 @@
 // and shows the result. Nothing leaves this computer.
 //   node app/scripts/release.mjs --publish [--out <folder>]
 // puts exactly that on GitHub with gh, first as a draft, and shows it once GitHub has every file as
-// it is here.
+// it is here. --draft in place of --publish leaves it hidden.
+// .github/workflows/release.yml does all of it on GitHub up to the draft. It asks --check first,
+// which only looks for what would stop a release, and tries itself with --any-key, which takes an APK
+// that no phone takes as an update, and therefore publishes nothing.
 //
 // A package that is there already and was made from this commit is taken as it is. What is new
 // stands in CHANGES.md in the folder and may be edited before publishing: run the script again.
@@ -32,8 +35,12 @@ const { values } = parseArgs({
     linux: { type: "string" },
     previous: { type: "string" },
     publish: { type: "boolean", default: false },
+    draft: { type: "boolean", default: false },
+    check: { type: "boolean", default: false },
+    "any-key": { type: "boolean", default: false },
   },
 });
+const upload = values.publish || values.draft;
 
 const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 }).trim();
 const run = (program, args, cwd = app) => execFileSync(program, args, { cwd, stdio: "inherit" });
@@ -41,6 +48,7 @@ function stop(message) {
   console.error(message);
   process.exit(1);
 }
+if (upload && values["any-key"]) stop("An APK with any key is only for a try.");
 
 const { version, build } = readVersion();
 const { id, updater } = JSON.parse(readFileSync(join(app, "nsh.json"), "utf8"));
@@ -56,6 +64,7 @@ const names = {
   android: `Vanish-${version}-android-aarch64.apk`,
 };
 const at = (name) => join(out, name);
+const missing = (...wanted) => wanted.some((name) => !existsSync(at(name)));
 const changes = at("CHANGES.md");
 const madeFrom = at("commit.txt");
 
@@ -69,9 +78,10 @@ function problems() {
   const newest = tags.find((name) => name !== tag)?.slice("vanish-".length);
   if (newest && newest.localeCompare(version, "en", { numeric: true }) > 0) found.push(`${version} is older than ${newest}, which is out already, so nobody would get it.`);
   if (/^wip/i.test(git("log", "-1", "--format=%s"))) found.push("The last commit is unfinished work (wip).");
-  if (!process.env.ANDROID_KEYSTORE && !existsSync(at(names.android))) found.push("ANDROID_KEYSTORE does not name the release key.");
-  if (!values.publish && !existsSync(updateKey)) found.push(`The key that signs updates is not there: ${updateKey}. VANISH_UPDATE_KEY names it.`);
-  if (process.platform !== "win32") found.push("The release is made on Windows.");
+  if (values.check) return found;
+  if (!process.env.ANDROID_KEYSTORE && missing(names.android)) found.push("ANDROID_KEYSTORE does not name the release key.");
+  if (!upload && !existsSync(updateKey)) found.push(`The key that signs updates is not there: ${updateKey}. VANISH_UPDATE_KEY names it.`);
+  if (process.platform !== "win32" && missing(...Object.values(names))) found.push("The packages are made on Windows.");
   return found;
 }
 
@@ -92,7 +102,7 @@ function checkKey(apk) {
   const said = spawnSync(java, ["-jar", join(tools, newest, "lib/apksigner.jar"), "verify", "--print-certs", apk], { encoding: "utf8" });
   if (said.status !== 0) stop(`The APK is not signed right:\n${said.stderr}${said.error ?? ""}`);
   const keys = [...said.stdout.matchAll(/certificate SHA-256 digest: ([0-9a-f]{64})/g)].map((match) => match[1]);
-  if (keys.length === 0 || keys.some((key) => key !== CERTIFICATE)) stop(`The APK has another key than the release key, so no phone would take it as an update. ANDROID_KEYSTORE must name the release key.\n${said.stdout}`);
+  if (keys.length === 0 || keys.some((key) => key !== CERTIFICATE)) (values["any-key"] ? console.warn : stop)(`The APK has another key than the release key, so no phone would take it as an update. ANDROID_KEYSTORE must name the release key.\n${said.stdout}`);
 }
 
 /** Runs a line of bash in WSL, with files of this computer as what it reads and writes. */
@@ -134,10 +144,12 @@ function linuxPackage() {
 
 function packages() {
   const script = join(app, "scripts/package.mjs");
-  const servers = linuxPackage();
-  if (!existsSync(at(names.setup)) || !existsSync(at(names.windows))) run(process.execPath, [script, "windows", "--out", out, "--linux", servers]);
-  if (!existsSync(at(names.android))) run(process.execPath, [script, "android", "--out", out]);
-  for (const name of Object.values(names)) if (!existsSync(at(name))) stop(`${at(name)} was not made.`);
+  if (missing(names.linux, names.setup, names.windows)) {
+    const servers = linuxPackage();
+    if (missing(names.setup, names.windows)) run(process.execPath, [script, "windows", "--out", out, "--linux", servers]);
+  }
+  if (missing(names.android)) run(process.execPath, [script, "android", "--out", out]);
+  for (const name of Object.values(names)) if (missing(name)) stop(`${at(name)} was not made.`);
 }
 
 /** From the subjects of the commits since the last release. Whoever publishes edits it. */
@@ -185,22 +197,26 @@ function checkManifest() {
 
 const wrong = problems();
 if (wrong.length > 0) stop(wrong.join("\n\n"));
+if (values.check) {
+  console.log(`Vanish ${version} can be released from commit ${commit.slice(0, 10)}.`);
+  process.exit(0);
+}
 mkdirSync(out, { recursive: true });
 if (existsSync(madeFrom) && readFileSync(madeFrom, "utf8").trim() !== commit) stop(`${out} was made from another commit. Delete it, or name another folder with --out.`);
 writeFileSync(madeFrom, `${commit}\n`);
 
-if (!values.publish) {
+if (!upload) {
   packages();
   checkKey(at(names.android));
   whatIsNew();
   manifest();
 }
 const files = [...Object.values(names), "latest.json", "latest.json.sig", ...readdirSync(out).filter((file) => file.endsWith(".patch"))];
-for (const file of files) if (!existsSync(at(file))) stop(`${at(file)} is missing. Run this without --publish first.`);
+for (const file of files) if (missing(file)) stop(`${at(file)} is missing. Run this without --publish first.`);
 checkManifest();
 const sums = new Map();
 for (const file of files) sums.set(file, await checksum(at(file)));
-if (values.publish) {
+if (upload) {
   // latest.json is what the apps believe, so it must be about these very files.
   const told = JSON.stringify(JSON.parse(readFileSync(at("latest.json"), "utf8")));
   for (const file of files) if (!file.startsWith("latest.json") && file !== names.setup && !told.includes(sums.get(file))) stop(`${file} changed after latest.json was written. Run this without --publish again.`);
@@ -210,7 +226,7 @@ writeFileSync(at("SHA256SUMS"), files.map((file) => `${sums.get(file)}  ${file}\
 console.log(`\nVanish ${version}, commit ${commit.slice(0, 10)}, in ${out}:`);
 for (const file of files) console.log(`${(statSync(at(file)).size / 1e6).toFixed(1).padStart(7)} MB  ${sums.get(file).slice(0, 12)}…  ${file}`);
 console.log(`\n${readFileSync(changes, "utf8")}`);
-if (!values.publish) {
+if (!upload) {
   console.log(`Nothing was published. Read CHANGES.md, try the packages, and then:\n  node app/scripts/release.mjs --publish${values.out ? ` --out ${values.out}` : ""}`);
   process.exit(0);
 }
@@ -221,5 +237,9 @@ run("gh", ["release", "create", tag, "--repo", REPOSITORY, "--target", commit, "
 const { assets } = JSON.parse(gh("release", "view", tag, "--repo", REPOSITORY, "--json", "assets"));
 const bad = files.filter((file) => assets.find((asset) => asset.name === basename(file))?.digest !== `sha256:${sums.get(file)}`);
 if (bad.length > 0) stop(`GitHub has these files not as they are here: ${bad.join(", ")}. The draft ${tag} stays hidden; delete it and start again.`);
-run("gh", ["release", "edit", tag, "--repo", REPOSITORY, "--draft=false", "--latest"]);
-console.log(`Published: https://github.com/${REPOSITORY}/releases/tag/${tag}`);
+const show = ["release", "edit", tag, "--repo", REPOSITORY, "--draft=false", "--latest"];
+if (values.draft) console.log(`The draft ${tag} is on GitHub, and nobody else sees it. To publish it:\n  gh ${show.join(" ")}`);
+else {
+  run("gh", show);
+  console.log(`Published: https://github.com/${REPOSITORY}/releases/tag/${tag}`);
+}

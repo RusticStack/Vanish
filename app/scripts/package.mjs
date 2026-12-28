@@ -1,10 +1,14 @@
 // Makes everything one system needs, from a clean checkout:
 //   node app/scripts/package.mjs windows|linux|android [--out <folder>] [--linux <folder>] [--trial]
+//                                                      [--part app|server | --finish]
 // Windows gets an installer and a zip, Linux a tar.gz, Android an APK. They land in app/.nsh/out,
 // or in the folder of --out.
 //
 // --linux names what rust/scripts/build-linux.sh wrote; without it the script is run here. Windows
 // and Linux packages carry it for computers reached over SSH.
+// --part makes only the app, or for Windows only the server and Claude's worker beside it, and packs
+// nothing. --finish takes both from --out, adds the servers of --linux and packs.
+// .github/workflows/release.yml makes all parts at the same time that way, each on its own computer.
 // --trial makes VanishTrial with an id of its own, which can be installed beside the real one. It
 // opens no links and leaves the focus where it is.
 //
@@ -25,11 +29,11 @@ const NSH_VERSION = "0.11.1";
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
-  options: { out: { type: "string" }, linux: { type: "string" }, trial: { type: "boolean", default: false } },
+  options: { out: { type: "string" }, linux: { type: "string" }, trial: { type: "boolean", default: false }, part: { type: "string" }, finish: { type: "boolean", default: false } },
 });
 const target = positionals[0];
-if (!["windows", "linux", "android"].includes(target) || positionals.length > 1) {
-  console.error("node app/scripts/package.mjs windows|linux|android [--out <folder>] [--linux <folder>] [--trial]");
+if (!["windows", "linux", "android"].includes(target) || positionals.length > 1 || (values.part && (values.finish || !(target === "windows" ? ["app", "server"] : ["app"]).includes(values.part)))) {
+  console.error("node app/scripts/package.mjs windows|linux|android [--out <folder>] [--linux <folder>] [--trial] [--part app|server | --finish]");
   process.exit(2);
 }
 const out = resolve(values.out ?? join(app, ".nsh/out"));
@@ -64,22 +68,22 @@ function tools() {
   const need = (found, what) => found || missing.push(what);
   const nsh = process.env.NSH ?? (process.env.PATH ?? "").split(delimiter).map((folder) => join(folder, process.platform === "win32" ? "nsh.exe" : "nsh")).find(existsSync) ?? "nsh";
   const found = says(nsh, ["--version"]);
-  need(found?.startsWith(`nsh ${NSH_VERSION} `), `nsh ${NSH_VERSION}: ${found ? `${nsh} is ${found}` : `${nsh} does not run`}. NSH names the right one.`);
-  need(says("cargo", ["--version"]), "cargo (https://rustup.rs)");
+  if (!values.finish) need(found?.startsWith(`nsh ${NSH_VERSION} `), `nsh ${NSH_VERSION}: ${found ? `${nsh} is ${found}` : `${nsh} does not run`}. NSH names the right one.`);
+  if (!values.finish) need(says("cargo", ["--version"]), "cargo (https://rustup.rs)");
   if (target === "android") {
     for (const name of ["ANDROID_HOME", "ANDROID_NDK_HOME", "JAVA_HOME"]) need(existsSync(process.env[name] ?? ""), `${name}: the folder it names`);
     return { nsh, missing };
   }
   need(process.platform === (windows ? "win32" : "linux"), `${windows ? "Windows" : "Linux"}: nsh makes this package only there`);
   // npm is a script on Windows.
-  need(says(process.platform === "win32" ? "npm.cmd" : "npm", ["--version"]) ?? existsSync(join(dirname(process.execPath), "npm.cmd")), "npm, for Claude's worker");
+  if (!values.finish) need(says(process.platform === "win32" ? "npm.cmd" : "npm", ["--version"]) ?? existsSync(join(dirname(process.execPath), "npm.cmd")), "npm, for Claude's worker");
   if (values.linux) {
     for (const file of linuxFiles) need(existsSync(join(values.linux, file)), join(values.linux, file));
-  } else {
+  } else if (!values.part) {
     for (const program of ["cargo-zigbuild", "zig"]) need(says(program, program === "zig" ? ["version"] : ["--version"]), `${program}, for the servers of Linux computers (or --linux <folder> with finished ones)`);
   }
   const iscc = [process.env.ISCC, ...["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"].map((base) => join(process.env[base] ?? "", base === "LOCALAPPDATA" ? "Programs" : "", "Inno Setup 6/ISCC.exe"))].find((file) => file && existsSync(file));
-  if (windows) need(iscc, "Inno Setup 6 (winget install JRSoftware.InnoSetup), or ISCC with the path of ISCC.exe");
+  if (windows && !values.part) need(iscc, "Inno Setup 6 (winget install JRSoftware.InnoSetup), or ISCC with the path of ISCC.exe");
   return { nsh, iscc, missing };
 }
 
@@ -147,30 +151,35 @@ if (target === "android") {
   process.exit(0);
 }
 
-const worker = windows && claude("win-x64");
+/** Whether this run builds the "app" or the "server". */
+const builds = (part) => !values.finish && (values.part ?? part) === part;
+const worker = windows && builds("server") && claude("win-x64");
 if (worker) licenses(worker);
 let linux = values.linux && resolve(values.linux);
-if (!linux) {
+if (!linux && !values.part) {
   linux = join(parts, "linux");
   run("bash", [join(rust, "scripts/build-linux.sh").replaceAll("\\", "/"), linux.replaceAll("\\", "/")], rust);
 }
 
 // What lies beside the app, where vanish-native looks for it (server.rs and machines.rs).
 const server = new Map();
-if (windows) {
+if (worker) {
   const programs = ["vanish", "vanish-ssh-askpass", "vanish-service"];
   run("cargo", ["build", "--release", "--locked", "-p", "vanish-server", "--bin", "vanish", "--bin", "vanish-service", "-p", "vanish-ssh", "--bin", "vanish-ssh-askpass"], rust);
   for (const program of programs) server.set(`${program}.exe`, join(built, "release", `${program}.exe`));
   server.set("claude", worker);
-} else {
+}
+if (!windows && !values.part) {
   // Its own server is the one of linux-<architecture>, which it carries anyway.
   server.set("vanish-ssh-askpass", join(linux, process.arch === "arm64" ? "linux-arm64" : "linux-x64", "vanish-ssh-askpass"));
 }
-for (const file of linuxFiles) server.set(file, join(linux, file));
+if (!values.part) for (const file of linuxFiles) server.set(file, join(linux, file));
 
 const folder = join(out, name);
-rmSync(folder, { recursive: true, force: true });
-withConfig(change, () => run(nsh, ["package", "--target", target, "--out", out, "."]));
+if (!values.finish) rmSync(folder, { recursive: true, force: true });
+if (builds("app")) {
+  withConfig(change, () => run(nsh, ["package", "--target", target, "--out", out, "."]));
+}
 for (const [to, from] of server) {
   cpSync(from, join(folder, "server", to), { recursive: true });
   if (!windows && statSync(from).isFile() && !to.endsWith(".zst")) chmodSync(join(folder, "server", to), 0o755);
@@ -184,6 +193,10 @@ if (!windows) {
 // nsh packed the folder before the server was in it.
 for (const file of readdirSync(out)) {
   if ((windows ? /\.zip$|-setup\.exe$/ : /\.tar\.gz$/).test(file) && (file.startsWith(`${name}.`) || file.startsWith(`${name}-`))) rmSync(join(out, file));
+}
+if (values.part) {
+  console.log(`${mb(folder)}  ${folder}, only the ${values.part}`);
+  process.exit(0);
 }
 const machine = process.arch === "arm64" ? "aarch64" : "x86_64";
 const results = [];

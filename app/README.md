@@ -43,6 +43,14 @@ node scripts/release.mjs              # all of them, with notes and checksums; p
 
 Each script says at its top what it needs. The server, the servers for Linux computers and Claude's worker lie in `server/` beside the app. Try packages with `--trial`: that app has an id of its own and leaves an installed Vanish alone. On Linux, `./install.sh` in the unpacked folder puts it into the start menu.
 
+A release is made on GitHub: `gh workflow run Release` tests everything, makes the packages of all systems, signs them and leaves a draft of the release that only the owner sees (`.github/workflows/release.yml`). Read its notes, try its packages, then publish it on the page of the releases. `gh workflow run Release -f trial=true` tries all that with made-up keys: no draft, and the packages stay with the run for a day. The real keys are secrets of the environment `release` (Settings > Environments), which only `main` may use:
+
+```sh
+gh secret set VANISH_UPDATE_KEY --env release < vanish-update.secret      # what nsh keygen wrote
+base64 -w 0 <keystore> | gh secret set ANDROID_KEYSTORE --env release     # with the key "vanish"
+gh secret set NSH_KEYSTORE_PASSWORD --env release                         # asks for it
+```
+
 `setup/windows.ps1` and `setup/linux.sh` prepare a whole computer from the newest release. They find it by the names in its `SHA256SUMS`. `node --test setup/test.mjs` tries both with invented programs.
 
 The app updates itself from the public releases of this repository, which the server of a connected computer downloads for it (`src/shell/updates.ts`, `vanish-server/src/updates.rs`). Keep the names of the files and `latest.json`: installed apps look for them. `release.mjs` signs `latest.json` with the key whose public half is `updater.publicKey` in `nsh.json`, and apps take nothing else: whoever loses the secret half has to install the next version by hand everywhere. A server that runs as a service replaces itself when somebody presses **Update** on another computer (`vanish-server/src/self_update.rs`). It expects itself in the folder where `package.mjs` and the setup put it, and the new version has to pass `vanish try-out` first.

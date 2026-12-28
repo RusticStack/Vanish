@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Builds the server for Linux, x64 and arm64, as static programs that run on any distribution:
-#   rust/scripts/build-linux.sh <folder>
-# It writes linux-x64/ and linux-arm64/ there, each with vanish and vanish-ssh-askpass, the folder
-# claude/ (Node.js and Anthropic's SDK, for a package of that platform) and the same as
-# claude.tar.zst (for a computer reached over SSH). app/scripts/package.mjs wants all of it.
+#   rust/scripts/build-linux.sh <folder> [x64|arm64]
+# It writes linux-x64/ and linux-arm64/ there, or only the one that is named, each with vanish and
+# vanish-ssh-askpass, the folder claude/ (Node.js and Anthropic's SDK, for a package of that
+# platform) and the same as claude.tar.zst (for a computer reached over SSH). app/scripts/package.mjs
+# wants all of it.
 # Runs on Linux and in Git Bash.
 # Needs cargo-zigbuild and zig (they link for both processors) and node with npm. rustup installs both
 # targets with the toolchain of rust-toolchain.toml.
 set -euo pipefail
 
-[ $# -eq 1 ] || { echo "rust/scripts/build-linux.sh <folder>" >&2; exit 2; }
+case $#${2:-} in 1 | 2x64 | 2arm64) ;; *) echo "rust/scripts/build-linux.sh <folder> [x64|arm64]" >&2; exit 2 ;; esac
 mkdir -p "$1"
 out=$(cd "$1" && pwd)
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -20,13 +21,13 @@ done
 rust=$(rustc --print sysroot)
 host=$(rustc -vV | sed -n 's/^host: //p')
 target=${CARGO_TARGET_DIR:-target}
-x64=x86_64-unknown-linux-musl
-arm64=aarch64-unknown-linux-musl
-cargo-zigbuild zigbuild --release --locked --target "$x64" --target "$arm64" \
+triples=(x86_64-unknown-linux-musl aarch64-unknown-linux-musl)
+case ${2:-} in x64) triples=("${triples[0]}") ;; arm64) triples=("${triples[1]}") ;; esac
+cargo-zigbuild zigbuild --release --locked "${triples[@]/#/--target=}" \
   -p vanish-server --bin vanish -p vanish-ssh --bin vanish-ssh-askpass
 
-for pair in "linux-x64 $x64" "linux-arm64 $arm64"; do
-  read -r name triple <<<"$pair"
+for triple in "${triples[@]}"; do
+  case $triple in x86_64-*) name=linux-x64 ;; *) name=linux-arm64 ;; esac
   mkdir -p "$out/$name"
   for program in vanish vanish-ssh-askpass; do
     # Another name first: a running program cannot be written over.
