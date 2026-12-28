@@ -120,11 +120,8 @@ fn an_agent_behind_a_socket_file_uses_the_tools_and_sigterm_leaves_nothing() {
     });
     assert_eq!(used["status"], "ended with 0");
     let answer: Value = serde_json::from_str(used["answer"].as_str().unwrap()).unwrap();
-    assert_eq!(
-        answer["result"]["isError"].as_bool().unwrap_or(false),
-        false,
-        "{answer}"
-    );
+    let is_error = answer["result"]["isError"].as_bool().unwrap_or(false);
+    assert!(!is_error, "{answer}");
     assert!(
         answer["result"]["content"][0]["text"].is_string(),
         "{answer}"

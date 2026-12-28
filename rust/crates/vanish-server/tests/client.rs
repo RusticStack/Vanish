@@ -118,18 +118,18 @@ fn assert_same_as_server(client: &Client, chat: &ChatKey) {
     let input = json!({ "threadId": &*chat.thread });
     let input: contracts::OrchestrationV2GetThreadProjectionInput =
         serde_json::from_value(input).unwrap();
-    let whole = client
-        .call::<methods::GetThreadProjection>(server_key(), &input)
-        .wait()
-        .expect("projection");
-    let shown = client.chat(chat).unwrap().data.clone().unwrap();
-    let server_ids: Vec<&str> = whole
-        .visible_turn_items
-        .iter()
-        .map(|row| row.source_item_id.as_str())
-        .collect();
-    let shown_ids: Vec<&str> = shown.rows.iter().map(|row| &*row.item_id).collect();
-    assert_eq!(shown_ids, server_ids);
+    // Something may still be written after the end of a turn, and one of the two has it first.
+    let (whole, shown) = until("the rows of the server", || {
+        let whole = client
+            .call::<methods::GetThreadProjection>(server_key(), &input)
+            .wait()
+            .expect("projection");
+        let shown = client.chat(chat)?.data.clone()?;
+        let server_ids = whole.visible_turn_items.iter();
+        let server_ids = server_ids.map(|row| row.source_item_id.as_str());
+        let is_same = server_ids.eq(shown.rows.iter().map(|row| &*row.item_id));
+        is_same.then_some((whole, shown))
+    });
     for (server_row, (_, item)) in whole.visible_turn_items.iter().zip(shown.timeline()) {
         assert_eq!(item, &server_row.item);
     }

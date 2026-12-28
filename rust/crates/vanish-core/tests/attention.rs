@@ -668,26 +668,24 @@ async fn a_phone_hears_what_still_needs_the_user_when_they_leave_the_computer() 
     // Answered, opened or seen at the computer: the phone never hears of it.
     server.user_is_there(Instant::now() + Duration::from_secs(3600));
     let request = |status: &str| t.request("thread:main", "request:1", "command", status);
-    server.commit(vec![request("pending")]).await;
-    server.commit(vec![request("resolved")]).await;
-    server
-        .commit(vec![t.run("thread:main", "run:failed", "failed")])
-        .await;
-    server.commit(vec![t.visit("thread:main")]).await;
-    server
-        .commit(vec![t.run("thread:main", "run:seen", "completed")])
-        .await;
-    // Nobody dealt with these, and the last run ended after the window was used.
-    let question = t.request("thread:other", "request:2", "user_input", "pending");
-    server.commit(vec![question]).await;
-    server
-        .commit(vec![t.run("thread:main", "run:limit", "failed")])
-        .await;
-    server
-        .commit_at(later, vec![t.run("thread:other", "run:late", "completed")])
-        .await;
+    let events = [
+        (NOW, request("pending")),
+        (NOW, request("resolved")),
+        (NOW, t.run("thread:main", "run:failed", "failed")),
+        (NOW, t.visit("thread:main")),
+        (NOW, t.run("thread:main", "run:seen", "completed")),
+        // Nobody dealt with these, and the last run ended after the window was used.
+        (
+            NOW,
+            t.request("thread:other", "request:2", "user_input", "pending"),
+        ),
+        (NOW, t.run("thread:main", "run:limit", "failed")),
+        (later, t.run("thread:other", "run:late", "completed")),
+    ];
     let mut told = Vec::new();
-    while told.len() < 8 {
+    for (now, event) in events {
+        server.commit_at(now, vec![event]).await;
+        // One by one: what is withdrawn before it was read is not said at all.
         told.push(desktop.next().await);
     }
     let all: Vec<_> = told.iter().map(|item| said(item).0).collect();
