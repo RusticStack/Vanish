@@ -8,8 +8,6 @@ on:
         description: Time the original desktop (2cc72c6c) on the same runner
         type: boolean
         default: false
-  push:
-    branches: [ci]
 
 permissions:
   contents: read
@@ -19,11 +17,10 @@ env:
 
 jobs:
   measure:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[startup]')
     runs-on: windows-2025
     timeout-minutes: 140
     env:
-      COMPARE: ${{ inputs.compare || github.event_name == 'push' }}
+      COMPARE: ${{ inputs.compare }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

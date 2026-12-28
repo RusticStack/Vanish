@@ -27,8 +27,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-tests-${{ github.event_name }}-${{ github.ref }}
-  # Let an earlier run finish its measurements before an opt-in comparison starts.
-  cancel-in-progress: ${{ !(github.ref == 'refs/heads/ci' && contains(github.event.head_commit.message, '[measure]')) }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -133,10 +132,10 @@ jobs:
       - if: steps.compile.outcome == 'skipped'
         run: cargo nextest run --profile ci --locked --no-tests pass ${{ matrix.arguments }}
         working-directory: rust
-      # Reuse the compiled test targets. Opt in on a trial push without adding work to main.
+      # Reuse the compiled test targets when a manual run requests profiles.
       - name: Measure replay setup, client work and interrupted uploads
         if: >-
-          (inputs.measure || (github.ref == 'refs/heads/ci' && contains(github.event.head_commit.message, '[measure]'))) &&
+          inputs.measure &&
           ((matrix.part == 'rest' && contains(matrix.arguments, '-p vanish-client')) ||
            ((matrix.name == 'core' || matrix.name == 'core 1') && contains(matrix.arguments, '-p vanish-core')) ||
            (matrix.part == 'agents' && contains(matrix.arguments, '-p vanish-peers')))

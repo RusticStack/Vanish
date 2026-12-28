@@ -9,8 +9,6 @@ on:
         description: Repeat application builds on the same runners
         default: true
         type: boolean
-  push:
-    branches: [ci]
 
 permissions:
   contents: read
@@ -26,7 +24,6 @@ defaults:
 jobs:
   # Both Linux processors are built once for the offline, compact and server-only packages.
   servers:
-    if: github.event_name != 'push' || contains(github.event.head_commit.message, '[pack]')
     strategy:
       matrix:
         arch: [x64, arm64]
@@ -58,7 +55,6 @@ jobs:
           retention-days: 1
 
   windows:
-    if: github.event_name != 'push' || contains(github.event.head_commit.message, '[pack]')
     strategy:
       matrix:
         part: [app, server]
@@ -76,7 +72,7 @@ jobs:
           node app/scripts/package.mjs windows --part ${{ matrix.part }} --out "$RUNNER_TEMP/out"
       - run: node app/scripts/release-timings.mjs
       - name: Time a warm build
-        if: matrix.part == 'app' && (inputs.warm || github.event_name == 'push')
+        if: matrix.part == 'app' && inputs.warm
         run: |
           export CARGO_TARGET_DIR=$(cygpath -m "$RUNNER_TEMP")/target
           node app/scripts/package.mjs windows --part app --out "$RUNNER_TEMP/warm"
@@ -90,7 +86,6 @@ jobs:
 
   # On the oldest system that has what the app needs: it does not start on an older one than this.
   linux:
-    if: github.event_name != 'push' || contains(github.event.head_commit.message, '[pack]')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -106,7 +101,7 @@ jobs:
           tar -cf "$RUNNER_TEMP/linux-app.tar" -C "$RUNNER_TEMP/out" .
       - run: node app/scripts/release-timings.mjs
       - name: Time a warm build
-        if: inputs.warm || github.event_name == 'push'
+        if: inputs.warm
         run: |
           node app/scripts/package.mjs linux --part app --out "$RUNNER_TEMP/warm"
           node app/scripts/release-timings.mjs
