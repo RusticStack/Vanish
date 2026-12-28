@@ -1224,7 +1224,7 @@ impl Running {
         drop(published);
         door.shutdown().await;
         // Before chats end, so no step takes its chat's end for a failure.
-        server.workflows.close();
+        server.workflows.close().await;
         server.cleanup.stop();
         if tokio::time::timeout(TASKS_END_WITHIN, server.peers.stop())
             .await

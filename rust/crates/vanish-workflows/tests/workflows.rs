@@ -177,34 +177,201 @@ fn a_run_survives_restarts_and_a_finished_step_never_runs_twice() {
     assert_eq!(home.log(), ["a", "b"]);
 }
 
+mod writers {
+    use std::fs::File;
+    use std::io::{ErrorKind, Read, Write};
+    use std::net::TcpStream;
+    use std::path::Path;
+    use std::process::{Command, Stdio};
+
+    use tokio::net::TcpListener;
+    use vanish_terminal::process::{RunInput, run};
+
+    use super::*;
+
+    const ARGS: [&str; 3] = ["--ignored", "--exact", "writers::stand_in"];
+
+    fn lock(name: impl AsRef<Path>) -> File {
+        let file = File::options()
+            .create(true)
+            .read(true)
+            .append(true)
+            .open(name)
+            .unwrap();
+        file.try_lock().unwrap();
+        file
+    }
+
+    // Both processes connect only after locking their file. The connection ends with the writer.
+    #[test]
+    #[ignore = "the workflow and its command start this program"]
+    #[allow(
+        clippy::zombie_processes,
+        reason = "the detached child must outlive the command"
+    )]
+    fn stand_in() {
+        let Ok(address) = std::env::var("VANISH_TEST_WRITERS") else {
+            return;
+        };
+        let child = std::env::var_os("VANISH_TEST_CHILD").is_some();
+        let _file = lock(if child { "child" } else { "parent" });
+        if !child {
+            let mut log = File::options()
+                .create(true)
+                .append(true)
+                .open("log")
+                .unwrap();
+            writeln!(log, "began").unwrap();
+            if Path::new("go").exists() {
+                let _child = lock("child");
+                writeln!(log, "ran").unwrap();
+                return;
+            }
+        }
+        let mut connection = TcpStream::connect(address).unwrap();
+        if child {
+            let mut byte = [0];
+            if connection.read_exact(&mut byte).is_ok() {
+                connection.write_all(&byte).unwrap();
+            }
+            return;
+        }
+        // The invented program starts a child in its own job or process group.
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
+            .args(ARGS)
+            .env("VANISH_TEST_CHILD", "1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+        let mut writer = command.spawn().unwrap();
+        if !Path::new("detach").exists() {
+            writer.wait().unwrap();
+        }
+    }
+
+    async fn prepare() -> (Home, RunInput, TcpListener) {
+        let exe = std::env::current_exe().unwrap().display().to_string();
+        let argv = std::iter::once(exe.as_str())
+            .chain(ARGS)
+            .collect::<Vec<_>>();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let yaml = format!(
+            "steps:\n  - id: a\n    run: {}\n    env: {{ VANISH_TEST_WRITERS: '{address}' }}\n",
+            json!(argv)
+        );
+        let home = Home::new(&[("cut.yaml", &yaml)]);
+        let input = RunInput {
+            command: exe,
+            args: ARGS.map(str::to_owned).into(),
+            cwd: Some(home.file("")),
+            env: vec![("VANISH_TEST_WRITERS".to_owned(), Some(address))],
+            ..RunInput::default()
+        };
+        (home, input, listener)
+    }
+
+    async fn ready(listener: &TcpListener) -> [TcpStream; 2] {
+        let accept = || async {
+            let (socket, _) = tokio::time::timeout(Duration::from_secs(15), listener.accept())
+                .await
+                .unwrap()
+                .unwrap();
+            let socket = socket.into_std().unwrap();
+            socket.set_nonblocking(false).unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            socket
+        };
+        [accept().await, accept().await]
+    }
+
+    fn exited(connections: [TcpStream; 2]) {
+        for mut connection in connections {
+            match connection.read(&mut [0]) {
+                Ok(0) => {}
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted
+                    ) => {}
+                other => panic!("a writer did not exit: {other:?}"),
+            }
+        }
+    }
+
+    pub(super) fn restart(orderly: bool) {
+        let first = runtime();
+        let (home, id, connections) = first.block_on(async {
+            let (home, _, listener) = prepare().await;
+            let (_db, workflows) = home.open().await;
+            let id = start(&workflows, "cut", json!({})).await;
+            let connections = ready(&listener).await;
+            if orderly {
+                workflows.close().await;
+                drop(lock(home.file("parent")));
+                #[cfg(windows)]
+                drop(lock(home.file("child")));
+                exited(connections);
+                (home, id, None)
+            } else {
+                (home, id, Some(connections))
+            }
+        });
+        // On Windows a leaked writer can itself keep runtime shutdown waiting on a pipe.
+        let shutdown = std::thread::spawn(move || drop(first));
+        if let Some(connections) = connections {
+            exited(connections);
+        }
+        shutdown.join().unwrap();
+        std::fs::write(home.file("go"), "").unwrap();
+        runtime().block_on(async {
+            let (_db, workflows) = home.open().await;
+            workflows.run_due().await;
+            ended(&workflows, &id, Status::Completed).await;
+        });
+        assert_eq!(home.log(), ["began", "began", "ran"]);
+    }
+
+    #[tokio::test]
+    async fn dropping_the_command_does_not_need_another_runtime_turn() {
+        let (_home, input, listener) = prepare().await;
+        let mut command = Box::pin(run(input));
+        let connections = tokio::select! {
+            result = &mut command => panic!("command ended early: {result:?}"),
+            connections = ready(&listener) => connections,
+        };
+        drop(command);
+        // No other task can run on this thread until after the assertion.
+        exited(connections);
+    }
+
+    #[tokio::test]
+    async fn a_successful_command_can_leave_a_program_running() {
+        let (home, input, listener) = prepare().await;
+        std::fs::write(home.file("detach"), "").unwrap();
+        assert_eq!(run(input).await.unwrap().code, Some(0));
+        let [parent, mut child] = ready(&listener).await;
+        child.write_all(b"x").unwrap();
+        let mut byte = [0];
+        child.read_exact(&mut byte).unwrap();
+        assert_eq!(byte, *b"x");
+        exited([parent, child]);
+    }
+}
+
 #[test]
 fn a_command_cut_off_by_a_restart_runs_again() {
-    let command = if cfg!(windows) {
-        "echo began>> log & if exist go (echo ran>> log) else (ping -n 30 127.0.0.1 >nul)"
-    } else {
-        "echo began>> log; if test -f go; then echo ran>> log; else sleep 30; fi"
-    };
-    let yaml = format!("steps:\n  - {{ id: a, run: '{command}' }}\n");
-    let home = Home::new(&[("cut.yaml", &yaml)]);
-    let first = runtime();
-    let run = first.block_on(async {
-        let (_db, workflows) = home.open().await;
-        let run = start(&workflows, "cut", json!({})).await;
-        let started = Instant::now();
-        while home.log().is_empty() {
-            assert!(started.elapsed() < Duration::from_secs(10));
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        run
-    });
-    drop(first);
-    std::fs::write(home.file("go"), "").unwrap();
-    runtime().block_on(async {
-        let (_db, workflows) = home.open().await;
-        workflows.run_due().await;
-        ended(&workflows, &run, Status::Completed).await;
-    });
-    assert_eq!(home.log(), ["began", "began", "ran"]);
+    writers::restart(false);
+}
+
+#[test]
+fn closing_reaps_a_command_before_restart() {
+    writers::restart(true);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -755,7 +922,7 @@ async fn no_checks_for_two_minutes_are_none_also_after_a_restart() {
         );
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
-    workflows.close();
+    workflows.close().await;
     drop(workflows);
 
     home.clock.advance(Duration::from_secs(3 * 60));

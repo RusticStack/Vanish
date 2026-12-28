@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use serde_json::{Map, Value};
+use tokio::sync::oneshot;
 use vanish_contracts as wire;
 use vanish_terminal::process::{self, RunError, RunInput};
 use wire::WorkflowRunStatus as Status;
@@ -12,7 +13,7 @@ use wire::WorkflowStepKind as StepKind;
 use super::def::{Command, CommandLine, Shell};
 use super::drive::{Flow, Walk, paused};
 use super::store::{self, State, Step};
-use super::{Error, Queue, Workflows};
+use super::{Error, Queue, RunningCommand, Workflows};
 use crate::expr;
 use crate::host::HostFuture;
 use crate::time;
@@ -138,7 +139,7 @@ impl Workflows {
         };
         let key = (walk.run.run_id.clone(), name.to_owned());
         let waiting = row.due_at.is_some_and(|due| due > self.now_ms());
-        if waiting || self.memory().working.contains_key(&key) {
+        if waiting || self.memory().commands.contains_key(&key) {
             return Ok(Flow::Blocked(None));
         }
         let input = match self.command_input(command, vars).await {
@@ -157,6 +158,9 @@ impl Workflows {
             command.exponential,
         );
         let mut memory = self.memory();
+        if memory.closed {
+            return Ok(Flow::Blocked(None));
+        }
         let (run_id, step) = key.clone();
         let done = Done {
             workflows,
@@ -165,11 +169,17 @@ impl Workflows {
             policy,
             allow_failure,
         };
+        let (stop, mut stopped) = oneshot::channel();
         let task = tokio::spawn(async move {
-            let result = outcome(process::run(input).await, json);
-            done.record(result).await;
+            if stopped.try_recv().is_ok() {
+                return;
+            }
+            let result = process::run_until(input, stopped).await;
+            if !matches!(result, Err(RunError::Cancelled)) {
+                done.record(outcome(result, json)).await;
+            }
         });
-        memory.working.insert(key, task.abort_handle());
+        memory.commands.insert(key, RunningCommand { stop, task });
         Ok(Flow::Blocked(None))
     }
 
@@ -226,7 +236,7 @@ impl Workflows {
     ) -> Result<(), Error> {
         let _gate = self.inner.gate.lock().await;
         self.memory()
-            .working
+            .commands
             .remove(&(run_id.to_owned(), name.to_owned()));
         let (id, step) = (run_id.to_owned(), name.to_owned());
         let found = self

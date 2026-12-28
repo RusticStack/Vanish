@@ -8,7 +8,7 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 
-use super::tree::{ProcessTree, TreeChild};
+use super::tree::OwnedChild;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum OutputMode {
@@ -116,23 +116,8 @@ pub enum RunError {
         invocation: String,
         timeout_ms: u128,
     },
-}
-
-/// Ends the tree when the caller goes away before the command does.
-struct Guard(Option<TreeChild>);
-
-impl Drop for Guard {
-    fn drop(&mut self) {
-        let Some(mut running) = self.0.take() else {
-            return;
-        };
-        match tokio::runtime::Handle::try_current() {
-            Ok(runtime) => {
-                runtime.spawn(async move { running.tree.end(&mut running.child).await });
-            }
-            Err(_) => running.tree.kill(),
-        }
-    }
+    #[error("The command was cancelled")]
+    Cancelled,
 }
 
 fn command_for(input: &RunInput) -> Command {
@@ -272,7 +257,7 @@ impl Collector {
 }
 
 async fn communicate(
-    running: &mut TreeChild,
+    running: &mut OwnedChild,
     input: &mut RunInput,
     invocation: &str,
 ) -> Result<RunOutput, RunError> {
@@ -344,7 +329,12 @@ async fn communicate(
 }
 
 /// Runs a command to completion. Dropping the future ends the whole tree.
-pub async fn run(mut input: RunInput) -> Result<RunOutput, RunError> {
+pub async fn run(input: RunInput) -> Result<RunOutput, RunError> {
+    run_until(input, std::future::pending::<()>()).await
+}
+
+/// When `stop` resolves, end the command and wait for it before returning `RunError::Cancelled`.
+pub async fn run_until(mut input: RunInput, stop: impl Future) -> Result<RunOutput, RunError> {
     let invocation = match &input.cwd {
         Some(cwd) => format!("'{}' in '{}'", input.command, cwd.display()),
         None => format!("'{}'", input.command),
@@ -358,29 +348,24 @@ pub async fn run(mut input: RunInput) -> Result<RunOutput, RunError> {
         })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let spawned = ProcessTree::spawn(&mut command).map_err(|source| RunError::Spawn {
+    let mut running = OwnedChild::spawn(&mut command).map_err(|source| RunError::Spawn {
         invocation: invocation.clone(),
         source,
     })?;
-    let mut guard = Guard(Some(spawned));
     let timeout = input.timeout;
-    let result = match guard.0.as_mut() {
-        Some(running) => {
-            tokio::time::timeout(timeout, communicate(running, &mut input, &invocation)).await
-        }
-        None => return Ok(RunOutput::default()),
+    let result = tokio::select! {
+        biased;
+        _ = stop => Ok(Err(RunError::Cancelled)),
+        result = tokio::time::timeout(timeout, communicate(&mut running, &mut input, &invocation)) => result,
     };
     match result {
         Ok(Ok(output)) => {
             // Descendants the command left behind on purpose keep running.
-            guard.0 = None;
+            running.let_go();
             Ok(output)
         }
         failed => {
-            if let Some(mut running) = guard.0.take() {
-                // Awaited, so the caller's cleanup runs after the processes let go of files.
-                running.tree.end(&mut running.child).await;
-            }
+            running.end().await;
             match failed {
                 Ok(Err(error)) => Err(error),
                 _ if input.timeout_behavior == TimeoutBehavior::TimedOutResult => Ok(RunOutput {

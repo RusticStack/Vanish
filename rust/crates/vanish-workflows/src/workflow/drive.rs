@@ -276,7 +276,7 @@ impl Workflows {
             // A cancelled run cleans up once its running commands have ended.
             let busy = self
                 .memory()
-                .working
+                .commands
                 .keys()
                 .any(|(run, step)| *run == walk.run.run_id && step != &on_end.id);
             if cancelled && busy {

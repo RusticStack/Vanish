@@ -16,6 +16,9 @@ Open `tasks::ScheduledTasks` and `workflow::Workflows` over the one database wit
 - call `delete_for_thread` and `move_thread_tasks` when threads go or move;
 - notify that `Notify` when a setting this crate reads changes.
 
+On shutdown, await `Workflows::close` before closing the database. It stops the running commands
+and waits for them to release their files. Their steps stay open for the next start.
+
 The public methods are the RPC methods of `workflows.*` and `scheduledTasks.*`.
 
 ## Workflow files

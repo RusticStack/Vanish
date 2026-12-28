@@ -20,8 +20,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 
 use serde_json::Value;
-use tokio::sync::{Notify, watch};
-use tokio::task::AbortHandle;
+use tokio::sync::{Notify, oneshot, watch};
+use tokio::task::{AbortHandle, JoinHandle};
 use vanish_contracts as wire;
 use vanish_db::{Database, rusqlite};
 use wire::WorkflowRunStatus as Status;
@@ -105,11 +105,18 @@ struct Inner {
     memory: Mutex<Memory>,
 }
 
+struct RunningCommand {
+    stop: oneshot::Sender<()>,
+    task: JoinHandle<()>,
+}
+
 /// What a restart may forget.
 #[derive(Default)]
 struct Memory {
-    /// Commands and agent turns being worked on, by run and step.
-    working: HashMap<(String, String), AbortHandle>,
+    closed: bool,
+    /// Commands must give back their files before a restart can repeat the step.
+    commands: HashMap<(String, String), RunningCommand>,
+    agents: HashMap<(String, String), AbortHandle>,
     /// Files kept for runs whose workflow has changed, by their hash.
     kept: HashMap<String, Arc<Definition>>,
     /// The tasks of open waits on a pull request, by run and step.
@@ -482,7 +489,7 @@ impl Workflows {
             match step.state {
                 store::State::Agent { turn, .. } => {
                     let key = (run_id.to_owned(), step.name);
-                    if let Some(task) = self.memory().working.remove(&key) {
+                    if let Some(task) = self.memory().agents.remove(&key) {
                         task.abort();
                     }
                     if let Some(turn) = turn {
@@ -525,13 +532,28 @@ impl Workflows {
         self.inner.wake.notify_one();
     }
 
-    /// Stops whatever this service is doing in the background, as a stopping server does.
-    pub fn close(&self) {
-        let mut memory = self.memory();
-        let working = std::mem::take(&mut memory.working);
-        let following = std::mem::take(&mut memory.following);
-        for task in working.values().chain(following.values()) {
-            task.abort();
+    /// Stops background work and waits for interrupted commands to release their files.
+    pub async fn close(&self) {
+        let commands = {
+            let mut memory = self.memory();
+            memory.closed = true;
+            for (_, task) in memory.agents.drain() {
+                task.abort();
+            }
+            for (_, task) in memory.following.drain() {
+                task.abort();
+            }
+            memory
+                .commands
+                .drain()
+                .map(|(_, RunningCommand { stop, task })| {
+                    let _ = stop.send(());
+                    task
+                })
+                .collect::<Vec<_>>()
+        };
+        for task in commands {
+            let _ = task.await;
         }
     }
 }

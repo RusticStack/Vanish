@@ -135,7 +135,7 @@ impl Workflows {
 
     /// Does what is due and says when to look again. `None` when nothing is waiting for time.
     pub async fn run_due(&self) -> Option<Timestamp> {
-        if self.enabled().is_err() {
+        if self.enabled().is_err() || self.memory().closed {
             return None;
         }
         match self.try_run_due().await {
@@ -347,6 +347,9 @@ impl Workflows {
             .map(|(run_id, step)| ((run_id, step.name.clone()), step))
             .collect();
         let mut memory = self.memory();
+        if memory.closed {
+            return Ok(());
+        }
         let following = &mut memory.following;
         following.retain(|key, task| {
             let goes_on = !task.is_finished() && waits.remove(key).is_some();

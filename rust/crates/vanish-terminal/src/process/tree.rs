@@ -213,6 +213,14 @@ impl OwnedChild {
         Members::default()
     }
 
+    /// Keep ownership through the wait. Dropping the future during shutdown must still kill the tree.
+    pub(super) async fn end(&mut self) {
+        if let Some(tree) = &self.tree {
+            tree.end(&mut self.child).await;
+            self.let_go();
+        }
+    }
+
     /// Ends every process of the tree at once and waits for the program.
     pub async fn kill(&mut self) {
         if let Some(tree) = &self.tree {

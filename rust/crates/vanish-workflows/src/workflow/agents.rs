@@ -101,7 +101,7 @@ impl Workflows {
         }
         let key = (walk.run.run_id.clone(), name.to_owned());
         let mut memory = self.memory();
-        if memory.working.contains_key(&key) {
+        if memory.closed || memory.agents.contains_key(&key) {
             return Ok(waiting);
         }
         let mut start = request(agent, format!("{}: {name}", walk.run.workflow), vars);
@@ -118,7 +118,7 @@ impl Workflows {
             quiet: agent.quiet,
         };
         let task = tokio::spawn(followed(self.clone(), job));
-        memory.working.insert(key, task.abort_handle());
+        memory.agents.insert(key, task.abort_handle());
         Ok(waiting)
     }
 
@@ -144,7 +144,7 @@ impl Workflows {
             Err(problem) => row.fail(&super::cut(&problem), &stamp),
         }
         self.memory()
-            .working
+            .agents
             .remove(&(job.run_id.clone(), job.step.clone()));
         self.save_step(&job.run_id, &mut row).await?;
         self.pump(Queue::from([job.run_id.clone()])).await;
