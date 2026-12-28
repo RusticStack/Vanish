@@ -245,7 +245,12 @@ mod writers {
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         #[cfg(windows)]
-        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+        {
+            use std::os::windows::process::CommandExt as _;
+            // Redirecting stdio alone still inherits the original pipes. The command could
+            // never read EOF while the deliberately detached writer waits for our reply.
+            command.creation_flags(0x0800_0000).inherit_handles(false);
+        }
         let mut writer = command.spawn().unwrap();
         if !Path::new("detach").exists() {
             writer.wait().unwrap();
