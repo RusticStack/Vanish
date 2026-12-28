@@ -144,10 +144,10 @@ fn profile_publications() {
                         .unwrap();
                     }
                     if let Some(old) = published {
-                        if !Arc::ptr_eq(&old.messages, &chat.messages) {
+                        if !old.messages.shares_index(&chat.messages) {
                             entries += old.messages.len();
                         }
-                        if !Arc::ptr_eq(&old.turn_items, &chat.turn_items) {
+                        if !old.turn_items.shares_index(&chat.turn_items) {
                             entries += old.turn_items.len();
                         }
                         if !Arc::ptr_eq(&old.messages[message], &chat.messages[message]) {

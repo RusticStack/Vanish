@@ -64,7 +64,8 @@ pub(crate) fn merge(data: &mut ChatData, page: Page) {
             continue;
         }
         if own && !data.turn_items.contains_key(&*row.item_id) {
-            Arc::make_mut(&mut data.turn_items).insert(row.item_id.clone(), Arc::new(item.clone()));
+            Arc::make_mut(data.turn_items.merged())
+                .insert(row.item_id.clone(), Arc::new(item.clone()));
         }
         items.push(item);
         rows.push(row);
@@ -91,7 +92,7 @@ pub(crate) fn merge(data: &mut ChatData, page: Page) {
         ))
     });
     prepend(
-        &mut data.messages,
+        data.messages.merged(),
         messages.into_iter().map(|(_, message)| message).collect(),
         |message| message.id.as_str().into(),
     );

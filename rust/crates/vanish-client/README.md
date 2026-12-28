@@ -13,6 +13,9 @@ Vanish servers and every piece of their state, kept once. Plain Rust, no UI.
 - Chat list and projects (snapshot, updates, patches, resume), opened chats (reducer, streamed text,
   older history, release after five minutes), server config and settings. The skills and commands
   of a folder are asked for by the composer that shows it (`composer/folder`).
+  During streaming, each snapshot shares the message and turn item indexes and keeps one
+  changing record beside each. Completion, an update to a different record or a history
+  merge puts that value back in its original position.
 - UI requests enter one FIFO queue without waiting. There is room for 4,096 ordinary
   requests plus 512 control slots and 64 for interrupts and replies to questions. An open
   subscription reserves its close at the same time. Commands refused at capacity return

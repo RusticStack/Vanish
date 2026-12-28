@@ -643,3 +643,139 @@ async fn fetch_page(
         .ok()?;
     vanish_contracts::json::from_str(std::str::from_utf8(&body).ok()?).ok()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    fn snapshot() -> Item {
+        let mut projection: Value =
+            serde_json::from_str(include_str!("../tests/fixtures/thread-projection.json")).unwrap();
+        for message in projection["messages"].as_array_mut().unwrap() {
+            if message["role"] == "assistant" {
+                message["text"] = "".into();
+                message["streaming"] = true.into();
+            }
+        }
+        for item in projection["turnItems"].as_array_mut().unwrap() {
+            if item["type"] == "assistant_message" {
+                item["text"] = "".into();
+                item["streaming"] = true.into();
+                item["status"] = "running".into();
+            }
+        }
+        serde_json::from_value(json!({
+            "kind": "snapshot", "snapshotSequence": 1, "projection": projection,
+        }))
+        .unwrap()
+    }
+
+    fn answer(
+        data: &ChatData,
+        index: usize,
+    ) -> &vanish_contracts::OrchestrationV2TurnItemAssistantMessage {
+        data.timeline()
+            .rev()
+            .filter_map(|(_, item)| match item {
+                TurnItem::AssistantMessage(answer) => Some(answer),
+                _ => None,
+            })
+            .nth(index)
+            .unwrap()
+    }
+
+    fn append(
+        entry: &mut ChatEntry,
+        index: usize,
+        sequence: u64,
+        offset: usize,
+        chunk: &str,
+        done: bool,
+    ) -> Flow {
+        let data = entry.data.as_ref().unwrap();
+        let to = answer(data, index);
+        let mut delta = json!({
+            "kind": "text-delta", "sequence": sequence, "target": "message",
+            "id": to.message_id, "mirrorItemId": to.id, "offset": offset,
+            "chunk": chunk, "occurredAt": data.updated_at,
+        });
+        if done {
+            delta["done"] = true.into();
+        }
+        apply_item(
+            entry,
+            serde_json::from_value(delta).unwrap(),
+            &mut ChatChanges::default(),
+        )
+    }
+
+    #[test]
+    fn held_snapshots_survive_interleaved_answers_and_completion() {
+        let mut entry = ChatEntry::default();
+        apply_item(&mut entry, snapshot(), &mut ChatChanges::default());
+        let old = entry.data.clone().unwrap();
+        assert!(matches!(
+            append(&mut entry, 0, 2, 0, "A", false),
+            Flow::Continue
+        ));
+        let first = entry.data.clone().unwrap();
+        assert!(old.messages.shares_index(&first.messages));
+        assert!(old.turn_items.shares_index(&first.turn_items));
+        assert!(matches!(
+            append(&mut entry, 0, 3, 1, "B", false),
+            Flow::Continue
+        ));
+        let second = entry.data.clone().unwrap();
+        assert!(first.turn_items.shares_index(&second.turn_items));
+        assert!(matches!(
+            append(&mut entry, 1, 4, 0, "other", false),
+            Flow::Continue
+        ));
+        assert!(matches!(
+            append(&mut entry, 0, 5, 2, "C", true),
+            Flow::Continue
+        ));
+        let latest = entry.data.as_ref().unwrap();
+        assert_eq!(answer(latest, 1).text, "other");
+        assert!(!answer(latest, 0).streaming);
+        for (chat, expected) in [(&old, ""), (&first, "A"), (&second, "AB"), (latest, "ABC")] {
+            let item = answer(chat, 0);
+            assert_eq!(item.text, expected);
+            assert_eq!(chat.messages[item.message_id.as_str()].text, expected);
+            let restored = ChatData::from_projection(chat.to_projection());
+            assert_eq!(answer(&restored, 0).text, expected);
+            assert_eq!(restored.messages[item.message_id.as_str()].text, expected);
+        }
+    }
+
+    #[test]
+    fn repeated_deltas_are_ignored_and_a_snapshot_replaces_a_mismatched_stream() {
+        let mut entry = ChatEntry::default();
+        apply_item(&mut entry, snapshot(), &mut ChatChanges::default());
+        let old = entry.data.clone().unwrap();
+        assert!(matches!(
+            append(&mut entry, 0, 2, 0, "😀", false),
+            Flow::Continue
+        ));
+        let published = entry.data.clone().unwrap();
+        assert!(matches!(
+            append(&mut entry, 0, 2, 0, "😀", false),
+            Flow::Continue
+        ));
+        assert!(matches!(
+            append(&mut entry, 0, 3, 1, "bad", false),
+            Flow::Resync
+        ));
+        let mut changes = ChatChanges::default();
+        apply_item(&mut entry, snapshot(), &mut changes);
+        assert!(changes.reset);
+        assert!(matches!(
+            append(&mut entry, 0, 2, 0, "new", false),
+            Flow::Continue
+        ));
+        assert_eq!(answer(&old, 0).text, "");
+        assert_eq!(answer(&published, 0).text, "😀");
+        assert_eq!(answer(entry.data.as_ref().unwrap(), 0).text, "new");
+    }
+}

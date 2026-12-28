@@ -17,7 +17,7 @@ pub use copied::Copied;
 pub use data::{
     ChatData, Checkpoint, CheckpointScope, ContextHandoff, ContextTransfer, ExecutionNode, Message,
     Plan, ProviderSession, ProviderThread, ProviderTurn, Records, Row, Run, RunAttempt,
-    RuntimeRequest, Subagent, Thread,
+    RuntimeRequest, Streamed, Subagent, Thread,
 };
 pub use items::{TurnItem, TurnItemExt};
 pub use mentions::{Mentions, NamedModel, NamedSkill};

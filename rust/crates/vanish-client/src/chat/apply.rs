@@ -233,7 +233,7 @@ pub(crate) fn event(data: &mut ChatData, event: Event, window: Window, changes: 
         }
         Event::MessageUpdated(e) => {
             bump(data);
-            let id = upsert(&mut data.messages, e.payload);
+            let id = upsert(data.messages.merged(), e.payload);
             changes.message(&id);
         }
         Event::PlanUpdated(e) => {
@@ -321,7 +321,7 @@ fn turn_item(
     if !cleanup {
         data.updated_at = occurred_at;
     }
-    let id = upsert(&mut data.turn_items, item);
+    let id = upsert(data.turn_items.merged(), item);
     changes.item(&id);
     // Only interrupt requests change another item's visibility.
     if interrupts {
@@ -397,8 +397,9 @@ fn append_item(
     }
     let start = text.len();
     let previous_ordinal = existing.ordinal();
-    let held = Arc::make_mut(&mut data.turn_items)
-        .get_mut(&id)
+    let held = data
+        .turn_items
+        .streaming_mut(&id, append.done)
         .ok_or(Mismatch)?;
     macro_rules! finish {
         ($item:ident, $text:ident) => {{
@@ -453,8 +454,9 @@ pub(crate) fn delta(
             }
             let start = existing.text.len();
             let updated_at = delta.updated_at.unwrap_or(delta.occurred_at);
-            let message = Arc::make_mut(&mut data.messages)
-                .get_mut(&id)
+            let message = data
+                .messages
+                .streaming_mut(&id, delta.done.is_some())
                 .map(Arc::make_mut)
                 .ok_or(Mismatch)?;
             message.text.push_str(&delta.chunk);
