@@ -17,7 +17,9 @@ use std::task::{Context, Poll};
 use std::thread::JoinHandle;
 
 use tokio::sync::{mpsc, oneshot};
-pub use vanish_ssh::{DiscoveredHost, HostSource, ServerBinaries, SshOptions, SshTarget};
+pub use vanish_ssh::{
+    Deployment, DiscoveredHost, HostSource, ServerBinaries, SshOptions, SshTarget,
+};
 
 pub use crate::diagnosis::{Diagnosis, Hop, HopResult};
 use crate::hub::{Hub, Job};

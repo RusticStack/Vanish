@@ -82,6 +82,6 @@ const answers = {
   native: nativeIsAffected,
   hosted,
   screens: all || changed(/^app\/(?!ext\/|android\/|scripts\/|.*\.md$)|^app\/scripts\/(mirror\/|screens-test)/),
-  setup: all || changed(/^(setup\/|app\/scripts\/install\.sh$)/),
+  setup: all || changed(/^(setup\/|app\/scripts\/(install\.sh|(?:package|release-files|version)\.mjs)$)/),
 };
 for (const [name, answer] of Object.entries(answers)) console.log(`${name}=${answer}`);

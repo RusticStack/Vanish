@@ -3,6 +3,7 @@
 # the computer. Run again, it updates Vanish and adds what is missing.
 #   curl -fsSL https://raw.githubusercontent.com/RusticStack/Vanish/main/setup/linux.sh | sh
 # Options come at the end: ... | sh -s -- --without-tailscale --yes
+# A desktop can use --compact to get other processors' servers on demand, or --offline for both.
 set -u
 
 releases=https://github.com/RusticStack/Vanish/releases
@@ -42,7 +43,16 @@ install_vanish() {
   curl -fL -# -o "$work/$file" "$releases/download/vanish-$newest/$file" || return 1
   why="What arrived is not the file of the release: its checksum is another one."
   sum=$(sha256sum <"$work/$file")
-  grep -qx "${sum%% *}  $file" "$work/SHA256SUMS" || return 1
+  grep -Fqx "${sum%% *}  $file" "$work/SHA256SUMS" || return 1
+  why="The archive does not contain Vanish $newest for Linux $arch."
+  if [ -n "$app" ]; then
+    tar -xzf "$work/$file" -C "$work" || return 1
+    [ -x "$work/Vanish/Vanish" ] || return 1
+  else
+    # Older releases put both servers in the desktop archive.
+    tar -xzf "$work/$file" -C "$work" --exclude=Vanish/Vanish --exclude=Vanish/nsh || return 1
+  fi
+  [ "$("$work/Vanish/server/linux-$arch/vanish" --version)" = "$newest" ] || return 1
   if [ -n "$installed" ]; then
     # A restart is refused while agents work. Putting the new version there would just end them.
     "$vanish" service install >/dev/null 2>&1
@@ -53,22 +63,33 @@ install_vanish() {
   fi
   why="It could not be put into $to. The reason is above."
   if [ -n "$app" ]; then
-    tar -xzf "$work/$file" -C "$work" && sh "$work/Vanish/install.sh"
+    sh "$work/Vanish/install.sh"
     return
   fi
   # What install.sh does, without the app. Its --remove takes this away too.
-  tar -xzf "$work/$file" -C "$work" --exclude=Vanish/Vanish --exclude=Vanish/nsh || return 1
+  mkdir -p "${to%/*}" || return 1
+  stage=$(mktemp -d "${to%/*}/.vanish-install.XXXXXX") || return 1
+  mv "$work/Vanish" "$stage/new" || return 1
   [ -z "$installed" ] || "$vanish" stop || return 1
-  mkdir -p "${to%/*}" && rm -rf "$to" && mv "$work/Vanish" "$to"
+  [ ! -e "$to" ] || mv "$to" "$stage/old" || return 1
+  if ! mv "$stage/new" "$to"; then
+    [ ! -d "$stage/old" ] || mv "$stage/old" "$to" || stop "The old version is in $stage/old."
+    return 1
+  fi
+  rm -rf "$stage"
+  stage=
 }
 
 main() {
-  tailscale=yes yes=
+  tailscale=yes yes= variant= stage=
   for option; do
     case $option in
       --without-tailscale) tailscale= ;;
       --yes) yes=yes ;;
-      *) stop "Unknown option: $option. There are --without-tailscale and --yes." ;;
+      --compact | --offline)
+        [ -z "$variant" ] || [ "$variant" = "$option" ] || stop "Choose --compact or --offline."
+        variant=$option ;;
+      *) stop "Unknown option: $option. There are --without-tailscale, --yes, --compact and --offline." ;;
     esac
   done
 
@@ -76,8 +97,8 @@ main() {
   same="Nothing was changed."
   [ "$(uname -s)" = Linux ] || stop "This is the setup for Linux. Windows has its own, windows.ps1. $same"
   case $(uname -m) in
-    x86_64) arch=x64 ;;
-    aarch64) arch=arm64 ;;
+    x86_64) arch=x64 machine=x86_64 ;;
+    aarch64) arch=arm64 machine=aarch64 ;;
     *) stop "Vanish has no program for this processor ($(uname -m)), only for x64 and arm64. $same" ;;
   esac
   case $(uname -r) in
@@ -99,7 +120,7 @@ main() {
 
   # Not in /tmp, which is often small and in memory.
   work=$(mktemp -d "$HOME/.vanish-setup.XXXXXX") || exit 1
-  trap 'rm -rf "$work"' EXIT
+  trap 'rm -rf "$work"; [ -z "${stage:-}" ] || [ -d "$stage/old" ] || rm -rf "$stage"' EXIT
   trap 'exit 130' INT TERM HUP
   fetch "$releases/latest/download/SHA256SUMS" "$work/SHA256SUMS"
   case $? in
@@ -108,19 +129,32 @@ main() {
     22 | 8) stop "GitHub has no release of Vanish yet, so there is nothing to install. $same" ;;
     *) stop "GitHub cannot be reached. Look at the network of this computer and try again. $same" ;;
   esac
-  file=$(sed -n 's/^.* \(Vanish-.*-linux-x86_64\.tar\.gz\)$/\1/p' "$work/SHA256SUMS")
-  [ -n "$file" ] || stop "The newest release of Vanish has nothing for Linux. $same"
-  newest=${file#Vanish-}
-  newest=${newest%-linux-x86_64.tar.gz}
+  newest=$(sed -n 's/^[0-9a-f]\{64\}  Vanish-\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)-linux-x86_64\.tar\.gz$/\1/p' "$work/SHA256SUMS")
+  case $newest in '' | *[!0-9.]*) stop "The newest release of Vanish has nothing for Linux. $same" ;; esac
+  file=Vanish-$newest-linux-x86_64.tar.gz
+  [ -n "$variant" ] || [ ! -f "$to/server/deployment" ] || variant=--compact
+  if [ -n "$app" ]; then
+    [ "$variant" != --compact ] || file=VanishDesktop-$newest-linux-x86_64.tar.gz
+  elif grep -Eq '  Vanish(Desktop|Server)-' "$work/SHA256SUMS"; then
+    file=VanishServer-$newest-linux-$machine.tar.gz
+  fi
+  grep -Fq "  $file" "$work/SHA256SUMS" || stop "This release lacks $file. $same"
 
   # curl too: with it Vanish installs Claude Code, Codex and Antigravity here later.
   packages=
   for program in git curl; do has $program || packages="$packages $program"; done
   installed=$("$vanish" --version 2>/dev/null)
-  [ -z "$app" ] || [ -x "$to/Vanish" ] || installed=
   # An older version could not read the chats of a newer one.
   is_old=yes
   [ "$(printf '%s\n' "$installed" "$newest" | sort -V | tail -n 1)" != "$installed" ] || is_old=
+  if [ "$installed" = "$newest" ] && [ -n "$app" ]; then
+    [ -x "$to/Vanish" ] || is_old=yes
+    if [ "$variant" = --compact ]; then
+      [ -f "$to/server/deployment" ] || is_old=yes
+    elif [ -f "$to/server/deployment" ]; then
+      is_old=yes
+    fi
+  fi
 
   say "" "This adds $(uname -n) to your Vanish, for the account $(id -un):" ""
   [ -z "$packages" ] || say "  - install$packages with the packages of this Linux"

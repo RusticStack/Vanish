@@ -61,6 +61,12 @@ enum Command {
     /// Puts what Claude needs beside this program: the archive with this SHA-256, from standard
     /// input. `vanish-ssh` runs it.
     InstallClaude(String),
+    /// Fetches the Linux server that this desktop wants to send over SSH or to WSL.
+    Deployment {
+        cache: PathBuf,
+        version: String,
+        platform: String,
+    },
     /// Whether this version works on this computer. The one it would replace asks, with what it
     /// has to work with in this folder.
     TryOut(PathBuf),
@@ -103,6 +109,18 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String> {
             return sha256
                 .map(Command::InstallClaude)
                 .ok_or("install-claude needs a SHA-256.".to_owned());
+        }
+        Some("deployment") => {
+            let (Some(cache), Some(version), Some(platform), None) =
+                (args.next(), args.next(), args.next(), args.next())
+            else {
+                return Err("deployment needs a cache folder, version and platform.".to_owned());
+            };
+            return Ok(Command::Deployment {
+                cache: cache.into(),
+                version: version.into_string().map_err(|_| "Invalid version.")?,
+                platform: platform.into_string().map_err(|_| "Invalid platform.")?,
+            });
         }
         Some("try-out") => {
             let folder = args.next().map(|folder| Command::TryOut(folder.into()));
@@ -214,6 +232,17 @@ pub fn main() -> ExitCode {
         #[cfg(unix)]
         Ok(Command::Relay(server)) => relay(server),
         Ok(Command::InstallClaude(sha256)) => install_claude(&sha256),
+        Ok(Command::Deployment {
+            cache,
+            version,
+            platform,
+        }) => match self_update::deployment(&cache, &version, &platform) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("{error}");
+                ExitCode::FAILURE
+            }
+        },
         Ok(Command::TryOut(folder)) => try_out(&folder),
         Ok(Command::Serve {
             options,

@@ -9,6 +9,7 @@
 //! `ssh` runs elsewhere, and one more of it carries the connections, see `relay`.
 
 pub mod askpass;
+mod deployment;
 mod discover;
 mod error;
 #[cfg(test)]
@@ -23,6 +24,7 @@ mod tunnel;
 mod wsl;
 
 pub use askpass::{Askpass, PasswordPrompt};
+pub use deployment::Deployment;
 pub use discover::{DiscoveryError, discover_hosts};
 pub use error::SshError;
 #[cfg(unix)]

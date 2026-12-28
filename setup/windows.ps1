@@ -3,8 +3,9 @@
 #   irm https://raw.githubusercontent.com/RusticStack/Vanish/main/setup/windows.ps1 | iex
 # With options:
 #   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/RusticStack/Vanish/main/setup/windows.ps1))) -WithoutTailscale -Yes
+# -Compact fetches Linux servers on demand. -Offline keeps both with the desktop.
 & {
-  param([switch] $WithoutTailscale, [switch] $Yes)
+  param([switch] $WithoutTailscale, [switch] $Yes, [switch] $Compact, [switch] $Offline)
   $ErrorActionPreference = 'Stop'
   # The progress bar makes downloads many times slower in Windows PowerShell.
   $ProgressPreference = 'SilentlyContinue'
@@ -43,8 +44,8 @@
   # Puts the newest version in place, or says why not. What was there stays then.
   function Install-Vanish {
     Write-Host "`nDownloading Vanish $newest ..."
-    $setup = Join-Path $work "Vanish-$newest-setup.exe"
-    Invoke-WebRequest "$releases/download/vanish-$newest/Vanish-$newest-setup.exe" -OutFile $setup -UseBasicParsing
+    $setup = Join-Path $work $file
+    Invoke-WebRequest "$releases/download/vanish-$newest/$file" -OutFile $setup -UseBasicParsing
     if ((Get-FileHash $setup -Algorithm SHA256).Hash -ne $sum) { throw 'What arrived is not the file of the release: its checksum is another one.' }
     if ($installed) {
       if (Get-Process Vanish -ErrorAction Ignore | Where-Object Path -eq "$folder\Vanish.exe") { throw 'It is open. Close it first.' }
@@ -53,7 +54,7 @@
       $said = Read-Program { & $vanish service restart }
       if ($LASTEXITCODE) { throw ($said -replace ' Wait for them, or pass --force.*') }
     }
-    $run = Start-Process $setup '/SILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+    $run = Start-Process $setup '/SILENT /SUPPRESSMSGBOXES /NORESTART' -WindowStyle Hidden -Wait -PassThru
     if ($run.ExitCode) { throw "Its installer ended with code $($run.ExitCode)." }
   }
 
@@ -72,14 +73,19 @@
       if ($_.Exception.Response) { throw "GitHub has no release of Vanish yet, so there is nothing to install. $same" }
       throw "GitHub cannot be reached. Look at the network of this computer and try again. $same"
     }
-    $line = Select-String '^([0-9a-f]{64})  Vanish-([0-9.]+)-setup\.exe$' "$work\SHA256SUMS"
-    if (-not $line) { throw "The newest release of Vanish has nothing for Windows. $same" }
-    $sum = $line.Matches[0].Groups[1].Value
-    $newest = $line.Matches[0].Groups[2].Value
+    if ($Compact -and $Offline) { throw "Choose -Compact or -Offline. $same" }
+    $hasCompact = Test-Path -LiteralPath "$folder\server\deployment"
+    $prefix = if ($Compact -or (-not $Offline -and $hasCompact)) { 'VanishDesktop' } else { 'Vanish' }
+    $line = @(Select-String "^([0-9a-f]{64})  $prefix-([0-9]+\.[0-9]+\.[0-9]+)-setup\.exe$" "$work\SHA256SUMS")
+    if ($line.Count -ne 1) { throw "The newest release of Vanish has no $prefix installer for Windows. $same" }
+    $sum = $line[0].Matches[0].Groups[1].Value
+    $newest = $line[0].Matches[0].Groups[2].Value
+    $file = "$prefix-$newest-setup.exe"
 
     $installed = try { & $vanish --version } catch { $null }
     # An older version could not read the chats of a newer one.
-    $isOld = -not $installed -or [version] $installed -lt [version] $newest
+    $switching = $installed -eq $newest -and $hasCompact -ne ($prefix -eq 'VanishDesktop')
+    $isOld = -not $installed -or [version] $installed -lt [version] $newest -or $switching
     $needs = @()
     if (-not (Test-Program git)) { $needs += 'Git' }
     if (-not $WithoutTailscale -and -not (Test-Program tailscale)) { $needs += 'Tailscale' }

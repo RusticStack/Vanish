@@ -123,6 +123,21 @@ impl SshServers {
         host.ensure_claude(&self.install, sending).await
     }
 
+    /// Puts the required server on the host before an explicit stop and update.
+    ///
+    /// # Errors
+    /// The current connection stays open if this installation cannot update the server.
+    pub async fn prepare_update(&self, target: &SshTarget) -> Result<(), SshError> {
+        let slot = self.slot(target);
+        let slot = slot.lock().await;
+        let host = Host {
+            ssh: &self.ssh,
+            target,
+            secrets: &slot.secrets,
+        };
+        host.prepare_update(&self.install).await
+    }
+
     /// Closes the tunnel. The server on the host keeps running.
     pub async fn disconnect(&self, target: &SshTarget) {
         let slot = self.slot(target);

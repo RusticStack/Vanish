@@ -19,7 +19,7 @@ use crate::server::Server;
 
 /// Before a release's tag, or `latest`, and the name of one of its files.
 pub(crate) const PATH: &str = "/api/update/";
-const RELEASES: &str = "https://github.com/RusticStack/Vanish/releases/";
+pub(crate) const RELEASES: &str = "https://github.com/RusticStack/Vanish/releases/";
 /// Where a development build looks instead. It never asks GitHub.
 const FAKE_RELEASES: &str = "VANISH_FAKE_RELEASES";
 /// GitHub sends whoever asks for a file of a release on to a host of this name.
@@ -204,7 +204,11 @@ pub(crate) fn open(
     if from >= size {
         return Err(Refusal(StatusCode::RANGE_NOT_SATISFIABLE, String::new()));
     }
-    if name == MANIFEST && size > MAX_MANIFEST {
+    if matches!(
+        name.trim_end_matches(".sig"),
+        MANIFEST | "desktop.json" | "servers.json"
+    ) && size > MAX_MANIFEST
+    {
         let message = "The newest release of Vanish does not say what is in it.";
         return Err(broken(message.to_owned()));
     }

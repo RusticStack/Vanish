@@ -19,11 +19,12 @@
 // names, on its own disk. Or put the package into the folder yourself and name the folder of
 // rust/scripts/build-linux.sh with --linux.
 import { execFileSync, spawnSync } from "node:child_process";
-import { createHash, createPublicKey, verify } from "node:crypto";
-import { closeSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createPublicKey, verify } from "node:crypto";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { checksum, packages as packageNames } from "./release-files.mjs";
 import { version as readVersion } from "./version.mjs";
 
 const REPOSITORY = "RusticStack/Vanish";
@@ -57,12 +58,17 @@ const updateKey = resolve(process.env.VANISH_UPDATE_KEY ?? join(root, "../Vanish
 const tag = `vanish-${version}`;
 const commit = git("rev-parse", "HEAD");
 const out = resolve(values.out ?? join(app, ".nsh/release"), version);
-const names = {
-  setup: `Vanish-${version}-setup.exe`,
-  windows: `Vanish-${version}-windows-x86_64.zip`,
-  linux: `Vanish-${version}-linux-x86_64.tar.gz`,
-  android: `Vanish-${version}-android-aarch64.apk`,
-};
+const { offline, compact, servers, android } = packageNames("Vanish", version);
+const linuxFiles = [offline.linux, compact.linux, ...Object.values(servers)];
+const windowsFiles = [offline.setup, offline.windows, compact.setup, compact.windows];
+const packagesToShip = [...windowsFiles, ...linuxFiles, android];
+const baseUrl = `https://github.com/${REPOSITORY}/releases/download/${tag}`;
+// A server manifest must never pass for an app update, even with a valid signature.
+const releases = [
+  { file: "latest.json", name: "Vanish", id, platforms: { "windows-x86_64": offline.windows, "linux-x86_64": offline.linux, "android-aarch64": android } },
+  { file: "desktop.json", name: "VanishDesktop", id, platforms: { "windows-x86_64": compact.windows, "linux-x86_64": compact.linux } },
+  { file: "servers.json", name: "VanishServer", id: `${id}.server`, platforms: { "linux-x86_64": servers["linux-x64"], "linux-aarch64": servers["linux-arm64"] } },
+];
 const at = (name) => join(out, name);
 const missing = (...wanted) => wanted.some((name) => !existsSync(at(name)));
 const changes = at("CHANGES.md");
@@ -79,17 +85,10 @@ function problems() {
   if (newest && newest.localeCompare(version, "en", { numeric: true }) > 0) found.push(`${version} is older than ${newest}, which is out already, so nobody would get it.`);
   if (/^wip/i.test(git("log", "-1", "--format=%s"))) found.push("The last commit is unfinished work (wip).");
   if (values.check) return found;
-  if (!process.env.ANDROID_KEYSTORE && missing(names.android)) found.push("ANDROID_KEYSTORE does not name the release key.");
+  if (!process.env.ANDROID_KEYSTORE && missing(android)) found.push("ANDROID_KEYSTORE does not name the release key.");
   if (!upload && !existsSync(updateKey)) found.push(`The key that signs updates is not there: ${updateKey}. VANISH_UPDATE_KEY names it.`);
-  if (process.platform !== "win32" && missing(...Object.values(names))) found.push("The packages are made on Windows.");
+  if (process.platform !== "win32" && missing(...packagesToShip)) found.push("The packages are made on Windows.");
   return found;
-}
-
-function checksum(file) {
-  return new Promise((done, fail) => {
-    const hash = createHash("sha256");
-    createReadStream(file).on("data", (piece) => hash.update(piece)).on("error", fail).on("end", () => done(hash.digest("hex")));
-  });
 }
 
 /** Android takes an update only with the key of the app it replaces. This is that key's certificate. */
@@ -108,7 +107,7 @@ function checkKey(apk) {
 /** Runs a line of bash in WSL, with files of this computer as what it reads and writes. */
 function onLinux(line, { from, to } = {}) {
   const distribution = process.env.VANISH_WSL;
-  if (!distribution) stop(`VANISH_WSL names no distribution of WSL. Without one, make ${names.linux} on Linux with package.mjs, put it into ${out}, and name the finished servers with --linux.`);
+  if (!distribution) stop(`VANISH_WSL names no distribution of WSL. Without one, make the Linux archives with package.mjs, put them into ${out}, and name the finished servers with --linux.`);
   const files = [from && openSync(from, "r"), to && openSync(to, "w")];
   try {
     const { status, error } = spawnSync("wsl.exe", ["-d", distribution, "--exec", "bash", "-lc", line], { stdio: [files[0] ?? "ignore", files[1] ?? "inherit", "inherit"] });
@@ -125,13 +124,13 @@ function onLinux(line, { from, to } = {}) {
 function linuxPackage() {
   const given = values.linux && resolve(values.linux);
   const servers = given ?? at("linux");
-  if (existsSync(at(names.linux)) && existsSync(servers)) return servers;
+  if (!missing(...linuxFiles) && existsSync(servers)) return servers;
   const source = at("source.tar");
   git("archive", "--format=tar", `--output=${source}`, "HEAD", "app", "rust", "skills", "LICENSE", ".cargo", "rust-toolchain.toml");
   onLinux("rm -rf ~/vanish-release/src ~/vanish-release/out && mkdir -p ~/vanish-release/src && tar -x -C ~/vanish-release/src", { from: source });
   rmSync(source);
   onLinux("cd ~/vanish-release && CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-3} CARGO_TARGET_DIR=$HOME/vanish-release/target nice node src/app/scripts/package.mjs linux --out $HOME/vanish-release/out");
-  onLinux(`cat ~/vanish-release/out/${names.linux}`, { to: at(names.linux) });
+  for (const file of linuxFiles) onLinux(`cat ~/vanish-release/out/${file}`, { to: at(file) });
   if (!given) {
     const packed = at("linux.tar");
     onLinux("tar -c -C ~/vanish-release/target/parts/linux --exclude=claude .", { to: packed });
@@ -144,12 +143,12 @@ function linuxPackage() {
 
 function packages() {
   const script = join(app, "scripts/package.mjs");
-  if (missing(names.linux, names.setup, names.windows)) {
+  if (missing(...linuxFiles, ...windowsFiles)) {
     const servers = linuxPackage();
-    if (missing(names.setup, names.windows)) run(process.execPath, [script, "windows", "--out", out, "--linux", servers]);
+    if (missing(...windowsFiles)) run(process.execPath, [script, "windows", "--out", out, "--linux", servers]);
   }
-  if (missing(names.android)) run(process.execPath, [script, "android", "--out", out]);
-  for (const name of Object.values(names)) if (missing(name)) stop(`${at(name)} was not made.`);
+  if (missing(android)) run(process.execPath, [script, "android", "--out", out]);
+  for (const name of packagesToShip) if (missing(name)) stop(`${at(name)} was not made.`);
 }
 
 /** From the subjects of the commits since the last release. Whoever publishes edits it. */
@@ -166,33 +165,43 @@ function whatIsNew() {
   writeFileSync(changes, `${parts.join("\n\n") || (last ? "- Small improvements" : "- The first version")}\n`);
 }
 
-function manifest() {
-  for (const file of readdirSync(out)) if (file.startsWith("latest.json") || file.endsWith(".patch")) rmSync(at(file));
-  const before = values.previous ? readdirSync(values.previous).filter((file) => /-(windows|linux)-x86_64\.(zip|tar\.gz)$/.test(file)).flatMap((file) => ["--previous", join(resolve(values.previous), file)]) : [];
+function manifest({ file, name, id, platforms }) {
+  const before = values.previous && name !== "VanishServer" ? readdirSync(values.previous)
+    .filter((entry) => entry.startsWith(`${name}-`) && /-(windows|linux)-x86_64\.(zip|tar\.gz)$/.test(entry))
+    .flatMap((entry) => ["--previous", join(resolve(values.previous), entry)]) : [];
   // nsh takes the version from the nsh.json of the folder it runs in, and ours leaves it to rust/Cargo.toml.
   const folder = at("manifest");
   mkdirSync(folder, { recursive: true });
-  writeFileSync(join(folder, "nsh.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(app, "nsh.json"), "utf8")), version, build }, null, 2));
+  writeFileSync(join(folder, "nsh.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(app, "nsh.json"), "utf8")), name, id, version, build }, null, 2));
   // Only looked for, never read.
   writeFileSync(join(folder, "App.tsx"), "");
   try {
     run(process.env.NSH ?? "nsh", [
-      "update-manifest", at(names.windows), at(names.linux), at(names.android),
-      "--key", updateKey, "--notes", changes, "--base-url", `https://github.com/${REPOSITORY}/releases/download/${tag}`, "--out", out, ...before,
+      "update-manifest", ...Object.values(platforms).map(at),
+      "--key", updateKey, "--notes", changes, "--base-url", baseUrl, "--out", folder, ...before,
     ], folder);
+    for (const extension of ["", ".sig"]) renameSync(join(folder, `latest.json${extension}`), at(`${file}${extension}`));
+    for (const patch of readdirSync(folder).filter((entry) => entry.endsWith(".patch"))) renameSync(join(folder, patch), at(patch));
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
 }
 
 /** The check of the installed apps, with the key they carry: they refuse everything else. */
-function checkManifest() {
-  const manifest = readFileSync(at("latest.json"));
+function checkManifest({ file, id, platforms }, sums) {
+  const manifest = readFileSync(at(file));
   const key = createPublicKey({ format: "jwk", key: { kty: "OKP", crv: "Ed25519", x: Buffer.from(updater.publicKey, "base64").toString("base64url") } });
-  const signature = Buffer.from(readFileSync(at("latest.json.sig"), "utf8"), "base64");
-  if (!verify(null, Buffer.concat([Buffer.from("nsh-updater-manifest\0"), manifest]), key, signature)) stop("latest.json is not signed with the key whose public half is in app/nsh.json, so no app would take this release.");
+  const signature = Buffer.from(readFileSync(at(`${file}.sig`), "utf8"), "base64");
+  if (!verify(null, Buffer.concat([Buffer.from("nsh-updater-manifest\0"), manifest]), key, signature)) stop(`${file} is not signed with the key in app/nsh.json.`);
   const told = JSON.parse(manifest);
-  if (told.id !== id || told.version !== version) stop(`latest.json is about ${told.id} ${told.version}, not about ${id} ${version}.`);
+  if (told.id !== id || told.version !== version) stop(`${file} is about ${told.id} ${told.version}, not about ${id} ${version}.`);
+  for (const [platform, expected] of Object.entries(platforms)) {
+    const asset = told.platforms[platform];
+    if (asset?.url !== `${baseUrl}/${expected}` || asset.sha256 !== sums.get(expected) || asset.size !== statSync(at(expected)).size) {
+      stop(`${file} does not describe ${expected} as it is here.`);
+    }
+  }
+  return told;
 }
 
 const wrong = problems();
@@ -207,20 +216,29 @@ writeFileSync(madeFrom, `${commit}\n`);
 
 if (!upload) {
   packages();
-  checkKey(at(names.android));
+  checkKey(at(android));
   whatIsNew();
-  manifest();
+  for (const file of readdirSync(out)) if (file.endsWith(".patch")) rmSync(at(file));
+  for (const release of releases) manifest(release);
 }
-const files = [...Object.values(names), "latest.json", "latest.json.sig", ...readdirSync(out).filter((file) => file.endsWith(".patch"))];
+const patches = readdirSync(out).filter((file) => file.endsWith(".patch"));
+const files = [...packagesToShip, ...releases.flatMap(({ file }) => [file, `${file}.sig`]), ...patches];
 for (const file of files) if (missing(file)) stop(`${at(file)} is missing. Run this without --publish first.`);
-checkManifest();
 const sums = new Map();
 for (const file of files) sums.set(file, await checksum(at(file)));
-if (upload) {
-  // latest.json is what the apps believe, so it must be about these very files.
-  const told = JSON.stringify(JSON.parse(readFileSync(at("latest.json"), "utf8")));
-  for (const file of files) if (!file.startsWith("latest.json") && file !== names.setup && !told.includes(sums.get(file))) stop(`${file} changed after latest.json was written. Run this without --publish again.`);
+const signed = releases.map((release) => checkManifest(release, sums));
+const pending = new Set(patches);
+for (const manifest of signed) {
+  for (const asset of Object.values(manifest.platforms)) {
+    for (const patch of asset.deltas ?? []) {
+      const file = basename(patch.url);
+      if (patch.url !== `${baseUrl}/${file}` || !pending.delete(file) || patch.sha256 !== sums.get(file) || patch.size !== statSync(at(file)).size) {
+        stop(`${file} is missing or changed after signing. Run this without --publish again.`);
+      }
+    }
+  }
 }
+if (pending.size) stop(`Unsigned patch files: ${Array.from(pending).join(", ")}.`);
 writeFileSync(at("SHA256SUMS"), files.map((file) => `${sums.get(file)}  ${file}\n`).join(""));
 
 console.log(`\nVanish ${version}, commit ${commit.slice(0, 10)}, in ${out}:`);

@@ -193,6 +193,10 @@ fn beside(path: &[&str]) -> Option<PathBuf> {
     found.is_file().then_some(found)
 }
 
+pub(crate) fn deployment_index() -> Option<PathBuf> {
+    beside(&["deployment"])
+}
+
 fn fail(why: String) {
     eprintln!("vanish: other computers cannot be used: {why}");
     FAILED.with(|failed| failed.replace(Some(why)));
@@ -213,6 +217,14 @@ pub fn start(folder: Option<PathBuf>) {
                 "vanish-ssh-askpass"
             }])
         });
+    let deployment = deployment_index().and_then(|index| {
+        let cache = crate::folder(nsh_core::cache_dir()).unwrap_or_else(|| folder.clone());
+        Some(machines::Deployment::new(
+            index,
+            crate::server::bundled_program()?,
+            cache.join("deployments"),
+        ))
+    });
     let tailscale = machines::tailscale_program();
     let started = machines::Machines::start(machines::Options {
         file: folder.join("computers.json"),
@@ -221,7 +233,10 @@ pub fn start(folder: Option<PathBuf>) {
             linux_x64: beside(&["linux-x64", "vanish"]),
             linux_arm64: beside(&["linux-arm64", "vanish"]),
         },
-        ssh: machines::SshOptions::default(),
+        ssh: machines::SshOptions {
+            deployment,
+            ..machines::SshOptions::default()
+        },
         askpass,
         home: std::env::home_dir(),
         // Whoever must not see the owner's tailnet leaves out their distributions too.
@@ -569,7 +584,7 @@ fn read(client: &Client) -> MachineList {
                     && machine
                         .version
                         .as_deref()
-                        .is_some_and(|version| version != current),
+                        .is_some_and(|version| crate::server::is_older(version, current)),
             version: machine.version.clone(),
             managed: machine.managed,
             hint: (machine.has_vanish == Some(false)

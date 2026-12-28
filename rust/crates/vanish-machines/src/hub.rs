@@ -923,6 +923,7 @@ pub(crate) async fn ensure_claude(hub: Rc<Hub>, id: String) -> Result<bool, Mach
 
 pub(crate) async fn update(hub: Rc<Hub>, id: String) -> Result<(), MachineError> {
     let target = hub.target(&id)?;
+    hub.ssh.prepare_update(&target).await?;
     hub.with(|state| state.links.remove(&id));
     let stopped = hub.ssh.stop(&target).await;
     open(&hub, id, target, None);

@@ -1,0 +1,18 @@
+name: Release timings
+description: Measure the compiler work inside Cargo and NSH on an unsigned build runner.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        folder=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/release-timings
+        mkdir -p "$folder"
+        program="$folder/compiler"
+        flags=()
+        if [ "$RUNNER_OS" = Windows ]; then
+          program="$program.exe"
+          flags=(-C target-feature=+crt-static)
+        fi
+        rustc --edition 2024 "${flags[@]}" rust/scripts/profile-release.rs -o "$program"
+        echo "VANISH_BUILD_TIMINGS=$folder" >>"$GITHUB_ENV"
+        echo "RUSTC_WRAPPER=$program" >>"$GITHUB_ENV"

@@ -50,11 +50,21 @@ Run the **Startup** workflow by hand to measure a Windows release copy on a host
 
 ```sh
 node scripts/version.mjs 1.2.0         # the one version of app, server and packages
-node scripts/package.mjs windows      # an installer and a zip; or linux (on Linux), or android
+node scripts/package.mjs windows      # installers and zips, or linux (on Linux), or android
 node scripts/release.mjs              # all of them, with notes and checksums; publishes nothing
 ```
 
-Each script says at its top what it needs. The server, the servers for Linux computers and Claude's worker lie in `server/` beside the app. Try packages with `--trial`: that app has an id of its own and leaves an installed Vanish alone. On Linux, `./install.sh` in the unpacked folder puts it into the start menu.
+Each script says at its top what it needs. Try packages with `--trial` to give the app an id of its own and leave an installed Vanish alone. On Linux, `./install.sh` in an unpacked desktop folder puts the app into the start menu.
+
+| Files in the release | What comes with them |
+| --- | --- |
+| `Vanish-…` | The usual offline installer or archive with the local server and both Linux servers. Existing apps and older setup scripts keep using these names. Android keeps its APK. |
+| `VanishDesktop-…` | The smaller Windows or Linux desktop with its own local server and Claude worker. The first deployment to a different Linux processor, or from Windows to Linux, needs internet on the desktop. |
+| `VanishServer-…-linux-x86_64.tar.gz`, `VanishServer-…-linux-aarch64.tar.gz` | One Linux server, its Claude worker archive, notices and removal script. These also supply compact desktops with the files for SSH and WSL. |
+
+On a compact desktop, the local Vanish program gets the exact version and processor from the public release when needed. It verifies the signature, app id, version, URL, size and digest before unpacking. The desktop checks each file against the hashes in its own `server/deployment` before sending it. A cached copy works offline for that version. The remote computer needs no access to GitHub. For a first installation with no internet, take the offline bundle.
+
+The **Desktop packages** workflow builds the unsigned desktop and server packages without the release keys. It can repeat the app build on the same runner with a warm target directory. The logs show active compiler wall time, summed compiler and link time, NSH packaging time outside active Rust compilation, and each archive's compression time, download and installed bytes. Parallel compiler processes overlap, so their summed seconds can exceed wall time. The release runs the unsigned builds and tests after the same checks. Both must pass before signing.
 
 A release is made on GitHub: `gh workflow run Release` tests everything, makes the packages of all systems, signs them and leaves a draft of the release that only the owner sees (`.github/workflows/release.yml`). Read its notes, try its packages, then publish it on the page of the releases. `gh workflow run Release -f trial=true` tries all that with made-up keys: no draft, and the packages stay with the run for a day. The real keys are secrets of the environment `release` (Settings > Environments), which only `main` may use:
 
@@ -64,9 +74,11 @@ base64 -w 0 <keystore> | gh secret set ANDROID_KEYSTORE --env release     # with
 gh secret set NSH_KEYSTORE_PASSWORD --env release                         # asks for it
 ```
 
-`setup/windows.ps1` and `setup/linux.sh` prepare a whole computer from the newest release. They find it by the names in its `SHA256SUMS`. `node --test setup/test.mjs` tries both with invented programs.
+`setup/windows.ps1` and `setup/linux.sh` prepare a whole computer from the newest release. They find it by the names in its `SHA256SUMS`. Choose `-Compact` on Windows or `--compact` on a Linux desktop to use the smaller package. Choose `-Offline` or `--offline` to switch back. Updates keep the choice. Linux without a desktop and Linux ARM64 take only their own server. Use `~/.local/opt/Vanish/install.sh --remove` to remove it and keep the chats. `node --test setup/test.mjs` tries both setups with invented programs.
 
-The app updates itself from the public releases of this repository, which the server of a connected computer downloads for it (`src/shell/updates.ts`, `vanish-server/src/updates.rs`). Keep the names of the files and `latest.json`: installed apps look for them. `release.mjs` signs `latest.json` with the key whose public half is `updater.publicKey` in `nsh.json`, and apps take nothing else: whoever loses the secret half has to install the next version by hand everywhere. A server that runs as a service replaces itself when somebody presses **Update** on another computer (`vanish-server/src/self_update.rs`). It expects itself in the folder where `package.mjs` and the setup put it, and the new version has to pass `vanish try-out` first.
+The app updates itself from the public releases of this repository, which the server of a connected computer downloads for it (`src/shell/updates.ts`, `vanish-server/src/updates.rs`). Keep the original file names and `latest.json` for offline desktops, Android and older installations. In particular, older ARM64 servers update themselves from the complete Linux x64 package. Compact desktops use `desktop.json`. Headless Linux services use `servers.json` with the separate id `dev.rusticstack.vanish.server`. All three manifests have a matching `.sig` made by NSH and checked against `updater.publicKey` in `nsh.json`. Losing the private key means installing the next version by hand everywhere.
+
+A server running as a service replaces itself when somebody presses **Update** on another computer (`vanish-server/src/self_update.rs`). It expects itself in the folder where `package.mjs` and setup put it. The new version must pass `vanish try-out` with a copy of the database before it takes over.
 
 Packaged builds run as a single instance and claim `vanish://` links: the first start of a packaged exe writes that claim to the user's registry, pointing at that exe.
 

@@ -11,6 +11,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { packages } from "../app/scripts/release-files.mjs";
+import { version as appVersion } from "../app/scripts/version.mjs";
 
 const windows = process.platform === "win32";
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -54,8 +56,10 @@ beforeEach(() => {
 });
 
 const RELEASES = "github.com/RusticStack/Vanish/releases";
-function release(version, name, content, sum = createHash("sha256").update(content).digest("hex")) {
-  web.set(RELEASES + "/latest/download/SHA256SUMS", sum + "  " + name + "\n" + "0".repeat(64) + "  latest.json\n");
+const sumsPath = RELEASES + "/latest/download/SHA256SUMS";
+function release(version, name, content, sum = createHash("sha256").update(content).digest("hex"), append = false) {
+  const before = append ? web.get(sumsPath) : "0".repeat(64) + "  latest.json\n";
+  web.set(sumsPath, before + sum + "  " + name + "\n");
   web.set(RELEASES + "/download/vanish-" + version + "/" + name, content);
 }
 
@@ -116,7 +120,7 @@ function linuxPackage(version, sum) {
   put(join(folder, "Vanish/install.sh"), installer);
   put(join(folder, "Vanish/dev.rusticstack.vanish.desktop"), "Exec=Vanish %u\n");
   put(join(folder, "Vanish/dev.rusticstack.vanish.png"), "");
-  put(join(folder, "Vanish/Vanish"), "the app");
+  put(join(folder, "Vanish/Vanish"), "#!/bin/sh\nexit 0\n");
   put(join(folder, "Vanish/nsh/app.json"), "{}");
   for (const arch of ["x64", "arm64"]) {
     put(join(folder, "Vanish/server/linux-" + arch, "vanish"), VANISH);
@@ -124,6 +128,33 @@ function linuxPackage(version, sum) {
   }
   execFileSync("tar", ["-czf", file, "Vanish"], { cwd: folder });
   release(version, file, readFileSync(join(folder, file)), sum);
+}
+
+// Finish real Linux archives with tiny stand-ins for the built programs.
+function splitLinuxPackage() {
+  const { version } = appVersion();
+  const names = packages("Vanish", version);
+  const folder = at("out/Vanish");
+  put(join(folder, "dev.rusticstack.vanish.desktop"), "Exec=Vanish %u\n");
+  put(join(folder, "dev.rusticstack.vanish.png"), "");
+  put(join(folder, "Vanish"), "#!/bin/sh\nexit 0\n");
+  put(join(folder, "nsh/app.json"), "{}");
+  for (const arch of Object.keys(names.servers)) {
+    put(at("servers", arch, "vanish"), VANISH.replace('cat "${0%/*}/version"', `echo ${version}`));
+    put(at("servers", arch, "claude.tar.zst"), `worker ${arch}`);
+    put(at("servers", arch, "vanish-ssh-askpass"), "askpass");
+  }
+  execFileSync(process.execPath, [
+    join(here, "../app/scripts/package.mjs"), "linux", "--finish", "--out", at("out"), "--linux", at("servers"),
+  ], { cwd: world, env: { ...process.env, NSH: at("no-nsh") } });
+  for (const file of [names.offline.linux, names.compact.linux, ...Object.values(names.servers)]) {
+    release(version, file, readFileSync(at("out", file)), undefined, file !== names.offline.linux);
+  }
+  // What the old setup recognizes must remain the complete two-processor package.
+  const old = web.get(sumsPath).split("\n").filter((line) => /  Vanish-.*-linux-x86_64\.tar\.gz$/.test(line));
+  assert.equal(old.length, 1);
+  assert.ok(old[0].endsWith(names.offline.linux));
+  return names;
 }
 
 for (const shell of ["sh", "dash"].filter(has)) {
@@ -137,7 +168,10 @@ for (const shell of ["sh", "dash"].filter(has)) {
     const programs = "uname systemctl loginctl sudo apt-get wget curl git tailscale ldd".split(" ");
     for (const name of programs) if (!lacks.includes(name)) put(at("programs", name), PROGRAM);
     const real = (name) => execFileSync("sh", ["-c", "command -v " + name], { encoding: "utf8" }).trim();
-    for (const name of TOOLS) put(at("tools", name), `#!/bin/sh\nexec "${real(name)}" "$@"\n`);
+    for (const name of TOOLS) {
+      const fail = name === "mv" && env.REFUSE_SWAP ? 'case "$1" in */new) exit 1 ;; esac\n' : "";
+      put(at("tools", name), `#!/bin/sh\n${fail}exec "${real(name)}" "$@"\n`);
+    }
     put(at("answers"), answers ?? "");
     const script = readFileSync(join(here, "linux.sh"), "utf8")
       .replaceAll("/dev/tty", answers === null ? "/nowhere/tty" : '"$STATE/../answers"')
@@ -162,6 +196,51 @@ for (const shell of ["sh", "dash"].filter(has)) {
   };
   const left = () => execFileSync("sh", ["-c", 'ls -A "$1"', "ls", posix(at("home"))], { encoding: "utf8" }).trim();
   const linuxTest = (name, work) => test(shell + ": " + name, work);
+
+  if (process.platform === "linux" && process.arch === "x64") {
+    for (const [machine, arch] of [["x86_64", "linux-x64"], ["aarch64", "linux-arm64"]]) {
+      linuxTest(`the ${arch} service downloads only its own server`, async () => {
+        const names = splitLinuxPackage();
+        const result = await linux({ env: { MACHINE: machine } });
+        assert.equal(result.code, 0, result.said);
+        assert.ok(asked[1].endsWith("/" + names.servers[arch]), asked);
+        assert.deepEqual(readdirSync(opt("server")), [arch]);
+        assert.ok(existsSync(opt("licenses.json")) && existsSync(opt("install.sh")));
+        assert.ok(!existsSync(opt("Vanish")) && !existsSync(opt("nsh")));
+        assert.equal(readFileSync(opt("server", arch, "claude.tar.zst"), "utf8"), `worker ${arch}`);
+      });
+    }
+
+    linuxTest("a desktop can switch between compact and offline without changing versions", async () => {
+      const names = splitLinuxPackage();
+      mark("share/xsessions/some.desktop");
+      const result = await linux({ options: ["--compact"] });
+      assert.equal(result.code, 0, result.said);
+      assert.ok(asked[1].endsWith("/" + names.compact.linux));
+      assert.ok(existsSync(opt("server/linux-x64/vanish")));
+      assert.ok(!existsSync(opt("server/linux-arm64")));
+      const index = readFileSync(opt("server/deployment"), "utf8");
+      for (const arch of Object.keys(names.servers)) {
+        const hash = (file) => createHash("sha256").update(readFileSync(at("servers", arch, file))).digest("hex");
+        assert.ok(index.includes(`${appVersion().version} ${arch} ${hash("vanish")} ${hash("claude.tar.zst")}`));
+      }
+      const offline = await linux({ options: ["--offline"] });
+      assert.equal(offline.code, 0, offline.said);
+      assert.ok(asked.at(-1).endsWith("/" + names.offline.linux));
+      assert.ok(existsSync(opt("server/linux-arm64/vanish")));
+      assert.ok(!existsSync(opt("server/deployment")));
+    });
+
+    linuxTest("a missing processor is not replaced with the other one", async () => {
+      const names = splitLinuxPackage();
+      web.set(sumsPath, web.get(sumsPath).split("\n").filter((line) => !line.endsWith(names.servers["linux-arm64"])).join("\n"));
+      const failed = await linux({ env: { MACHINE: "aarch64" } });
+      assert.equal(failed.code, 1, failed.said);
+      assert.match(failed.said, /This release lacks/);
+      assert.equal(asked.length, 1);
+      assert.equal(left(), "");
+    });
+  }
 
   linuxTest("a fresh server gets everything, and no app", async () => {
     linuxPackage("0.1.1");
@@ -227,6 +306,18 @@ for (const shell of ["sh", "dash"].filter(has)) {
     assert.ok(existsSync(at("home/.local/share/applications/dev.rusticstack.vanish.desktop")));
   });
 
+  linuxTest("a failed final rename restores the old server", async () => {
+    linuxPackage("0.1.1");
+    const installed = await linux();
+    assert.equal(installed.code, 0, installed.said);
+    linuxPackage("0.1.2");
+    const kept = await linux({ env: { REFUSE_SWAP: "yes" } });
+    assert.equal(kept.code, 0, kept.said);
+    assert.match(kept.said, /Vanish stays at 0\.1\.1/);
+    assert.equal(readFileSync(opt("server/linux-x64/version"), "utf8"), "0.1.1\n");
+    assert.deepEqual(readdirSync(at("home/.local/opt")), ["Vanish"]);
+  });
+
   linuxTest("another file than the release's is not installed", async () => {
     linuxPackage("0.1.1");
     await linux();
@@ -284,6 +375,9 @@ class Program {
       Directory.CreateDirectory(to);
       File.Copy(self, Path.Combine(to, "vanish.exe"), true);
       File.WriteAllText(Path.Combine(to, "version"), me.Split('-')[1]);
+      string index = Path.Combine(to, "deployment");
+      if (me.StartsWith("vanishdesktop-")) File.WriteAllText(index, "compact");
+      else File.Delete(index);
     } else if (me == "vanish") {
       if (line == "vanish --version") Console.WriteLine(File.ReadAllText(Path.Combine(Path.GetDirectoryName(self), "version")));
       if (line == "vanish environment name") Console.WriteLine("BOX (the computer's own name)");
@@ -347,6 +441,25 @@ ${options ? `& ([scriptblock]::Create($text)) ${options}` : "$text | Invoke-Expr
   };
   const offer = (version, sum) => release(version, "Vanish-" + version + "-setup.exe", readFileSync(exe), sum);
   const windowsTest = (name, work) => test(shell + ": " + name, work);
+
+  windowsTest("compact is opt-in and upgrades keep the chosen package", async () => {
+    const both = (version) => {
+      offer(version);
+      release(version, packages("Vanish", version).compact.setup, readFileSync(exe), undefined, true);
+    };
+    both("0.1.1");
+    const installed = await pc({ options: "-Yes -Compact" });
+    assert.equal(installed.code, 0, installed.said);
+    assert.ok(existsSync(vanish("server/deployment")));
+    both("0.2.0");
+    const upgraded = await pc({ options: "-Yes" });
+    assert.equal(upgraded.code, 0, upgraded.said);
+    assert.ok(asked.at(-1).endsWith("/VanishDesktop-0.2.0-setup.exe"));
+    const offline = await pc({ options: "-Yes -Offline" });
+    assert.equal(offline.code, 0, offline.said);
+    assert.ok(asked.at(-1).endsWith("/Vanish-0.2.0-setup.exe"));
+    assert.ok(!existsSync(vanish("server/deployment")));
+  });
 
   windowsTest("a fresh PC gets everything", async () => {
     offer("0.1.1");

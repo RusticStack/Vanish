@@ -19,6 +19,7 @@ use crate::server::is_older;
 const RELEASES: &str = "https://github.com/RusticStack/Vanish/releases/";
 /// What the newest release says about itself.
 const MANIFEST: &str = "/api/update/latest/latest.json";
+const DESKTOP: &str = "/api/update/latest/desktop.json";
 
 #[derive(Clone)]
 struct Asking {
@@ -39,11 +40,18 @@ struct Release {
 static ASKING: Mutex<Option<Asking>> = Mutex::new(None);
 
 /// The path on a server for a file of a release.
-fn path(url: &str) -> Option<String> {
+fn path(url: &str, compact: bool) -> Option<String> {
     let rest = url.strip_prefix(RELEASES)?;
     let (tag, name) = match rest.strip_prefix("latest/download/") {
         Some(name) => ("latest", name),
         None => rest.strip_prefix("download/")?.split_once('/')?,
+    };
+    // The installed variant chooses both halves. NSH checks the signature over the original
+    // bytes, and the archive itself comes from the signed, versioned URL as usual.
+    let name = match (compact, tag, name) {
+        (true, "latest", "latest.json") => "desktop.json",
+        (true, "latest", "latest.json.sig") => "desktop.json.sig",
+        _ => name,
     };
     Some(format!("/api/update/{tag}/{name}"))
 }
@@ -65,13 +73,15 @@ fn check(manifest: &[u8], app: &Release) -> Result<(), String> {
 }
 
 fn fetch(url: &str, from: u64, sink: UpdaterSink<'_>) -> Result<(), String> {
-    let path = path(url).ok_or("This is not a file of a Vanish release.")?;
+    let compact =
+        cfg!(any(windows, target_os = "linux")) && crate::machines::deployment_index().is_some();
+    let path = path(url, compact).ok_or("This is not a file of a Vanish release.")?;
     let asking = ASKING
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .clone()
         .ok_or("No computer with Vanish is connected.")?;
-    if path != MANIFEST {
+    if path != MANIFEST && path != DESKTOP {
         return ask(&asking, &path, from, sink);
     }
     let mut manifest = Vec::new();
@@ -156,7 +166,7 @@ mod tests {
 
     #[test]
     fn only_files_of_releases_are_asked_for() {
-        let at = |rest: &str| path(&format!("{RELEASES}{rest}"));
+        let at = |rest: &str| path(&format!("{RELEASES}{rest}"), false);
         assert_eq!(
             at("latest/download/latest.json").as_deref(),
             Some("/api/update/latest/latest.json")
@@ -166,7 +176,21 @@ mod tests {
             Some("/api/update/v1.2.0/Vanish-1.2.0-windows-x86_64.zip")
         );
         assert_eq!(at("tag/v1.2.0"), None);
-        assert_eq!(path("https://example.com/latest.json"), None);
+        assert_eq!(path("https://example.com/latest.json", false), None);
+    }
+
+    #[test]
+    fn compact_updates_take_the_matching_signature_and_keep_versioned_paths() {
+        let at = |rest: &str| path(&format!("{RELEASES}{rest}"), true);
+        assert_eq!(at("latest/download/latest.json").as_deref(), Some(DESKTOP));
+        assert_eq!(
+            at("latest/download/latest.json.sig").as_deref(),
+            Some("/api/update/latest/desktop.json.sig")
+        );
+        assert_eq!(
+            at("download/vanish-1.2.3/VanishDesktop-1.2.3-linux-x86_64.tar.gz").as_deref(),
+            Some("/api/update/vanish-1.2.3/VanishDesktop-1.2.3-linux-x86_64.tar.gz")
+        );
     }
 
     #[test]

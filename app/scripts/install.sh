@@ -3,14 +3,28 @@
 # Removes it again, and leaves your chats in ~/.vanish: ./install.sh --remove
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-id=$(basename "$here"/*.desktop .desktop)
-# Not the name of the folder: unpacked twice, that is "Vanish (1)".
-name=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "$here/$id.desktop")
+if [ -f "$here"/*.desktop ]; then
+  id=$(basename "$here"/*.desktop .desktop)
+  # Not the name of the folder: unpacked twice, that is "Vanish (1)".
+  name=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "$here/$id.desktop")
+  case $name in Vanish | VanishTrial) ;; *) echo "This is not a Vanish package." >&2; exit 1 ;; esac
+else
+  # setup/linux.sh leaves this script beside a server with no desktop files.
+  if [ "${1:-}" != --remove ] || [ "$here" != "$HOME/.local/opt/Vanish" ] || [ ! -f "$here/licenses.json" ]; then
+    echo "Use setup/linux.sh to install the server." >&2
+    exit 1
+  fi
+  id=dev.rusticstack.vanish name=Vanish
+fi
 to="$HOME/.local/opt/$name"
 share="${XDG_DATA_HOME:-$HOME/.local/share}"
 entry="$share/applications/$id.desktop"
 icon="$share/icons/hicolor/256x256/apps/$id.png"
-case $(uname -m) in aarch64) server=server/linux-arm64/vanish ;; *) server=server/linux-x64/vanish ;; esac
+case $(uname -m) in
+  aarch64) server=server/linux-arm64/vanish ;;
+  x86_64) server=server/linux-x64/vanish ;;
+  *) echo "Vanish needs Linux x64 or ARM64." >&2; exit 1 ;;
+esac
 
 # An open app starts its server again, from the program that is about to go.
 for exe in /proc/[0-9]*/exe; do
@@ -30,17 +44,24 @@ if [ "${1:-}" = --remove ]; then
 fi
 
 service=
+[ -x "$here/$server" ] && [ -x "$here/$name" ] || { echo "This package lacks the app or server for this computer." >&2; exit 1; }
 if [ "$here" != "$to" ]; then
+  mkdir -p "$(dirname "$to")"
+  stage=$(mktemp -d "$(dirname "$to")/.vanish-install.XXXXXX")
+  trap '[ -d "$stage/old" ] || rm -rf "$stage"' EXIT
+  cp -R "$here" "$stage/new"
   if "$to/$server" service status --json 2>/dev/null | grep -q '"installed": *true'; then service=yes; fi
   if [ -x "$to/$server" ] && ! "$to/$server" stop; then
     echo "The server of $name does not end. Close $name, choose \"Stop and quit\", and try again." >&2
     exit 1
   fi
-  mkdir -p "$(dirname "$to")"
-  rm -rf "$to.new"
-  cp -R "$here" "$to.new"
-  rm -rf "$to"
-  mv "$to.new" "$to"
+  [ ! -e "$to" ] || mv "$to" "$stage/old"
+  if ! mv "$stage/new" "$to"; then
+    [ ! -d "$stage/old" ] || mv "$stage/old" "$to" || echo "The old version is in $stage/old." >&2
+    exit 1
+  fi
+  rm -rf "$stage"
+  trap - EXIT
 fi
 mkdir -p "$(dirname "$entry")" "$(dirname "$icon")"
 cp "$to/$id.png" "$icon"

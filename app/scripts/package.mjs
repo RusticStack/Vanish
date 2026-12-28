@@ -1,11 +1,11 @@
 // Makes everything one system needs, from a clean checkout:
 //   node app/scripts/package.mjs windows|linux|android [--out <folder>] [--linux <folder>] [--trial]
 //                                                      [--part app|server | --finish]
-// Windows gets an installer and a zip, Linux a tar.gz, Android an APK. They land in app/.nsh/out,
-// or in the folder of --out.
+// Windows gets installers and zips, Linux tar.gz archives, Android an APK. They land in app/.nsh/out,
+// or in the folder of --out. Vanish is the offline bundle, VanishDesktop the compact option.
 //
 // --linux names what rust/scripts/build-linux.sh wrote; without it the script is run here. Windows
-// and Linux packages carry it for computers reached over SSH.
+// and Linux bundles carry both servers. Compact packages carry their hashes and a local server.
 // --part makes only the app, or for Windows only the server and Claude's worker beside it, and packs
 // nothing. --finish takes both from --out, adds the servers of --linux and packs.
 // .github/workflows/release.yml makes all parts at the same time that way, each on its own computer.
@@ -21,6 +21,7 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { installer } from "./installer.mjs";
+import { checksum, packages } from "./release-files.mjs";
 import { version as readVersion } from "./version.mjs";
 
 const app = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -87,13 +88,17 @@ function tools() {
   return { nsh, iscc, missing };
 }
 
-const linuxFiles = ["linux-x64/vanish", "linux-x64/claude.tar.zst", "linux-arm64/vanish", "linux-arm64/claude.tar.zst"];
+const machine = process.arch === "arm64" ? "aarch64" : "x86_64";
+const names = packages(name, version, machine);
+const linuxFiles = Object.keys(names.servers).flatMap((arch) => [`${arch}/vanish`, `${arch}/claude.tar.zst`]);
+const local = process.arch === "arm64" ? "linux-arm64" : "linux-x64";
+
+function size(at) {
+  const stat = statSync(at);
+  return stat.isDirectory() ? readdirSync(at).reduce((sum, entry) => sum + size(join(at, entry)), 0) : stat.size;
+}
 
 function mb(path) {
-  const size = (at) => {
-    const stat = statSync(at);
-    return stat.isDirectory() ? readdirSync(at).reduce((sum, entry) => sum + size(join(at, entry)), 0) : stat.size;
-  };
   return `${(size(path) / 1e6).toFixed(1).padStart(7)} MB`;
 }
 
@@ -170,47 +175,87 @@ if (worker) {
   server.set("claude", worker);
 }
 if (!windows && !values.part) {
-  // Its own server is the one of linux-<architecture>, which it carries anyway.
-  server.set("vanish-ssh-askpass", join(linux, process.arch === "arm64" ? "linux-arm64" : "linux-x64", "vanish-ssh-askpass"));
+  server.set("vanish-ssh-askpass", join(linux, local, "vanish-ssh-askpass"));
+  for (const file of linuxFiles) if (file.startsWith(`${local}/`)) server.set(file, join(linux, file));
 }
-if (!values.part) for (const file of linuxFiles) server.set(file, join(linux, file));
 
 const folder = join(out, name);
 if (!values.finish) rmSync(folder, { recursive: true, force: true });
 if (builds("app")) {
+  const started = Date.now();
   withConfig(change, () => run(nsh, ["package", "--target", target, "--out", out, "."]));
+  const timings = process.env.VANISH_BUILD_TIMINGS;
+  if (timings) writeFileSync(join(timings, "package.ms"), String(Date.now() - started));
 }
-for (const [to, from] of server) {
+function copyServer(to, from) {
   cpSync(from, join(folder, "server", to), { recursive: true });
   if (!windows && statSync(from).isFile() && !to.endsWith(".zst")) chmodSync(join(folder, "server", to), 0o755);
 }
+for (const [to, from] of server) copyServer(to, from);
 
 if (!windows) {
   cpSync(join(app, "scripts/install.sh"), join(folder, "install.sh"));
   chmodSync(join(folder, "install.sh"), 0o755);
 }
 
-// nsh packed the folder before the server was in it.
+// nsh packed the folder before the server was in it. A release folder can also hold packages
+// of the other system, including the Linux servers.
 for (const file of readdirSync(out)) {
-  if ((windows ? /\.zip$|-setup\.exe$/ : /\.tar\.gz$/).test(file) && (file.startsWith(`${name}.`) || file.startsWith(`${name}-`))) rmSync(join(out, file));
+  if ((windows ? /\.zip$|-setup\.exe$/ : /\.tar\.gz$/).test(file) && (file.startsWith(`${name}.`) || file.startsWith(`${name}-`) || file.startsWith(`${name}Desktop-`))) rmSync(join(out, file));
 }
 if (values.part) {
   console.log(`${mb(folder)}  ${folder}, only the ${values.part}`);
   process.exit(0);
 }
-const machine = process.arch === "arm64" ? "aarch64" : "x86_64";
 const results = [];
-if (windows) {
-  results.push(`${name}-${version}-windows-${machine}.zip`);
-  // Windows' own tar writes zip files; the one of Git does not.
-  run(join(process.env.SystemRoot ?? "C:\\Windows", "System32/tar.exe"), ["-a", "-c", "-f", results[0], name], out);
-  const script = join(out, `${name}.iss`);
-  writeFileSync(script, installer(readFileSync(script, "utf8"), `${name}-${version}-setup`));
-  run(iscc, ["/Q", `/O${out}`, script], out);
-  results.push(`${name}-${version}-setup.exe`);
-} else {
-  results.push(`${name}-${version}-linux-${machine}.tar.gz`);
-  run("tar", ["-czf", results[0], name], out);
+const script = join(out, `${name}-installer.iss`);
+const template = windows && readFileSync(join(out, `${name}.iss`), "utf8");
+
+function compress(file, program, args) {
+  const started = Date.now();
+  run(program, args, out);
+  console.log(`Compression  ${file}  ${Date.now() - started} ms  ${statSync(join(out, file)).size} bytes`);
+  results.push(file);
+}
+
+function pack(files) {
+  console.log(`Installed  ${files[target]}  ${size(folder)} bytes`);
+  if (!windows) return compress(files.linux, "tar", ["-czf", files.linux, name]);
+  // Windows' own tar writes zip files. The one of Git does not.
+  compress(files.windows, join(process.env.SystemRoot ?? "C:\\Windows", "System32/tar.exe"), ["-a", "-c", "-f", files.windows, name]);
+  writeFileSync(script, installer(template, files.setup.slice(0, -4)));
+  compress(files.setup, iscc, ["/Q", `/O${out}`, script]);
+}
+
+// An SSH probe can compare the installed files before asking for a download. These hashes are
+// covered by the desktop archive's signature. The download has its own signed manifest as well.
+const index = join(folder, "server/deployment");
+const pins = [];
+for (const arch of Object.keys(names.servers)) {
+  if (windows || arch !== local) rmSync(join(folder, "server", arch), { recursive: true, force: true });
+  const digest = (file) => checksum(join(linux, arch, file));
+  pins.push(`${version} ${arch} ${await digest("vanish")} ${await digest("claude.tar.zst")}`);
+}
+writeFileSync(index, `${pins.join("\n")}\n`);
+pack(names.compact);
+rmSync(index);
+for (const file of linuxFiles) {
+  if (!server.has(file)) copyServer(file, join(linux, file));
+  server.set(file, join(linux, file));
+}
+pack(names.offline);
+if (windows) rmSync(script);
+
+if (!windows) {
+  // The headless installation is also the cache's source for SSH and WSL. Each archive has
+  // one top-level directory, as required by the updater, and can be removed with install.sh.
+  cpSync(join(app, "ext/vanish-native/src/settings/licenses.json"), join(folder, "licenses.json"));
+  for (const [arch, file] of Object.entries(names.servers)) {
+    const entries = ["install.sh", "licenses.json", `server/${arch}/vanish`, `server/${arch}/claude.tar.zst`];
+    console.log(`Installed  ${file}  ${entries.reduce((sum, entry) => sum + size(join(folder, entry)), 0)} bytes`);
+    compress(file, "tar", ["-czf", file, ...entries.map((entry) => `${name}/${entry}`)]);
+  }
+  rmSync(join(folder, "licenses.json"));
 }
 
 console.log("\nIn the package:");

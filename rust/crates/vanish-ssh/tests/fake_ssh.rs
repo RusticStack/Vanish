@@ -27,6 +27,24 @@ fn main() -> ExitCode {
     if args.first().is_some_and(|arg| arg == "-F" || arg == "-V") {
         return fake(&args);
     }
+    if let [command, cache, version, platform] = args.as_slice()
+        && command == "deployment"
+    {
+        let cache = Path::new(cache);
+        append(cache.join("downloads"), &format!("{version} {platform}"));
+        if cache.join("offline").exists() {
+            return fail("offline");
+        }
+        let folder = cache
+            .join(version)
+            .join(platform)
+            .join("Vanish/server")
+            .join(platform);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("vanish"), format!("{platform} server")).unwrap();
+        std::fs::write(folder.join("claude.tar.zst"), format!("{platform} worker")).unwrap();
+        return ExitCode::SUCCESS;
+    }
     if let Some(code) = vanish_ssh::askpass::run_if_requested() {
         return code;
     }
@@ -54,6 +72,7 @@ fn main() -> ExitCode {
     }
     tests!(
         installs_starts_and_tunnels_with_one_process,
+        compact_deployments_are_pinned_cached_and_reusable_offline,
         updates_only_what_is_older_and_ours,
         reconnects_on_the_same_port,
         gives_clear_reasons,
@@ -262,6 +281,7 @@ impl Setup {
         let (sender, prompts) = mpsc::channel(4);
         let me = std::env::current_exe().unwrap();
         let mut options = SshOptions {
+            deployment: None,
             program: me.clone(),
             config_file: Some(dir.path().join("config")),
             askpass: Some(Askpass {
@@ -389,6 +409,96 @@ async fn installs_starts_and_tunnels_with_one_process() {
 
     let resolved = setup.servers.resolve("devbox").await;
     assert_eq!(resolved.to_string(), "julius@devbox.internal:2222");
+}
+
+async fn compact_deployments_are_pinned_cached_and_reusable_offline() {
+    let digest = |text: String| -> String {
+        Sha256::digest(text)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    };
+    for (platform, arch) in [("linux-x64", "x86_64"), ("linux-arm64", "aarch64")] {
+        let server = digest(format!("{platform} server"));
+        let worker = digest(format!("{platform} worker"));
+        let pins = format!("1.2.0 {platform} {server} {worker}");
+        let setup = Setup::new(|options, install| {
+            let folder = options.config_file.as_ref().unwrap().parent().unwrap();
+            let cache = folder.join("my cache");
+            std::fs::create_dir(&cache).unwrap();
+            options.deployment = Some(vanish_ssh::Deployment::new(
+                folder.join("deployment"),
+                options.program.clone(),
+                cache,
+            ));
+            install.binaries.linux_x64 = None;
+        });
+        setup.put("deployment", &pins);
+        let probe = format!("@vanish os=Linux\n@vanish arch={arch}");
+        setup.put("probe", &probe);
+        let downloads = || setup.lines("my cache/downloads");
+        setup.servers.test(&setup.target).await.unwrap();
+        assert!(downloads().is_empty());
+        setup.put("probe", &format!("{probe}\n@vanish installed={server}"));
+        setup.servers.connect(&setup.target).await.unwrap();
+        setup.servers.disconnect(&setup.target).await;
+        assert!(downloads().is_empty());
+        assert!(setup.lines("uploads").is_empty());
+
+        setup.put("probe", &probe);
+        let cold = Instant::now();
+        setup.servers.connect(&setup.target).await.unwrap();
+        let first = cold.elapsed();
+        assert_eq!(downloads(), [format!("1.2.0 {platform}")]);
+        assert!(setup.lines("uploads")[0].ends_with(&server));
+        assert!(setup.lines("claude").is_empty());
+        setup.put("my cache/offline", "");
+        setup.put(
+            "probe",
+            &format!("{probe}\n@vanish running=77\n@vanish version=1.2.0\n@vanish glibc=yes"),
+        );
+        let sent = setup
+            .servers
+            .ensure_claude(&setup.target, || {})
+            .await
+            .unwrap();
+        assert_eq!(sent, ClaudeFiles::Sent);
+        assert!(setup.lines("claude")[0].ends_with(&worker));
+        setup.servers.disconnect(&setup.target).await;
+
+        setup.put("probe", &probe);
+        let offline = Instant::now();
+        let connected = setup.servers.connect(&setup.target).await.unwrap();
+        println!(
+            "Fake SSH on {platform}, first install {first:?}, offline reinstall {:?}",
+            offline.elapsed()
+        );
+        assert_eq!(downloads().len(), 1);
+        assert_eq!(setup.lines("uploads").len(), 2);
+        setup.put(
+            &format!("my cache/1.2.0/{platform}/Vanish/server/{platform}/vanish"),
+            "corrupt",
+        );
+        setup.put(
+            "probe",
+            &format!("{probe}\n@vanish running=77\n@vanish version=1.0.0"),
+        );
+        let error = setup
+            .servers
+            .prepare_update(&setup.target)
+            .await
+            .unwrap_err();
+        assert!(matches!(error, SshError::MissingServerBinary(_)), "{error}");
+        assert!(answers(&connected).await);
+        assert_eq!(downloads().len(), 2);
+        assert_eq!(setup.lines("uploads").len(), 2);
+        assert!(!setup.lines("steps").iter().any(|step| step == "stop"));
+        setup.servers.disconnect(&setup.target).await;
+        setup.put("probe", &probe);
+        setup.put("deployment", &pins.replace("1.2.0", "1.1.0"));
+        assert!(setup.servers.connect(&setup.target).await.is_err());
+        assert_eq!(downloads().len(), 2);
+    }
 }
 
 async fn updates_only_what_is_older_and_ours() {

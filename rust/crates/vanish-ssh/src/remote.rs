@@ -12,13 +12,11 @@
 //! every account and service of a shared host control it, since there is no sign-in.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
-use sha2::{Digest, Sha256};
-use tokio::io::AsyncReadExt;
-
 use crate::askpass::Secrets;
+use crate::deployment::{Part, Payload};
 use crate::error::SshError;
 use crate::ssh::{Input, Ssh};
 use crate::target::SshTarget;
@@ -42,22 +40,6 @@ pub struct ServerBinaries {
     pub version: String,
     pub linux_x64: Option<PathBuf>,
     pub linux_arm64: Option<PathBuf>,
-}
-
-impl ServerBinaries {
-    fn for_platform(&self, platform: Platform) -> Option<&Path> {
-        match platform {
-            Platform::LinuxX64 => self.linux_x64.as_deref(),
-            Platform::LinuxArm64 => self.linux_arm64.as_deref(),
-        }
-    }
-
-    fn claude_for(&self, platform: Platform) -> Option<PathBuf> {
-        let archive = self
-            .for_platform(platform)?
-            .with_file_name("claude.tar.zst");
-        archive.is_file().then_some(archive)
-    }
 }
 
 /// How what Claude needs stands on a host.
@@ -321,7 +303,7 @@ fn login_shell(args: &[&str]) -> Vec<String> {
 
 /// One line with no single quote or backslash, so any login shell passes it through. Arguments:
 /// version, sha. Standard input: the program.
-const UPLOAD: &str = r#"set -e; umask 077; d="${HOME:?}/.vanish/server/versions/$1"; mkdir -p "$d"; t="$d/.upload.$$"; c() { rm -f "$t"; }; trap c EXIT; trap "exit 1" HUP INT PIPE TERM; cat > "$t"; h=$(sha256sum < "$t"); [ "${h%% *}" = "$2" ] || { echo "The uploaded server does not match its checksum. Try again." >&2; exit 1; }; chmod 700 "$t"; out=$("$t" --version </dev/null 2>&1) || { echo "The server program does not run on this host. $out" >&2; exit 1; }; mv -f "$t" "$d/vanish-server""#;
+const UPLOAD: &str = r#"set -e; umask 077; d="${HOME:?}/.vanish/server/versions/$1"; mkdir -p "$d"; t="$d/.upload.$$"; c() { rm -f "$t"; }; trap c EXIT; trap "exit 1" HUP INT PIPE TERM; cat > "$t"; h=$(sha256sum < "$t"); [ "${h%% *}" = "$2" ] || { echo "The uploaded server does not match its checksum. Try again." >&2; exit 1; }; chmod 700 "$t"; out=$("$t" --version </dev/null 2>&1) || { echo "The server program does not run on this host. $out" >&2; exit 1; }; [ "$pinned" = no ] || [ "$out" = "$1" ] || { echo "This server has version $out, expected $1." >&2; exit 1; }; mv -f "$t" "$d/vanish-server""#;
 
 /// As `UPLOAD`. Arguments: version, sha. Standard input: the archive.
 const SEND_CLAUDE: &str =
@@ -486,11 +468,12 @@ impl Host<'_> {
         let version = install.binaries.version.as_str();
         let (platform, report) = self.look(version).await?;
         let external = report.get("external").is_some() && report.get("running").is_none();
-        let local = install.binaries.for_platform(platform);
-        let sha = match local {
-            Some(path) => hash(path).await?,
-            None => "-".to_owned(),
-        };
+        let local = self
+            .ssh
+            .options
+            .payload(&install.binaries, platform, Part::Server)
+            .await?;
+        let sha = local.as_ref().map_or("-", |file| file.sha.as_str());
 
         // A running server is replaced only by a newer version, or another build of the same one,
         // and only by the installation that started it. An older one would not read its database.
@@ -506,7 +489,7 @@ impl Host<'_> {
             {
                 Some((Ok(running), ours)) => match ours.cmp_precedence(&running) {
                     std::cmp::Ordering::Greater => true,
-                    std::cmp::Ordering::Equal => report.get("sha") != Some(sha.as_str()),
+                    std::cmp::Ordering::Equal => report.get("sha") != Some(sha),
                     std::cmp::Ordering::Less => false,
                 },
                 _ => true,
@@ -514,9 +497,14 @@ impl Host<'_> {
         let replace = outdated && !foreign && local.is_some();
         let needs_binary = !external
             && (replace || report.get("running").is_none())
-            && report.get("installed") != Some(sha.as_str());
-        if needs_binary {
-            self.upload(platform, local, version, &sha).await?;
+            && report.get("installed") != Some(sha);
+        if needs_binary && let Err(error) = self.upload(platform, local.as_ref(), version).await {
+            if replace && matches!(error, SshError::MissingServerBinary(_)) {
+                // This computer may have no internet today. An existing server still works.
+                tracing::warn!(%error, "using the server already running");
+                return Ok(report.server(report.socket()?));
+            }
+            return Err(error);
         }
 
         let replace_pid = match report.get("running") {
@@ -525,11 +513,11 @@ impl Host<'_> {
         };
         let launch = self.ssh.options.timeouts.launch;
         let ticks = START_TICKS.to_string();
-        let args = [version, &sha, install.launcher(), replace_pid, &ticks];
+        let args = [version, sha, install.launcher(), replace_pid, &ticks];
         let mut started = self.script(START, &args, launch).await?;
         // The server the probe saw has gone, so its program has to be sent after all.
         if started.get("need").is_some() {
-            self.upload(platform, local, version, &sha).await?;
+            self.upload(platform, local.as_ref(), version).await?;
             started = self.script(START, &args, launch).await?;
         }
         let endpoint = match started.get("kind") {
@@ -553,27 +541,32 @@ impl Host<'_> {
     ) -> Result<ClaudeFiles, SshError> {
         let version = install.binaries.version.as_str();
         let (platform, report) = self.look(version).await?;
-        let Some(archive) = install.binaries.claude_for(platform) else {
-            return Ok(ClaudeFiles::NotOurs);
-        };
         if report.get("running").is_none() || report.get("version") != Some(version) {
             return Ok(ClaudeFiles::NotOurs);
         }
+        let Some(archive) = self
+            .ssh
+            .options
+            .payload(&install.binaries, platform, Part::Claude)
+            .await?
+        else {
+            return Ok(ClaudeFiles::NotOurs);
+        };
         if report.get("glibc").is_none() {
             return Ok(ClaudeFiles::Unsupported);
         }
-        let sha = hash(&archive).await?;
-        if report.get("claude") == Some(sha.as_str()) {
+        if report.get("claude") == Some(archive.sha.as_str()) {
             return Ok(ClaudeFiles::Present);
         }
         sending();
+        let path = archive.ready(version, platform).await?;
         let command = [
             "sh".to_owned(),
             "-c".to_owned(),
             format!("'{SEND_CLAUDE}'"),
             "sh".to_owned(),
             version.to_owned(),
-            sha,
+            archive.sha,
         ];
         tracing::info!(host = %self.target.destination(), "sending what Claude needs over SSH");
         self.ssh
@@ -582,21 +575,59 @@ impl Host<'_> {
                 self.secrets,
                 &[],
                 &command,
-                Some(Input::File(archive)),
+                Some(Input::File(path)),
                 self.ssh.options.timeouts.upload,
             )
             .await?;
         Ok(ClaudeFiles::Sent)
     }
 
+    /// The Update button can stop a busy server. Do not stop it for a download that could fail.
+    pub(crate) async fn prepare_update(&self, install: &ServerInstall) -> Result<(), SshError> {
+        let version = install.binaries.version.as_str();
+        let (platform, report) = self.look(version).await?;
+        if report.get("external").is_some()
+            || matches!(
+                (report.get("launcher"), install.launcher_id.as_deref()),
+                (Some(recorded), Some(own)) if recorded != own
+            )
+        {
+            return Err(SshError::Remote(
+                "Another installation started this server.".to_owned(),
+            ));
+        }
+        if let (Some(running), Ok(ours)) = (
+            report
+                .get("version")
+                .and_then(|v| semver::Version::parse(v).ok()),
+            semver::Version::parse(version),
+        ) && running.cmp_precedence(&ours).is_gt()
+        {
+            return Err(SshError::Remote(
+                "That server is newer than this app.".to_owned(),
+            ));
+        }
+        let local = self
+            .ssh
+            .options
+            .payload(&install.binaries, platform, Part::Server)
+            .await?;
+        if local
+            .as_ref()
+            .is_none_or(|file| report.get("installed") != Some(file.sha.as_str()))
+        {
+            self.upload(platform, local.as_ref(), version).await?;
+        }
+        Ok(())
+    }
+
     async fn upload(
         &self,
         platform: Platform,
-        local: Option<&Path>,
+        local: Option<&Payload<'_>>,
         version: &str,
-        sha: &str,
     ) -> Result<(), SshError> {
-        let Some(path) = local else {
+        let Some(file) = local else {
             let name = match platform {
                 Platform::LinuxX64 => "x64",
                 Platform::LinuxArm64 => "arm64",
@@ -605,13 +636,19 @@ impl Host<'_> {
                 "There is no Vanish server {version} for Linux {name} to install on this host."
             )));
         };
+        let path = file.ready(version, platform).await?;
+        let pinned = if self.ssh.options.deployment.is_some() {
+            "yes"
+        } else {
+            "no"
+        };
         let command = [
             "sh".to_owned(),
             "-c".to_owned(),
-            format!("'{UPLOAD}'"),
+            format!("'pinned={pinned}; {UPLOAD}'"),
             "sh".to_owned(),
             version.to_owned(),
-            sha.to_owned(),
+            file.sha.clone(),
         ];
         tracing::info!(host = %self.target.destination(), version, "installing the server over SSH");
         self.ssh
@@ -620,7 +657,7 @@ impl Host<'_> {
                 self.secrets,
                 &["-o", "Compression=yes"],
                 &command,
-                Some(Input::File(path.to_path_buf())),
+                Some(Input::File(path)),
                 self.ssh.options.timeouts.upload,
             )
             .await
@@ -663,24 +700,4 @@ impl Host<'_> {
             .await;
         run.map(|text| text.trim().to_owned()).unwrap_or_default()
     }
-}
-
-async fn hash(path: &Path) -> Result<String, SshError> {
-    let failed = |error: std::io::Error| {
-        SshError::local(&format!("Failed to read {}", path.display()), &error)
-    };
-    let mut file = tokio::fs::File::open(path).await.map_err(failed)?;
-    let mut digest = Sha256::new();
-    let mut buffer = vec![0_u8; 64 * 1024];
-    loop {
-        match file.read(&mut buffer).await.map_err(failed)? {
-            0 => break,
-            length => digest.update(&buffer[..length]),
-        }
-    }
-    Ok(digest
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect())
 }

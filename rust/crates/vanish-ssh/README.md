@@ -1,7 +1,21 @@
 # vanish-ssh
 
-SSH servers as machines where projects and agents run, over the system's own `ssh`. No key file is
-read and nothing is stored.
+SSH servers as machines where projects and agents run, over the system's own `ssh`. Vanish reads
+no key file and stores no SSH credentials.
+
+## On the desktop
+
+The offline bundle has both Linux servers. A compact desktop has its own server and the file
+`server/deployment` with one line per Linux processor. Each line gives the release version,
+processor directory and SHA-256 digests of `vanish` and `claude.tar.zst`. A probe alone fetches
+nothing. A host whose installed program has the expected hash can start it offline.
+
+When a file is needed, `SshOptions::deployment` lets the app use the bundled local program's
+`deployment <cache> <version> <platform>` command. It verifies the signed `servers.json` and
+downloads that architecture's archive from the exact release tag. The extracted files live under
+`deployments/<version>/<platform>` in the app cache. The sender checks each one against the
+desktop's digests before using it. The host checks the upload before replacement. A failed
+download leaves a running server available, including when somebody presses **Update**.
 
 Hosts are often shared, and there is no sign-in: the server started here therefore listens on no
 port, only on the Unix socket `~/.vanish/ssh/server.sock` (`0600`, folder `0700`), and the tunnel
@@ -50,7 +64,7 @@ A server started by hand on a port is found through `<dir>/userdata/server-runti
 
 ## Not here
 
-- The Linux server binary: its path is an input, and the tests use a stand-in.
+- The Linux server build and signed release are inputs. Tests use stand-ins.
 - Saved servers, and calling `resumed()` after system sleep and `close_all()` on quit:
   `vanish-machines`.
 - Checking that the server found is the one expected (its environment id): the caller's.

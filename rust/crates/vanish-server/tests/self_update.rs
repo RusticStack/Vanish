@@ -24,6 +24,27 @@ use vanish_client::contracts::methods as m;
 
 /// The secret of the key that a development build trusts.
 const SECRET: &str = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=";
+const RELEASES: &str = "https://github.com/RusticStack/Vanish/releases/download";
+const MANIFEST: &str = if cfg!(target_os = "linux") {
+    "servers.json"
+} else {
+    "latest.json"
+};
+const ID: &str = if cfg!(target_os = "linux") {
+    "dev.rusticstack.vanish.server"
+} else {
+    "dev.rusticstack.vanish"
+};
+fn archive_name() -> String {
+    if cfg!(target_os = "linux") {
+        format!(
+            "VanishServer-99.0.0-linux-{}.tar.gz",
+            std::env::consts::ARCH
+        )
+    } else {
+        "Vanish-99.0.0-windows-x86_64.zip".to_owned()
+    }
+}
 const PROGRAM: &str = if cfg!(windows) {
     "server/vanish.exe"
 } else if cfg!(target_arch = "aarch64") {
@@ -82,7 +103,7 @@ impl Computer {
         })
     }
 
-    /// A release of version 99.0.0 with this server and the app, which this computer does not have.
+    /// A release of version 99.0.0 with this server. Windows gets the complete package.
     fn publish(&self, server: &Path, change: impl FnOnce(&mut Value)) {
         let mut archive = tar::Builder::new(Vec::new());
         let program = format!("Vanish/{PROGRAM}");
@@ -92,6 +113,9 @@ impl Computer {
             (APP, "the app"),
             ("nsh/app.json", "{}"),
         ] {
+            if cfg!(target_os = "linux") && name != "version.txt" {
+                continue;
+            }
             let mut header = tar::Header::new_ustar();
             header.set_size(text.len() as u64);
             header.set_mode(0o644);
@@ -101,25 +125,26 @@ impl Computer {
                 .unwrap();
         }
         let archive = archive.into_inner().unwrap();
-        let system = format!("{}-x86_64", std::env::consts::OS);
+        let system = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
+        let name = archive_name();
         let mut manifest = json!({
-            "id": "dev.rusticstack.vanish",
+            "id": ID,
             "version": "99.0.0",
             "platforms": { system: {
-                "url": "https://example.com/Vanish.tar",
+                "url": format!("{RELEASES}/vanish-99.0.0/{name}"),
                 "sha256": nsh_updater::sha256(&archive),
                 "size": archive.len(),
             } },
         });
-        self.offer("Vanish.tar", archive);
+        self.offer(&name, archive);
         self.sign(&manifest);
         change(&mut manifest);
-        self.offer("latest.json", manifest.to_string().into_bytes());
+        self.offer(MANIFEST, manifest.to_string().into_bytes());
     }
 
     fn sign(&self, manifest: &Value) {
         let signature = nsh_updater::sign(SECRET, manifest.to_string().as_bytes()).unwrap();
-        self.offer("latest.json.sig", signature.into_bytes());
+        self.offer(&format!("{MANIFEST}.sig"), signature.into_bytes());
     }
 
     fn offer(&self, name: &str, bytes: Vec<u8>) {
@@ -258,10 +283,10 @@ fn what_is_not_ours_not_newer_or_does_not_run_changes_nothing() {
     refused("99.0.0", "signature does not match");
     let other = json!({ "id": "com.example.other", "version": "99.0.0", "platforms": {} });
     computer.sign(&other);
-    computer.offer("latest.json", other.to_string().into_bytes());
+    computer.offer(MANIFEST, other.to_string().into_bytes());
     refused("99.0.0", "is something else");
     computer.publish(this, |_| {});
-    computer.offer("Vanish.tar", b"another file".to_vec());
+    computer.offer(&archive_name(), b"another file".to_vec());
     refused("99.0.0", "the manifest says");
 
     // It is signed, but it does not start here.
@@ -282,4 +307,114 @@ fn what_is_not_ours_not_newer_or_does_not_run_changes_nothing() {
     let alone = computer.folders.start();
     assert!(!can_update(&Peer::connect(&alone)));
     alone.end();
+}
+
+#[test]
+fn deployment_checks_the_tag_platform_signature_and_whole_archive_before_replacing_the_cache() {
+    let releases = Releases::new();
+    let cache = tempfile::Builder::new()
+        .prefix("deployment cache ")
+        .tempdir()
+        .unwrap();
+    let version = env!("CARGO_PKG_VERSION");
+    let tag = format!("vanish-{version}");
+    let get = |wanted: &str, platform: &str| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_vanish"))
+            .arg("deployment")
+            .arg(cache.path())
+            .args([wanted, platform])
+            .env("VANISH_FAKE_RELEASES", releases.address())
+            .env("VANISH_HOME", cache.path().join("home"))
+            .env("VANISH_REPLAY", "1")
+            .output()
+            .unwrap()
+    };
+    assert!(!get("99.0.0", "linux-arm64").status.success());
+    assert!(!get(version, "../x64").status.success());
+    assert!(releases.asked().is_empty());
+
+    for (platform, arch) in [("linux-x64", "x86_64"), ("linux-arm64", "aarch64")] {
+        let mut archive = tar::Builder::new(Vec::new());
+        for file in ["vanish", "claude.tar.zst"] {
+            let mut header = tar::Header::new_ustar();
+            header.set_mode(0o755);
+            header.set_size(platform.len() as u64);
+            archive
+                .append_data(
+                    &mut header,
+                    format!("Vanish/server/{platform}/{file}"),
+                    platform.as_bytes(),
+                )
+                .unwrap();
+        }
+        let archive = archive.into_inner().unwrap();
+        let name = format!("VanishServer-{version}-linux-{arch}.tar.gz");
+        let key = format!("linux-{arch}");
+        let manifest = json!({
+            "id": "dev.rusticstack.vanish.server",
+            "version": version,
+            "platforms": { (key.clone()): {
+                "url": format!("{RELEASES}/{tag}/{name}"),
+                "sha256": nsh_updater::sha256(&archive),
+                "size": archive.len(),
+            } },
+        });
+        let offer = |value: &Value| {
+            let bytes = value.to_string().into_bytes();
+            let sig = nsh_updater::sign(SECRET, &bytes).unwrap();
+            releases.publish(&tag, "servers.json", Answer::Bytes(bytes));
+            releases.publish(&tag, "servers.json.sig", Answer::Bytes(sig.into_bytes()));
+        };
+        let folder = cache.path().join(version).join(platform);
+        let installed = folder.join("Vanish/server").join(platform);
+        std::fs::create_dir_all(&installed).unwrap();
+        std::fs::write(installed.join("vanish"), "previous").unwrap();
+        let refused = || {
+            assert!(!get(version, platform).status.success());
+            assert_eq!(
+                std::fs::read_to_string(installed.join("vanish")).unwrap(),
+                "previous"
+            );
+            assert!(!folder.join("archive").exists());
+        };
+        releases.publish(&tag, &name, Answer::Bytes(archive.clone()));
+        let mut wrong = manifest.clone();
+        wrong["version"] = "99.0.0".into();
+        offer(&wrong);
+        refused();
+        let mut wrong = manifest.clone();
+        wrong["platforms"][&key]["url"] = format!("{RELEASES}/vanish-99.0.0/{name}").into();
+        offer(&wrong);
+        refused();
+        offer(&manifest);
+        releases.publish(&tag, "servers.json.sig", Answer::Bytes(b"bad".to_vec()));
+        refused();
+        offer(&manifest);
+        releases.publish(
+            &tag,
+            &name,
+            Answer::CutOff(archive[..100].to_vec(), archive.len() - 100),
+        );
+        refused();
+        releases.publish(&tag, &name, Answer::Bytes(archive));
+        let done = get(version, platform);
+        assert!(
+            done.status.success(),
+            "{}",
+            String::from_utf8_lossy(&done.stderr)
+        );
+        for file in ["vanish", "claude.tar.zst"] {
+            assert_eq!(
+                std::fs::read_to_string(installed.join(file)).unwrap(),
+                platform
+            );
+        }
+        assert!(!folder.join("archive").exists());
+    }
+    assert!(
+        !releases
+            .asked()
+            .iter()
+            .any(|head| head.contains("/latest/"))
+    );
 }

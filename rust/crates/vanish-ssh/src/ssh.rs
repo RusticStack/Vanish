@@ -56,6 +56,8 @@ pub struct SshOptions {
     /// Without it a server that wants a password or passphrase fails.
     pub askpass: Option<Askpass>,
     pub timeouts: Timeouts,
+    /// Only compact desktops may fetch a server missing from the package.
+    pub deployment: Option<crate::Deployment>,
 }
 
 impl Default for SshOptions {
@@ -65,6 +67,7 @@ impl Default for SshOptions {
             config_file: None,
             askpass: None,
             timeouts: Timeouts::default(),
+            deployment: None,
         }
     }
 }

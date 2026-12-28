@@ -95,6 +95,10 @@ fn program() -> Option<PathBuf> {
     if let Some(program) = std::env::var_os("VANISH_SERVER_BIN") {
         return Some(program.into());
     }
+    bundled_program()
+}
+
+pub(crate) fn bundled_program() -> Option<PathBuf> {
     let name = if cfg!(windows) {
         "vanish.exe"
     } else {
@@ -102,7 +106,7 @@ fn program() -> Option<PathBuf> {
     };
     // In a folder of its own: beside the app its name would be the app's on Windows.
     let folder = std::env::current_exe().ok()?.parent()?.join("server");
-    // The package for Linux has the servers for other computers, and this one's is among them.
+    // Both Linux packages carry the matching server here.
     let shared = match std::env::consts::ARCH {
         "x86_64" => "linux-x64",
         _ => "linux-arm64",

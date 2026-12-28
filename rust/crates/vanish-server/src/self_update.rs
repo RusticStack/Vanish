@@ -172,13 +172,22 @@ async fn prepare(
     let trial = folder.join("Vanish");
     let program = trial.join(PROGRAM);
     let computer = server.environment.label();
+    if !updates::is_plain(&version)
+        || !version_at_least(&version, VERSION)
+        || version_at_least(VERSION, &version)
+    {
+        return Err(format!(
+            "{computer} has version {VERSION}, and {version} is not newer."
+        ));
+    }
+    let package = Package::installed(&installed.root);
     let get = {
         let (folder, version, computer) = (folder.to_owned(), version.clone(), computer.clone());
         let database = server.paths.db_path.clone();
         move || {
             let _ = fs::remove_dir_all(&folder);
             fs::create_dir_all(&trial).map_err(|error| error.to_string())?;
-            let archive = fetch(&folder, &version, &computer)?;
+            let archive = fetch(&folder, &version, &computer, package)?;
             let place = place(&trial).ok_or("no place for a trial")?;
             place.install(&archive).map_err(|error| error.to_string())?;
             copy(&database, &folder.join(DATABASE)).map_err(|error| error.to_string())?;
@@ -207,13 +216,63 @@ async fn prepare(
     ))
 }
 
-/// Downloads the release of this version, if it is ours and newer than this one.
-fn fetch(folder: &Path, version: &str, computer: &str) -> Result<PathBuf, String> {
-    if !version_at_least(version, VERSION) || version_at_least(VERSION, version) {
-        return Err(format!(
-            "{computer} has version {VERSION}, and {version} is not newer."
-        ));
+/// The offline manifest remains the one old apps and ARM64 services know.
+#[derive(Clone, Copy)]
+enum Package {
+    Offline,
+    Compact,
+    Server(&'static str),
+}
+
+impl Package {
+    fn installed(root: &Path) -> Self {
+        if cfg!(target_os = "linux") && !root.join(OF_THE_APP[0]).exists() {
+            Self::Server(std::env::consts::ARCH)
+        } else if root.join("server/deployment").is_file() {
+            Self::Compact
+        } else {
+            Self::Offline
+        }
     }
+
+    fn manifest(self) -> &'static str {
+        match self {
+            Self::Offline => nsh_updater::MANIFEST,
+            Self::Compact => "desktop.json",
+            Self::Server(_) => "servers.json",
+        }
+    }
+
+    fn system(self) -> String {
+        match self {
+            Self::Server(arch) => format!("linux-{arch}"),
+            _ => format!("{}-x86_64", std::env::consts::OS),
+        }
+    }
+
+    fn archive(self, version: &str) -> String {
+        let name = match self {
+            Self::Offline => "Vanish",
+            Self::Compact => "VanishDesktop",
+            Self::Server(_) => "VanishServer",
+        };
+        let system = self.system();
+        let extension = if system.starts_with("linux-") {
+            "tar.gz"
+        } else {
+            "zip"
+        };
+        format!("{name}-{version}-{system}.{extension}")
+    }
+}
+
+/// One version of one package. The signed URL must name this file of this release.
+fn fetch(
+    folder: &Path,
+    version: &str,
+    computer: &str,
+    package: Package,
+) -> Result<PathBuf, String> {
     let nothing = || format!("The release of version {version} has nothing for {computer}.");
     let releases = updates::releases().ok_or_else(nothing)?;
     let open = |name: &str| {
@@ -234,28 +293,38 @@ fn fetch(folder: &Path, version: &str, computer: &str) -> Result<PathBuf, String
             .read_to_end(&mut bytes);
         limited.map(|_| bytes).map_err(|error| error.to_string())
     };
-    let manifest = read(nsh_updater::MANIFEST)?;
-    nsh_updater::verify(KEY, &manifest, &read(nsh_updater::SIGNATURE)?)
-        .map_err(|error| error.to_string())?;
+    let manifest = read(package.manifest())?;
+    nsh_updater::verify(
+        KEY,
+        &manifest,
+        &read(&format!("{}.sig", package.manifest()))?,
+    )
+    .map_err(|error| error.to_string())?;
     let manifest: Manifest =
         serde_json::from_slice(&manifest).map_err(|error| error.to_string())?;
-    if manifest.id != APP || manifest.version != version {
+    let id = match package {
+        Package::Server(_) => format!("{APP}.server"),
+        _ => APP.to_owned(),
+    };
+    if manifest.id != id || manifest.version != version {
         return Err(format!(
             "What GitHub has as version {version} is something else."
         ));
     }
-    // The one package for Linux holds the server for arm64 too.
-    let system = format!("{}-x86_64", std::env::consts::OS);
-    let asset = manifest.platforms.get(&system).ok_or_else(nothing)?;
+    let asset = manifest
+        .platforms
+        .get(&package.system())
+        .ok_or_else(nothing)?;
     let sha256 = asset.sha256.as_deref().ok_or_else(nothing)?;
-    let name = asset
-        .url
-        .rsplit('/')
-        .next()
-        .filter(|name| updates::is_plain(name));
-    let mut bytes = open(name.ok_or_else(nothing)?)?.1;
+    let name = package.archive(version);
+    if asset.url != format!("{}download/vanish-{version}/{name}", updates::RELEASES)
+        || asset.size.is_none()
+    {
+        return Err(nothing());
+    }
+    let mut bytes = open(&name)?.1;
     let archive = folder.join("archive");
-    let mut file = fs::File::create(&archive).map_err(|error| error.to_string())?;
+    let mut file = fs::File::create_new(&archive).map_err(|error| error.to_string())?;
     let mut download = Download::new(sha256, asset.size);
     let mut piece = vec![0; 256 * 1024];
     loop {
@@ -272,6 +341,34 @@ fn fetch(folder: &Path, version: &str, computer: &str) -> Result<PathBuf, String
     }
     download.finish().map_err(|error| error.to_string())?;
     Ok(archive)
+}
+
+/// The desktop uses its own bundled server to fetch an SSH payload. It checks both extracted
+/// files against the hashes in its package before sending them.
+pub(crate) fn deployment(cache: &Path, version: &str, platform: &str) -> Result<(), String> {
+    if version != VERSION {
+        return Err(format!(
+            "This server has version {VERSION}. Vanish needs {version}."
+        ));
+    }
+    let arch = match platform {
+        "linux-x64" => "x86_64",
+        "linux-arm64" => "aarch64",
+        _ => return Err(format!("No Vanish server for {platform}.")),
+    };
+    let folder = cache.join(version).join(platform);
+    let _locked = vanish_db::OwnerLock::claim(&folder).map_err(|error| error.to_string())?;
+    let root = folder.join("Vanish");
+    let program = root.join("server").join(platform).join("vanish");
+    fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+    let place = Installation::directory(&root, &program).ok_or("No folder for this server.")?;
+    place.remove_leftovers();
+    let archive = folder.join("archive");
+    let _ = fs::remove_file(&archive);
+    let installed = fetch(&folder, version, "this computer", Package::Server(arch))
+        .and_then(|file| place.install(&file).map_err(|error| error.to_string()));
+    let _ = fs::remove_file(archive);
+    installed.map(drop)
 }
 
 fn copy(database: &Path, to: &Path) -> vanish_db::rusqlite::Result<()> {
