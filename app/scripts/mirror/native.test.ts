@@ -81,6 +81,20 @@ test("the maintenance page has a switch for protecting a busy computer", async (
   await app.screenshot(".nsh/test/native-settings.png");
 });
 
+test("source control lists GitHub and both Gitea instances", async () => {
+  const app = await open("../../Scenario.tsx", {
+    width: 1280, height: 800, storage: {
+      scenario: JSON.stringify({ page: "source-control" }),
+      "vanish.settings": JSON.stringify({ introSeen: true, firstRunPending: false }),
+    },
+  });
+  await app.waitFor("Signed in as lin");
+  expect(app.shows("Signed in as octocat")).toBe(true);
+  expect(app.shows("Signed in as ada")).toBe(true);
+  expect(app.shows("gt auth login --host https://forge.example.org:3443/Team")).toBe(true);
+  await app.screenshot(".nsh/test/native-source-control.png");
+});
+
 test("a missing worker can be retried on an already connected computer", async () => {
   const app = await open("../../Scenario.tsx", {
     width: 1280, height: 800, storage: {

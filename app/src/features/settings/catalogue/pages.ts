@@ -25,7 +25,7 @@ export const places: readonly Place[] = [
   { page: "projects", id: "projects", title: "Projects", terms: "folders repositories workspace name icon rename remove" },
   { page: "projects", id: "project-actions", title: "Project actions", terms: "scripts commands run setup worktree" },
   { page: "projects", id: "projects", title: "Folders and checkouts of a project", terms: "grouping rule keep separate combine repositories several computers remove everywhere" },
-  { page: "source-control", id: "github", title: "GitHub", terms: "gh cli account sign in login pull requests" },
+  { page: "source-control", id: "github", title: "GitHub and Gitea", terms: "gh gt cli account host sign in auth login pull requests" },
   { page: "connections", title: onPhone() ? "Computers" : "Environments", terms: "servers remote ssh machines computers connect" },
   { page: "connections", title: "Address for agents", terms: "mcp url token outside terminal" },
   { page: "connections", title: "Tailscale", terms: "network tailnet share other computers phone" },

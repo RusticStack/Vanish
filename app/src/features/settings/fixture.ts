@@ -1,5 +1,5 @@
 // Invented answers for the pages, for tests and pictures. Nothing here reads the computer.
-import type { CleanupRun, CleanupState, GitHubState, KeybindingsState, KeyRule, ModelChoice, SampleServer, ServerService, SettingsFileFault } from "vanish-native";
+import type { CleanupRun, CleanupState, KeybindingsState, KeyRule, ModelChoice, SampleServer, ServerService, SettingsFileFault, SourceControlState } from "vanish-native";
 import { APP_KEYBINDINGS, DEFAULT_KEYBINDINGS } from "../../shell/api";
 import type { SettingsData } from "./source";
 import { fixtureDiagnostics, type DiagnosticsScenario } from "./diagnostics/fixture";
@@ -54,7 +54,13 @@ const models: ModelChoice[] = [
   { instanceId: "antigravity", account: "Antigravity", model: "gemini-3.4-pro", name: "Gemini 3.4 Pro", options: [], writes: false, problem: "Not signed in" },
 ];
 
-const signedInGitHub: GitHubState = { installed: true, version: "2.83.1", signedIn: "yes", account: "octocat", host: "github.com", detail: null, hint: null };
+const accounts: SourceControlState = {
+  providers: [
+    { cli: "GitHub CLI", version: "2.83.1", host: "github.com", title: "Signed in as octocat", ok: true },
+    { cli: "Gitea CLI", version: "2.3.0", host: "https://code.example.org", title: "Signed in as ada", ok: true, command: "gt auth login --host https://code.example.org" },
+    { cli: "Gitea CLI", version: "2.3.0", host: "https://forge.example.org:3443/Team", title: "Signed in as lin", ok: true, command: "gt auth login --host https://forge.example.org:3443/Team" },
+  ],
+};
 
 const run = (now: number): CleanupRun => ({
   finishedAt: now - 3 * HOUR,
@@ -76,7 +82,7 @@ export interface SettingsScenario {
   /** What the servers have set. The default is one server with nothing set. */
   servers?: SampleServer[];
   /** Answers one after another; a text is a failure. The last one stays. */
-  github?: (GitHubState | string)[];
+  sourceControl?: (SourceControlState | string)[];
   /** What a server says to every change of a shortcut. */
   keybindingsFail?: string;
   settingsFile?: SettingsFileFault;
@@ -98,7 +104,7 @@ const serverRules = (): KeyRule[] => [
 ];
 
 export function fixtureSettings(scenario: SettingsScenario = {}): SettingsData {
-  const github = [...(scenario.github ?? [signedInGitHub])];
+  const sourceControl = [...(scenario.sourceControl ?? [accounts])];
   const cleanup = perServer<CleanupState | null>(() => ({ last: run(Date.now()) }));
   const settingsFile = perServer<SettingsFileFault | null>(() => scenario.settingsFile ?? null);
   const keybindings = perServer<KeybindingsState | null>(() => ({ rules: serverRules(), problems: [] }));
@@ -145,10 +151,10 @@ export function fixtureSettings(scenario: SettingsScenario = {}): SettingsData {
         })),
     },
     ModelChoices: perServer(() => models),
-    GitHub: {
+    SourceControl: {
       async check() {
         await wait(20);
-        const answer = github.length > 1 ? github.shift()! : github[0]!;
+        const answer = sourceControl.length > 1 ? sourceControl.shift()! : sourceControl[0]!;
         if (typeof answer === "string") throw new Error(answer);
         return answer;
       },

@@ -40,9 +40,9 @@ export interface ModelChoicesModule {
   onChange(server: string, listener: (models: ModelChoice[]) => void): () => void;
 }
 
-type SignedIn = "yes" | "no" | "unknown";
-export interface GitHubState { gitMissing?: string | null; installed: boolean; version?: string | null; signedIn: SignedIn; account?: string | null; host?: string | null; detail?: string | null; hint?: string | null }
-export interface GitHubModule { check(server: string): Promise<GitHubState> }
+export interface SourceControlAccount { cli: string; version?: string | null; host?: string | null; title: string; detail?: string | null; ok: boolean; command?: string | null }
+export interface SourceControlState { gitMissing?: string | null; providers: SourceControlAccount[] }
+export interface SourceControlModule { check(server: string): Promise<SourceControlState> }
 
 export interface KeyRule { command: string; keys: string; when?: string | null }
 export interface KeybindingsState { rules: KeyRule[]; problems: string[] }

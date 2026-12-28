@@ -159,19 +159,47 @@ test("a damaged settings file is named where its settings are", async () => {
   await app.waitUntil(() => app.texts().filter((text) => text.endsWith(" is damaged")).length === 1);
 });
 
-test("GitHub: not installed, not signed in, then signed in", async () => {
-  const off = { gitMissing: "Install Git.", installed: false, signedIn: "unknown" as const };
-  const out = { installed: true, version: "2.83.1", signedIn: "no" as const };
-  const app = await page("source-control", { settings: { github: [off, out, "The server did not answer.", { ...out, signedIn: "yes", account: "octocat" }] } });
+test("source control keeps its last answer until a refresh works, even when gt is missing", async () => {
+  const missing = { cli: "Gitea CLI", title: "The Gitea CLI is not installed", ok: false, command: "gt auth login" };
+  const off = { gitMissing: "Install Git.", providers: [{ cli: "GitHub CLI", title: "The GitHub CLI is not installed", ok: false }, missing] };
+  const out = {
+    providers: [
+      { cli: "GitHub CLI", version: "2.83.1", title: "Not signed in to GitHub", ok: false, command: "gh auth login" },
+      { cli: "Gitea CLI", version: "2.3.0", title: "Not signed in to Gitea", ok: false, command: "gt auth login" },
+    ],
+  };
+  const back = { providers: [{ cli: "GitHub CLI", host: "github.com", title: "Signed in as octocat", ok: true }, missing] };
+  const app = await page("source-control", { settings: { sourceControl: [off, out, "The server did not answer.", back] } });
   await app.waitFor("The GitHub CLI is not installed");
   expect(app.shows("Git is not installed")).toBe(true);
+  expect(app.shows("The Gitea CLI is not installed")).toBe(true);
   await app.press("role:button[Check again]");
   await app.waitFor("Not signed in to GitHub");
   expect(app.shows("Git is not installed")).toBe(false);
+  expect(app.shows("Not signed in to Gitea")).toBe(true);
+  await app.press("role:button[Copy login command for GitHub CLI]");
+  await app.waitUntil(() => app.clipboard() === "gh auth login");
   await app.press("role:button[Check again]");
   await app.waitFor("Could not check again: The server did not answer.");
+  await app.press("role:button[Copy login command for Gitea CLI]");
+  await app.waitUntil(() => app.clipboard() === "gt auth login");
   await app.press("role:button[Check again]");
   await app.waitFor("Signed in as octocat");
+  expect(app.shows("The Gitea CLI is not installed")).toBe(true);
+  expect(app.shows("Could not check again: The server did not answer.")).toBe(false);
+});
+
+test("each Gitea login command names its own site, including the port and base path", async () => {
+  const app = await page("source-control");
+  await app.waitFor("Signed in as lin");
+  expect(app.shows("Signed in as ada")).toBe(true);
+  expect(app.shows("Signed in as octocat")).toBe(true);
+  expect(app.shows("Gitea CLI 2.3.0")).toBe(true);
+  for (const host of ["https://code.example.org", "https://forge.example.org:3443/Team"]) {
+    expect(app.shows(host)).toBe(true);
+    await app.press(`role:button[Copy login command for ${host}]`);
+    await app.waitUntil(() => app.clipboard() === `gt auth login --host ${host}`);
+  }
 });
 
 test("protecting a busy PC is optional and can be reset", async () => {

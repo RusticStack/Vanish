@@ -42,7 +42,7 @@ pub fn register(registry: &mut Registry) {
         .module::<diagnostics::ServerDiagnostics>()
         .module::<diagnostics::ServerInfo>()
         .module::<fonts::Fonts>()
-        .module::<github::GitHub>()
+        .module::<github::SourceControl>()
         .module::<keybindings::Keybindings>()
         .module::<licenses::Licenses>()
         .module::<mcp::Mcp>()

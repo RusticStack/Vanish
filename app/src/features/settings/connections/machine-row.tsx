@@ -204,6 +204,7 @@ export function MachineRow(props: { machine: Machine }) {
         <If when={updatable()}><Button size="xs" variant="outline" icon="circle-arrow-up" label="Update" loading={isUpdating(at().id)} accessibilityLabel={`Update Vanish on ${at().label}`} hint="An older Vanish runs there" onPress={() => void attempt("Could not update Vanish there", () => whileUpdating(at().id, () => data.update(at().id)))} /></If>
         <Switch size="sm" checked={at().enabled} disabled={!usable()} accessibilityLabel={`Connect to ${at().label}`} onChange={(enabled) => void toggle(enabled)} />
         <Menu
+          placement="top"
           align="end"
           trigger={<Button size="icon-xs" variant="ghost-muted" icon="ellipsis" accessibilityLabel={`More for ${at().label}`} hint="More" />}
           items={[

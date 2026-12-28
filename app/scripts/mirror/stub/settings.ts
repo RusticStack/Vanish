@@ -1,7 +1,7 @@
 // Stands in for ext/vanish-native/src/settings*.rs. The settings work here as in Rust; the other
 // modules only exist: the pages use the invented ones of features/settings/fixture.ts.
 export * from "./settings-types";
-import type { BackgroundRules, LicensesModule, ArchiveModule, ProjectActionsModule, ProjectDetailsModule, ServerDiagnosticsModule, ServerInfoModule, TasksModule, McpModule, KeybindingsModule, CleanupModule, SettingsFileModule, FontsModule, GitHubModule, ModelChoicesModule, SampleServer, ServerSettingsModule, Setting, SettingsScope } from "./settings-types";
+import type { BackgroundRules, LicensesModule, ArchiveModule, ProjectActionsModule, ProjectDetailsModule, ServerDiagnosticsModule, ServerInfoModule, TasksModule, McpModule, KeybindingsModule, CleanupModule, SettingsFileModule, FontsModule, SourceControlModule, ModelChoicesModule, SampleServer, ServerSettingsModule, Setting, SettingsScope } from "./settings-types";
 import { defaults } from "./defaults";
 
 const projectKeys = new Set(["worktreeCleanup", "defaultModelSelection", "defaultRuntimeMode", "defaultThreadEnvMode", "newWorktreesStartFromOrigin", "worktreeSubmodules", "defaultAutoPull", "defaultProjectScripts", "enableAgentBrowserAccess", "enableAgentDeviceAccess", "textGenerationModelSelection", "threadTitleInstructions", "sourceControlWriterModelSelection", "sourceControlWritingStyle", "branchNamingMode", "branchNamePrefix", "branchNameInstructions", "sidebarAutoSettleOnMerge", "sidebarAutoSettleAfterDays", "sidebarAutoSettleKeepPullRequests", "continueThreadsAfterServerUpdate", "responseStreamingMode", "mcpServers", "disabledSkills", "storageCleanup.worktreeOnDelete", "storageCleanup.worktreeOnMerge", "storageCleanup.worktreeAfterDays", "storageCleanup.worktreeSettledAfterDays", "storageCleanup.worktreeUnchanged", "storageCleanup.worktreeKeepWhen"]);
@@ -70,7 +70,7 @@ export const ServerSettings: ServerSettingsModule = {
 const missing = (name: string) => new Proxy({}, { get: () => { throw new Error(name + " is not in the stand-in"); } });
 export const Fonts = missing("Fonts") as FontsModule;
 export const ModelChoices = missing("ModelChoices") as ModelChoicesModule;
-export const GitHub = missing("GitHub") as GitHubModule;
+export const SourceControl = missing("SourceControl") as SourceControlModule;
 export const Cleanup = missing("Cleanup") as CleanupModule;
 export const SettingsFile = missing("SettingsFile") as SettingsFileModule;
 export const Keybindings = missing("Keybindings") as KeybindingsModule;

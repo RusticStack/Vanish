@@ -1,9 +1,9 @@
-// Pulling, how commit messages are written, and the GitHub program.
+// Pulling, how commit messages are written, and the server's source control accounts.
 import { computed } from "nsh";
 import { serverBound, bind } from "./bound";
 import type { Entry } from "./catalogue/types";
 import { ChoiceControl, TextControl } from "./control";
-import { GitHubSection } from "./github";
+import { SourceControlAccounts } from "./github";
 import { ModelRow } from "./models";
 import { CataloguePage, type CustomRows } from "./page";
 import { SettingRow } from "./row";
@@ -44,4 +44,4 @@ const rows: CustomRows = {
   "source-control-writer-model": (entry) => <ModelRow entry={entry} none="Text generation model" writes />,
 };
 
-export const SourceControlPage = () => <CataloguePage page="source-control" scoped="projects" custom={rows} before={<Target id="github"><GitHubSection /></Target>} />;
+export const SourceControlPage = () => <CataloguePage page="source-control" scoped="projects" custom={rows} before={<Target id="github"><SourceControlAccounts /></Target>} />;
