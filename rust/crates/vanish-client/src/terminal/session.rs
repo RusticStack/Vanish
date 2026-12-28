@@ -158,6 +158,10 @@ impl Terminal {
         }
         *self.shared.wake.lock() = Some(Arc::new(wake));
         self.shared.woken.store(false, Ordering::Release);
+        if self.input.is_closed() {
+            self.shared.wake();
+            return;
+        }
         self.sizes.send_replace(None);
         let running = self
             .client
@@ -227,7 +231,7 @@ impl Shared {
         self.inner.lock()
     }
 
-    fn wake(&self) {
+    pub(super) fn wake(&self) {
         if self.woken.swap(true, Ordering::AcqRel) {
             return;
         }

@@ -1,5 +1,5 @@
 // The run of the app: written to the local log, and said once if the last one broke off.
-import { appInfo, effect, lifecycle, network, wakeCount } from "nsh";
+import { appInfo, cleanup, effect, lifecycle, network, wakeCount } from "nsh";
 import { Application } from "nsh/desktop";
 import { Diagnostics, Live } from "vanish-native";
 import { onPhone, toast } from "../ui";
@@ -24,6 +24,7 @@ Application.on("quit", async () => {
 export function useSession() {
   // How long a start took can be read off the log: the first of these frames is on screen by the second.
   requestAnimationFrame(() => requestAnimationFrame(() => Diagnostics.note("first picture")));
+  cleanup(Live.onBusy((title) => toast({ id: "client-busy", type: "warning", title })));
   effect(() => Live.setVisible(lifecycle() !== "background"));
   effect(() => Live.setFocused(lifecycle() === "active"));
   effect(() => Live.setOnline(network().online));

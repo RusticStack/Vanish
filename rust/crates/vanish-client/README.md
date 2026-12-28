@@ -10,6 +10,10 @@ Vanish servers and every piece of their state, kept once. Plain Rust, no UI.
 - Chat list and projects (snapshot, updates, patches, resume), opened chats (reducer, streamed text,
   older history, release after five minutes), server config and settings. The skills and commands
   of a folder are asked for by the composer that shows it (`composer/folder`).
+- UI requests enter one FIFO queue without waiting. There is room for 4,096 ordinary
+  requests plus 512 control slots and 64 for interrupts and replies to questions. An open
+  subscription reserves its close at the same time. Commands refused at capacity return
+  `CommandError::Busy`, and the last focus and activity updates travel separately.
 - Thread commands with optimistic list changes and rollbacks, sending messages (new chat,
   attachments, delivery modes), any request (`call`) and subscription (`watch`). Settling and
   snoozing wait on disk for a server that is away (`later.rs`). The app gives `state_dir`

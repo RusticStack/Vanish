@@ -10,7 +10,7 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 use vanish_contracts::{Rpc, methods};
 
-use crate::client::{Client, submit};
+use crate::client::Client;
 use crate::commands;
 use crate::core::Core;
 use crate::{ChatKey, CommandError, ServerKey};
@@ -47,19 +47,7 @@ where
     T: Send + 'static,
     F: Future<Output = Result<T, CommandError>> + 'static,
 {
-    let (send, receive) = oneshot::channel();
-    let job = move |core: &Rc<Core>| {
-        let core = core.clone();
-        let work = work(core.clone());
-        tokio::task::spawn_local(async move {
-            let result = work.await;
-            // Whoever reads a snapshot on hearing the outcome sees it.
-            core.flush();
-            let _ = send.send(result);
-        });
-    };
-    submit(&client.jobs(), Box::new(job));
-    Reply(receive)
+    Reply(client.answer(work).0)
 }
 
 fn unreadable(error: &impl ToString) -> CommandError {

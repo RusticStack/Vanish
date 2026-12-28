@@ -16,8 +16,8 @@ use vanish_rpc::{Acks, CallError};
 
 use super::screen::Size;
 use super::session::{Message, Shared, What};
-use crate::client::{Job, submit};
-use crate::core::{Core, Session, Task};
+use crate::client::{Job, Subscription};
+use crate::core::{Core, Session};
 use crate::errors::CommandError;
 use crate::mode::{Mode, while_wanted};
 use crate::shell_sync::{retry_delay, session_after};
@@ -53,22 +53,7 @@ pub(crate) type Printer = mpsc::UnboundedSender<PrintTask>;
 type PrintTask = std::pin::Pin<Box<dyn Future<Output = ()> + Send>>;
 
 /// A task of the client thread; dropping this ends it.
-pub(super) struct Running {
-    id: u64,
-    jobs: mpsc::Sender<Job>,
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        let id = self.id;
-        submit(
-            &self.jobs,
-            Box::new(move |core| {
-                core.with(|state| state.feeds.remove(&id));
-            }),
-        );
-    }
-}
+pub(super) type Running = Subscription;
 
 /// The thread that prints. It ends when the last terminal and the client are gone.
 pub(crate) fn start_printer() -> Option<Printer> {
@@ -115,17 +100,14 @@ impl Handle {
     ) -> Running {
         let id = self.ids.fetch_add(1, Ordering::Relaxed) + 1;
         let server = shared.server.clone();
-        submit(
-            &self.jobs,
-            Box::new(move |core| {
-                let task = Task::spawn(work(core.clone()));
-                core.with(|state| state.feeds.insert(id, (server, task)));
-            }),
-        );
-        Running {
-            id,
-            jobs: self.jobs.clone(),
-        }
+        Subscription::start(&self.jobs, server, id, work).unwrap_or_else(|error| {
+            let mut inner = shared.lock();
+            inner.state.status = super::session::TerminalStatus::Failed;
+            inner.state.error = Some(error.to_string());
+            drop(inner);
+            shared.wake();
+            Running::default()
+        })
     }
 
     pub fn following(&self, shared: Arc<Shared>, out: mpsc::Sender<Message>) -> Running {

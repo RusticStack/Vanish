@@ -175,6 +175,16 @@ impl Live {
         tokio::join!(live::run(), machines::run());
     }
 
+    /// A request without an individual reply could not be queued.
+    pub fn on_busy(#[args(message)] listener: Callback<String>) -> Stop {
+        let listening = live::listen(move |_, changes| {
+            if changes.busy {
+                live::tell(&listener, vanish_client::CommandError::Busy.to_string());
+            }
+        });
+        Stop::new(move || drop(listening))
+    }
+
     /// Whether any window can be seen. While none can, less is followed.
     pub fn set_visible(visible: bool) {
         // A phone's connection is shared with its service, which also sets the timing.

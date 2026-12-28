@@ -66,6 +66,8 @@ pub enum CommandError {
     /// The answer could not be understood.
     #[error("{0}")]
     Unreadable(String),
+    #[error("Vanish is busy. Please try again.")]
+    Busy,
     #[error("The client has stopped.")]
     Stopped,
 }

@@ -860,8 +860,9 @@ fn side_thread(client: &Client, chat: &ChatKey, held: &RefCell<Belonging>) -> Op
             server: chat.server.clone(),
             thread: subject.parent.clone(),
         };
-        client.open_chat(parent.clone());
-        held.parent = Some(parent);
+        if client.open_chat(parent.clone()) {
+            held.parent = Some(parent);
+        }
     }
     held.stop = subject.row.stop.clone();
     Some(SideThread {

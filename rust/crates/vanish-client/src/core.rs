@@ -131,6 +131,30 @@ impl Shared {
         }
     }
 
+    /// Enqueue failures happen on the calling thread, before there is a client job to wake it.
+    fn report(&self, change: impl FnOnce(&mut Changes)) {
+        let first = self.read(|published| {
+            let first = published.changes.is_empty();
+            change(&mut published.changes);
+            first
+        });
+        if first {
+            (self.wake)();
+        }
+    }
+
+    pub fn refused(&self, error: crate::CommandError) {
+        if error == crate::CommandError::Busy {
+            self.report(|changes| changes.busy = true);
+        }
+    }
+
+    pub fn feed_ready(&self, id: u64) {
+        self.report(|changes| {
+            changes.feeds.insert(id);
+        });
+    }
+
     pub fn read<R>(&self, read: impl FnOnce(&mut Published) -> R) -> R {
         read(
             &mut self

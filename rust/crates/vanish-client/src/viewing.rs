@@ -11,8 +11,8 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use vanish_rpc::ws::{self, Compression, HandshakeError, WebSocket};
 
-use crate::client::{Job, submit};
-use crate::core::{Core, Task};
+use crate::client::{Job, Subscription};
+use crate::core::Core;
 use crate::shell_sync::session_after;
 use crate::{Client, ServerKey, ServerTarget, http};
 
@@ -66,22 +66,7 @@ pub(crate) struct Handle {
 }
 
 /// The connection; dropping this ends it.
-pub(crate) struct Running {
-    id: u64,
-    jobs: mpsc::Sender<Job>,
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        let id = self.id;
-        submit(
-            &self.jobs,
-            Box::new(move |core| {
-                core.with(|state| state.feeds.remove(&id));
-            }),
-        );
-    }
-}
+pub(crate) type Running = Subscription;
 
 impl Handle {
     pub fn new(client: &Client) -> Self {
@@ -94,17 +79,13 @@ impl Handle {
     pub fn follow(&self, viewed: Arc<impl Viewed>) -> Running {
         let id = self.ids.fetch_add(1, Ordering::Relaxed) + 1;
         let server = viewed.server().clone();
-        submit(
-            &self.jobs,
-            Box::new(move |core| {
-                let task = Task::spawn(follow(core.clone(), viewed));
-                core.with(|state| state.feeds.insert(id, (server, task)));
-            }),
-        );
-        Running {
-            id,
-            jobs: self.jobs.clone(),
-        }
+        let view = viewed.clone();
+        Subscription::start(&self.jobs, server, id, move |core| follow(core, view)).unwrap_or_else(
+            |_| {
+                viewed.refused();
+                Running::default()
+            },
+        )
     }
 }
 

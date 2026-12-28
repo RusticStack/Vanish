@@ -1172,8 +1172,7 @@ impl ChatFeed {
     pub fn reload(&self) {
         let chat = self.shared.open.borrow().chat.clone();
         if let (Some(client), Some(chat)) = (live::client(), chat) {
-            client.retry(chat.server.clone());
-            client.open_chat(chat);
+            client.retry_chat(chat);
         }
     }
 

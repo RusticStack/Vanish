@@ -37,8 +37,10 @@ use crate::{
     lend, shell_sync,
 };
 
-/// Requests from the UI waiting for the client thread.
-const QUEUE: usize = 4096;
+mod queue;
+
+pub(crate) use queue::Subscription;
+use queue::{Readers, Work, reserve};
 
 pub(crate) type Job = Box<dyn FnOnce(&Rc<Core>) + Send>;
 
@@ -82,7 +84,7 @@ pub enum StartError {
 
 /// The answer to a command, when it arrives: after the snapshots show what the command did, a
 /// rollback included. Await it, or call [`Pending::wait`].
-pub struct Pending<T>(oneshot::Receiver<Result<T, CommandError>>);
+pub struct Pending<T>(pub(crate) oneshot::Receiver<Result<T, CommandError>>);
 
 impl<T> Pending<T> {
     /// Blocks this thread until the answer arrives. Not from async code.
@@ -118,7 +120,7 @@ pub struct Feed<T> {
     /// The id in [`Changes::feeds`].
     pub id: u64,
     values: mpsc::Receiver<FeedEvent<T>>,
-    jobs: mpsc::Sender<Job>,
+    _subscription: Subscription,
 }
 
 impl<T> Feed<T> {
@@ -133,34 +135,14 @@ impl<T> Feed<T> {
     }
 }
 
-impl<T> Drop for Feed<T> {
-    fn drop(&mut self) {
-        let id = self.id;
-        submit(
-            &self.jobs,
-            Box::new(move |core| {
-                core.with(|state| state.feeds.remove(&id));
-            }),
-        );
-    }
-}
-
-/// Queues work for the client thread. A full queue drains in microseconds, so waiting is brief.
-pub(crate) fn submit(jobs: &mpsc::Sender<Job>, mut job: Job) {
-    loop {
-        match jobs.try_send(job) {
-            Ok(()) | Err(mpsc::error::TrySendError::Closed(_)) => return,
-            Err(mpsc::error::TrySendError::Full(returned)) => job = returned,
-        }
-        std::thread::sleep(Duration::from_millis(1));
-    }
-}
-
 /// The client side of Vanish. Dropping it saves the cache and closes every connection.
 pub struct Client {
     jobs: Option<mpsc::Sender<Job>>,
     shared: Arc<Shared>,
     stop: watch::Sender<bool>,
+    readers: Readers,
+    focus: watch::Sender<bool>,
+    used: Arc<tokio::sync::Notify>,
     thread: Option<JoinHandle<()>>,
     feeds: Arc<AtomicU64>,
     /// Starts with the first terminal.
@@ -185,7 +167,10 @@ impl Client {
             creation_source: options.creation_source,
             saves_power: options.saves_power,
         };
-        let (jobs, mut queue) = mpsc::channel::<Job>(QUEUE);
+        let (jobs, mut queue) = mpsc::channel::<Job>(queue::CAPACITY);
+        let (focus, mut focus_changes) = watch::channel(true);
+        let used = Arc::<tokio::sync::Notify>::default();
+        let usage = used.clone();
         let (stop, mut stopped) = watch::channel(false);
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -207,6 +192,11 @@ impl Client {
                                 None => break,
                             },
                             _ = stopped.wait_for(|stop| *stop) => break,
+                            Ok(()) = focus_changes.changed() => {
+                                let focused = *focus_changes.borrow_and_update();
+                                activity::set_focused(&core, focused);
+                            }
+                            () = usage.notified() => activity::note_use(&core),
                         }
                     }
                     drop(publisher);
@@ -217,6 +207,9 @@ impl Client {
             jobs: Some(jobs),
             shared,
             stop,
+            focus,
+            used,
+            readers: Readers::default(),
             thread: Some(thread),
             feeds: Arc::new(AtomicU64::new(0)),
             printer: OnceLock::new(),
@@ -245,8 +238,11 @@ impl Client {
     }
 
     fn run(&self, job: impl FnOnce(&Rc<Core>) + Send + 'static) {
-        if let Some(jobs) = &self.jobs {
-            submit(jobs, Box::new(job));
+        match reserve(&self.jobs(), Work::Control) {
+            Ok(permit) => {
+                permit.send(Box::new(job));
+            }
+            Err(error) => self.shared.refused(error),
         }
     }
 
@@ -258,8 +254,38 @@ impl Client {
         T: Send + 'static,
         F: Future<Output = Result<T, CommandError>> + 'static,
     {
+        self.answer_with(Work::Command, work)
+    }
+
+    pub(crate) fn interrupt<T, F>(
+        &self,
+        work: impl FnOnce(Rc<Core>) -> F + Send + 'static,
+    ) -> Pending<T>
+    where
+        T: Send + 'static,
+        F: Future<Output = Result<T, CommandError>> + 'static,
+    {
+        self.answer_with(Work::Interrupt, work)
+    }
+
+    fn answer_with<T, F>(
+        &self,
+        priority: Work,
+        work: impl FnOnce(Rc<Core>) -> F + Send + 'static,
+    ) -> Pending<T>
+    where
+        T: Send + 'static,
+        F: Future<Output = Result<T, CommandError>> + 'static,
+    {
         let (send, receive) = oneshot::channel();
-        self.run(move |core| {
+        let permit = match reserve(&self.jobs(), priority) {
+            Ok(permit) => permit,
+            Err(error) => {
+                let _ = send.send(Err(error));
+                return Pending(receive);
+            }
+        };
+        permit.send(Box::new(move |core| {
             let core = core.clone();
             let work = work(core.clone());
             tokio::task::spawn_local(async move {
@@ -269,7 +295,7 @@ impl Client {
                 // The caller may have stopped caring; the command ran all the same.
                 let _ = send.send(result);
             });
-        });
+        }));
         Pending(receive)
     }
 
@@ -367,13 +393,14 @@ impl Client {
     /// Whether the app has the keyboard. A window that is seen but was left some minutes ago
     /// counts as looked at by nobody. True until it is said.
     pub fn set_focused(&self, focused: bool) {
-        self.run(move |core| activity::set_focused(core, focused));
+        self.focus
+            .send_if_modified(|previous| std::mem::replace(previous, focused) != focused);
     }
 
     /// The user did something in a window. While one is in front and used, servers keep the phone
     /// quiet. Once in half a minute is often enough.
     pub fn note_use(&self) {
-        self.run(|core| activity::note_use(core));
+        self.used.notify_one();
     }
 
     /// Whether the waiting message of `run` is being edited. Until it no longer is, or this client
@@ -382,14 +409,32 @@ impl Client {
         self.run(move |core| activity::set_editing(core, chat, run, editing));
     }
 
-    /// Opens a chat: its snapshot appears, cached first, then live. Each open needs a close.
-    pub fn open_chat(&self, key: ChatKey) {
-        self.run(move |core| open_chat(core, key));
+    /// Every successful open needs one close. Returns false if the client is full or stopped.
+    pub fn open_chat(&self, key: ChatKey) -> bool {
+        if let Err(error) = self.readers.open(&self.jobs(), key) {
+            self.shared.refused(error);
+            return false;
+        }
+        true
+    }
+
+    /// Retry a failed subscription without adding another reader.
+    pub fn retry_chat(&self, key: ChatKey) {
+        self.run(move |core| {
+            core.with(|state| {
+                if let Some(server) = state.servers.get(&key.server) {
+                    signal(server, Control::Retry);
+                    if let Some(entry) = server.chats.get(&key.thread) {
+                        entry.wake.notify_one();
+                    }
+                }
+            });
+        });
     }
 
     /// The reader left. After the last one the chat is kept for a while, then released.
     pub fn close_chat(&self, key: ChatKey) {
-        self.run(move |core| close_chat(core, key));
+        self.readers.close(key);
     }
 
     /// Loads history before the oldest row held. Its rows appear together when all are here.
@@ -439,7 +484,17 @@ impl Client {
 
     /// Runs a command on a thread. The list shows its effect at once and takes it back on error.
     pub fn thread_command(&self, chat: ChatKey, command: ThreadCommand) -> Pending<Receipt> {
-        self.answer(move |core| commands::thread_command(core, chat, command))
+        let priority = match &command {
+            ThreadCommand::Interrupt { .. }
+            | ThreadCommand::CancelQueued { .. }
+            | ThreadCommand::Approve { .. }
+            | ThreadCommand::Answer { .. }
+            | ThreadCommand::DismissQuestion { .. } => Work::Interrupt,
+            _ => Work::Command,
+        };
+        self.answer_with(priority, move |core| {
+            commands::thread_command(core, chat, command)
+        })
     }
 
     /// Goes back to the checkpoint after `turn` turns, and is done when the server has. Gives the
@@ -524,13 +579,21 @@ impl Client {
     {
         let id = self.feeds.fetch_add(1, Ordering::Relaxed) + 1;
         let (out, values) = mpsc::channel(feed::BUFFER);
-        self.run(move |core| {
-            tokio::task::spawn_local(work(core.clone(), id, out));
-        });
+        match reserve(&self.jobs(), Work::Command) {
+            Ok(permit) => {
+                permit.send(Box::new(move |core| {
+                    tokio::task::spawn_local(work(core.clone(), id, out));
+                }));
+            }
+            Err(error) => {
+                let _ = out.try_send(FeedEvent::Failed(error));
+                self.shared.feed_ready(id);
+            }
+        }
         Feed {
             id,
             values,
-            jobs: self.jobs(),
+            _subscription: Subscription::default(),
         }
     }
 
@@ -565,22 +628,23 @@ impl Client {
     {
         let id = self.feeds.fetch_add(1, Ordering::Relaxed) + 1;
         let (out, values) = mpsc::channel(feed::BUFFER);
-        match serde_json::to_value(input) {
-            Ok(input) => self.run(move |core| {
-                let task = Task::spawn(work(core.clone(), server.clone(), id, input, out));
-                core.with(|state| state.feeds.insert(id, (server, task)));
-            }),
-            Err(error) => {
-                // The channel is empty, so this cannot be refused.
-                let _ = out.try_send(FeedEvent::Failed(CommandError::Unreadable(
-                    error.to_string(),
-                )));
-            }
-        }
+        let start = serde_json::to_value(input)
+            .map_err(|error| CommandError::Unreadable(error.to_string()))
+            .and_then(|input| {
+                let sender = out.clone();
+                Subscription::start(&self.jobs(), server.clone(), id, move |core| {
+                    work(core, server, id, input, sender)
+                })
+            });
+        let subscription = start.unwrap_or_else(|error| {
+            let _ = out.try_send(FeedEvent::Failed(error));
+            self.shared.feed_ready(id);
+            Subscription::default()
+        });
         Feed {
             id,
             values,
-            jobs: self.jobs(),
+            _subscription: subscription,
         }
     }
 }

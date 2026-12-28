@@ -63,11 +63,15 @@ pub fn act(
         }
         Action::CancelHandoff { handoff } => {
             let input = json!({ "threadId": &*thread, "handoffId": handoff });
-            return run(client, move |core| async move {
-                call::<methods::ThreadHandoffCancel>(&core, &chat.server, &input, false)
-                    .await
-                    .map(drop)
-            });
+            return Reply(
+                client
+                    .interrupt(move |core| async move {
+                        call::<methods::ThreadHandoffCancel>(&core, &chat.server, &input, false)
+                            .await
+                            .map(drop)
+                    })
+                    .0,
+            );
         }
         Action::AutoResume { run, reset_at, on } => (run, reset_at, "autoResume", on),
         Action::Snooze { run, reset_at, on } => (run, reset_at, "snooze", on),

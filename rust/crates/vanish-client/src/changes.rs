@@ -16,6 +16,8 @@ const MAX_NOTIFICATIONS: usize = 256;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Changes {
+    /// A request without an answer could not enter the client queue.
+    pub busy: bool,
     /// A server was added or removed.
     pub server_list: bool,
     pub servers: BTreeMap<ServerKey, ServerChanges>,
@@ -207,7 +209,8 @@ impl ServerChanges {
 impl Changes {
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        !self.server_list
+        !self.busy
+            && !self.server_list
             && self.servers.is_empty()
             && self.chats.is_empty()
             && self.feeds.is_empty()
@@ -230,6 +233,7 @@ impl Changes {
 
     /// Adds what changed after these changes, for an app that could not hand them on at once.
     pub fn merge(&mut self, later: Self) {
+        self.busy |= later.busy;
         self.server_list |= later.server_list;
         for (key, changes) in later.servers {
             self.servers.entry(key).or_default().merge(changes);
