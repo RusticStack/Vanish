@@ -126,6 +126,9 @@ fn file() -> Option<PathBuf> {
 }
 
 fn read() -> Saved {
+    if crate::Live::fixtures() {
+        return Saved::default();
+    }
     let Some(text) = file().and_then(|file| std::fs::read_to_string(file).ok()) else {
         return Saved::default();
     };
@@ -141,6 +144,9 @@ pub fn saved() -> Saved {
 }
 
 fn write(saved: &Saved) -> Result<(), String> {
+    if crate::Live::fixtures() {
+        return Ok(());
+    }
     let failed = |error: std::io::Error| format!("The phone could not save this: {error}");
     let file = file().ok_or("The phone gave the app no folder.")?;
     let new = file.with_extension("new");
@@ -288,7 +294,7 @@ pub struct ComputerAnswer {
 thread_local! {
     static SHOWN: LiveValue<ComputerList> = LiveValue::new(
         |changes| changes.server_list || changes.servers.values().any(|server| server.connection),
-        list,
+        |client| list(Some(client)),
     );
 }
 
@@ -309,13 +315,14 @@ pub fn problem(server: &ServerSnapshot) -> Option<String> {
     }
 }
 
-fn list(client: &Client) -> ComputerList {
+fn list(client: Option<&Client>) -> ComputerList {
     let saved = saved();
     let way = device::way();
     let computers = saved.computers.into_iter().map(|computer| {
-        let server = client.server(&ServerKey::new(&computer.id));
+        let server = client.and_then(|client| client.server(&ServerKey::new(&computer.id)));
         let phase = match server.as_ref().map(|server| server.connection.phase) {
             Some(Phase::Connected) => ComputerPhase::Connected,
+            None if client.is_none() => ComputerPhase::Connected,
             Some(Phase::Reconnecting) => ComputerPhase::Reconnecting,
             Some(Phase::Error | Phase::Unsupported) => ComputerPhase::Failed,
             _ if way != Way::Open => ComputerPhase::Reconnecting,
@@ -350,6 +357,10 @@ impl Computers {
 
     /// All of them.
     pub fn now() -> ComputerList {
+        // Sample screens add their computer before mounting and never start a client.
+        if crate::Live::fixtures() {
+            return list(None);
+        }
         SHOWN.with(LiveValue::now)
     }
 
