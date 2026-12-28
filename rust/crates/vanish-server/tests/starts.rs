@@ -116,6 +116,10 @@ fn a_worktree_runs_its_setup_script_before_the_agent_and_its_settle_script_at_th
     assert!(!project.join("prepared.txt").exists());
 
     assert!(!worktree.join("settled.txt").exists());
+    // The answer stands there a moment before its turn is over.
+    wait("the turn does not end", || {
+        (runs(&peer, "thread-one")[0]["status"] == "completed").then_some(())
+    });
     peer.call::<m::DispatchCommand>(json!({
         "type": "thread.settle",
         "commandId": "command:settle",

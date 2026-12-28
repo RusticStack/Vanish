@@ -79,7 +79,8 @@ async fn a_steer_waits_for_its_turn_to_run() -> Outcome {
 async fn a_waiting_steer_survives_a_restart() -> Outcome {
     let server = Server::new(json!({})).await?;
     let thread = server.create_thread("starting").await?;
-    let held = server.hold_starts().await;
+    // Held to the end: what the crash cuts off may run on for a moment, and would take the turn.
+    let _held = server.hold_starts().await;
     server.write(&thread, "Do the work.", json!({})).await?;
     let stored = server
         .until("the run starts", |stored| {
@@ -91,10 +92,7 @@ async fn a_waiting_steer_survives_a_restart() -> Outcome {
         .write(&thread, STEER, json!({ "dispatchMode": mode }))
         .await?;
     server.settled().await;
-    let disk = server.crash().await;
-    drop(held);
-
-    let mut server = disk.start().await?;
+    let mut server = server.crash().await.start().await?;
     server.stays_quiet().await;
     let stored = server.stored().await;
     assert_eq!(stored.statuses(&thread), ["queued", "queued"]);

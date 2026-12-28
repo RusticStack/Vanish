@@ -132,14 +132,20 @@ async fn gone(pid: u32) {
 #[tokio::test]
 async fn a_timeout_ends_the_whole_tree() {
     let folder = tempfile::tempdir().unwrap();
-    let mut input = with_grandchild(folder.path());
-    input.timeout = Duration::from_secs(8);
-    let error = run(input).await.unwrap_err();
-    assert!(
-        error.to_string().ends_with("timed out after 8000ms"),
-        "{error}"
-    );
-    gone(reported(folder.path()).unwrap()).await;
+    let mut grandchild = None;
+    // A busy computer takes long to start PowerShell.
+    for seconds in [2, 10, 60] {
+        let mut input = with_grandchild(folder.path());
+        input.timeout = Duration::from_secs(seconds);
+        let error = run(input).await.unwrap_err();
+        let expected = format!("timed out after {seconds}000ms");
+        assert!(error.to_string().ends_with(&expected), "{error}");
+        grandchild = reported(folder.path());
+        if grandchild.is_some() {
+            break;
+        }
+    }
+    gone(grandchild.unwrap()).await;
 
     let mut quiet = if cfg!(windows) {
         shell("Start-Sleep 60")

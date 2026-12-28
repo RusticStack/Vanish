@@ -111,7 +111,8 @@ async fn a_message_the_agent_never_took_waits_with_its_modes() -> Outcome {
     let server = Server::new(json!({})).await?;
     let thread = server.create_thread("taken").await?;
     pick(&server, &thread, &asks).await?;
-    let held = server.hold_starts().await;
+    // Held to the end: what the crash cuts off may run on for a moment, and would take the turn.
+    let _held = server.hold_starts().await;
     server
         .write(&thread, LATER, json!({ "modes": asks }))
         .await?;
@@ -120,10 +121,7 @@ async fn a_message_the_agent_never_took_waits_with_its_modes() -> Outcome {
             stored.statuses(&thread) == ["running"]
         })
         .await;
-    let disk = server.crash().await;
-    drop(held);
-
-    let mut server = disk.start().await?;
+    let mut server = server.crash().await.start().await?;
     server.stays_quiet().await;
     pick(&server, &thread, &modes("full-access", "default")).await?;
     server
