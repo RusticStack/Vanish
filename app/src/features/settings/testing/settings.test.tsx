@@ -89,6 +89,17 @@ test("restoring the defaults names what it resets and asks first", async () => {
   await app.waitUntil(() => !app.shows("label:Reset Delete confirmation") && !app.shows("label:Reset Archive confirmation"));
 });
 
+test("a saved model that writes no titles is shown as one that is not offered", async () => {
+  const chosen = { instanceId: "antigravity", model: "gemini-3.4-pro" };
+  const app = await page("threads", { settings: { servers: [server({ textGenerationModelSelection: chosen })] } });
+  await app.press("role:combobox[Text generation model]");
+  await app.waitFor("Not offered by any account now");
+  expect(app.shows("Gemini 3.4 Pro")).toBe(false);
+  await app.press("role:option[Claude Haiku 5]");
+  await app.press("role:combobox[Text generation model]");
+  await app.waitUntil(() => !app.shows("Not offered by any account now"));
+});
+
 test("a project shows where a value comes from, sets its own and gives it back", async () => {
   const app = await page("threads", { settings: { servers: [server({ sidebarAutoSettleOnMerge: false })] } });
   await app.waitFor("label:Reset Auto-settle merged threads");

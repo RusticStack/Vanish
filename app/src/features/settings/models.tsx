@@ -98,13 +98,13 @@ export function ModelPicker(props: {
   onChange: (selection: Selection | null) => void;
 }) {
   const models = useModels(() => props.server);
+  const offered = () => models().filter((model) => !props.writes || model.writes);
   const chosen = () => {
     const at = props.selection;
-    return at ? models().find((model) => keyOf(model) === keyOf(at)) : undefined;
+    return at ? offered().find((model) => keyOf(model) === keyOf(at)) : undefined;
   };
   const options = (): Option[] => {
-    const offered = models().filter((model) => !props.writes || model.writes);
-    const list: Option[] = offered.map((model) => ({
+    const list: Option[] = offered().map((model) => ({
       value: keyOf(model),
       label: model.name,
       description: model.problem ?? undefined,
