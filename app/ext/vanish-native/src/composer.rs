@@ -1264,25 +1264,23 @@ impl Composer {
             let selection = edit.selection.map(logic::Selection::from);
             let selection = composer.wire_selection(selection)?;
             let shared = Shared::at(composer.shared.target.clone(), Some(slot));
-            let files = shared.take_all()?;
+            let (attachments, sent) = shared.edit_files()?;
             let linked = logic::linked_threads(&client.servers(), &edit.text);
             let (text, context) =
-                logic::message_text(&edit.text, &contexts, &linked, !files.is_empty());
+                logic::message_text(&edit.text, &contexts, &linked, !attachments.is_empty());
             let edit = logic::QueuedEdit {
                 text,
                 context,
-                attachments: files.stored(),
+                attachments,
                 selection,
                 modes: edit.modes.map(Into::into),
             };
             let reply = logic::edit_queued(&client, &chat, &run_id, edit);
             Ok::<_, String>(keep_running(async move {
                 let outcome = reply.await;
-                if outcome.is_ok() {
-                    shared.saved_edit(files);
-                } else {
-                    shared.give_back(files);
-                }
+                shared.finish_edit(sent, &outcome);
+                // Let the journal report its own retries without repeating a saved edit.
+                let _ = shared.persist().await;
                 told(outcome)
             }))
         })?;

@@ -179,7 +179,7 @@ pub struct Item {
     pub stage: Stage,
     /// Dropping it ends the upload.
     work: Option<Kept<()>>,
-    /// It belongs to a message that the server has: there it stays.
+    /// The server has, or may already have, a message using this upload. Do not delete it.
     held: bool,
 }
 
@@ -218,6 +218,7 @@ impl Item {
 
     fn view(&self) -> ComposerAttachment {
         if let (true, Stage::Ready { stored, .. }) = (self.held, &self.stage)
+            && self.prepared.is_none()
             && let Some(view) = super::types::stored((**stored).clone())
         {
             return ComposerAttachment {
@@ -694,10 +695,17 @@ impl Shared {
     /// Ends what still runs for a file and removes the copies nobody needs.
     fn let_go(&self, mut item: Item, keep: Keep) {
         item.stop();
+        if item.held {
+            if keep == Keep::Nothing
+                && let Some(file) = item.prepared
+            {
+                // Removed from the field while an edit may have claimed its upload.
+                self.retire(vec![file]);
+            }
+            return;
+        }
         let Some(client) = live::client() else { return };
-        if let Stage::Ready { stored, .. } = &item.stage
-            && !item.held
-        {
+        if let Stage::Ready { stored, .. } = &item.stage {
             logic::remove_upload(&client, self.target.server.clone(), stored);
         }
         if keep == Keep::Nothing
@@ -717,18 +725,16 @@ impl Shared {
         self.show_attachments();
     }
 
-    /// Takes all files out to send them.
-    pub fn take_all(self: &Rc<Self>) -> Result<Taken, String> {
-        let ids: Vec<String> = {
-            let local = self.local.borrow();
-            let items = local.items.iter();
-            items.map(|item| item.id.to_string()).collect()
-        };
-        self.take_for_sending(&ids)
+    fn file_ids(&self) -> Vec<String> {
+        self.local
+            .borrow()
+            .items
+            .iter()
+            .map(|item| item.id.to_string())
+            .collect()
     }
 
-    /// Takes the files of a message out of the composer.
-    pub fn take_for_sending(self: &Rc<Self>, ids: &[String]) -> Result<Taken, String> {
+    fn ready_to_send(self: &Rc<Self>, ids: &[String]) -> Result<(), String> {
         let late: Vec<Id> = {
             let local = self.local.borrow();
             let mine = local
@@ -760,6 +766,17 @@ impl Shared {
                     .to_owned(),
             );
         }
+        Ok(())
+    }
+
+    /// Takes all files out to send them.
+    pub fn take_all(self: &Rc<Self>) -> Result<Taken, String> {
+        self.take_for_sending(&self.file_ids())
+    }
+
+    /// Takes the files of a message out of the composer.
+    pub fn take_for_sending(self: &Rc<Self>, ids: &[String]) -> Result<Taken, String> {
+        self.ready_to_send(ids)?;
         let mut local = self.local.borrow_mut();
         let (taken, left): (Vec<Item>, Vec<Item>) = std::mem::take(&mut local.items)
             .into_iter()
@@ -788,20 +805,15 @@ impl Shared {
         self.show_attachments();
     }
 
-    /// A user may still be typing in the edit slot when the server saves its previous contents.
-    /// Keep the saved attachments as server-owned files in front of anything just added.
-    pub fn saved_edit(&self, mut taken: Taken) {
-        self.has_left(&taken);
-        let files = taken.files();
-        for item in &mut taken.0 {
-            item.prepared = None;
-            item.held = true;
-            if let Stage::Ready { at, .. } = &mut item.stage {
-                *at = i64::MAX;
-            }
-        }
-        self.local.borrow_mut().items.splice(0..0, taken.0);
-        self.show_attachments();
+    /// A queued message stays editable, with its local file copies still in the draft.
+    pub fn edit_files(self: &Rc<Self>) -> Result<(Vec<ChatAttachment>, EditFiles), String> {
+        self.ready_to_send(&self.file_ids())?;
+        EditFiles::submit(&mut self.local.borrow_mut().items)
+    }
+
+    pub fn finish_edit(&self, sent: EditFiles, outcome: &Result<(), CommandError>) {
+        let files = sent.finish(&mut self.local.borrow_mut().items, outcome);
+        self.publish_attachments();
         self.retire(files);
     }
 
@@ -928,6 +940,55 @@ impl Shared {
     }
 }
 
+/// Only newly uploaded files need a change of ownership. Their stable chip IDs let the
+/// receipt ignore removed chips, their replacements and anything attached since submission.
+pub struct EditFiles(Vec<(Id, bool)>);
+
+impl EditFiles {
+    fn submit(items: &mut [Item]) -> Result<(Vec<ChatAttachment>, Self), String> {
+        let attachments = items
+            .iter()
+            .map(|item| match &item.stage {
+                Stage::Ready { stored, .. } => Ok((**stored).clone()),
+                _ => Err("The files are still on their way.".to_owned()),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let submitted = items
+            .iter_mut()
+            .filter(|item| item.prepared.is_some())
+            .map(|item| (item.id.clone(), std::mem::replace(&mut item.held, true)))
+            .collect();
+        Ok((attachments, Self(submitted)))
+    }
+
+    fn finish(self, items: &mut [Item], outcome: &Result<(), CommandError>) -> Vec<Prepared> {
+        let mut retired = Vec::new();
+        for (id, was_held) in self.0 {
+            let Some(item) = items.iter_mut().find(|item| item.id == id) else {
+                continue;
+            };
+            match outcome {
+                Ok(()) => {
+                    retired.extend(item.prepared.take());
+                    if let Stage::Ready { at, .. } = &mut item.stage {
+                        *at = i64::MAX;
+                    }
+                }
+                Err(
+                    CommandError::Busy
+                    | CommandError::NotConnected(_)
+                    | CommandError::Refused { .. },
+                ) => {
+                    item.held = was_held;
+                }
+                // The user can retry with the local copy. The server may already need the upload.
+                Err(_) => {}
+            }
+        }
+        retired
+    }
+}
+
 #[derive(PartialEq)]
 enum Keep {
     Nothing,
@@ -972,6 +1033,78 @@ fn discard(prepared: &Prepared) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn file(id: &str) -> ChatAttachment {
+        ChatAttachment::File(vanish_client::contracts::ChatFileAttachment {
+            id: id.into(),
+            name: "queue.log".into(),
+            mime_type: "text/plain".into(),
+            size_bytes: 12,
+            source: None,
+        })
+    }
+
+    fn uploaded(id: &str) -> Item {
+        let mut item = Item::new(Prepared {
+            id: id.into(),
+            name: "queue.log".into(),
+            kind: FileKind::File,
+            mime: "text/plain".into(),
+            path: "a folder/queue.log".into(),
+            owned: true,
+            size: 12,
+            digest: None,
+            window: None,
+        });
+        item.stage = Stage::Ready {
+            stored: Arc::new(file(id)),
+            at: now(),
+        };
+        item
+    }
+
+    #[test]
+    fn saving_a_queued_edit_keeps_chips_removable_and_does_not_claim_a_later_replacement() {
+        let mut items = vec![
+            Item::of_message(file("old")),
+            uploaded("kept"),
+            uploaded("removed"),
+        ];
+        let before: Vec<_> = items.iter().map(Item::view).collect();
+        let (sent, edit) = EditFiles::submit(&mut items).unwrap();
+        assert_eq!(sent, [file("old"), file("kept"), file("removed")]);
+        assert_eq!(items.iter().map(Item::view).collect::<Vec<_>>(), before);
+        assert!(items.remove(2).held);
+        items.push(uploaded("replacement"));
+        let later = items[2].view();
+        let retired = edit.finish(&mut items, &Ok(()));
+        assert_eq!(retired.len(), 1);
+        assert_eq!(retired[0].id, "kept");
+        assert_eq!(items.len(), 3);
+        assert!(items[0].held && items[1].held && !items[2].held);
+        assert_eq!(items[1].view().id, before[1].id);
+        assert!(items[1].prepared.is_none());
+        assert_eq!(items[2].view(), later);
+    }
+
+    #[test]
+    fn a_failed_queued_edit_keeps_the_current_draft_and_protects_unconfirmed_uploads() {
+        for error in [CommandError::Busy, CommandError::ConnectionLost] {
+            let mut items = vec![uploaded("kept"), uploaded("removed")];
+            let (_, edit) = EditFiles::submit(&mut items).unwrap();
+            assert!(items.remove(1).held);
+            items.push(uploaded("added"));
+            let before: Vec<_> = items.iter().map(Item::view).collect();
+            let uncertain = error == CommandError::ConnectionLost;
+            assert!(edit.finish(&mut items, &Err(error)).is_empty());
+            assert_eq!(items.iter().map(Item::view).collect::<Vec<_>>(), before);
+            assert_eq!(items[0].held, uncertain);
+            assert!(!items[1].held);
+            assert!(items.iter().all(|item| item.prepared.is_some()));
+            let (retry, _) = EditFiles::submit(&mut items).unwrap();
+            assert_eq!(retry, [file("kept"), file("added")]);
+        }
+    }
 
     #[test]
     fn a_rejected_write_stays_dirty_and_an_old_acknowledgement_cannot_clear_a_new_edit() {
