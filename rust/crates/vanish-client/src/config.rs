@@ -125,6 +125,19 @@ fn store(core: &Rc<Core>, key: &ServerKey, events: Vec<Event>) {
     }
 }
 
+/// Only a live subscription can tell us when to lift a restriction.
+pub(crate) fn forget_pressure(core: &Core, key: &ServerKey) {
+    core.with(|state| {
+        if let Some(server) = state.servers.get_mut(key)
+            && let Some(config) = &mut server.config
+            && config.host_pressure.is_some()
+        {
+            Arc::make_mut(config).host_pressure = None;
+            state.changes.server(key).config = true;
+        }
+    });
+}
+
 /// Applies one event; returns whether anything differs.
 pub(crate) fn project(config: &mut Option<Arc<ServerConfig>>, event: Event) -> bool {
     if let Event::Snapshot(snapshot) = event {

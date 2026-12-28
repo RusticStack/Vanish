@@ -48,9 +48,13 @@ impl HostResources {
     /// Missing measurements cannot establish sustained pressure. A burst of requests
     /// shares both readings with the pressure gauge.
     pub async fn background_busy(&self) -> bool {
+        self.busy_until().await.is_some()
+    }
+
+    async fn busy_until(&self) -> Option<Instant> {
         let admission = &self.shared.admission;
         if !admission.enabled() {
-            return false;
+            return None;
         }
         let check = async {
             let mut observed = self.sample_pressure().await;
@@ -58,11 +62,11 @@ impl HostResources {
                 sleep_until(observed.refresh).await;
                 observed = self.sample_pressure().await;
             }
-            observed.availability == Availability::Busy
+            (observed.availability == Availability::Busy).then_some(observed.refresh)
         };
         tokio::select! {
             biased;
-            () = admission.off() => false,
+            () = admission.off() => None,
             busy = check => busy,
         }
     }
@@ -94,13 +98,14 @@ impl HostResources {
     /// Even under pressure one move or background checkout can make progress.
     /// A waiting request leaves immediately on recovery or when protection is disabled.
     pub async fn reserve_checkout(&self) -> Option<OwnedMutexGuard<()>> {
-        if !self.background_busy().await {
-            return None;
-        }
+        let refresh = self.busy_until().await?;
         let admission = &self.shared.admission;
         let recovered = async {
-            let mut watch = self.watch_pressure();
-            while watch.next().await.is_some() && self.background_busy().await {}
+            // A failed measurement can end a restriction without changing the visible warning.
+            sleep_until(refresh).await;
+            while let Some(next) = self.busy_until().await {
+                sleep_until(next).await;
+            }
         };
         tokio::select! {
             biased;
@@ -135,6 +140,43 @@ mod tests {
         assert_eq!(admit(&mut last, now), Some(due));
         assert_eq!(admit(&mut last, now + PRESSURE_INTERVAL), Some(due));
         assert_eq!(admit(&mut last, due), None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unchanged_warning_cannot_hold_a_checkout_after_a_failed_read() {
+        let host = HostResources::new([], || panic!("the shared sample is fresh"));
+        host.protect(true);
+        let refresh = Instant::now() + Duration::from_secs(1);
+        {
+            let mut pressure = host.shared.pressure.lock().await;
+            let mut report = pressure.tracker.report(None, Vec::new());
+            report.memory = vanish_contracts::HostPressureLevel::Elevated;
+            pressure.last = Some(Observation {
+                refresh,
+                protected: true,
+                availability: Availability::Busy,
+                report,
+            });
+        }
+        let first = host.reserve_checkout().await.unwrap();
+        let mut waiting = std::pin::pin!(host.reserve_checkout());
+        tokio::select! {
+            biased;
+            _ = &mut waiting => panic!("a second checkout started"),
+            () = std::future::ready(()) => {}
+        }
+        assert!(!host.shared.live.is_watched());
+        {
+            let mut pressure = host.shared.pressure.lock().await;
+            let sample = pressure.last.as_mut().unwrap();
+            sample.availability = Availability::Unknown;
+            sample.refresh = refresh + PRESSURE_INTERVAL;
+        }
+        tokio::time::advance(Duration::from_secs(1)).await;
+        assert!(waiting.await.is_none());
+        assert!(Instant::now() < refresh + PRESSURE_INTERVAL);
+        assert!(host.shared.admission.checkout.try_lock().is_err());
+        drop(first);
     }
 
     #[tokio::test(start_paused = true)]

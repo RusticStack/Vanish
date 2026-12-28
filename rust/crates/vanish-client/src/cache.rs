@@ -164,8 +164,9 @@ pub(crate) async fn restore_server(core: &Rc<Core>, key: &ServerKey) -> bool {
             .max(cursor.map(|cursor| cursor.sequence))
             .max(list.as_ref().map(|list| list.sequence));
         if server.config.is_none()
-            && let Some(config) = config
+            && let Some(mut config) = config
         {
+            config.host_pressure = None;
             server.config = Some(Arc::new(config));
             changes.config = true;
         }

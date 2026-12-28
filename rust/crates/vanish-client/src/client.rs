@@ -918,3 +918,59 @@ async fn shut_down(core: &Rc<Core>) {
         state.servers.clear();
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn losing_the_local_pressure_feed_restores_the_remote_chat_cache() {
+        tokio::task::LocalSet::new()
+            .run_until(async {
+                let core = Rc::new(Core::new(
+                    Arc::new(Shared::new(Box::new(|| {}))),
+                    Settings {
+                        cache_dir: None,
+                        state_dir: None,
+                        frame: Duration::ZERO,
+                        creation_source: "web",
+                        saves_power: || None,
+                    },
+                ));
+                let local = ServerKey::new("desk");
+                let mut here = ServerTarget::new(local.clone(), "Desk", "");
+                here.this_machine = true;
+                add_server(&core, here);
+                let chat = ChatKey {
+                    server: ServerKey::new("other"),
+                    thread: Id::from("chat"),
+                };
+                add_server(&core, ServerTarget::new(chat.server.clone(), "Other", ""));
+                let mut config: crate::ServerConfig = vanish_contracts::json::from_str(
+                    include_str!("../tests/fixtures/server-config.json"),
+                )
+                .unwrap();
+                config.settings.protect_this_pc = true;
+                config.host_pressure = Some(
+                    serde_json::from_value(serde_json::json!({
+                        "memory": "severe", "disk": "none", "cpu": "none", "io": "none",
+                        "diskFreeBytes": null, "heaviestAgents": [],
+                    }))
+                    .unwrap(),
+                );
+                core.with(|state| {
+                    state.servers.get_mut(&local).unwrap().config = Some(Arc::new(config));
+                });
+                let kept = || {
+                    open_chat(&core, chat.clone());
+                    close_chat(&core, chat.clone());
+                    core.with(|state| state.servers[&chat.server].chats.contains_key(&chat.thread))
+                };
+                assert!(!kept());
+                crate::config::forget_pressure(&core, &local);
+                assert!(kept());
+                shut_down(&core).await;
+            })
+            .await;
+    }
+}
