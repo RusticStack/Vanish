@@ -28,7 +28,7 @@ The other computer is reachable for as long as Vanish's server runs there. When 
 
 Only devices that are signed in to Tailscale as you can connect. Computers with a Tailscale tag are not shown. Tailscale wants a new sign-in from every device after some months. For a server you can turn that off with **Disable key expiry** on Tailscale's page of your machines.
 
-You install agents and add projects on the other computer from here, with that computer chosen. To clone a private repository there, to clone by `owner/name`, or to let agents open pull requests, that computer also needs GitHub's program `gh`: install it there and run `gh auth login`.
+You install agents and add projects on the other computer from here, with that computer chosen. For private GitHub repositories, cloning by `owner/name` or GitHub pull requests, install `gh` there and run `gh auth login`. For Gitea, use the full repository address and sign in there with `gt auth login` for that instance. Check [the primary and mirror](files-and-git.md#primary-and-mirror) in each clone.
 
 **Run agents on this computer** controls the server of the PC you sit at. Turning it off stops its agents and terminals, and hides it from your other devices.
 

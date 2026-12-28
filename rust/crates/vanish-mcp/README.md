@@ -84,7 +84,7 @@ shown. `agy` reports only a summary of a call, so its bridge asks for the result
 ## Decisions
 
 - There are no tools for issues, for pull requests other than linking and watching (agents use
-  `gh`), review guides, themes, widgets, broadcast, voice and a store for workflows, and no outside
+  `gh` or `gt`), review guides, themes, widgets, broadcast, voice and a store for workflows, and no outside
   clients with sign-in.
 - Tools are named `vanish_*`. Output schemas are not listed: they would be two thirds of the list.
 - `vanish_thread_search` finds a chat by whole words and parts of them, without the app's typo

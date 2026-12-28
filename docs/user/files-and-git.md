@@ -34,9 +34,37 @@ Before it pushes to the default branch, Vanish asks. **Check out feature branch 
 
 How the messages are written is in **Settings → Source control → Commit messages**.
 
+## Primary and mirror
+
+On desktop or phone, open **Git remotes and large files** from the Git button's menu or the command palette. On a keyboard, press `Ctrl+Alt+G`. The choices belong to the clone on the computer with the project. Its worktrees share them.
+
+If Gitea copies your changes to GitHub, choose the Gitea remote as **Primary** and the GitHub remote as **Mirror**, even if you cloned from GitHub. Choose **Save remotes**. Both remotes must already exist. Choose **Refresh** to compare the pair you just saved. Vanish leaves the copying to your server.
+
+Vanish pushes to the primary even if your branch tracks the mirror. It also uses the primary for status, identifying the project and finding the branch's pull request. The panel warns when Git would push elsewhere.
+
+The choices live in the clone's Git config as `vanish.primaryRemote` and `vanish.mirrorRemote`. Terminal commands still use Git's own push settings. Check the destination before pushing there. **Reset to Git defaults** clears Vanish's choices.
+
+Vanish compares branch tips when you open the panel, choose **Refresh** or push with the panel open. It does not poll the mirror. **In sync** means the tips match. After a successful push, Vanish allows 90 seconds for the mirror to catch up before warning **Mirror is behind**. Refresh to check again. Gitea admins can also see a summary of the last mirror error when available.
+
+**Could not compare** can mean a remote did not answer or this clone has too little history to tell which side is ahead. The comparison downloads no commits.
+
+**Mirror has commits of its own** means the next sync could erase work. Next to the affected branch, choose **Keep locally**, give the copy a new name and choose **Create local branch**. This saves the mirror commit you saw without switching branches, merging or pushing. If the tip moved, refresh and check again.
+
+## Large files
+
+Git LFS can leave a small pointer in place of a large file. **Git remotes and large files** shows how many are missing and their total size. Install Git LFS on the computer with the checkout and choose **Download large files** to fill them in on the current branch.
+
+Downloads use the primary unless an LFS setting such as `lfs.url` in `.lfsconfig` sends them elsewhere. Check **Download** and **Upload** in the panel. Vanish asks before transferring to a host outside the primary and mirror. Choose **Download once** or **Allow this push** only if you trust that address. Cancel to leave it alone. Each new attempt needs its own approval.
+
+Undoing a turn uses large files already stored on that computer. If an earlier version is missing, restore the object to the local Git LFS cache before retrying. **Download large files** fetches the current branch and may not include older versions.
+
+If a push fails, look for a file name and the reason from Git LFS. Restore a missing local object from a copy that has it, check your sign-in, check the server's size limit or quota, or retry when the server is reachable. Another pre-push hook can also stop a push.
+
 ## Worktrees
 
 A worktree is a second copy of your project on its own branch. A chat with **New worktree** changes only its own copy. **Settings → Worktrees** says how branches are named, where the copies are kept and which ones are deleted by themselves. The branch of a deleted worktree stays. **Keep worktrees with local changes**, under **Advanced**, sets which local files protect a worktree from this.
+
+When cleanup needs proof that a pull request merged, it checks the primary. A merge on the mirror alone or a primary that cannot answer leaves the worktree in place.
 
 When you delete the last chat of a worktree, Vanish asks whether the worktree goes too, and lists what exists only there: changes without a commit, commits on no branch, or a repository it could not check. **Cancel** deletes neither the chat nor the worktree.
 
@@ -46,9 +74,11 @@ A project can also be a folder with several repositories. A new worktree then ge
 
 ## Pull requests
 
-Vanish works with GitHub through GitHub's own program `gh`. Install it and run `gh auth login` once. **Settings → Source control** says whether it is signed in.
+Install the CLI on the computer with the project. For GitHub, run `gh auth login`. For Gitea, use the official `gt` CLI (tested against the 2.3.0 command format). Run `gt auth login` for each instance you use. **Settings → Source control** shows the accounts on each computer and lets you copy the login command.
 
-- The chat and the chat list show the state of the chat's pull request. A click opens it on GitHub.
+For a Gitea pull request such as `https://code.example.org:3443/Team/org/kit/pulls/42`, sign in to `https://code.example.org:3443/Team`. The scheme, port and capitalization of the path must match. Vanish never asks you for a token. If SSH uses a different address, set the instance’s `ssh_host` in `gt`. Vanish only uses a mapping that identifies a single signed-in instance.
+
+- The chat and the chat list show the state of the chat's pull request. Select it to open it on its own site.
 - **Link pull request to thread…** in the command palette adds one yourself. The menu of a linked one has **Watch** and **Unlink from this thread**.
-- Ask the agent to open a pull request, or to watch one. While it watches, Vanish wakes the agent when checks fail or pass, or when somebody comments or reviews.
+- Ask the agent to open a pull request or to watch one. When Vanish recognizes the primary, it tells the agent which CLI and repository to use. While it watches, Vanish wakes the agent when checks fail or pass, or when somebody comments or reviews.
 - **New thread from pull request…** in the command palette starts a chat on an existing one. Give its address or number.

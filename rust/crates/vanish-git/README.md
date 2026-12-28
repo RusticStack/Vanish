@@ -8,6 +8,8 @@ The server's git layer, run through the user's `git` executable.
 | --- | --- |
 | `git` | The one runner for git processes: environment, process limits, timeouts, output caps, cancellation, error classes |
 | `repo` | Repository detection, ignored paths, init |
+| `homes`, `mirrors` | Clone-wide choice of remotes, branch comparison and saving a mirror tip |
+| `lfs` | Pointer counts, transfer addresses, confirmation and Git LFS errors |
 | `checkpoint` | Capture, restore, diff, copy and delete of checkpoints in `refs/vanish/…`; paths a turn itself wrote |
 | `status`, `broadcaster` | Local and remote status, background upstream fetch, subscriber streams |
 | `refs`, `branches`, `sync`, `worktree`, `hooks` (`GitDriver`) | Branch list, create and switch, fetch, pull, worktree create and remove, with or without hooks |
@@ -23,6 +25,17 @@ repository.
 
 ## Good to know
 
+- `vanish.primaryRemote` and `vanish.mirrorRemote` are remote names in the clone's local Git
+  config. An unset choice preserves Git defaults. A missing selected remote needs a new choice.
+  Push checks the effective destination, including URL rewrites and extra push URLs.
+- `mirrors::compare` reads advertised branch tips with `git ls-remote`. Local history checks have
+  a budget of 32 distinct pairs and three seconds. Missing proof means unknown. Only an explicit
+  rescue fetches a mirror branch and saves its displayed tip in a new local branch.
+- Checkpoint restores check the required local LFS objects first. A restore cannot start a
+  network download to satisfy a missing object.
+- Reading LFS status stays local. A download runs `git lfs pull` for the current ref and primary.
+  Recheck the effective LFS address just before downloading or pushing. A third host requires
+  confirmation for that transfer. Keep hook output private, including signed URLs.
 - A move previews changed working files and nonignored untracked paths with read-only Git
   status and file sizes. The estimate excludes history and compression. Packing still uses a
   private index and internal commits. It never switches or commits to the source branch.
@@ -33,7 +46,7 @@ repository.
   untracked and flag-hidden files. It checks them after packing and again after upload,
   including subagent worktrees. A change stops the move for review. The delta search uses
   one worker and a 32 MiB window.
-- No pull request or GitHub API work (`vanish-github`); git is the only kind of version control.
+- GitHub and Gitea pull requests belong to `vanish-github`.
 - A non-UTF-8 path in status is shown lossily.
 - The `GitDriver` operations are cancelled through their token; dropping the future skips their cleanup.
   Checkpoint capture and restore clean up either way.

@@ -174,13 +174,18 @@ recovery) over a scripted provider, each reaction live and after a restart.
 
 ## Pull requests of chats (`pulls`)
 
-`PullRequests::new(env, commands, github, source)` once per server, then `run()` beside the
+`PullRequests::new(env, commands, providers, source)` once per server, then `run()` beside the
 reactions after the recovery; dropping the future stops it. It finds the pull request of a chat's
 branch, links those an agent creates, keeps their state on the chat, and tells an agent what
 happened to one it watches: checks, comments and reviews, conflicts, the end.
 
-One loop reads all of them together, 25 in a request, and reads one in full only when a watch or a
-workflow follows it and its counters moved.
+One loop serves both sites. GitHub reads up to 25 in a request. Gitea reads a list per instance
+and repository. Watches and workflows share the readings, including checks when requested.
+
+An agent turn gets the primary's CLI and repository when known. A session can reuse the lookup
+while the clone's config stamp matches. A pull request created with `gh pr create` or `gt pr create`
+can be linked from the command's output. A merge or close refreshes the link. A bare number
+alone cannot distinguish Gitea instances.
 
 | What | Read again after |
 |---|---|
@@ -221,7 +226,7 @@ only; the state of a branch's pull request is stored with it (`branchPullRequest
 settling needs no request; no lines added and deleted, no author picture.
 
 Proof: `tests/pulls.rs` and `tests/settling.rs` with a fake `gh` and a clock the tests move, and the
-rules in `settling/rules.rs`. 30 open pull requests of 4 repositories in 50 chats take 2 requests.
+rules in `settling/rules.rs`. 30 open GitHub pull requests of 4 repositories in 50 chats take 2 requests.
 
 ## Starts of delegated turns (`effects::launches`)
 

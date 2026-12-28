@@ -35,4 +35,5 @@ keeps its `Arc`; `Update` says what to remove, insert and draw again, in that or
   Opening includes copying the projected items and context through to reading the first row.
   The benchmark also reports the copy time alone and the mean allocations per open.
 
-The recordings have no pull request rows: this app's link to GitHub is checked on a few hand-written calls only.
+The recordings have no pull request rows. Hand-written calls check GitHub links in `tests/rows.rs`
+and Gitea links with a port and base path in `src/tool/own.rs`.

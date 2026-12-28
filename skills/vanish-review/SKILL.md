@@ -15,6 +15,9 @@ subagent never starts one. Without the tool `delegate_task` it does not work: sa
 
 - It is what the user names. Otherwise it is the uncommitted work with its new files, and if there
   is none, the commits of this branch since it left the default branch. If that is empty, say so.
+- For the default branch, check `git config --local --get vanish.primaryRemote`. A branch can track
+  the mirror. If the user named a pull request, read it with `gh` for GitHub or `gt` for Gitea.
+  Match the exact signed-in instance, including port and base path, before requesting anything.
 - Keep the output of `git rev-parse HEAD` and `git status --porcelain` for step 5.
 - Leave out lock files, generated files and pictures, and name them in the report. The diff goes to
   the helpers' vendors: leave out every file with keys or passwords too.

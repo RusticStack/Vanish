@@ -167,6 +167,15 @@ of `limit` places shared by all runs; `limit: 1` is a lock).
 `allow_failure: true` on `run` and `agent` lets the run go on: `outcome` is `failed` and `error` says
 why. Without it a failure pauses the run at that step, and resuming runs the step again.
 
+For `wait_pull_request`, pass the full page address from the primary. GitHub uses `/pull/42`.
+Gitea uses `/pulls/42`, for example `https://code.example.org:3443/Team/org/kit/pulls/42`.
+The wait shares the chat's checks. Avoid a command loop.
+
+For commands, check `git config --local --get vanish.primaryRemote` before relying on the upstream.
+Use `gh` for GitHub. For Gitea, use `gt pr` with `--host https://code.example.org:3443/Team --repo org/kit`
+in this example. Take the instance from the primary and match it exactly to one signed in to `gt`
+on the computer running the workflow. Never take a CLI host from a webhook.
+
 ## Expressions
 
 `${{ }}` reads `input`, `run` (`id`, `workflow`, `version`, `key`), `end` (`outcome`, `reason`; in
@@ -187,8 +196,8 @@ Put these in a command step, or split the workflow:
 
 - arbitrary code between steps, arithmetic, sorting or reshaping data (`jq` in a command);
 - a shared key-value store with atomic updates, and queries over other runs;
-- starting on a new issue or pull request (a schedule and `gh`), and reading, commenting or
-  merging them (`gh` in a command or an agent step);
+- starting on a new issue or pull request (use a schedule), and reading, commenting or
+  merging them (use `gh` or `gt` in a command or an agent step);
 - loops without an upper bound, recursion on a computed step list, catching a failure of `ask`,
   `wait`, `invoke`;
 - a webhook dedupe key computed by code (only an expression).

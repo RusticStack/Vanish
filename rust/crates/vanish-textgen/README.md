@@ -5,7 +5,7 @@ the user's account: `claude -p` or `codex exec`.
 
 ## Using it
 
-`TextGenerator::new(accounts, git, github, title_folder)`, where `accounts` implements `Accounts`:
+`TextGenerator::new(accounts, git, sources, title_folder)`, where `accounts` implements `Accounts`:
 the settings, the account snapshots, and the program of a chosen model, held against updates and
 sign-ins while it runs. Then `thread_title`, `commit_message` and `branch_name`. An `Error` carries
 the text for the user; the caller falls back to its plain title or branch name. Dropping the future
@@ -37,6 +37,8 @@ behind other software. An account of it counts as off here.
 ## Decisions
 
 - There are no direct requests to model APIs.
+- Titles can use the subject of a message link through `vanish_github::Providers`. Only
+  `github.com` and an exact Gitea instance already signed in to `gt` may answer.
 
 ## Tests
 

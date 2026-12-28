@@ -83,13 +83,13 @@ listens on 127.0.0.1 only and asks nothing about the tailnet, unless `VANISH_TAI
 is for the owner of the tailnet to decide.
 
 `VANISH_FAKE_PROGRAMS=<absolute folder>` lets a development build run fakes of the vendors' programs:
-`codex`, `claude`, `agy` and `gh` directly in the folder, and `claude-worker/worker.mjs` in place of
+`codex`, `claude`, `agy`, `gh` and `gt` directly in the folder, and `claude-worker/worker.mjs` in place of
 Claude's worker. `<folder>/home` is the home folder of the server and of every account. Of its own
 variables it hands on none that could name a program, a folder or a key; an account that leads
 outside of the folder is refused; nothing is fetched by itself. `tests/orca.rs` shows how to use it, `tests/pull_requests.rs` with `gh`.
 
-With the replay agent alone the server does not follow the pull requests of chats either, so it leaves
-the GitHub account of its user alone.
+With the replay agent alone the server leaves GitHub and Gitea accounts alone and skips following
+the pull requests of chats.
 
 A development build looks for new versions of Vanish only at `VANISH_FAKE_RELEASES=<address>`, never on
 GitHub. `tests/common/releases.rs` is such a place.

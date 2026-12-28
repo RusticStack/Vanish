@@ -11,8 +11,9 @@ Open `tasks::ScheduledTasks` and `workflow::Workflows` over the one database wit
 - keep the value of `Workflows::watch_files`;
 - send `/api/hooks/{id}/{token}` to `handle_hook`, with both parts percent-decoded once;
 - implement `host::Host` (projects, threads, sends, agent turns, secrets, settings, notifications);
-- answer `Host::follow_pull_request` from the sweep that reads the pull requests of chats
-  (`vanish_core::pulls::PullRequests::follow`), so a wait costs no request of its own;
+- share `vanish_core::pulls::PullRequests::follow` with chat watches for `Host::follow_pull_request`.
+  A `wait_pull_request` URL keeps the full Gitea instance, including its port and base path,
+  so equal repository names and numbers on different sites stay separate.
 - call `delete_for_thread` and `move_thread_tasks` when threads go or move;
 - notify that `Notify` when a setting this crate reads changes.
 

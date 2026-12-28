@@ -41,8 +41,10 @@ most 8 threads and stops on `types::Cancel`.
 - The index is rebuilt after a change instead of patched; it is capped at 500,000 files.
 - `truncated` also marks an answer that may be incomplete: a changed tree still being
   read, a failed read that may work later, or Git not answering.
-- Task folder creation is cancelled between steps (through `Worktrees::create_worktree`
-  too). Repository identities are cached for a fixed time, without a config file check.
+- Task folder creation is cancelled between steps (through `Worktrees::create_worktree` too).
+- Repository identity follows the clone's chosen primary. A cached identity lasts up to
+  15 minutes while the shared Git config stamp matches. A missing identity lasts up to
+  a minute. The picker reuses results for at most 10 seconds with a matching stamp.
 - Windows: reserved names, streams and names ending in dots or spaces are refused;
   `\??\` paths count as network paths. Links in a plain project's task folder need the
   symlink right.

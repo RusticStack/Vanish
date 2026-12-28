@@ -7,6 +7,9 @@ Vanish servers and every piece of their state, kept once. Plain Rust, no UI.
 
 - Connection per server over `vanish-rpc`: the `x-vanish-app` header, liveness, backoff and
   status texts, resubscribing without loss or repeats, immediate retry on wake.
+- `git::homes` checks the primary and mirror choices, describes branch differences and prepares
+  requests to save one mirror tip or download large files. The panel asks for comparisons on
+  open, refresh and successful push. A status subscription never polls the mirror.
 - A visible machine card holds a `GaugeWatch`. Its server hears about it through the existing
   activity report, even without keyboard focus. Hidden apps stop renewing activity and drop
   the config stream. Attention and connection keep-alives follow their own rules.

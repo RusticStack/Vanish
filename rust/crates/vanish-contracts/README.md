@@ -27,8 +27,9 @@ would repeat another is an alias of it.
 
 - There is no sign-in: methods carry no scope, and there are no types for pairing, sessions, access
   links or sign-in errors.
-- Of GitHub there are pull request links, watches and a chat's pull request state, and nothing for
-  pull request or issue pages, publishing or a sign-in.
+- `pull::PullPage` reads GitHub `/pull/N` and Gitea `/pulls/N` links for chats and watches.
+  Keep the Gitea instance's scheme, port and base path when building a URL with `pull::page_url`.
+  Parsing a link gives no permission to contact its site.
 - `ThreadLinkedPullRequest.snapshot` is the state of the pull request of a chat's branch. It is
   absent for a linked one, whose state is in `pullRequests`.
 - SSH servers have no types here: the app keeps them, with the types of `vanish-ssh`.

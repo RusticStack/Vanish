@@ -1,20 +1,32 @@
 # vanish-github
 
-What Vanish does with GitHub that an agent's own `gh` cannot. Every request is one `gh api`
-process of the user's `gh`; the crate never reads or stores a token. Git is `vanish-git`.
+The server reads GitHub through the user's `gh` and Gitea through the user's `gt`. Each CLI keeps
+its own credentials. Git itself is in `vanish-git`.
+
+## Choosing the site
+
+`SourceControl` uses the clone's chosen primary. With no choice, a recognized Gitea `origin` takes
+precedence over a second GitHub remote. A GitHub host is a name. A Gitea instance includes the
+scheme, port and case-sensitive base path. Use `vanish_contracts::pull` to read and build page URLs.
+
+Only an active account with a credential in `gt auth status` can authorize a Gitea request.
+An SSH alias comes from `gt` for a known instance. A message link cannot authorize a host.
+Discovery in Settings asks afresh. Other callers share the result for up to 30 seconds, with
+no timer. The CLI's diagnostics stay out of messages, logs and stored errors.
 
 ## Waiting on a pull request
 
-`GitHub::pull_requests` reads the state of many pull requests in few requests, `GitHub::detail` one
-with its checks. To poll many, ask the first and call the second only for those whose
-`fingerprint.status` changed. Clones of a `GitHub` share quota and pauses (`Error::is_rate_limited`,
-`Error::retry_at`).
+`Providers::states` batches GitHub pull requests in groups of 25. Clones of a `GitHub` share
+quota and pauses (`Error::is_rate_limited`, `Error::retry_at`). Gitea reads a list per instance
+and repository with `gt pr list`. Ask for checks and remarks only where needed. A pending
+`gt pr checks` can return usable JSON with exit code 8.
 
 ## The rest
 
 | Module | Covers |
 | --- | --- |
 | `api`, `gh`, `limits` | `gh api`, the 10% quota reserve, pauses, conditional REST requests |
+| `providers`, `gitea` | route by site, discover signed-in instances, read Gitea through `gt` |
 | `pull`, `checks` | the state of pull requests in one batch, checks, new remarks, naming one for a tool call |
 | `watch` | what a sweep reads (`plan_read`), what it tells the agent (`evaluate`), the message |
 | `source` | a checkout's repository and a branch's pull request, for `StatusHost` |
@@ -27,13 +39,13 @@ which order.
 
 ## Not here
 
-- Pull request and issue pages, creating pull requests, publishing: agents use `gh` themselves.
-- Tokens, direct HTTP, accounts other than `gh`'s active one per host.
+- Pull request and issue pages, creating pull requests, publishing. Agents use `gh` or `gt` themselves.
+- Tokens, direct HTTP, accounts other than the CLI's active one per site.
 - Project records and setup scripts: `CloneTracker::claim` comes before the core creates the
   project; `PreparedThread::run_setup_script` asks the core to run the script.
 
 ## Tests
 
-`cargo test` uses `examples/fake_gh.rs` and needs `git` and `sh`; nothing goes to GitHub. Run
-the whole package: a single test target does not build the fake. `tests/github.rs` counts what an hour
-of watching ten pull requests asks of GitHub.
+The tests use `examples/fake_gh.rs`, `examples/fake_gt.rs`, `git` and `sh`. Build the examples
+before running a single test target. `tests/github.rs` counts what an hour of watching ten
+pull requests asks of GitHub.
