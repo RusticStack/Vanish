@@ -23,6 +23,8 @@ use crate::{
     Way,
 };
 
+mod updates;
+
 pub(crate) type Job = Box<dyn FnOnce(Rc<Hub>) + Send>;
 
 /// Longest pause between attempts at a server that does not answer.
@@ -65,6 +67,7 @@ struct State {
     /// The list could not be read: nothing may overwrite it.
     error: Option<String>,
     links: HashMap<String, Link>,
+    updates: updates::Updates,
     tailnet: Option<Tailnet>,
     seen: Vec<Seen>,
     /// The WSL distributions of this computer.
@@ -142,6 +145,7 @@ impl Hub {
                 saved,
                 error,
                 links: HashMap::new(),
+                updates: updates::Updates::default(),
                 tailnet: None,
                 seen: Vec::new(),
                 distributions: Vec::new(),
@@ -878,6 +882,9 @@ pub(crate) async fn set_enabled(
     id: String,
     enabled: bool,
 ) -> Result<(), MachineError> {
+    if !enabled {
+        hub.state.borrow_mut().updates.cancel(&id);
+    }
     change(hub.clone(), id.clone(), move |machine| {
         // This computer is always there.
         machine.enabled = enabled || machine.id == LOCAL;
@@ -923,16 +930,44 @@ pub(crate) async fn ensure_claude(hub: Rc<Hub>, id: String) -> Result<bool, Mach
 
 pub(crate) async fn update(hub: Rc<Hub>, id: String) -> Result<(), MachineError> {
     let target = hub.target(&id)?;
-    hub.ssh.prepare_update(&target).await?;
+    let enabled = || {
+        hub.find(&id).is_ok_and(|machine| {
+            machine.enabled
+                && machine
+                    .kind
+                    .target()
+                    .is_some_and(|(current, _)| current == target)
+        })
+    };
+    if !enabled() || !hub.state.borrow().links.contains_key(&id) {
+        return Err(MachineError::Cancelled);
+    }
+    let mut update = hub.state.borrow_mut().updates.start(&id)?;
+    let prepared = update.prepare(hub.ssh.prepare_update(&target)).await?;
+    if !update.current() {
+        return Err(MachineError::Cancelled);
+    }
+    if prepared.is_err() || !enabled() {
+        hub.state.borrow_mut().updates.cancel(&id);
+        prepared?;
+        return Err(MachineError::Cancelled);
+    }
     hub.with(|state| state.links.remove(&id));
     let stopped = hub.ssh.stop(&target).await;
-    open(&hub, id, target, None);
+    if !update.current() {
+        return Err(MachineError::Cancelled);
+    }
+    hub.state.borrow_mut().updates.cancel(&id);
+    if enabled() && !hub.state.borrow().links.contains_key(&id) {
+        open(&hub, id, target, None);
+    }
     stopped?;
     Ok(())
 }
 
 pub(crate) async fn end(hub: Rc<Hub>, id: String) -> Result<(), MachineError> {
     let target = hub.target(&id)?;
+    hub.state.borrow_mut().updates.cancel(&id);
     hub.with(|state| state.links.remove(&id));
     hub.ssh.stop(&target).await?;
     Ok(())
@@ -948,6 +983,7 @@ pub(crate) async fn remove(hub: Rc<Hub>, id: String, uninstall: bool) -> Result<
     if machine.id == LOCAL {
         return Err(MachineError::NotSsh);
     }
+    hub.state.borrow_mut().updates.cancel(&id);
     if let Some((target, _)) = machine.kind.target() {
         if uninstall {
             // Before anything is forgotten: when it fails the server stays in the list.
