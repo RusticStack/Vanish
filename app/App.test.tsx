@@ -1,10 +1,5 @@
 import { expect, open, test, type OpenOptions } from "nsh/test";
 
-/** A run that follows one that broke off. Headless runs write no log of their own. */
-const afterCrash = {
-  "vanish-native": { "Diagnostics.start": { uncleanEnd: true } },
-};
-
 /** A start that is not the first, so no intro covers the app. */
 const settled = { "vanish.settings": JSON.stringify({ introSeen: true }) };
 
@@ -122,12 +117,6 @@ test("what is typed is saved as it is typed", async () => {
   await app.waitUntil(() => app.storage()["vanish.draft.new/local/harbor"] === "half a thought");
   const again = await start({ storage: app.storage() });
   await again.waitUntil(() => again.value("label:Message") === "half a thought");
-});
-
-test("after an unclean end the app says so and offers the log", async () => {
-  const app = await start({ modules: afterCrash });
-  await app.waitFor("Vanish did not close normally last time");
-  await app.press("role:button[Open log]");
 });
 
 test("deleting a thread asks first", async () => {

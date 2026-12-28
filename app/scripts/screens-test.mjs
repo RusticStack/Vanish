@@ -3,10 +3,11 @@
 //                                                       together they run into the time limits of nsh
 //   node scripts/screens-test.mjs --part 1/4            a quarter of them, for four computers at the same time
 //   node scripts/screens-test.mjs --check               only the types against the stand-in
+//   node scripts/screens-test.mjs --native              the generated types and the Windows host, with the real crate
 // Files that take pictures run in the program of this system without a window; the pictures stay in the copy.
 // NSH is the program to use instead of the nsh on the PATH, SCREENS the folder of the copy.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,8 +17,34 @@ const copy = resolve(process.env.SCREENS ?? join(tmpdir(), "vanish-screens"));
 const nsh = process.env.NSH ?? "nsh";
 const slashes = (path) => path.replaceAll("\\", "/");
 
-// These reach what only the real module has; run them with VANISH_FIXTURES=1 nsh test <file>.
-const NEED_THE_MODULE = ["after an unclean end", "files and what was attached are chips"];
+if (process.argv[2] === "--native") {
+  const home = mkdtempSync(join(tmpdir(), "vanish-native-"));
+  const run = (log, ...args) => {
+    const start = performance.now();
+    const done = spawnSync(nsh, args, {
+      cwd: app,
+      stdio: "inherit",
+      env: { ...process.env, VANISH_REPLAY: "1", VANISH_FIXTURES: "1", VANISH_SERVER: "", VANISH_HOME: home, VANISH_LOG_DIR: log },
+    });
+    console.log(`nsh ${args.join(" ")} took ${((performance.now() - start) / 1000).toFixed(1)} s`);
+    if (done.error) throw done.error;
+    if (done.status !== 0) throw new Error(`nsh ${args[0]} failed (${done.status ?? done.signal})`);
+  };
+  try {
+    const logs = join(home, "logs");
+    const interrupted = join(home, "interrupted");
+    mkdirSync(logs);
+    mkdirSync(interrupted);
+    writeFileSync(join(interrupted, "session.lock"), "running");
+    mkdirSync(join(app, ".nsh/test"), { recursive: true });
+    run(logs, "check");
+    run(interrupted, "test", "scripts/mirror/recovery.test.ts", "--target", "windows", "--headless");
+    run(logs, "test", "scripts/mirror/native.test.ts", "--target", "windows", "--headless");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+  process.exit(0);
+}
 
 const SKIP_NAMES = new Set([".nsh", "ext", "node_modules", "mirror", "nsh.lock"]);
 const written = new Set();
@@ -48,8 +75,7 @@ const take = (folder, to, isStub = false) => {
     if (entry.isDirectory()) take(path, place, isStub);
     else if (!isStub && /\.tsx?$/.test(name)) {
       const stub = slashes(relative(dirname(place), join(copy, "stub/vanish-native")));
-      let text = readFileSync(path, "utf8").replaceAll('from "vanish-native"', `from "${stub.startsWith(".") ? stub : `./${stub}`}"`);
-      for (const title of NEED_THE_MODULE) text = text.replace(`test("${title}`, () => `test.skip("${title}`);
+      const text = readFileSync(path, "utf8").replaceAll('from "vanish-native"', `from "${stub.startsWith(".") ? stub : `./${stub}`}"`);
       put(place, text);
       if (/\.test\.tsx?$/.test(name)) tests.push(slashes(relative(copy, place)));
     } else put(place, readFileSync(path));

@@ -1,0 +1,55 @@
+// The Windows host with the real crate and invented chats. Run with screens-test.mjs --native.
+import { expect, open, test } from "nsh/test";
+
+test("a cold list opens a long chat, then files and what was attached are chips in the text", async () => {
+  const start = Date.now();
+  const app = await open("../../App.tsx", {
+    width: 1280,
+    height: 800,
+    storage: {
+      "vanish.settings": JSON.stringify({ introSeen: true, threadPanelOpen: false }),
+      "vanish.sidebar": JSON.stringify({ settledOpen: true }),
+    },
+  });
+  await app.waitFor("role:button[Write the setup guide]");
+  const listed = Date.now();
+  await app.press("role:button[Write the setup guide]");
+  await app.waitFor("Go on with part 698.");
+  console.log(`Cold list ${listed - start} ms, opening 700 turns ${Date.now() - listed} ms`);
+  expect(app.shows("Go on with part 1.")).toBe(false);
+  await app.screenshot(".nsh/test/native-chat.png");
+
+  await app.press("role:button[Add rate limits to the public routes]");
+  await app.waitFor("role:header[Add rate limits to the public routes]");
+  await app.keyboard.press("mod+f");
+  await app.type("role:search[Find in thread]", "an old excerpt");
+  await app.waitFor("1/1");
+  const excerpt = "role:button[Terminal excerpt, Terminal 1 lines 3 to 5. Show details]";
+  await app.waitFor(excerpt);
+  await app.keyboard.press("escape");
+  await app.waitFor("role:search[Find in thread]", { state: "gone" });
+  await app.press(excerpt);
+  await app.waitFor("Lines 3–5");
+  await app.screenshot(".nsh/test/native-excerpt.png");
+  await app.keyboard.press("escape");
+  await app.waitFor("Lines 3–5", { state: "gone" });
+  expect(app.shows("label:Unavailable context, an old excerpt")).toBe(true);
+  await app.press("role:link[Open queue.rs]");
+  await app.waitFor("role:tab[queue.rs]");
+}, 60_000);
+
+test("a search reply left outstanding by a chat switch cannot replace the new match", async () => {
+  const app = await open("./pending-search.tsx", { width: 800, height: 480 });
+  const field = "role:search[Find in thread]";
+  await app.type(field, "slider");
+  await app.waitFor("2 matches held");
+  await app.press("role:button[Switch chat]");
+  await app.waitFor("Write the setup guide");
+  await app.type(field, "part 1.");
+  await app.waitFor("1/1");
+  await app.waitFor("Match for part 1.");
+  await app.press("role:button[Deliver reply]");
+  await app.waitFor("Reply delivered");
+  expect(app.shows("Match for part 1.")).toBe(true);
+  expect(app.shows("Match for slider")).toBe(false);
+});

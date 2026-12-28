@@ -2,6 +2,7 @@
 //   node .github/affected.mjs [<commit>]
 // That is what changed since the commit and whatever uses it. Without a commit it is everything.
 import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 
 // Crates whose tests run on one computer, so that all take about as long. Those named nowhere are "rest".
 const PARTS = {
@@ -71,10 +72,15 @@ const jobs = ["windows-2025", "ubuntu-24.04"].flatMap((os) =>
 );
 
 const nativeIsAffected = all || changed(/^app\/ext\/vanish-native\//) || native.uses.some(isAffected);
+// The Windows host links the real module. Keep purely visual edits on the quick screen jobs.
+const hosted = nativeIsAffected ||
+  changed(/^app\/(App\.tsx$|nsh\.(json|lock)$|tsconfig\.json$|scripts\/(mirror\/|screens-test)|src\/(fixtures\/|features\/chat\/|shell\/(live|instance)\.ts$))/) ||
+  files.some((path) => /^app\/src\/.*\.tsx?$/.test(path) && (!existsSync(path) || readFileSync(path, "utf8").includes('"vanish-native"')));
 const answers = {
   rust: JSON.stringify(jobs),
   clippy: tested.map((name) => `-p ${name}`).join(" "),
   native: nativeIsAffected,
+  hosted,
   screens: all || changed(/^app\/(?!ext\/|android\/|scripts\/|.*\.md$)|^app\/scripts\/(mirror\/|screens-test)/),
   setup: all || changed(/^(setup\/|app\/scripts\/install\.sh$)/),
 };

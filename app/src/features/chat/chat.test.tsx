@@ -160,19 +160,6 @@ test("a chat opens at the last message when the settings say so", async () => {
   expect(app.layout(last)!.y - app.layout("label:Conversation")!.y < 60).toBe(true);
 });
 
-test("files and what was attached are chips in the text", async () => {
-  const app = await chat("Add rate limits to the public routes");
-  const excerpt = "role:button[Terminal excerpt, Terminal 1 lines 3 to 5. Show details]";
-  await find(app, excerpt);
-  await app.press(excerpt);
-  await app.waitFor("Lines 3–5");
-  await app.keyboard.press("escape");
-  await app.waitFor("Lines 3–5", { state: "gone" });
-  expect(app.shows("label:Unavailable context, an old excerpt")).toBe(true);
-  await app.press("role:link[Open queue.rs]");
-  await app.waitFor("role:tab[queue.rs]");
-});
-
 test("a picture opens large and closes again", async () => {
   const app = await chat("Add rate limits to the public routes");
   await app.wheel("label:Conversation", { y: -6000 });
