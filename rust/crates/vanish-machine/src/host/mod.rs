@@ -403,7 +403,8 @@ fn read_stalls(_agents: Option<&AgentGroups>, protected: bool) -> Sample {
     }
     let memory_available_share = crate::sys::memory()
         .ok()
-        .and_then(|(total, free)| (total > 0 && free <= total).then(|| free as f64 / total as f64));
+        .filter(|(total, free)| *total > 0 && free <= total)
+        .map(|(total, free)| free as f64 / total as f64);
     Sample {
         memory_available_share,
         ..Sample::default()

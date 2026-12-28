@@ -711,7 +711,7 @@ export class ChatFeed {
       return { key: items[0]!.id, text: items[0]!.text, answer: items.filter((item) => item.type === "assistant_message").at(-1)?.text.replace(/[#*`>|]/g, "").slice(0, 300) ?? null };
     });
   }
-  async find(query: string, item: string | null, occurrence: number, step: number, row: string | null): Promise<ChatHit> {
+  async find(query: string, item: string | null, occurrence: number, step: number, row?: string | null): Promise<ChatHit> {
     const hits = this.items.flatMap((held) => {
       const text = held.type === "user_message" || held.type === "assistant_message" ? held.text.replace(/[*`]/g, "").toLowerCase() : "";
       return Array.from({ length: text.split(query.toLowerCase()).length - 1 }, (_, at) => ({ item: held.id as string, occurrence: at }));

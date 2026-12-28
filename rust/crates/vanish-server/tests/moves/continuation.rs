@@ -118,7 +118,48 @@ fn a_restart_cannot_activate_a_pending_move_in_a_different_repository() {
         &mut world,
         "DROP TRIGGER reject_first; DROP TRIGGER lose_error;",
     );
-    let chat = world.there.thread(departed["threadId"].as_str().unwrap());
+    let id = departed["threadId"].as_str().unwrap();
+    // Connections are accepted while restart recovery is still checking the project.
+    // Wait for either the initial snapshot or the subsequent metadata event.
+    let peer = world.there.peer();
+    let input = serde_json::from_value(json!({ "threadId": id })).unwrap();
+    let mut feed = peer
+        .client
+        .watch::<m::SubscribeThread>(peer.key.clone(), &input);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            use vanish_client::FeedEvent;
+            use vanish_client::contracts::{
+                OrchestrationV2DomainEvent as Event, OrchestrationV2ThreadStreamItem as Item,
+            };
+            loop {
+                let thread = match feed.next().await.unwrap() {
+                    FeedEvent::Value(Item::Snapshot(snapshot)) => snapshot.projection.thread,
+                    FeedEvent::Value(Item::Event(item)) => match item.event {
+                        Event::ThreadArchived(event) => event.payload,
+                        Event::RunCreated(_) => panic!("a different project started a run"),
+                        _ => continue,
+                    },
+                    FeedEvent::Failed(error) => panic!("{error}"),
+                    _ => continue,
+                };
+                if thread
+                    .imported_turn
+                    .flatten()
+                    .is_some_and(|turn| turn.problem.is_some())
+                {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("the reason for blocking the changed repository");
+    });
+    let chat = world.there.thread(id);
     assert!(chat["runs"].as_array().unwrap().is_empty());
     let instruction = &chat["thread"]["importedTurn"];
     assert_eq!(instruction["target"]["instanceId"], "devReplay");
