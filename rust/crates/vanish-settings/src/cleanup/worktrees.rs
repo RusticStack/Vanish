@@ -852,10 +852,12 @@ impl<H: Host> Sweep<'_, H> {
         }
         let manual = self.manual;
         let host = self.host;
-        let ask = async |branch: &str| {
+        let ask = async |thread_id: &str, branch: &str| {
             let query = PullRequestQuery {
+                thread_id: thread_id.to_owned(),
                 cwd: path.to_path_buf(),
                 branch: branch.to_owned(),
+                primary_url: remote.and_then(|(_, url)| homes::display_url(url)),
                 manual,
             };
             host.pull_request(&query).await.map_err(|e| e.to_string())
@@ -864,7 +866,7 @@ impl<H: Host> Sweep<'_, H> {
             && rules.on_merge
             && let Some(own) = thread.branch.as_deref()
         {
-            let pr = ask(own).await?;
+            let pr = ask(&thread.id, own).await?;
             if pull_request_merged(pr.as_ref(), own, &branch, commit, integrated) {
                 reason = Some("pull request was merged");
             }
@@ -893,7 +895,7 @@ impl<H: Host> Sweep<'_, H> {
                 if Some(theirs) == thread.branch.as_deref() {
                     continue;
                 }
-                let Some(pr) = ask(theirs).await? else {
+                let Some(pr) = ask(&parent.id, theirs).await? else {
                     continue;
                 };
                 let Some(head) = pr.head_sha.as_deref().filter(|head| {

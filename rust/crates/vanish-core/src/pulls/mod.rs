@@ -14,6 +14,7 @@ mod tracker;
 mod watches;
 
 use std::collections::HashSet;
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
@@ -26,8 +27,10 @@ use vanish_contracts::{
     ThreadLinkedPullRequest, ThreadPullRequestLink, ThreadPullRequestLinkSource,
     ThreadPullRequestSnapshot, lit,
 };
+use vanish_git::status::ChangeRequestLookup;
 use vanish_github::model::{Comment, State};
 use vanish_github::pull::{Detail, PullRef, PullRequest};
+use vanish_github::repo::{self, Locator};
 use vanish_github::source::SourceControl;
 use vanish_github::watch::{Fingerprint, Plan, Seen, plan_read};
 use vanish_github::{Error as GitHubError, Providers};
@@ -165,6 +168,40 @@ async fn while_needed<T>(
     }
 }
 
+/// Resolving the repository can itself start gt. Keep both reads under the
+/// same demand check and never let disabling Gitea select a GitHub mirror.
+async fn cleanup_read(
+    live: &Live,
+    id: &ThreadId,
+    manual: bool,
+    watched: bool,
+    primary_url: Option<&str>,
+    read: impl AsyncFnOnce(bool) -> Option<(Locator, PullRequest)>,
+) -> Option<(Locator, PullRequest)> {
+    if manual || watched {
+        return read(true).await;
+    }
+    let open = || live.viewers(id) > 0;
+    if open() {
+        return while_needed(live, open, read(true)).await.flatten();
+    }
+    let primary = primary_url?;
+    let host = repo::api_host_for_remote(primary)?;
+    // GitHub host matching alone drops ports and can recognize a Gitea
+    // instance that has "github" in its DNS name.
+    let url = url::Url::parse(primary).ok()?;
+    if url.path().trim_matches('/').split('/').count() != 2
+        || (matches!(url.scheme(), "http" | "https") && url.port().is_some())
+    {
+        return None;
+    }
+    let (repository, pull) = read(false).await?;
+    repository
+        .host
+        .eq_ignore_ascii_case(&host)
+        .then_some((repository, pull))
+}
+
 impl PullRequests {
     #[must_use]
     pub fn new(
@@ -194,6 +231,50 @@ impl PullRequests {
     pub fn with_live(mut self, live: Arc<Live>) -> Self {
         self.live = live;
         self
+    }
+
+    /// Fetch fresh merge evidence and recheck the selected repository afterwards.
+    pub async fn verified_for_cleanup(
+        &self,
+        id: ThreadId,
+        cwd: &Path,
+        branch: &str,
+        primary_url: Option<&str>,
+        manual: bool,
+    ) -> Option<(Locator, PullRequest)> {
+        let watched = if manual {
+            false
+        } else {
+            let id = id.clone();
+            let thread = self
+                .env
+                .store
+                .read(move |conn| reads::thread(conn, &id))
+                .await
+                .ok()??;
+            if thread.deleted_at.is_some() || thread.branch.as_deref() != Some(branch) {
+                return None;
+            }
+            thread.archived_at.is_none() && links::follows_gitea(&thread)
+        };
+        let read = async |allow_gitea| {
+            let source = if allow_gitea {
+                self.source.clone()
+            } else {
+                self.source.without_gitea()
+            };
+            let lookup = ChangeRequestLookup {
+                branch,
+                upstream_ref: None,
+                default_branch: None,
+                is_default_branch: false,
+                refresh_missing: manual,
+            };
+            let pull = source.verified_branch_pull_request(cwd, &lookup).await?;
+            let repository = source.repository(cwd, None).await?;
+            Some((repository, pull))
+        };
+        cleanup_read(&self.live, &id, manual, watched, primary_url, read).await
     }
 
     fn inbox(&self) -> MutexGuard<'_, Inbox> {
@@ -935,4 +1016,81 @@ fn is_unfinished(link: &ThreadPullRequestLink) -> bool {
             .snapshot
             .as_ref()
             .is_some_and(|snapshot| matches!(snapshot.state, Open | Closed))
+}
+
+#[cfg(test)]
+mod cleanup_tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn automatic_cleanup_never_wakes_a_closed_forge_or_asks_its_github_mirror()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let live = Live::default();
+        let id = ThreadId::new("thread:1")?;
+        let _other = live.view(&ThreadId::new("thread:2")?);
+        let called = Cell::new(None);
+        let found = async |manual, watched, primary: Option<&str>| {
+            let read = async |gt: bool| {
+                called.set(Some(gt));
+                let host = if gt {
+                    "https://forge.example/Team"
+                } else {
+                    "github.com"
+                };
+                let repo = Locator {
+                    host: host.into(),
+                    owner: "o".into(),
+                    name: "r".into(),
+                };
+                let pull = PullRequest {
+                    host: host.into(),
+                    repository: "o/r".into(),
+                    number: 7,
+                    state: State::Merged,
+                    head_branch: "feature".into(),
+                    base_branch: "main".into(),
+                    ..Default::default()
+                };
+                Some((repo, pull))
+            };
+            cleanup_read(&live, &id, manual, watched, primary, read)
+                .await
+                .is_some()
+        };
+        let forge = Some("https://forge.example/Team/o/r.git");
+        for primary in [
+            forge,
+            Some("ssh://forge.example:2222/o/r.git"),
+            Some("https://github.example.com:3000/o/r.git"),
+            Some("https://github.example.com/Team/o/r.git"),
+            None,
+        ] {
+            assert!(!found(false, false, primary).await);
+            assert_eq!(called.get(), None);
+        }
+        assert!(found(false, false, Some("https://github.com/o/r.git")).await);
+        assert_eq!(called.take(), Some(false));
+        assert!(!found(false, false, Some("https://github.example.com/o/r.git")).await);
+        assert_eq!(called.take(), Some(false));
+        for (manual, watched) in [(true, false), (false, true)] {
+            assert!(found(manual, watched, forge).await);
+            assert_eq!(called.take(), Some(true));
+        }
+        let view = live.view(&id);
+        assert!(found(false, false, forge).await);
+        assert_eq!(called.take(), Some(true));
+        let reading = async move |gt: bool| {
+            assert!(gt);
+            drop(view);
+            std::future::pending().await
+        };
+        assert!(
+            cleanup_read(&live, &id, false, false, forge, reading)
+                .await
+                .is_none()
+        );
+        Ok(())
+    }
 }

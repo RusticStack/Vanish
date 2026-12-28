@@ -96,8 +96,12 @@ pub struct Terminal {
 
 #[derive(Debug, Clone)]
 pub struct PullRequestQuery {
+    /// The chat whose branch is being checked, which can be a parent.
+    pub thread_id: String,
     pub cwd: PathBuf,
     pub branch: String,
+    /// The primary used for the fresh fetch, without any login, query or fragment.
+    pub primary_url: Option<String>,
     /// A person asked, so a failed lookup is retried.
     pub manual: bool,
 }

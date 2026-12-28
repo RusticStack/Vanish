@@ -747,6 +747,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             records: records.clone(),
             sessions: Arc::clone(&core.sessions),
             source: Arc::clone(&source.host),
+            pulls: core.pulls.clone(),
             terminals: terminals.clone(),
             scheduled: scheduled.clone(),
             settling: settling.clone(),

@@ -18,12 +18,12 @@ use vanish_contracts::{
 };
 use vanish_core::effects::checkpoint_refs_of;
 use vanish_core::model::{DomainEvent, Error, EventExt as _, SettingsSource as _};
+use vanish_core::pulls::PullRequests;
 use vanish_core::react::held_for_limit_reset;
 use vanish_core::sessions::Sessions;
 use vanish_core::settling::Settling;
 use vanish_core::store::reads;
 use vanish_db::rusqlite::{self, Connection};
-use vanish_git::status::ChangeRequestLookup;
 use vanish_github::model::State;
 use vanish_github::{pull, repo};
 use vanish_settings::cleanup::{
@@ -84,6 +84,7 @@ pub(crate) struct CleanupHost {
     pub(crate) records: Records,
     pub(crate) sessions: Arc<Sessions>,
     pub(crate) source: Arc<GitHost>,
+    pub(crate) pulls: PullRequests,
     pub(crate) terminals: TerminalManager,
     pub(crate) scheduled: ScheduledTasks,
     pub(crate) settling: Settling,
@@ -379,21 +380,20 @@ impl Host for CleanupHost {
     }
 
     async fn pull_request(&self, query: &PullRequestQuery) -> HostResult<Option<PullRequest>> {
-        let lookup = ChangeRequestLookup {
-            branch: &query.branch,
-            upstream_ref: None,
-            default_branch: None,
-            is_default_branch: false,
-            refresh_missing: query.manual,
-        };
-        let Some(pull) = self
-            .source
-            .verified_branch_pull_request(&query.cwd, &lookup)
-            .await
-        else {
+        let Ok(thread) = ThreadId::new(query.thread_id.clone()) else {
             return Ok(None);
         };
-        let Some(repository) = self.source.repository(&query.cwd).await else {
+        let Some((repository, pull)) = self
+            .pulls
+            .verified_for_cleanup(
+                thread,
+                &query.cwd,
+                &query.branch,
+                query.primary_url.as_deref(),
+                query.manual,
+            )
+            .await
+        else {
             return Ok(None);
         };
         Ok(cleanup_pull(&repository, &query.branch, pull))

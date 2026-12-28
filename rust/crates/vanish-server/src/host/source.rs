@@ -685,15 +685,6 @@ impl GitHost {
             })
     }
 
-    /// For deletion decisions only a fresh answer from the primary is evidence.
-    pub(crate) async fn verified_branch_pull_request(
-        &self,
-        cwd: &Path,
-        lookup: &ChangeRequestLookup<'_>,
-    ) -> Option<vanish_github::pull::PullRequest> {
-        self.control.verified_branch_pull_request(cwd, lookup).await
-    }
-
     /// The repository a folder is a clone of.
     pub(crate) async fn repository(&self, cwd: &Path) -> Option<vanish_github::repo::Locator> {
         self.control.repository(cwd, None).await
