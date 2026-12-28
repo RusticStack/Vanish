@@ -138,6 +138,7 @@ async fn inspect(
 ) -> Result<(Preview, Checkout), MoveError> {
     let mut stamp = Sha256::new();
     let mut changed = BTreeSet::new();
+    let mut removed = BTreeSet::new();
     let mut preview = Preview::default();
     let mut submodules = Vec::new();
     let mut invalid = false;
@@ -169,8 +170,13 @@ async fn inspect(
             invalid = true;
             return;
         };
-        if row.starts_with("? ") {
+        if row.starts_with("? ") || row.starts_with("1 .A ") {
+            // An intent-to-add entry has no blob in the staged tree either.
             preview.untracked.push(path.to_owned());
+        } else if row.starts_with("1 D") {
+            // Resetting the private index to HEAD would track this path again, even
+            // if it is now ignored. --no-renames includes the old name of a rename.
+            removed.insert(path.to_owned());
         } else if row.starts_with("1 ") {
             // The status row has the committed and staged submodule ids but only a
             // "changed" bit for the checked-out one.
@@ -190,6 +196,9 @@ async fn inspect(
     .await?;
     if invalid {
         return Err(MoveError::Changed);
+    }
+    for path in &preview.untracked {
+        removed.remove(path);
     }
     if mode == Inspect::Capture {
         for path in submodules {
@@ -239,11 +248,20 @@ async fn inspect(
             let file = root.join(&path);
             let info = match fs::symlink_metadata(&file) {
                 Ok(info) => info,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) if matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => continue,
                 Err(error) => return Err(MoveError::failed("status", error)),
             };
             if info.is_dir() {
                 continue;
+            }
+            if removed.contains(&path) {
+                return Err(match mode {
+                    Inspect::Preview => MoveError::refused("status", format!(
+                        "{} is staged for removal but still exists outside the list of files to move. Move it out of the checkout or finish the removal before trying again.",
+                        crate::quote_git_path(&path)
+                    )),
+                    Inspect::Capture => MoveError::Changed,
+                });
             }
             preview.estimated_bytes = preview.estimated_bytes.saturating_add(info.len());
             if mode == Inspect::Capture {

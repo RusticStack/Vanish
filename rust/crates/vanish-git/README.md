@@ -26,6 +26,9 @@ repository.
 - A move previews changed working files and nonignored untracked paths with read-only Git
   status and file sizes. The estimate excludes history and compression. Packing still uses a
   private index and internal commits. It never switches or commits to the source branch.
+- An ignored file removed from the index but still on disk blocks a move, including at the
+  old name of a rename. The sender checks that the files added to each snapshot relative
+  to its staged tree match the paths it listed outside the index.
 - The sender records the branch, HEAD, logical index entries and contents of changed,
   untracked and flag-hidden files. It checks them after packing and again after upload,
   including subagent worktrees. A change stops the move for review. The delta search uses

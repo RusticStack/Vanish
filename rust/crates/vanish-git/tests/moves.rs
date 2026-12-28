@@ -272,6 +272,95 @@ async fn preview_and_revalidation_preserve_staging_and_cover_the_whole_checkout(
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_ignored_file_removed_from_the_index_never_returns_through_head() {
+    let world = World::with(&[(".env", "example\n"), ("kept.txt", "keep\n")]);
+    let source = &world.laptop;
+    run(source, &["rm", "--cached", ".env"]);
+    write(source, ".gitignore", ".env\n");
+    write(source, ".env", "local value\n");
+    let index = source.join(".git/index");
+    let before = std::fs::read(&index).unwrap();
+    let error = world
+        .moves
+        .preview(source, &[], &world.cancel)
+        .await
+        .unwrap_err();
+    assert_contains(&error.to_string(), ".env is staged for removal");
+    let result = world
+        .moves
+        .pack(world.pack_input("private"), &world.cancel)
+        .await;
+    assert!(matches!(result, Err(MoveError::Changed)), "{result:?}");
+    assert!(!world.root.join("out/private.bundle").exists());
+    assert_eq!(std::fs::read(&index).unwrap(), before);
+    assert_eq!(read(source, ".env"), "local value\n");
+
+    // A real deletion does not put anything back on disk.
+    remove(source, ".env");
+    let package = world.pack("removed").await;
+    write(source, ".env", "reappeared during transfer\n");
+    assert!(matches!(
+        world
+            .moves
+            .revalidate(&package.capture, &world.cancel)
+            .await,
+        Err(MoveError::Changed)
+    ));
+    remove(source, ".env");
+    world
+        .moves
+        .revalidate(&package.capture, &world.cancel)
+        .await
+        .unwrap();
+    let applied = world.apply(world.apply_input("removed", &package)).await;
+    assert!(!world.worktree("removed").join(".env").exists());
+    applied.undo().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rename_must_disclose_the_old_path_even_in_a_sparse_checkout() {
+    let world = World::with(&[
+        ("local dir/name.txt", "template\n"),
+        ("hidden/kept", "keep\n"),
+    ]);
+    let source = &world.laptop;
+    run(
+        source,
+        &["sparse-checkout", "set", "--no-cone", "/*", "!/hidden/"],
+    );
+    assert_eq!(
+        sh(source, &["ls-files", "-v", "hidden/kept"]),
+        "S hidden/kept"
+    );
+    run(source, &["mv", "local dir/name.txt", "template.txt"]);
+    write(source, ".gitignore", "local dir/\n");
+    write(source, "local dir/name.txt", "private\n");
+    let before = std::fs::read(source.join(".git/index")).unwrap();
+    let result = world
+        .moves
+        .pack(world.pack_input("hidden"), &world.cancel)
+        .await;
+    assert!(matches!(result, Err(MoveError::Changed)), "{result:?}");
+    assert_eq!(std::fs::read(source.join(".git/index")).unwrap(), before);
+    assert!(!world.root.join("out/hidden.bundle").exists());
+
+    remove(source, ".gitignore");
+    let preview = world
+        .moves
+        .preview(source, &[], &world.cancel)
+        .await
+        .unwrap();
+    assert_eq!(preview.untracked, ["local dir/name.txt"]);
+    let package = world.pack("disclosed").await;
+    let applied = world.apply(world.apply_input("disclosed", &package)).await;
+    let there = world.worktree("disclosed");
+    assert_eq!(read(&there, "template.txt"), "template\n");
+    assert_eq!(read(&there, "local dir/name.txt"), "private\n");
+    assert_eq!(read(&there, "hidden/kept"), "keep\n");
+    applied.undo().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_edit_during_git_add_stops_the_move_and_discards_the_bundle() {
     let world = World::new();
     let source = &world.laptop;
@@ -883,6 +972,32 @@ fn extra(name: &str, cwd: Option<&Path>) -> ExtraWork {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_undisclosed_path_on_a_subagent_branch_stops_the_whole_move() {
+    let world = World::new();
+    let child = world.root.join("child");
+    run(
+        &world.laptop,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            &slashed(&child),
+            "main",
+        ],
+    );
+    run(&child, &["rm", "--cached", "app.ts"]);
+    write(&child, ".gitignore", "app.ts\n");
+    write(&child, "app.ts", "private\n");
+    let mut input = world.pack_input("x");
+    input.extras = vec![extra("child", Some(&child))];
+    let result = world.moves.pack(input, &world.cancel).await;
+    assert!(matches!(result, Err(MoveError::Changed)), "{result:?}");
+    assert!(!world.root.join("out/x.bundle").exists());
+    assert_eq!(read(&child, "app.ts"), "private\n");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn brings_the_work_of_subagents_as_branches() {
     let world = World::new();
     let (laptop, desk) = (&world.laptop, &world.desk);
@@ -1267,10 +1382,12 @@ async fn refuses_submodules_with_work_that_would_stay_behind() {
     );
     run(laptop, &["reset", "-q"]);
     run(laptop, &["rm", "-q", "--cached", "module"]);
+    write(laptop, ".gitignore", "module/\n");
     assert_contains(
         &world.unpackable("removed").await,
         "Submodule module is staged for removal while its directory remains.",
     );
+    remove(laptop, ".gitignore");
     run(laptop, &["reset", "-q"]);
 
     // Conflicts, in a submodule and in a file.

@@ -1,7 +1,7 @@
 //! A checkout's working tree and index as commits, made in a private index so that the user's own
 //! staging stays as it is.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -26,6 +26,7 @@ pub(super) enum Shape {
 pub(super) struct SnapshotInput<'a> {
     pub(super) top_level: &'a Path,
     pub(super) tip: &'a str,
+    pub(super) untracked: &'a [String],
     /// The private index, beside the user's own: a split index names its shared part from there.
     pub(super) index: PathBuf,
     pub(super) message: &'a str,
@@ -92,6 +93,7 @@ pub(super) async fn take(run: Run<'_>, input: SnapshotInput<'_>) -> Result<Snaps
     let SnapshotInput {
         top_level,
         tip,
+        untracked,
         index,
         message,
         shape,
@@ -109,22 +111,13 @@ pub(super) async fn take(run: Run<'_>, input: SnapshotInput<'_>) -> Result<Snaps
         .text(top_level, ["rev-parse", &format!("{tip}^{{tree}}")])
         .await?;
     let user_index = scratch.copy_user_index().await?;
+    if user_index.is_none() {
+        scratch.text(&["read-tree", "--empty"]).await?;
+    }
     let entries = scratch.entries().await?;
     refuse_conflicts(&entries)?;
     let force_added = scratch.force_added().await?;
-    let mut index_tree = tip_tree.clone();
-    if user_index.is_some() {
-        match scratch.answer(&["write-tree"]).await? {
-            Some(tree) => index_tree = tree,
-            None if shape == Shape::Branch => {
-                return Err(MoveError::refused(
-                    "write-tree",
-                    "Its staged changes could not be read.",
-                ));
-            }
-            None => {}
-        }
-    }
+    let index_tree = scratch.text(&["write-tree"]).await?;
     let modified = user_index
         .and_then(|index| index.modified)
         .filter(|_| !entries.has_flags);
@@ -141,6 +134,9 @@ pub(super) async fn take(run: Run<'_>, input: SnapshotInput<'_>) -> Result<Snaps
     if !pinned.is_empty() {
         submodules::verify(run, top_level, &tree, &pinned, &committed).await?;
     }
+    scratch
+        .check_additions(&index_tree, &tree, untracked)
+        .await?;
 
     let staged = if index_tree == tip_tree || (shape == Shape::Branch && index_tree == tree) {
         None
@@ -182,10 +178,40 @@ impl Scratch<'_> {
         Ok(output.stdout.trim().to_owned())
     }
 
-    /// The trimmed output, or `None` when git exits non-zero.
-    async fn answer(&self, args: &[&str]) -> Result<Option<String>, MoveError> {
-        let output = self.run.run(self.hookless(args).allow_failure()).await?;
-        Ok((output.exit_code == 0).then(|| output.stdout.trim().to_owned()))
+    /// The working tree may add only names the source listed outside its index.
+    /// Compare the actual trees, even if a file appeared and disappeared during add.
+    async fn check_additions(
+        &self,
+        index: &str,
+        working: &str,
+        untracked: &[String],
+    ) -> Result<(), MoveError> {
+        if index == working && untracked.is_empty() {
+            return Ok(());
+        }
+        let mut disclosed: HashSet<_> = untracked.iter().map(String::as_str).collect();
+        let added = command(
+            self.top_level,
+            [
+                "diff-tree",
+                "-r",
+                "--no-renames",
+                "--ignore-submodules=none",
+                "--diff-filter=A",
+                "--name-only",
+                "-z",
+                index,
+                working,
+            ],
+        );
+        let mut unexpected = false;
+        self.run
+            .records(added, 0, |name| unexpected |= !disclosed.remove(name))
+            .await?;
+        if unexpected || !disclosed.is_empty() {
+            return Err(MoveError::Changed);
+        }
+        Ok(())
     }
 
     async fn copy_user_index(&self) -> Result<Option<UserIndex>, MoveError> {

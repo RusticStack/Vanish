@@ -174,6 +174,7 @@ impl MoveGit {
             SnapshotInput {
                 top_level: &top_level,
                 tip: &tip,
+                untracked: &captured.files.untracked,
                 index: scratch_index(&run.git_dir(&top_level).await?, &input.move_id),
                 message: &format!("Vanish handoff {}", input.move_id),
                 shape: Shape::Checkout,
@@ -367,7 +368,6 @@ async fn pack_extra(
         ));
     }
     let (files, checkout) = capture::record(run, &top_level).await?;
-    captured.files.include(&top_level, files);
     captured.extras.push(checkout);
     let tip = run.text(&top_level, ["rev-parse", "HEAD"]).await?;
     let hooks = HookSwitches::read(run, &top_level).await?;
@@ -376,13 +376,16 @@ async fn pack_extra(
         SnapshotInput {
             top_level: &top_level,
             tip: &tip,
+            untracked: &files.untracked,
             index: scratch_index(&run.git_dir(&top_level).await?, id),
             message: "Uncommitted work when its thread moved",
             shape: Shape::Branch,
             env: hooks.env(run, Vec::new(), &[]),
         },
     )
-    .await?;
+    .await;
+    captured.files.include(&top_level, files);
+    let taken = taken?;
     if !taken.uncommitted {
         let is_in_chat = run.is_ancestor(main.top_level, &taken.commit, main.snapshot);
         if is_in_chat.await? {
