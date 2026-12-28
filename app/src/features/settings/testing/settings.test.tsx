@@ -196,7 +196,7 @@ test("each Gitea login command names its own site, including the port and base p
   expect(app.shows("Signed in as octocat")).toBe(true);
   expect(app.shows("Gitea CLI 2.3.0")).toBe(true);
   for (const host of ["https://code.example.org", "https://forge.example.org:3443/Team"]) {
-    expect(app.shows(host)).toBe(true);
+    expect(app.shows(`text:${host}`)).toBe(true);
     await app.press(`role:button[Copy login command for ${host}]`);
     await app.waitUntil(() => app.clipboard() === `gt auth login --host ${host}`);
   }

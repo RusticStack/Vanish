@@ -512,7 +512,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     } else {
         Background::default()
     });
-    let program = |name: &str| GhProgram {
+    let cli = |name: &str| GhProgram {
         program: match &whose {
             Accounts::Fakes(folder) => folder.join(name),
             Accounts::Real => PathBuf::from(name),
@@ -523,9 +523,9 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     let gitea = if replay {
         Gitea::default()
     } else {
-        Gitea::new(program("gt"))
+        Gitea::new(cli("gt"))
     };
-    let services = SourceProviders::new(GitHub::new(program("gh")), gitea);
+    let services = SourceProviders::new(GitHub::new(cli("gh")), gitea);
     let source = Source::new(
         services.clone(),
         &disk,

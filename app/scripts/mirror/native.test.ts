@@ -91,7 +91,7 @@ test("source control lists GitHub and both Gitea instances", async () => {
   await app.waitFor("Signed in as lin");
   expect(app.shows("Signed in as octocat")).toBe(true);
   expect(app.shows("Signed in as ada")).toBe(true);
-  expect(app.shows("gt auth login --host https://forge.example.org:3443/Team")).toBe(true);
+  expect(app.shows("text:gt auth login --host https://forge.example.org:3443/Team")).toBe(true);
   await app.screenshot(".nsh/test/native-source-control.png");
 });
 
