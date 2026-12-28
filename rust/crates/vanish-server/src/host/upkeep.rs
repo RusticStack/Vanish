@@ -65,14 +65,18 @@ impl Quiet for NobodyWorks {
 /// Which projects are pulled automatically, as the settings say it.
 type Wanted = (bool, BTreeSet<(ProjectId, bool)>);
 
-fn wanted(settings: &ServerSettings) -> Option<Wanted> {
+fn wanted(settings: &ServerSettings) -> Option<(Wanted, Duration)> {
+    let interval = Activity::of(settings).git_fetch_interval;
+    if interval.is_zero() {
+        return None;
+    }
     let own: BTreeSet<_> = settings
         .project_settings_overrides
         .iter()
         .filter_map(|(id, project)| Some((id.clone(), project.default_auto_pull?)))
         .collect();
     let any = settings.default_auto_pull || own.iter().any(|(_, on)| *on);
-    any.then_some((settings.default_auto_pull, own))
+    any.then_some(((settings.default_auto_pull, own), interval))
 }
 
 /// The projects that are pulled automatically, and when each was.
@@ -87,8 +91,8 @@ struct Pulls {
 #[derive(Debug, Clone, PartialEq)]
 struct Root {
     ended: Instant,
-    /// The usual time to the next look.
-    pace: Duration,
+    /// Keep the backoff, so changing the interval takes effect before the next fetch.
+    quiet: u32,
     /// Not sooner than this, whoever is there.
     rest: Duration,
     failures: u32,
@@ -97,7 +101,6 @@ struct Root {
 impl Root {
     fn after(
         known: Option<&Self>,
-        interval: Duration,
         took: Duration,
         pull: Option<ProjectPull>,
         ended: Instant,
@@ -108,9 +111,9 @@ impl Root {
         } else {
             0
         };
-        let pace = match known {
-            Some(root) if pull != Some(ProjectPull::Pulled) => (root.pace * 2).min(QUIET_PULL),
-            _ => interval,
+        let quiet = match known {
+            Some(root) if pull != Some(ProjectPull::Pulled) => (root.quiet + 1).min(31),
+            _ => 0,
         };
         let mut rest = took.saturating_mul(REST_FACTOR).min(LONGEST_WAIT);
         if failed {
@@ -119,44 +122,41 @@ impl Root {
         }
         Self {
             ended,
-            pace: pace.max(interval),
+            quiet,
             rest,
             failures,
         }
     }
 
-    fn due(&self, somebody_is_here: bool) -> Option<Instant> {
+    fn due(&self, interval: Duration, somebody_is_here: bool) -> Option<Instant> {
         let pace = if somebody_is_here {
-            self.pace
+            interval.saturating_mul(1 << self.quiet).min(QUIET_PULL)
         } else {
-            self.pace.max(PULL_ALONE)
+            PULL_ALONE
         };
-        self.ended.checked_add(pace.max(self.rest))
+        self.ended.checked_add(interval.max(pace).max(self.rest))
     }
 }
 
 impl Pulls {
     fn next(&self, settings: &ServerSettings, somebody_is_here: bool) -> Option<Instant> {
-        let wanted = wanted(settings)?;
+        let (wanted, interval) = wanted(settings)?;
         let looked_up = match &self.looked_up {
             Some((known, at)) if *known == wanted => *at,
             _ => return Some(Instant::now()),
         };
-        if Activity::of(settings).git_fetch_interval.is_zero() {
-            return None;
-        }
         // A project can have been added since.
-        let look_up = looked_up
-            + if somebody_is_here {
-                QUIET_PULL
-            } else {
-                PULL_ALONE
-            };
+        let pace = if somebody_is_here {
+            QUIET_PULL
+        } else {
+            PULL_ALONE
+        };
+        let look_up = looked_up.checked_add(interval.max(pace));
         let roots = self
             .roots
             .values()
-            .filter_map(|root| root.due(somebody_is_here));
-        roots.chain([look_up]).min()
+            .filter_map(|root| root.due(interval, somebody_is_here));
+        roots.chain(look_up).min()
     }
 }
 
@@ -186,7 +186,7 @@ impl Upkeep {
 
     async fn pull(&self, somebody_is_here: bool) {
         let settings = self.records.settings.settings();
-        let Some(wanted) = wanted(&settings) else {
+        let Some((wanted, interval)) = wanted(&settings) else {
             return;
         };
         let projects = match self.records.projects().await {
@@ -212,11 +212,14 @@ impl Upkeep {
             pulls.roots.retain(|root, _| roots.contains(root));
             let is_due = |root: &String| {
                 let known = pulls.roots.get(root);
-                known.is_none_or(|known| known.due(somebody_is_here).is_some_and(|at| at <= now))
+                known.is_none_or(|known| {
+                    known
+                        .due(interval, somebody_is_here)
+                        .is_some_and(|at| at <= now)
+                })
             };
             roots.into_iter().filter(is_due).collect()
         };
-        let interval = Activity::of(&settings).git_fetch_interval;
         let mut due = due.into_iter();
         let mut running = JoinSet::new();
         loop {
@@ -248,7 +251,7 @@ impl Upkeep {
                         .ok();
                     let mut pulls = self.pulls();
                     let known = pulls.roots.get(&root);
-                    let state = Root::after(known, interval, took, pull, Instant::now());
+                    let state = Root::after(known, took, pull, Instant::now());
                     pulls.roots.insert(root, state);
                 }
                 Err(error) => tracing::error!(%error, "pulling a project broke off"),
@@ -307,8 +310,8 @@ mod tests {
         let mut waits = Vec::new();
         let mut look = |took, pull, is_here| {
             let now = Instant::now();
-            let next = Root::after(root.as_ref(), interval, took, pull, now);
-            waits.push((next.due(is_here).unwrap() - now).as_secs());
+            let next = Root::after(root.as_ref(), took, pull, now);
+            waits.push((next.due(interval, is_here).unwrap() - now).as_secs());
             root = Some(next);
         };
         for _ in 0..6 {
@@ -322,11 +325,61 @@ mod tests {
         let mut waits = Vec::new();
         for _ in 0..7 {
             let now = Instant::now();
-            let next = Root::after(root.as_ref(), interval, SECOND, None, now);
-            waits.push((next.due(true).unwrap() - now).as_secs());
+            let next = Root::after(root.as_ref(), SECOND, None, now);
+            waits.push((next.due(interval, true).unwrap() - now).as_secs());
             root = Some(next);
         }
         assert_eq!(waits, [30, 60, 120, 240, 480, 900, 900]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn changing_the_interval_reschedules_existing_checkouts_and_lookups() {
+        let settings = |millis| {
+            serde_json::from_value::<ServerSettings>(json!({
+            "defaultAutoPull": true,
+            "backgroundActivity": {"profile": "custom", "overrides": {"automaticGitFetchInterval": millis}},
+        })).unwrap()
+        };
+        let now = Instant::now();
+        let mut pulls = Pulls {
+            looked_up: wanted(&settings(30_000)).map(|(wanted, _)| (wanted, now)),
+            ..Pulls::default()
+        };
+        let root = Root::after(None, SECOND, Some(ProjectPull::Pulled), now);
+        pulls.roots.insert("checkout".into(), root);
+        assert_eq!(pulls.next(&settings(30_000), true), Some(now + 30 * SECOND));
+        assert_eq!(
+            pulls.next(&settings(3_600_000), true),
+            Some(now + 3600 * SECOND)
+        );
+        assert_eq!(
+            pulls.next(&settings(3_600_000), false),
+            Some(now + 3600 * SECOND)
+        );
+        assert_eq!(pulls.next(&settings(0), true), None);
+        assert_eq!(pulls.next(&settings(15_000), true), Some(now + 15 * SECOND));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn zero_interval_disables_even_the_first_lookup_and_pull() {
+        for enabled in [false, true] {
+            for activity in [
+                json!({"profile": "battery-saver"}),
+                json!({"profile": "custom", "overrides": {"automaticGitFetchInterval": 0}}),
+            ] {
+                let mut settings: ServerSettings = serde_json::from_value(json!({
+                    "backgroundActivity": activity,
+                    "defaultAutoPull": enabled,
+                }))
+                .unwrap();
+                let pulls = Pulls::default();
+                assert_eq!(pulls.next(&settings, false), None);
+                assert_eq!(pulls.next(&settings, true), None);
+                assert_eq!(wanted(&settings), None, "a queued job must also stop");
+                settings.background_activity = Default::default();
+                assert_eq!(pulls.next(&settings, true).is_some(), enabled);
+            }
+        }
     }
 
     #[tokio::test(start_paused = true)]
@@ -340,7 +393,7 @@ mod tests {
             settings(json!({ "projectSettingsOverrides": { "a": { "defaultAutoPull": true } } }));
         let now = Instant::now();
         assert_eq!(pulls.next(&on, true), Some(now), "the start has a look");
-        pulls.looked_up = wanted(&on).map(|wanted| (wanted, now));
+        pulls.looked_up = wanted(&on).map(|(wanted, _)| (wanted, now));
         assert_eq!(pulls.next(&on, true), Some(now + QUIET_PULL));
         assert_eq!(pulls.next(&on, false), Some(now + PULL_ALONE));
         let all = settings(json!({ "defaultAutoPull": true }));
@@ -352,6 +405,11 @@ mod tests {
         let mut saving = on.clone();
         saving.background_activity.profile =
             vanish_contracts::BackgroundActivityProfileSelection::BatterySaver;
-        assert_eq!(pulls.next(&saving, true), None, "only at the start");
+        assert_eq!(
+            Pulls::default().next(&saving, true),
+            None,
+            "no initial lookup"
+        );
+        assert_eq!(pulls.next(&saving, true), None, "no later lookup either");
     }
 }

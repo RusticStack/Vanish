@@ -48,6 +48,7 @@ impl From<Gauge> for LoadRow {
 /// The load of one computer. It is measured when `measure` is called and not by itself.
 #[class]
 pub struct MachineLoad {
+    _watch: Option<vanish_client::GaugeWatch>,
     server: ServerKey,
     sample: Rc<RefCell<Option<HostResourcesSnapshot>>>,
     rows: Rc<LiveValue<Vec<LoadRow>>>,
@@ -83,6 +84,7 @@ impl MachineLoad {
             },
         );
         Self {
+            _watch: live::client().map(|client| client.watch_gauge(server.clone())),
             server,
             sample,
             rows: Rc::new(rows),

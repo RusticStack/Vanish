@@ -147,6 +147,7 @@ pub(crate) async fn run(
     records: Records,
     settings: std::sync::Arc<Settings>,
     mut checks: watch::Receiver<bool>,
+    working_now: watch::Sender<bool>,
     is_real: bool,
 ) {
     let keep = KeepAwake::new();
@@ -175,8 +176,10 @@ pub(crate) async fn run(
         } else if is_real && work.is_none() {
             work = locked(&records.home, File::try_lock_shared);
         }
-        let wanted = (busy || *checks.borrow_and_update())
-            && records.settings.settings().keep_awake_while_agents_work;
+        let checking = *checks.borrow_and_update();
+        let active = busy || checking;
+        working_now.send_if_modified(|known| std::mem::replace(known, active) != active);
+        let wanted = active && records.settings.settings().keep_awake_while_agents_work;
         if !wanted {
             held = None;
         } else if held.is_none() {

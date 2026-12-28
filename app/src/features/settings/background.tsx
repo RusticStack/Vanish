@@ -1,5 +1,6 @@
 // How often the server works on its own: a profile, or numbers of one's own.
-import { signal, Text, View } from "nsh";
+import { computed, signal, Text, View } from "nsh";
+import { ServerSettings, type BackgroundRules as Rules } from "vanish-native";
 import { Button, Dialog, Select, Switch } from "../../ui";
 import { bind, type Bound } from "./bound";
 import type { Entry } from "./catalogue/types";
@@ -9,31 +10,15 @@ import { SettingRow } from "./row";
 type Profile = "balanced" | "performance" | "battery-saver";
 type Pause = "pauseWhenHostLocked" | "pauseWhenHostLowPower" | "pauseWhenClientLowPower" | "pauseWhenOnBattery";
 type Interval = "automaticGitFetchInterval" | "providerHealthRefreshInterval";
-/** Intervals in milliseconds. */
-type Rules = Record<Pause, boolean> & Record<Interval, number>;
 
-export interface BackgroundActivity {
+export type BackgroundActivity = {
   schemaVersion: 1;
   profile: Profile | "custom";
   baseProfile?: Profile;
   overrides: Partial<Rules>;
-}
+};
 
 const S = 1000;
-const presets: Record<Profile, Rules> = {
-  performance: {
-    automaticGitFetchInterval: 15 * S, providerHealthRefreshInterval: 60 * S,
-    pauseWhenHostLocked: true, pauseWhenHostLowPower: false, pauseWhenClientLowPower: false, pauseWhenOnBattery: false,
-  },
-  balanced: {
-    automaticGitFetchInterval: 30 * S, providerHealthRefreshInterval: 300 * S,
-    pauseWhenHostLocked: true, pauseWhenHostLowPower: true, pauseWhenClientLowPower: true, pauseWhenOnBattery: false,
-  },
-  "battery-saver": {
-    automaticGitFetchInterval: 0, providerHealthRefreshInterval: 900 * S,
-    pauseWhenHostLocked: true, pauseWhenHostLowPower: true, pauseWhenClientLowPower: true, pauseWhenOnBattery: true,
-  },
-};
 
 const profiles: readonly { value: Profile; label: string; text: string }[] = [
   { value: "balanced", label: "Balanced", text: "Works in the background only while you use the app, the computer is unlocked and not saving power." },
@@ -55,20 +40,22 @@ const pauses: readonly { key: Pause; label: string }[] = [
 
 const baseOf = (value: BackgroundActivity): Profile => (value.profile === "custom" ? value.baseProfile ?? "balanced" : value.profile);
 
-export const rulesOf = (value: BackgroundActivity): Rules => ({ ...presets[baseOf(value)], ...(value.profile === "custom" ? value.overrides : {}) });
+export const rulesOf = (value: BackgroundActivity): Rules => ServerSettings.backgroundRules(value);
 
 const preset = (profile: Profile): BackgroundActivity => ({ schemaVersion: 1, profile, overrides: {} });
 
 /** One rule changed. Rules that equal the profile's, or that no longer exist, are left out; with none left it is the profile again. */
 function withRule(value: BackgroundActivity, change: Partial<Rules>): BackgroundActivity {
   const base = baseOf(value);
+  const defaults = rulesOf(preset(base));
   const rules = { ...rulesOf(value), ...change };
-  const overrides = Object.fromEntries(Object.entries(rules).filter(([key, rule]) => key in presets[base] && rule !== presets[base][key as keyof Rules])) as Partial<Rules>;
+  const overrides = Object.fromEntries(Object.entries(rules).filter(([key, rule]) => key in defaults && rule !== defaults[key as keyof Rules])) as Partial<Rules>;
   return Object.keys(overrides).length === 0 ? preset(base) : { schemaVersion: 1, profile: "custom", baseProfile: base, overrides };
 }
 
 function AdvancedDialog(props: { open: boolean; bound: Bound; value: BackgroundActivity; onOpenChange: (open: boolean) => void }) {
-  const change = (rules: Partial<Rules>) => props.bound.set(withRule(props.value, rules));
+  const rules = computed(() => rulesOf(props.value));
+  const change = (next: Partial<Rules>) => props.bound.set(withRule(props.value, next));
   return (
     <Dialog
       open={props.open}
@@ -108,7 +95,7 @@ function AdvancedDialog(props: { open: boolean; bound: Bound; value: BackgroundA
               unit="s"
               min={0}
               max={86_400}
-              value={Math.round(rulesOf(props.value)[interval.key] / S)}
+              value={Math.round(rules()[interval.key] / S)}
               onChange={(seconds) => change({ [interval.key]: seconds * S })}
             />
           </View>
@@ -116,7 +103,7 @@ function AdvancedDialog(props: { open: boolean; bound: Bound; value: BackgroundA
         {pauses.map((pause) => (
           <View class="flex-row items-center gap-4">
             <Text class="min-w-0 flex-1 text-sm font-medium text-foreground">{pause.label}</Text>
-            <Switch accessibilityLabel={pause.label} checked={rulesOf(props.value)[pause.key]} onChange={(checked) => change({ [pause.key]: checked })} />
+            <Switch accessibilityLabel={pause.label} checked={rules()[pause.key]} onChange={(checked) => change({ [pause.key]: checked })} />
           </View>
         ))}
       </View>

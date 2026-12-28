@@ -28,6 +28,9 @@ use windows_sys::Win32::Storage::FileSystem::{
 use windows_sys::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
 };
+use windows_sys::Win32::System::Memory::{
+    CreateMemoryResourceNotification, HighMemoryResourceNotification, LowMemoryResourceNotification,
+};
 use windows_sys::Win32::System::Performance::{
     PDH_CSTATUS_NEW_DATA, PDH_CSTATUS_VALID_DATA, PDH_RAW_COUNTER, PdhAddEnglishCounterW,
     PdhCloseQuery, PdhCollectQueryData, PdhGetRawCounterValue, PdhOpenQueryW,
@@ -49,9 +52,11 @@ use windows_sys::Win32::System::SystemInformation::{
     GROUP_AFFINITY, GlobalMemoryStatusEx, MEMORYSTATUSEX,
 };
 use windows_sys::Win32::System::Threading::{
-    ALL_PROCESSOR_GROUPS, GetActiveProcessorCount, GetActiveProcessorGroupCount, GetCurrentThread,
-    GetProcessIoCounters, GetProcessTimes, GetSystemTimes, IO_COUNTERS, OpenProcess,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, SetThreadGroupAffinity, TerminateProcess,
+    ALL_PROCESSOR_GROUPS, CloseThreadpoolWait, CreateThreadpoolWait, GetActiveProcessorCount,
+    GetActiveProcessorGroupCount, GetCurrentThread, GetProcessIoCounters, GetProcessTimes,
+    GetSystemTimes, IO_COUNTERS, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+    PTP_CALLBACK_INSTANCE, PTP_WAIT, SetThreadGroupAffinity, SetThreadpoolWait, TerminateProcess,
+    WaitForThreadpoolWaitCallbacks,
 };
 use windows_sys::Win32::System::WindowsProgramming::DRIVE_FIXED;
 use windows_sys::Win32::UI::Shell::{
@@ -390,6 +395,72 @@ pub(crate) fn disk_queue() -> Option<u64> {
         valid.then_some(())?;
         u64::try_from(value.FirstValue).ok()
     }
+}
+
+/// A one-shot kernel notification. Cancelling the future also cancels the thread pool wait.
+pub(crate) async fn memory_notification(low: bool) -> io::Result<()> {
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    struct Waiting {
+        wait: PTP_WAIT,
+        _event: OwnedHandle,
+        signal: Arc<Notify>,
+    }
+
+    impl Drop for Waiting {
+        fn drop(&mut self) {
+            // SAFETY: disarm first, then drain callbacks before either the context or handle goes.
+            unsafe {
+                SetThreadpoolWait(self.wait, null_mut(), null());
+                WaitForThreadpoolWaitCallbacks(self.wait, 1);
+                CloseThreadpoolWait(self.wait);
+            }
+        }
+    }
+
+    unsafe extern "system" fn wake(
+        _: PTP_CALLBACK_INSTANCE,
+        context: *mut std::ffi::c_void,
+        _: PTP_WAIT,
+        _: u32,
+    ) {
+        // SAFETY: Waiting owns this Notify until every callback has returned.
+        unsafe { &*context.cast::<Notify>() }.notify_one();
+    }
+
+    fn register(low: bool) -> io::Result<Waiting> {
+        let kind = if low {
+            LowMemoryResourceNotification
+        } else {
+            HighMemoryResourceNotification
+        };
+        // SAFETY: only the two documented notification kinds are passed.
+        let handle = unsafe { CreateMemoryResourceNotification(kind) };
+        if handle.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: the successful call transfers a fresh handle to the caller.
+        let event = unsafe { OwnedHandle::from_raw_handle(handle) };
+        let signal = Arc::new(Notify::new());
+        let context = Arc::as_ptr(&signal).cast_mut().cast();
+        // SAFETY: the context is stable and owned by Waiting, also on cancellation.
+        let wait = unsafe { CreateThreadpoolWait(Some(wake), context, null()) };
+        if wait == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: event is a live waitable handle and no timeout is needed.
+        unsafe { SetThreadpoolWait(wait, raw(&event), null()) };
+        Ok(Waiting {
+            wait,
+            _event: event,
+            signal,
+        })
+    }
+
+    let waiting = register(low)?;
+    waiting.signal.notified().await;
+    Ok(())
 }
 
 /// Total and available memory in bytes.

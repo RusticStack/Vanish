@@ -8,7 +8,16 @@ interface ProjectAt { server: string; project: string }
 export interface Setting { value: unknown; source: ValueSource; mixed: boolean; serverOnly: boolean; save: SaveStage; error?: string | null; projects: ProjectAt[] }
 interface Layer { source: ValueSource; value: unknown }
 export interface SampleServer { server: string; settings: unknown; away: boolean; refuses?: string | null }
+export interface BackgroundRules {
+  automaticGitFetchInterval: number;
+  providerHealthRefreshInterval: number;
+  pauseWhenHostLocked: boolean;
+  pauseWhenHostLowPower: boolean;
+  pauseWhenClientLowPower: boolean;
+  pauseWhenOnBattery: boolean;
+}
 export interface ServerSettingsModule {
+  backgroundRules(value: unknown): BackgroundRules;
   now(scope: SettingsScope, path: string): Setting | null;
   onChange(scope: SettingsScope, path: string, listener: (setting: Setting | null) => void): () => void;
   layers(scope: SettingsScope, path: string): Layer[];

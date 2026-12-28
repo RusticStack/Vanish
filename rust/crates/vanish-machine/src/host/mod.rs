@@ -1,6 +1,7 @@
 //! The load of this computer: processors, memory and disks.
 
 mod admission;
+mod alerts;
 mod cpu;
 #[cfg(unix)]
 mod linux;
@@ -68,6 +69,7 @@ struct Shared {
     admission: admission::Admission,
     disk_level: Mutex<Level>,
     live: Arc<Live<HostPressure>>,
+    alerts: Arc<Live<HostPressure>>,
 }
 
 #[derive(Default)]
@@ -122,6 +124,7 @@ impl HostResources {
                 admission: admission::Admission::default(),
                 disk_level: Mutex::new(Level::None),
                 live: Live::new(),
+                alerts: Live::new(),
             }),
         }
     }
@@ -425,10 +428,7 @@ fn read_memory(_agents: Option<&AgentGroups>) -> Option<(u64, u64)> {
 use linux::memory as read_memory;
 
 #[cfg(windows)]
-fn read_stalls(_agents: Option<&AgentGroups>, protected: bool) -> Sample {
-    if !protected {
-        return Sample::default();
-    }
+fn read_stalls(_agents: Option<&AgentGroups>, _protected: bool) -> Sample {
     let memory_available_share = crate::sys::memory()
         .ok()
         .filter(|(total, free)| *total > 0 && free <= total)

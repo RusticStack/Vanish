@@ -1,0 +1,251 @@
+//! A foreground config listener needs warnings even when no gauge is showing.
+
+use std::future::pending;
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::sync::watch;
+use tokio::time::{Instant, sleep_until};
+use vanish_contracts::{HostPressure, HostPressureLevel};
+
+use super::{HostResources, PRESSURE_INTERVAL};
+use crate::live::{Publisher, Watch};
+
+/// Shorter than the gap that starts a new warning episode.
+const CHECK_RECOVERY: Duration = Duration::from_secs(20);
+
+struct Demand {
+    working: watch::Receiver<bool>,
+    protected: watch::Receiver<bool>,
+    gauge_until: watch::Receiver<Option<Instant>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Need {
+    Alerts,
+    Gauge(Instant),
+    Active,
+}
+
+impl Demand {
+    fn now(&mut self) -> Need {
+        let working = *self.working.borrow_and_update();
+        let protected = *self.protected.borrow_and_update();
+        let gauge = *self.gauge_until.borrow_and_update();
+        if working || protected {
+            Need::Active
+        } else if let Some(until) = gauge.filter(|at| *at > Instant::now()) {
+            Need::Gauge(until)
+        } else {
+            Need::Alerts
+        }
+    }
+
+    async fn changed(&mut self) {
+        tokio::select! {
+            Ok(()) = self.working.changed() => {}
+            Ok(()) = self.protected.changed() => {}
+            Ok(()) = self.gauge_until.changed() => {}
+            else => pending().await,
+        }
+    }
+}
+
+impl HostResources {
+    /// One listener per server. The first client checks for existing shortages. After that
+    /// an idle host only wakes for an OS signal or to check a warning that is still showing.
+    #[must_use]
+    pub fn watch_alerts(
+        &self,
+        working: watch::Receiver<bool>,
+        gauge_until: watch::Receiver<Option<Instant>>,
+    ) -> Watch<HostPressure> {
+        let host = self.clone();
+        self.shared.alerts.watch(move |publish| {
+            let protected = host.shared.admission.protected.subscribe();
+            host.alerts(
+                Demand {
+                    working,
+                    protected,
+                    gauge_until,
+                },
+                publish,
+            )
+        })
+    }
+
+    async fn alerts(self, mut demand: Demand, publish: Publisher<HostPressure>) {
+        let mut readings = None;
+        let mut alarm = Alarm::default();
+        let mut check = Some(Instant::now());
+        loop {
+            let need = demand.now();
+            let deadline = match need {
+                Need::Alerts => {
+                    readings = None;
+                    check
+                }
+                Need::Gauge(until) => Some(until),
+                Need::Active => None,
+            };
+            if need != Need::Alerts {
+                readings.get_or_insert_with(|| self.watch_pressure());
+            }
+            let next = tokio::select! {
+                biased;
+                () = demand.changed() => continue,
+                () = due(deadline) => {
+                    if need != Need::Alerts {
+                        continue;
+                    }
+                    Arc::new(self.sample_pressure().await.report)
+                }
+                Some(next) = async { readings.as_mut()?.next().await } => next,
+                () = alarm.wait(), if need == Need::Alerts => {
+                    // A reading made before this signal could miss it entirely.
+                    let state = self.shared.pressure.lock().await;
+                    check = Some(state.last.as_ref().map_or_else(Instant::now, |last| last.refresh));
+                    continue;
+                }
+            };
+            let severe =
+                [next.memory, next.disk, next.cpu, next.io].contains(&HostPressureLevel::Severe);
+            check = severe.then(|| Instant::now() + CHECK_RECOVERY);
+            publish.send_if_modified(|previous| {
+                if previous.as_deref() == Some(&*next) {
+                    return false;
+                }
+                *previous = Some(next);
+                true
+            });
+        }
+    }
+}
+
+async fn due(deadline: Option<Instant>) {
+    let Some(at) = deadline else {
+        return pending().await;
+    };
+    if at > Instant::now() {
+        sleep_until(at).await;
+    }
+}
+
+#[derive(Default)]
+struct Alarm {
+    #[cfg(windows)]
+    low: bool,
+    quiet_until: Option<Instant>,
+}
+
+impl Alarm {
+    async fn wait(&mut self) {
+        if let Some(until) = self.quiet_until {
+            sleep_until(until).await;
+        }
+        #[cfg(windows)]
+        {
+            // The object stays signalled while memory is low. Wait for recovery before rearming.
+            if crate::sys::memory_notification(!self.low).await.is_err() {
+                pending::<()>().await;
+            }
+            self.low = !self.low;
+        }
+        #[cfg(target_os = "linux")]
+        tokio::select! {
+            () = stalls("/proc/pressure/memory", b"full 200000 2000000") => {}
+            () = stalls("/proc/pressure/cpu", b"some 1200000 2000000") => {}
+            () = stalls("/proc/pressure/io", b"full 600000 2000000") => {}
+        }
+        #[cfg(not(any(windows, target_os = "linux")))]
+        pending::<()>().await;
+        self.quiet_until = Some(Instant::now() + PRESSURE_INTERVAL);
+    }
+}
+
+/// A PSI trigger belongs to the descriptor. Closing it removes the trigger. Kernels that
+/// lack it or deny permission still get normal readings while the host is active.
+#[cfg(target_os = "linux")]
+async fn stalls(path: &'static str, trigger: &'static [u8]) {
+    use std::fs::OpenOptions;
+    use std::io::Write as _;
+    use tokio::io::{Interest, unix::AsyncFd};
+
+    let open = move || {
+        let mut file = OpenOptions::new().read(true).write(true).open(path)?;
+        file.write_all(trigger)?;
+        std::io::Result::Ok(file)
+    };
+    if let Ok(Ok(file)) = tokio::task::spawn_blocking(open).await
+        && let Ok(fd) = AsyncFd::with_interest(file, Interest::PRIORITY)
+        && let Ok(event) = fd.ready(Interest::PRIORITY).await
+        && event.ready().is_priority()
+    {
+        return;
+    }
+    pending().await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::{Availability, Observation, Tracker};
+
+    #[tokio::test(start_paused = true)]
+    async fn windows_share_the_first_check_and_only_work_starts_periodic_sampling() {
+        let host = HostResources::new([], || panic!("the recent reading should be reused"));
+        let mut sample = Observation {
+            refresh: Instant::now() + Duration::from_secs(3600),
+            protected: false,
+            availability: Availability::Room,
+            report: Tracker::default().report(None, Vec::new()),
+        };
+        host.shared.pressure.lock().await.last = Some(sample.clone());
+        let (work, working) = watch::channel(false);
+        let (_gauges, gauge_until) = watch::channel(None);
+        let mut first = host.watch_alerts(working.clone(), gauge_until.clone());
+        let mut second = host.watch_alerts(working, gauge_until);
+        let initial = first.next().await.unwrap();
+        assert!(Arc::ptr_eq(&initial, &second.next().await.unwrap()));
+        assert!(!host.shared.live.is_watched());
+        sample.report.memory = HostPressureLevel::Severe;
+        host.shared.pressure.lock().await.last = Some(sample);
+        work.send(true).unwrap();
+        let warning = first.next().await.unwrap();
+        assert_eq!(warning.memory, HostPressureLevel::Severe);
+        assert!(Arc::ptr_eq(&warning, &second.next().await.unwrap()));
+        assert!(host.shared.live.is_watched());
+        drop(first);
+        assert!(host.shared.alerts.is_watched());
+        drop(second);
+        assert!(!host.shared.alerts.is_watched());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn detailed_readings_stop_on_lease_expiry_except_for_work_or_protection() {
+        let (workers, working) = watch::channel(false);
+        let (protect, protected) = watch::channel(false);
+        let (gauges, gauge_until) = watch::channel(None);
+        let mut demand = Demand {
+            working,
+            protected,
+            gauge_until,
+        };
+        assert_eq!(demand.now(), Need::Alerts);
+        let until = Instant::now() + Duration::from_secs(120);
+        gauges.send(Some(until)).unwrap();
+        demand.changed().await;
+        assert_eq!(demand.now(), Need::Gauge(until));
+        tokio::time::advance(Duration::from_secs(120)).await;
+        assert_eq!(demand.now(), Need::Alerts);
+        workers.send(true).unwrap();
+        demand.changed().await;
+        assert_eq!(demand.now(), Need::Active);
+        protect.send(true).unwrap();
+        workers.send(false).unwrap();
+        assert_eq!(demand.now(), Need::Active);
+        protect.send(false).unwrap();
+        demand.changed().await;
+        assert_eq!(demand.now(), Need::Alerts);
+    }
+}

@@ -362,6 +362,9 @@ pub struct SubscribeServerConfigInput {
     pub omit_keybindings: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_pressure: Option<bool>,
+    /// Ask for alerts and readings while needed. Older clients need continuous readings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_pressure_on_demand: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace_snapshots_on_demand: Option<bool>,
 }

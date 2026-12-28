@@ -12,9 +12,9 @@ use serde_json::Value;
 use tokio::sync::watch;
 use tokio::time::Instant;
 use vanish_contracts::{
-    BackgroundBooleanState as Known, BackgroundScope, BackgroundScopeVcsStatus,
-    ClientActivityLeaseAppState as AppState, ClientActivityReportInput, ClientKind, EditedMessage,
-    Method, Rpc, RunId, ThreadId, lit, methods,
+    BackgroundBooleanState as Known, BackgroundScope, BackgroundScopeDiagnostics,
+    BackgroundScopeVcsStatus, ClientActivityLeaseAppState as AppState, ClientActivityReportInput,
+    ClientKind, EditedMessage, Method, Rpc, RunId, ThreadId, lit, methods,
 };
 
 use crate::core::{Core, Session};
@@ -39,6 +39,7 @@ pub(crate) struct Looking {
     used: Instant,
     /// The folders whose Git status is followed as far as the remote, with the number of feeds.
     folders: BTreeMap<(ServerKey, String), usize>,
+    gauges: BTreeMap<ServerKey, usize>,
     /// The waiting messages that are edited: the chat and the run.
     edits: BTreeSet<(ChatKey, Id)>,
 }
@@ -50,6 +51,7 @@ impl Default for Looking {
             left: None,
             used: Instant::now(),
             folders: BTreeMap::new(),
+            gauges: BTreeMap::new(),
             edits: BTreeSet::new(),
         }
     }
@@ -62,6 +64,7 @@ struct Report {
     recently: bool,
     in_use: bool,
     folders: Vec<String>,
+    gauge: bool,
     edits: Vec<EditedMessage>,
 }
 
@@ -99,6 +102,7 @@ impl Looking {
             focused: self.focused,
             recently: self.focused || self.left.is_some_and(|left| left.elapsed() < BELIEVED),
             in_use: self.is_in_use(),
+            gauge: self.gauges.contains_key(key),
             folders: self
                 .folders
                 .keys()
@@ -107,6 +111,24 @@ impl Looking {
                 .collect(),
         }
     }
+
+    fn gauge(&mut self, server: ServerKey, opened: bool) -> bool {
+        if opened {
+            let count = self.gauges.entry(server).or_default();
+            *count += 1;
+            *count == 1
+        } else if let Some(count) = self.gauges.get_mut(&server) {
+            *count -= 1;
+            *count == 0 && self.gauges.remove(&server).is_some()
+        } else {
+            false
+        }
+    }
+}
+
+pub(crate) fn gauge(core: &Core, key: ServerKey, opened: bool) {
+    core.looking
+        .send_if_modified(|looking| looking.gauge(key, opened));
 }
 
 fn is_phone(core: &Core) -> bool {
@@ -273,6 +295,11 @@ async fn tell(core: &Core, session: &Session, report: &Report) {
                     cwd: folder.clone(),
                 })
             })
+            .chain(report.gauge.then_some(BackgroundScope::Diagnostics(
+                BackgroundScopeDiagnostics {
+                    r#type: lit::Diagnostics,
+                },
+            )))
             .collect(),
         ttl_ms: Some(BELIEVED.as_secs_f64() * 1000.0),
         observed_at: time::now(),
@@ -287,6 +314,30 @@ async fn tell(core: &Core, session: &Session, report: &Report) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_visible_gauge_asks_its_server_for_readings() {
+        let mut looking = Looking::default();
+        let keys = (0..8)
+            .map(|id| ServerKey::new(id.to_string()))
+            .collect::<Vec<_>>();
+        let active = |looking: &Looking, visible| {
+            keys.iter()
+                .filter(|key| looking.report(key, visible).gauge)
+                .count()
+        };
+        assert_eq!(active(&looking, true), 0);
+        assert!(looking.gauge(keys[3].clone(), true));
+        assert!(!looking.gauge(keys[3].clone(), true));
+        assert_eq!(active(&looking, true), 1);
+        looking.focused = false;
+        assert_eq!(active(&looking, true), 1);
+        assert_eq!(active(&looking, false), 0);
+        assert!(!looking.gauge(keys[3].clone(), false));
+        assert!(looking.report(&keys[3], true).gauge);
+        assert!(looking.gauge(keys[3].clone(), false));
+        assert_eq!(active(&looking, true), 0);
+    }
 
     #[test]
     fn a_window_left_in_front_is_in_use_again_with_the_first_key() {

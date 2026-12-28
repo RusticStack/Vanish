@@ -5,6 +5,7 @@
 #[macro_use]
 mod macros;
 
+mod background;
 mod background_service;
 pub mod check;
 mod custom;
@@ -27,6 +28,7 @@ mod wire;
 
 pub(crate) use vanish_contracts_derive::Read;
 
+pub use background::BackgroundRules;
 pub use background_service::*;
 pub use device::*;
 pub use digest::canonical_json_digest;

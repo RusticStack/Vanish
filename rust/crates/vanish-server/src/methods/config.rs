@@ -188,8 +188,16 @@ pub(super) async fn subscribe(
     });
     let mut statuses = server.providers.statuses(ConfigView::from(&input));
     let providers = statuses.first().to_vec();
-    let mut pressure =
-        (input.host_pressure == Some(true)).then(|| server.machine.resources.watch_pressure());
+    let mut pressure = (input.host_pressure == Some(true)).then(|| {
+        if input.host_pressure_on_demand == Some(true) {
+            server.machine.resources.watch_alerts(
+                server.background.working.subscribe(),
+                server.background.gauge_until.subscribe(),
+            )
+        } else {
+            server.machine.resources.watch_pressure()
+        }
+    });
     let began = Instant::now();
     let installed = server.machine.editors.installed().await;
     tracing::debug!(

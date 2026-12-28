@@ -3,6 +3,7 @@
 export * from "./settings-types";
 import type { LicensesModule, ArchiveModule, ProjectActionsModule, ProjectDetailsModule, ServerDiagnosticsModule, ServerInfoModule, TasksModule, McpModule, KeybindingsModule, CleanupModule, SettingsFileModule, FontsModule, GitHubModule, ModelChoicesModule, SampleServer, ServerSettingsModule, Setting, SettingsScope } from "./settings-types";
 import { defaults } from "./defaults";
+import type { BackgroundRules } from "./settings-types";
 
 const projectKeys = new Set(["worktreeCleanup", "defaultModelSelection", "defaultRuntimeMode", "defaultThreadEnvMode", "newWorktreesStartFromOrigin", "worktreeSubmodules", "defaultAutoPull", "defaultProjectScripts", "enableAgentBrowserAccess", "enableAgentDeviceAccess", "textGenerationModelSelection", "threadTitleInstructions", "sourceControlWriterModelSelection", "sourceControlWritingStyle", "branchNamingMode", "branchNamePrefix", "branchNameInstructions", "sidebarAutoSettleOnMerge", "sidebarAutoSettleAfterDays", "sidebarAutoSettleKeepPullRequests", "continueThreadsAfterServerUpdate", "responseStreamingMode", "mcpServers", "disabledSkills", "storageCleanup.worktreeOnDelete", "storageCleanup.worktreeOnMerge", "storageCleanup.worktreeAfterDays", "storageCleanup.worktreeSettledAfterDays", "storageCleanup.worktreeUnchanged", "storageCleanup.worktreeKeepWhen"]);
 let servers: SampleServer[] = [{ server: "local", settings: {}, away: false }];
@@ -44,6 +45,16 @@ function write(scope: SettingsScope, path: string, value: unknown) {
   post();
 }
 export const ServerSettings: ServerSettingsModule = {
+  backgroundRules(value) {
+    // Invented servers start with the Balanced profile.
+    const activity = value as { profile: string; overrides: Partial<BackgroundRules> };
+    return {
+      automaticGitFetchInterval: defaults.automaticGitFetchInterval,
+      providerHealthRefreshInterval: defaults.providerHealthRefreshInterval,
+      pauseWhenHostLocked: true, pauseWhenHostLowPower: true, pauseWhenClientLowPower: true, pauseWhenOnBattery: false,
+      ...(activity.profile === "custom" ? activity.overrides : {}),
+    };
+  },
   now: read,
   onChange(scope, path, listener) { const now = read(scope, path); const watcher = { scope, path, held: JSON.stringify(now), listener }; watchers.add(watcher); queueMicrotask(() => listener(now)); return () => watchers.delete(watcher); },
   layers(scope, path) { const layers = [{ source: "builtIn" as const, value: base(path) }] as { source: "builtIn" | "server" | "project"; value: unknown }[]; const server = servers.find((entry) => entry.server === scope.server) ?? servers[0]!; const value = serverValue(server, path); if (JSON.stringify(value) !== JSON.stringify(base(path))) layers.push({ source: "server", value }); const key = scope.server + "/" + scope.project + "/" + path; if (over.has(key)) layers.push({ source: "project", value: over.get(key) }); return layers; },

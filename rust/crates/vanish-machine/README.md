@@ -16,6 +16,12 @@ or holds a guard.
 
 `src/sys.rs` is the only module with `unsafe` code. It holds the Windows calls.
 
+`watch_alerts` shares a first reading and follows `watch_pressure` while a gauge, work or protection
+needs it. Otherwise Windows memory notifications or Linux pressure stall triggers can wake a new
+reading. A severe warning has its own recovery check. The last listener releases the OS waits.
+Where a kernel denies triggers, the next reading comes on demand. A change to free disk space
+alone has no OS trigger.
+
 ## Protect this PC
 
 `HostResources::protect` enables admission checks. No new timer runs while nobody asks or waits.
@@ -33,6 +39,6 @@ processor group. Only the temporary reader changes its own group on large Window
 - The snapshot of the processes names no power state and no memory of the desktop app.
 - On Windows, the local servers of agents are not listed, and a server cannot be stopped from the
   list.
-- Windows reports disk space alone when protection is off. Its disk queue is an instantaneous reading.
+- Windows reports memory and disk space when protection is off. Its disk queue is an instantaneous reading.
 - On Linux, listeners come from `/proc` only. There is no fallback to `lsof`.
 - `HostResources` knows the heaviest agents only when the caller passes their control groups.

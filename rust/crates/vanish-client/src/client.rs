@@ -135,6 +135,18 @@ impl<T> Feed<T> {
     }
 }
 
+/// A machine card's interest in pressure readings. Its release is reserved before it opens.
+#[must_use]
+pub struct GaugeWatch(Option<(ServerKey, mpsc::OwnedPermit<Job>)>);
+
+impl Drop for GaugeWatch {
+    fn drop(&mut self) {
+        if let Some((server, end)) = self.0.take() {
+            end.send(Box::new(move |core| activity::gauge(core, server, false)));
+        }
+    }
+}
+
 /// The client side of Vanish. Dropping it saves the cache and closes every connection.
 pub struct Client {
     jobs: Option<mpsc::Sender<Job>>,
@@ -407,6 +419,25 @@ impl Client {
     /// is gone, its server does not send it.
     pub fn set_editing(&self, chat: ChatKey, run: Id, editing: bool) {
         self.run(move |core| activity::set_editing(core, chat, run, editing));
+    }
+
+    /// Ask for detailed pressure on this server while the card and app are visible.
+    pub fn watch_gauge(&self, server: ServerKey) -> GaugeWatch {
+        let jobs = self.jobs();
+        let open = || {
+            let start = reserve(&jobs, Work::Control)?;
+            let end = reserve(&jobs, Work::Control)?;
+            let key = server.clone();
+            start.send(Box::new(move |core| activity::gauge(core, key, true)));
+            Ok((server, end))
+        };
+        match open() {
+            Ok(held) => GaugeWatch(Some(held)),
+            Err(error) => {
+                self.shared.refused(error);
+                GaugeWatch(None)
+            }
+        }
     }
 
     /// Every successful open needs one close. Returns false if the client is full or stopped.

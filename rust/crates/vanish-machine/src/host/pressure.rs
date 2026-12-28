@@ -192,7 +192,7 @@ fn next(previous: Levels, sample: &Sample) -> Levels {
     } else {
         previous.memory
     };
-    if sample.protected && sample.memory_available_share.is_some() {
+    if (sample.protected || cfg!(windows)) && sample.memory_available_share.is_some() {
         let short = headroom(previous.memory, sample.memory_available_share, 0.08);
         memory = short.max(host).max(agents);
     }
@@ -269,7 +269,8 @@ impl Tracker {
             .or(sample.agents_memory_full);
         let has_load = sample.load_per_cpu.is_some() && sample.cpu_idle.is_some();
         let is_read = [
-            memory.is_some() || (sample.protected && sample.memory_available_share.is_some()),
+            memory.is_some()
+                || ((sample.protected || cfg!(windows)) && sample.memory_available_share.is_some()),
             sample.cpu_some.is_some()
                 || has_load
                 || (sample.protected && sample.cpu_idle.is_some()),

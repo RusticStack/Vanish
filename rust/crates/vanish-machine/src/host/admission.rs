@@ -10,7 +10,7 @@ use super::{Availability, HostResources, PRESSURE_INTERVAL};
 const BETWEEN_STARTS: Duration = Duration::from_secs(10);
 
 pub(super) struct Admission {
-    protected: watch::Sender<bool>,
+    pub(super) protected: watch::Sender<bool>,
     last_start: Mutex<Option<Instant>>,
     checkout: Arc<Mutex<()>>,
 }

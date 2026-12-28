@@ -12,11 +12,12 @@ use crate::composer::keep_folders;
 use crate::core::Core;
 use crate::{Failure, FailureReason, ServerConfig, ServerKey, ServerTarget, time};
 
-/// Plain events only: the compact forms save little on a private network.
+/// Older servers need `hostPressure` for alerts. New ones also see the gauge in activity reports.
 pub(crate) fn subscription_input() -> serde_json::Value {
     serde_json::json!({
         "workspaceSnapshotsOnDemand": true,
         "hostPressure": true,
+        "hostPressureOnDemand": true,
     })
 }
 
@@ -142,6 +143,13 @@ pub(crate) fn project(config: &mut Option<Arc<ServerConfig>>, event: Event) -> b
     let Some(held) = config else {
         return false;
     };
+    if let Event::HostPressureUpdated(update) = event {
+        if held.host_pressure.as_ref() == Some(&update.payload) {
+            return false;
+        }
+        Arc::make_mut(held).host_pressure = Some(update.payload);
+        return true;
+    }
     let mut next = ServerConfig::clone(held);
     match event {
         Event::KeybindingsUpdated(event) => {
@@ -156,9 +164,8 @@ pub(crate) fn project(config: &mut Option<Arc<ServerConfig>>, event: Event) -> b
             next.settings = event.payload.settings;
             next.settings_file_failure = event.payload.settings_file_failure;
         }
-        Event::HostPressureUpdated(event) => next.host_pressure = Some(event.payload),
         // Taken above.
-        Event::Snapshot(_) => return false,
+        Event::Snapshot(_) | Event::HostPressureUpdated(_) => return false,
     }
     if **held == next {
         return false;
@@ -169,7 +176,29 @@ pub(crate) fn project(config: &mut Option<Arc<ServerConfig>>, event: Event) -> b
 
 #[cfg(test)]
 mod tests {
-    use super::{DateTimeUtc, ahead};
+    use super::*;
+
+    #[test]
+    fn a_repeated_pressure_report_neither_wakes_the_ui_nor_replaces_the_snapshot() {
+        let initial: ServerConfig =
+            vanish_contracts::json::from_str(include_str!("../tests/fixtures/server-config.json"))
+                .unwrap();
+        let mut config = Some(Arc::new(initial));
+        let report = |level: &str| {
+            serde_json::from_value(serde_json::json!({
+                "version": 1, "type": "hostPressureUpdated", "payload": {
+                    "memory": level, "disk": "none", "cpu": "none", "io": "none",
+                    "diskFreeBytes": null, "heaviestAgents": [],
+                }
+            }))
+            .unwrap()
+        };
+        assert!(project(&mut config, report("severe")));
+        let previous = config.as_ref().unwrap().clone();
+        assert!(!project(&mut config, report("severe")));
+        assert!(Arc::ptr_eq(&previous, config.as_ref().unwrap()));
+        assert!(project(&mut config, report("none")));
+    }
 
     #[test]
     fn a_clock_is_only_ahead_by_what_the_answer_cannot_explain() {

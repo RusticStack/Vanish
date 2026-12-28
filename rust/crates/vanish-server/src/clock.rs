@@ -12,7 +12,7 @@ use tokio::time::Instant;
 use vanish_contracts::ServerSettings;
 use vanish_machine::PowerState;
 
-use crate::background::{Activity, Background};
+use crate::background::{Activity, Background, pauses, saves_power};
 
 /// The start has its own checks of the accounts, which come first.
 const FIRST_UPDATES: Duration = Duration::from_secs(5 * 60);
@@ -21,6 +21,8 @@ const UPDATES_EVERY: Duration = Duration::from_secs(30 * 60);
 const UPDATES_ALONE_EVERY: Duration = Duration::from_secs(2 * 60 * 60);
 /// How long a computer that is locked or saves power is left alone.
 const PAUSE: Duration = Duration::from_secs(5 * 60);
+/// Optional jobs finishing a little apart can share the next wake and the power check.
+const TOGETHER: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Job {
@@ -115,9 +117,18 @@ impl Times {
 fn pause(job: Job, activity: &Activity, computer: PowerState) -> Option<Duration> {
     match job {
         // The best time for updates is when nobody is there.
-        Job::Updates => activity.saves_power(computer).then_some(UPDATES_EVERY),
-        Job::Accounts | Job::Pulls => activity.pauses(computer).then_some(PAUSE),
+        Job::Updates => saves_power(activity, computer).then_some(UPDATES_EVERY),
+        Job::Accounts | Job::Pulls => pauses(activity, computer).then_some(PAUSE),
     }
+}
+
+/// Wait for the last of the nearby deadlines. No job starts early.
+fn next_wake(when: [Option<Instant>; JOBS.len()]) -> Option<Instant> {
+    let first = when.into_iter().flatten().min()?;
+    when.into_iter()
+        .flatten()
+        .filter(|at| *at - first <= TOGETHER)
+        .max()
 }
 
 /// Runs until the settings close.
@@ -145,12 +156,9 @@ pub(crate) async fn run<J: Jobs>(
         // Read after the times: what is due at once would else always lie a moment ahead.
         let now = Instant::now();
         let mut due = Vec::new();
-        let mut next: Option<Instant> = None;
         for (job, at) in JOBS.into_iter().zip(when) {
-            match at {
-                Some(at) if at <= now => due.push(job),
-                Some(at) => next = Some(next.map_or(at, |known| known.min(at))),
-                None => {}
+            if at.is_some_and(|at| at <= now) {
+                due.push(job);
             }
         }
         if !due.is_empty() {
@@ -177,7 +185,7 @@ pub(crate) async fn run<J: Jobs>(
             continue;
         }
         let timer = async {
-            match next {
+            match next_wake(when) {
                 Some(at) => tokio::time::sleep_until(at).await,
                 None => std::future::pending().await,
             }
@@ -213,6 +221,19 @@ mod tests {
 
     const MINUTE: u64 = 60;
     const HOUR: u64 = 60 * MINUTE;
+
+    #[test]
+    fn nearby_deadlines_share_a_wake_without_waiting_for_unrelated_work() {
+        let first = Instant::now();
+        let near = first + Duration::from_millis(300);
+        let later = first + PAUSE;
+        assert_eq!(next_wake([None; 3]), None);
+        assert_eq!(next_wake([None, Some(first), Some(later)]), Some(first));
+        assert_eq!(
+            next_wake([Some(later), Some(first), Some(near)]),
+            Some(near)
+        );
+    }
 
     struct Fake {
         started: Instant,

@@ -24,7 +24,9 @@ use std::collections::BTreeSet;
 
 use nsh_core::JsonValue;
 use nsh_core::prelude::*;
-use vanish_client::contracts::{ServerSettings as Values, ServerUpdateSettingsInput, methods};
+use vanish_client::contracts::{
+    BackgroundActivitySettings, ServerSettings as Values, ServerUpdateSettingsInput, methods,
+};
 use vanish_client::settings::{SaveState, Scope, SettingState, Settings, Source};
 use vanish_client::{Changes, Client, CommandError, Phase, ServerKey};
 
@@ -360,12 +362,44 @@ fn change(work: impl FnOnce(&mut Settings)) {
     post();
 }
 
+/// The effective rules of the selected profile, with intervals in milliseconds.
+#[derive(Debug, Clone, Copy, PartialEq, JsObject)]
+pub struct BackgroundRules {
+    /// Zero turns automatic fetches and pulls off.
+    pub automatic_git_fetch_interval: f64,
+    /// Zero turns timed account checks off.
+    pub provider_health_refresh_interval: f64,
+    /// Pause while the server is locked.
+    pub pause_when_host_locked: bool,
+    /// Pause while the server saves power.
+    pub pause_when_host_low_power: bool,
+    /// Pause while the app saves power.
+    pub pause_when_client_low_power: bool,
+    /// Pause while the server is on battery.
+    pub pause_when_on_battery: bool,
+}
+
 /// The settings kept by the servers.
 #[module]
 pub struct ServerSettings;
 
 #[module]
 impl ServerSettings {
+    /// The rules the server clock will use, including local edits still waiting to be saved.
+    pub fn background_rules(value: JsonValue) -> BackgroundRules {
+        let activity: BackgroundActivitySettings =
+            serde_json::from_value(value).unwrap_or_default();
+        let rules = activity.effective();
+        BackgroundRules {
+            automatic_git_fetch_interval: rules.git_fetch_interval.as_secs_f64() * 1000.0,
+            provider_health_refresh_interval: rules.provider_check_interval.as_secs_f64() * 1000.0,
+            pause_when_host_locked: rules.pause_when_locked,
+            pause_when_host_low_power: rules.pause_when_saving_power,
+            pause_when_client_low_power: rules.pause_when_client_low_power,
+            pause_when_on_battery: rules.pause_on_battery,
+        }
+    }
+
     /// The setting at `path`, or null while no server has said its settings.
     pub fn now(scope: SettingsScope, path: String) -> Option<Setting> {
         with(|state| state.settings.state(&scope.into(), &path)).map(Setting::from)

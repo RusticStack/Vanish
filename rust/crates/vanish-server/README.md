@@ -26,8 +26,37 @@ Before a deferred stop or update, and when deciding whether to keep the computer
 server checks live runs and outstanding provider tasks. An awaited command can outlive its turn.
 Waiting for an answer from a person alone permits sleep. A failed read is retried before stopping.
 
-With no connected client or active agent, the server still watches files and handles due tasks,
-scheduled cleanup, database maintenance and enabled updates.
+## Work while idle
+
+The app and the server use the same Rust rules for **Settings → Maintenance → Background activity**.
+
+| Profile | Git fetch | Account checks |
+|---|---:|---:|
+| Performance | 15 s | 1 min |
+| Balanced | 30 s | 5 min |
+| Battery saver | Off | 15 min |
+
+Custom rules inherit the chosen profile. Zero disables timed checks of that kind. A zero Git
+interval also skips the initial project lookup and automatic pulls, even for projects that opt in.
+Manual actions, initial account discovery and opening an existing status still work.
+
+The clock waits for the next due job. Account checks need a current client activity report.
+Balanced and Battery saver also require focus or recent interaction. Optional deadlines within
+one second of each other share the later wake and power check. When nobody is there, enabled
+automatic pulls can still run at startup, then at most once per half hour per checkout. Enabled
+provider updates can run after five minutes, then every two hours while unattended.
+
+Without a client the server still watches files, runs due tasks and handles alerts. Cleanup runs
+at startup, hourly, when its rules change or when requested. Database maintenance starts after
+ten minutes and recurs every six hours.
+
+A visible app asks for pressure warnings. The first listener checks for existing shortages.
+While a gauge is visible, an agent or pull request check works, or **Protect this PC** is on,
+listeners share a five-second sampler. Otherwise an OS pressure signal can wake a check, and
+an outstanding severe warning is rechecked after 20 seconds. Only changes go over the wire.
+An explicit placement request takes a recent or fresh reading without starting a sampler.
+Older clients without on-demand pressure support keep continuous readings while connected
+to the config stream.
 
 ## Protect this PC
 

@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use tokio::sync::{Notify, watch};
 use tokio::time::Instant;
+pub(crate) use vanish_contracts::BackgroundRules as Activity;
 use vanish_contracts::{
-    BackgroundActivityProfile as Profile, BackgroundActivityProfileSelection as Selection,
     BackgroundBooleanState, BackgroundScope, ClientActivityReportInput, ServerSettings,
 };
 use vanish_core::model::AtComputer;
@@ -24,6 +24,7 @@ const UNUSED: Duration = Duration::from_secs(120);
 /// What a window said about itself, until it expires.
 struct Lease {
     foreground: bool,
+    gauge: bool,
     low_power: bool,
     /// In front of somebody at a computer until then.
     used_until: Option<Instant>,
@@ -37,6 +38,8 @@ pub(crate) struct Background {
     leases: Mutex<HashMap<(String, String), Lease>>,
     arrived: Notify,
     at_computer: watch::Sender<AtComputer>,
+    pub(crate) working: watch::Sender<bool>,
+    pub(crate) gauge_until: watch::Sender<Option<Instant>>,
     computer: Box<dyn Fn() -> PowerState + Send + Sync>,
 }
 
@@ -47,97 +50,13 @@ impl Default for Background {
     }
 }
 
-struct Preset {
-    fetch: Duration,
-    provider_check: Duration,
-    pause_when_client_low_power: bool,
-    pause_when_saving_power: bool,
-    pause_on_battery: bool,
+pub(crate) fn saves_power(activity: &Activity, computer: PowerState) -> bool {
+    (activity.pause_when_saving_power && computer.saves_power)
+        || (activity.pause_on_battery && computer.on_battery)
 }
 
-fn preset(profile: Profile) -> Preset {
-    match profile {
-        Profile::Performance => Preset {
-            fetch: Duration::from_secs(15),
-            provider_check: Duration::from_secs(60),
-            pause_when_client_low_power: false,
-            pause_when_saving_power: false,
-            pause_on_battery: false,
-        },
-        Profile::Balanced => Preset {
-            fetch: Duration::from_secs(30),
-            provider_check: Duration::from_secs(5 * 60),
-            pause_when_client_low_power: true,
-            pause_when_saving_power: true,
-            pause_on_battery: false,
-        },
-        Profile::BatterySaver => Preset {
-            fetch: Duration::ZERO,
-            provider_check: Duration::from_secs(15 * 60),
-            pause_when_client_low_power: true,
-            pause_when_saving_power: true,
-            pause_on_battery: true,
-        },
-    }
-}
-
-/// The part of the background settings that something here uses.
-pub(crate) struct Activity {
-    pub(crate) always_when_open: bool,
-    /// Zero for never.
-    pub(crate) git_fetch_interval: Duration,
-    /// Between two checks of the accounts. Zero for never.
-    pub(crate) provider_check_interval: Duration,
-    pause_when_client_low_power: bool,
-    pause_when_locked: bool,
-    pause_when_saving_power: bool,
-    pause_on_battery: bool,
-}
-
-impl Activity {
-    pub(crate) fn of(settings: &ServerSettings) -> Self {
-        let chosen = &settings.background_activity;
-        let profile = match chosen.profile {
-            Selection::Balanced => Profile::Balanced,
-            Selection::Performance => Profile::Performance,
-            Selection::BatterySaver => Profile::BatterySaver,
-            Selection::Custom => chosen.base_profile.unwrap_or(Profile::Balanced),
-        };
-        let preset = preset(profile);
-        let overrides = (chosen.profile == Selection::Custom).then_some(&chosen.overrides);
-        Self {
-            always_when_open: profile == Profile::Performance,
-            git_fetch_interval: overrides
-                .and_then(|set| set.automatic_git_fetch_interval)
-                .map_or(preset.fetch, |interval| interval.as_duration()),
-            provider_check_interval: overrides
-                .and_then(|set| set.provider_health_refresh_interval)
-                .map_or(preset.provider_check, |interval| interval.as_duration()),
-            pause_when_client_low_power: overrides
-                .and_then(|set| set.pause_when_client_low_power)
-                .unwrap_or(preset.pause_when_client_low_power),
-            pause_when_locked: overrides
-                .and_then(|set| set.pause_when_host_locked)
-                .unwrap_or(true),
-            pause_when_saving_power: overrides
-                .and_then(|set| set.pause_when_host_low_power)
-                .unwrap_or(preset.pause_when_saving_power),
-            pause_on_battery: overrides
-                .and_then(|set| set.pause_when_on_battery)
-                .unwrap_or(preset.pause_on_battery),
-        }
-    }
-
-    /// Whether work that can wait should, to save power.
-    pub(crate) fn saves_power(&self, computer: PowerState) -> bool {
-        (self.pause_when_saving_power && computer.saves_power)
-            || (self.pause_on_battery && computer.on_battery)
-    }
-
-    /// Whether work for somebody at the computer should wait.
-    pub(crate) fn pauses(&self, computer: PowerState) -> bool {
-        self.saves_power(computer) || (self.pause_when_locked && computer.locked)
-    }
+pub(crate) fn pauses(activity: &Activity, computer: PowerState) -> bool {
+    saves_power(activity, computer) || (activity.pause_when_locked && computer.locked)
 }
 
 impl Background {
@@ -146,6 +65,8 @@ impl Background {
             leases: Mutex::default(),
             arrived: Notify::new(),
             at_computer: watch::Sender::default(),
+            working: watch::Sender::default(),
+            gauge_until: watch::Sender::default(),
             computer: Box::new(computer),
         }
     }
@@ -173,6 +94,11 @@ impl Background {
                 .filter(|_| is_in_front)
                 .and_then(|idle| Some(now + UNUSED.checked_sub(idle)?)),
             foreground: input.visible && (input.focused || input.recently_interacted),
+            gauge: input.visible
+                && input
+                    .scopes
+                    .iter()
+                    .any(|scope| matches!(scope, BackgroundScope::Diagnostics(_))),
             low_power: input.low_power_mode == Some(BackgroundBooleanState::True),
             scopes: input.scopes,
             updated: now,
@@ -219,6 +145,13 @@ impl Background {
 
     /// `idle` is how long ago the window that reports was used.
     fn say_who_is_there(&self, leases: &HashMap<(String, String), Lease>, idle: Option<Duration>) {
+        let gauge = leases
+            .values()
+            .filter(|lease| lease.gauge)
+            .map(|lease| lease.expires)
+            .max();
+        self.gauge_until
+            .send_if_modified(|until| std::mem::replace(until, gauge) != gauge);
         let until = leases.values().filter_map(|lease| lease.used_until).max();
         let used = idle.and_then(|idle| {
             let idle = i64::try_from(idle.as_millis()).ok()?;
@@ -240,7 +173,7 @@ impl Background {
                 && (activity.always_when_open || lease.foreground)
                 && lease.scopes.iter().any(&wants)
         });
-        is_wanted && !activity.pauses(self.computer())
+        is_wanted && !pauses(&activity, self.computer())
     }
 
     /// Whether somebody looks at the Git status of `cwd`.
@@ -277,7 +210,7 @@ impl Background {
                 && lease.foreground
                 && !(activity.pause_when_client_low_power && lease.low_power)
         });
-        is_seen && !activity.pauses(self.computer())
+        is_seen && !pauses(&activity, self.computer())
     }
 }
 
@@ -296,6 +229,29 @@ mod tests {
             "observedAt": "2026-12-23T00:00:00.000Z",
         }))
         .unwrap()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_visible_gauge_survives_loss_of_focus_but_not_hiding_or_disconnect() {
+        let background = Background::default();
+        let mut gauge = report("/a", false);
+        gauge.scopes.push(BackgroundScope::Diagnostics(
+            vanish_contracts::BackgroundScopeDiagnostics {
+                r#type: Default::default(),
+            },
+        ));
+        let until = || *background.gauge_until.borrow();
+        let start = Instant::now();
+        background.report("desk", gauge.clone());
+        assert_eq!(until(), Some(start + Duration::from_secs(45)));
+        tokio::time::advance(Duration::from_secs(5)).await;
+        background.report("phone", gauge.clone());
+        assert_eq!(until(), Some(start + Duration::from_secs(50)));
+        background.forget("phone");
+        assert_eq!(until(), Some(start + Duration::from_secs(45)));
+        gauge.visible = false;
+        background.report("desk", gauge);
+        assert_eq!(until(), None);
     }
 
     #[tokio::test(start_paused = true)]

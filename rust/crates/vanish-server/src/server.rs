@@ -913,7 +913,15 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     server.keep("keeping the computer awake", |server| async move {
         let checks = server.core.pulls.checks_running();
         let (records, settings) = (server.records.clone(), Arc::clone(&server.settings));
-        awake::run(records, settings, checks, server.whose == Accounts::Real).await;
+        let working = server.background.working.clone();
+        awake::run(
+            records,
+            settings,
+            checks,
+            working,
+            server.whose == Accounts::Real,
+        )
+        .await;
         Ok(())
     });
     server.keep("work by the clock", |server| async move {
