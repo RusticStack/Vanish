@@ -32,7 +32,7 @@ ThreadHandoffSchedule = "threadHandoff.schedule", Unary, ThreadHandoffScheduleIn
 ThreadHandoffCancel = "threadHandoff.cancel", Unary, ThreadHandoffCancelInput => Empty, ThreadHandoffError;
 ServerDiscoverSourceControl = "server.discoverSourceControl", Unary, Empty => SourceControlDiscoveryResult, Never;
 ServerGetProviderRuntimeModeLimits = "server.getProviderRuntimeModeLimits", Unary, ProviderRuntimeModeLimitsInput => ProviderRuntimeModeLimitsResult, Never;
-ServerGetHostResources = "server.getHostResources", Unary, Empty => HostResourcesSnapshot, Never;
+ServerGetHostResources = "server.getHostResources", Unary, HostResourcesInput => HostResourcesSnapshot, Never;
 ServerGetResourceTelemetryHistory = "server.getResourceTelemetryHistory", Unary, ResourceTelemetryHistoryInput => ResourceTelemetryHistory, Never;
 ServerGetUsageSummary = "server.getUsageSummary", Unary, UsageSummaryInput => UsageSummary, UsageReadError;
 ServerGetThreadUsage = "server.getThreadUsage", Unary, UsageThreadInput => UsageThread, UsageReadError;

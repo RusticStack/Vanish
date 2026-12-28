@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use vanish_contracts::{
-    DiscoveredLocalServerList, Empty, HostResourcesSnapshot, LaunchEditorInput, Never,
-    PreviewStopLocalServerError, PreviewStopLocalServerInput, ResourceTelemetryHistory,
+    DiscoveredLocalServerList, Empty, HostResourcesInput, HostResourcesSnapshot, LaunchEditorInput,
+    Never, PreviewStopLocalServerError, PreviewStopLocalServerInput, ResourceTelemetryHistory,
     ResourceTelemetryHistoryInput, ServerSignalProcessInput, ServerSignalProcessResult,
     ShellOpenInEditorError, SubscribeDiscoveredLocalServersInput, methods as m,
 };
@@ -30,9 +30,13 @@ pub(super) async fn open_in_editor(
 
 pub(super) async fn resources(
     server: Arc<Server>,
-    _: Empty,
+    input: HostResourcesInput,
 ) -> Result<HostResourcesSnapshot, Never> {
-    Ok(server.machine.resources.read().await)
+    Ok(if input.placement_only {
+        server.machine.resources.capacity().await
+    } else {
+        server.machine.resources.read().await
+    })
 }
 
 pub(super) async fn signal(

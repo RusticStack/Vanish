@@ -62,6 +62,7 @@ struct Shared {
     folders: Vec<PathBuf>,
     agent_groups: Box<dyn Fn() -> Option<AgentGroups> + Send + Sync>,
     slow: SlowPaths,
+    capacity: tokio::sync::Mutex<Capacity>,
     snapshot: tokio::sync::Mutex<Snapshots>,
     pressure: tokio::sync::Mutex<PressureState>,
     admission: admission::Admission,
@@ -70,9 +71,14 @@ struct Shared {
 }
 
 #[derive(Default)]
-struct Snapshots {
+struct Capacity {
     last: Option<(Instant, HostResourcesSnapshot)>,
     cpu: Option<cpu::Reading>,
+}
+
+#[derive(Default)]
+struct Snapshots {
+    last: Option<(Instant, HostResourcesSnapshot)>,
     drives: Option<(Instant, Vec<Mount>)>,
 }
 
@@ -110,6 +116,7 @@ impl HostResources {
                 folders: unique,
                 agent_groups: Box::new(agent_groups),
                 slow: SlowPaths::default(),
+                capacity: tokio::sync::Mutex::default(),
                 snapshot: tokio::sync::Mutex::default(),
                 pressure: tokio::sync::Mutex::default(),
                 admission: admission::Admission::default(),
@@ -127,12 +134,32 @@ impl HostResources {
         {
             return snapshot.clone();
         }
+        let (at, mut snapshot) = self.measured_capacity().await;
+        let (space, disks) = self.disks(&mut state).await;
+        snapshot.disk_free_bytes = Some(space.map(|space| space.free_bytes));
+        snapshot.disk_total_bytes = Some(space.map(|space| space.total_bytes));
+        snapshot.disks = (!disks.is_empty()).then_some(disks);
+        state.last = Some((at, snapshot.clone()));
+        snapshot
+    }
+
+    /// Placement shares the gauge's CPU and memory sample, even if a drive is stuck.
+    pub async fn capacity(&self) -> HostResourcesSnapshot {
+        self.measured_capacity().await.1
+    }
+
+    async fn measured_capacity(&self) -> (Instant, HostResourcesSnapshot) {
+        let mut state = self.shared.capacity.lock().await;
+        if let Some((at, snapshot)) = &state.last
+            && at.elapsed() < SNAPSHOT_FRESH_FOR
+        {
+            return (*at, snapshot.clone());
+        }
         // Since the last snapshot, because a short look would miss bursts.
         let (now, before) = read_cpu_since(state.cpu.take()).await;
         let agents = (self.shared.agent_groups)();
         let memory = tokio::task::spawn_blocking(move || read_memory(agents.as_ref())).await;
         let (total, available) = memory.ok().flatten().unwrap_or((0, 0));
-        let (space, disks) = self.disks(&mut state).await;
         let snapshot = HostResourcesSnapshot {
             sampled_at: now_ms(),
             cpu_utilization: before
@@ -141,13 +168,14 @@ impl HostResources {
             cpu_count: now.as_ref().map_or(1, cpu::Reading::usable_count),
             available_memory_bytes: available.min(total),
             total_memory_bytes: total,
-            disk_free_bytes: Some(space.map(|space| space.free_bytes)),
-            disk_total_bytes: Some(space.map(|space| space.total_bytes)),
-            disks: (!disks.is_empty()).then_some(disks),
+            disk_free_bytes: None,
+            disk_total_bytes: None,
+            disks: None,
         };
         state.cpu = now;
-        state.last = Some((Instant::now(), snapshot.clone()));
-        snapshot
+        let at = Instant::now();
+        state.last = Some((at, snapshot.clone()));
+        (at, snapshot)
     }
 
     /// Reads for as long as the watch lives and returns only changes (the `hostPressure` part of the
@@ -471,6 +499,21 @@ fn read_agents(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn placement_can_read_while_the_gauge_is_waiting_on_a_drive() {
+        let host = HostResources::new([], || None);
+        let drives = host.shared.snapshot.lock().await;
+        let first = tokio::time::timeout(Duration::from_secs(10), host.capacity())
+            .await
+            .unwrap();
+        assert_eq!(first.disks, None);
+        assert_eq!(first.disk_free_bytes, None);
+        assert_eq!(first, host.capacity().await);
+        assert!(drives.last.is_none());
+        drop(drives);
+        assert_eq!(host.read().await.sampled_at, first.sampled_at);
+    }
 
     #[tokio::test]
     async fn this_computer_can_be_read() {

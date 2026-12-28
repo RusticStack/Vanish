@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use nsh_core::prelude::*;
 use vanish_client::contracts::{
-    Empty, HostResourcesSnapshot, OrchestrationV2ForceStopThreadInput,
+    HostResourcesInput, HostResourcesSnapshot, OrchestrationV2ForceStopThreadInput,
     OrchestrationV2ForceStopThreadResultOutcome as Outcome, ThreadId, methods,
 };
 use vanish_client::panel::machine::{self, Gauge, Hidden, Kind, Tone};
@@ -104,7 +104,10 @@ impl MachineLoad {
         let Some(client) = live::client() else {
             return;
         };
-        let asked = client.call::<methods::ServerGetHostResources>(self.server.clone(), &Empty {});
+        let asked = client.call::<methods::ServerGetHostResources>(
+            self.server.clone(),
+            &HostResourcesInput::default(),
+        );
         let (sample, rows) = (Rc::clone(&self.sample), Rc::clone(&self.rows));
         drop(live::keep_running(async move {
             // When it fails, the rows stay until the next time.
