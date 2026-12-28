@@ -796,6 +796,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         threads: threads.clone(),
         assets: assets.clone(),
         host: Arc::new(PeerHost {
+            resources: machine.resources.clone(),
             source: Arc::clone(&source.host),
             sessions: Arc::clone(&core.sessions),
             environment: Arc::clone(&environment),

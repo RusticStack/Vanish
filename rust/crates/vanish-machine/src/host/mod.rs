@@ -219,6 +219,25 @@ impl HostResources {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The actual destination volume may be different from every drive in the gauge.
+    /// For a worktree yet to be made, use the nearest existing parent.
+    pub async fn free_at(&self, path: &Path) -> Option<u64> {
+        self.shared
+            .slow
+            .ask(path, DISK_LIMIT, |path| {
+                for ancestor in path.ancestors() {
+                    match disk_space(ancestor) {
+                        Ok(space) if space.total_bytes > 0 => return Some(space.free_bytes),
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                        _ => return None,
+                    }
+                }
+                None
+            })
+            .await
+            .flatten()
+    }
+
     async fn space(&self, path: &Path) -> Option<DiskSpace> {
         let space = self
             .shared
@@ -513,6 +532,13 @@ mod tests {
         assert!(drives.last.is_none());
         drop(drives);
         assert_eq!(host.read().await.sampled_at, first.sampled_at);
+    }
+
+    #[tokio::test]
+    async fn finds_the_volume_before_the_new_worktree_exists() {
+        let not_yet = Path::new(env!("CARGO_MANIFEST_DIR")).join("new project/worktrees/move");
+        let host = HostResources::new([], || None);
+        assert!(host.free_at(&not_yet).await.is_some());
     }
 
     #[tokio::test]

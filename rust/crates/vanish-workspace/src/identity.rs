@@ -38,6 +38,28 @@ pub type SshConfig = dyn Fn(&str) -> Option<String> + Send + Sync;
 struct Cached {
     identity: Option<RepositoryIdentity>,
     until: Instant,
+    picker: Option<(Instant, ConfigStamp)>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ConfigStamp {
+    changed: std::time::SystemTime,
+    length: u64,
+}
+
+/// Linked worktrees, bare repositories and subfolders do not have this file. For
+/// them use the full lookup. An explicit selection always asks Git again.
+fn config_stamp(cwd: &str) -> Option<ConfigStamp> {
+    let path = Path::new(cwd).join(".git/config");
+    blocking::run(cwd, move || {
+        let metadata = std::fs::metadata(path).ok()?;
+        Some(ConfigStamp {
+            changed: metadata.modified().ok()?,
+            length: metadata.len(),
+        })
+    })
+    .ok()
+    .flatten()
 }
 
 pub struct RepositoryIdentities {
@@ -556,6 +578,37 @@ impl RepositoryIdentities {
             .remove(cwd);
     }
 
+    /// A short-lived hint for the list of potential move destinations.
+    ///
+    /// # Errors
+    /// If Git did not answer.
+    pub fn for_picker(&self, cwd: &str) -> Result<Option<RepositoryIdentity>, Unavailable> {
+        let before = config_stamp(cwd);
+        if let Some(stamp) = before {
+            let cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(entry) = cache.get(cwd)
+                && let Some((at, previous)) = entry.picker
+                && previous == stamp
+                && at.elapsed() < Duration::from_secs(10)
+            {
+                return Ok(entry.identity.clone());
+            }
+        }
+        let identity = self.resolve(cwd, true)?;
+        if let Some(stamp) = before
+            && config_stamp(cwd) == Some(stamp)
+            && let Some(entry) = self
+                .cache
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .get_mut(cwd)
+            && entry.identity == identity
+        {
+            entry.picker = Some((Instant::now(), stamp));
+        }
+        Ok(identity)
+    }
+
     /// The repository of `cwd`, or `None` outside one and without a remote. `refresh`
     /// asks Git again.
     pub fn resolve(
@@ -588,6 +641,7 @@ impl RepositoryIdentities {
             Cached {
                 identity: identity.clone(),
                 until: Instant::now() + ttl,
+                picker: None,
             },
         );
         Ok(identity)

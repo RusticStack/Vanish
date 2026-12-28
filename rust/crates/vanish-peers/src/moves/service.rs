@@ -471,7 +471,8 @@ impl Moves {
         selected: Option<&Target>,
     ) -> Result<Target, ThreadHandoffError> {
         let kind = self.kind(thread).await.map_err(broken)?;
-        let question = self.question(thread, kind).await?;
+        let mut question = self.question(thread, kind).await?;
+        question.project_id = asked.cloned();
         let found = place(computer, kind, &question).await;
         choose(&found, asked, selected)
     }

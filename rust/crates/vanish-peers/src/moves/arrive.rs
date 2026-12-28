@@ -230,6 +230,22 @@ fn is_sensible(manifest: &Manifest) -> bool {
         && sizes.2 <= MAX_ATTACHMENTS
 }
 
+/// Space for directory entries, receipts and the database while the upload is pending.
+/// A bundle's compressed size cannot predict a full checkout or its submodules.
+const MOVE_RESERVE: u64 = 8 * 1024 * 1024;
+
+fn space_for(free: Option<u64>, required: u64) -> Result<(), &'static str> {
+    match free {
+        None => {
+            Err("The destination could not check free disk space. Check its storage and retry.")
+        }
+        Some(bytes) if bytes.saturating_sub(required) < MOVE_RESERVE => {
+            Err("The destination needs more free disk space for this move. Free space and retry.")
+        }
+        Some(_) => Ok(()),
+    }
+}
+
 fn internal(error: &Error) -> Response<Body> {
     tracing::error!(%error, "a move of a chat could not be answered");
     refuse(StatusCode::INTERNAL_SERVER_ERROR, &error.to_string())
@@ -357,21 +373,49 @@ impl Arrivals {
             } else {
                 store.read(reads::projects).await?
             };
-            for project in candidates {
-                if project.deleted_at.is_none()
-                    && host
-                        .repository(project.workspace_root.clone())
-                        .await
-                        .as_ref()
-                        == Some(repository)
+            let mut candidates = candidates
+                .into_iter()
+                .filter(|project| project.deleted_at.is_none())
+                .enumerate();
+            let mut checks = tokio::task::JoinSet::new();
+            let mut matching = Vec::new();
+            let confirmed = question.project_id.is_some();
+            loop {
+                // Leave room for normal Git use while the picker checks other projects.
+                while checks.len() < 2
+                    && let Some((index, project)) = candidates.next()
                 {
-                    projects.push(Choice {
-                        id: project.project_id,
-                        title: project.title,
-                        workspace_root: project.workspace_root,
+                    let host = Arc::clone(host);
+                    checks.spawn(async move {
+                        let folder = project.workspace_root;
+                        let key = if confirmed {
+                            host.repository(folder.clone()).await
+                        } else {
+                            host.candidate_repository(folder.clone()).await
+                        };
+                        (
+                            index,
+                            key,
+                            Choice {
+                                id: project.project_id,
+                                title: project.title,
+                                workspace_root: folder,
+                            },
+                        )
                     });
                 }
+                let Some(answer) = checks.join_next().await else {
+                    break;
+                };
+                let Ok((index, key, choice)) = answer else {
+                    return refusal("Could not check the destination repositories.".to_owned());
+                };
+                if key.as_ref() == Some(repository) {
+                    matching.push((index, choice));
+                }
             }
+            matching.sort_unstable_by_key(|(index, _)| *index);
+            projects.extend(matching.into_iter().map(|(_, choice)| choice));
             if question.project_id.is_some() && projects.is_empty() {
                 return refusal(targets::CHANGED.to_owned());
             }
@@ -511,6 +555,13 @@ impl Arrivals {
             || moved_thread_id(&manifest.source, id).is_none()
         {
             return Ok(Err(INVALID));
+        }
+        let required = manifest.files.iter().fold(u64::from(size), |bytes, file| {
+            bytes.saturating_add(file.size)
+        });
+        let staging = self.0.host.free_bytes(self.0.host.moves_dir()).await;
+        if let Err(message) = space_for(staging, required) {
+            return Ok(Err(message));
         }
         tokio::fs::write(part.join("manifest.json"), text).await?;
         for (index, entry) in manifest.files.iter().enumerate() {
@@ -714,12 +765,35 @@ impl Arrivals {
             .collect();
         let workspace = match (&target.project, &manifest.work) {
             (Some(project), Some(work)) => {
+                let bundle = manifest
+                    .files
+                    .iter()
+                    .find(|f| f.what == What::Bundle)
+                    .map_or(0, |f| f.size);
+                let free = self
+                    .0
+                    .host
+                    .free_bytes(PathBuf::from(&project.workspace_root))
+                    .await;
+                space_for(free, bundle).map_err(|why| Trouble(why.to_owned()))?;
                 self.check_out(id, project, work, &files, cancel, made)
                     .await?
             }
             _ => {
-                self.unpack(id, &thread_id, &manifest.title, files.clone(), made)
-                    .await?
+                let scratch_bytes = manifest
+                    .files
+                    .iter()
+                    .filter(|f| matches!(f.what, What::File { .. }))
+                    .fold(0_u64, |total, file| total.saturating_add(file.size));
+                self.unpack(
+                    id,
+                    &thread_id,
+                    &manifest.title,
+                    files.clone(),
+                    scratch_bytes,
+                    made,
+                )
+                .await?
             }
         };
         if cancel.is_cancelled() {
@@ -801,6 +875,8 @@ impl Arrivals {
         } else {
             preferred
         };
+        let available = self.0.host.free_bytes(parent).await;
+        space_for(available, 0).map_err(|why| Trouble(why.to_owned()))?;
         let path = worktree_path.to_string_lossy().into_owned();
         let places = vec![project.workspace_root.clone(), path.clone()];
         self.update(
@@ -849,6 +925,7 @@ impl Arrivals {
         thread_id: &ThreadId,
         title: &str,
         files: Vec<(What, PathBuf)>,
+        scratch_bytes: u64,
         made: &mut Made,
     ) -> Result<Workspace, Trouble> {
         let host = &self.0.host;
@@ -859,6 +936,8 @@ impl Arrivals {
             .map_err(Trouble)?
             .ok_or_else(|| Trouble("Could not create a No project folder.".to_owned()))?;
         made.workspace = Some(Taken::Folder(PathBuf::from(&folder)));
+        let free = host.free_bytes(PathBuf::from(&folder)).await;
+        space_for(free, scratch_bytes).map_err(|why| Trouble(why.to_owned()))?;
         self.update(
             id,
             "state = 'landing'",
@@ -1285,5 +1364,18 @@ pub(super) fn provider_name(driver: &str) -> &str {
         "antigravity" => "Antigravity",
         "devReplay" => "Replay (dev)",
         other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MOVE_RESERVE, space_for};
+
+    #[test]
+    fn upload_leaves_space_for_the_receipt_and_refuses_unknown_capacity() {
+        assert!(space_for(None, 0).is_err());
+        assert!(space_for(Some(1), u64::MAX).is_err());
+        assert!(space_for(Some(MOVE_RESERVE + 9), 10).is_err());
+        assert!(space_for(Some(MOVE_RESERVE + 10), 10).is_ok());
     }
 }

@@ -42,6 +42,14 @@ pub trait Host: Send + Sync + 'static {
     /// What tells the repository of a folder from others, the same on every computer.
     fn repository(&self, folder: String) -> BoxFuture<'_, Option<String>>;
 
+    /// Only for discovery. A chosen project always goes through `repository`.
+    fn candidate_repository(&self, folder: String) -> BoxFuture<'_, Option<String>> {
+        self.repository(folder)
+    }
+
+    /// The space available on the volume that will receive the files.
+    fn free_bytes(&self, folder: PathBuf) -> BoxFuture<'_, Option<u64>>;
+
     /// Why the project cannot take a chat right now, a clone that still runs.
     fn project_blocked(&self, project: &ProjectId) -> Option<String>;
 

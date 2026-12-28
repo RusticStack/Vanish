@@ -73,7 +73,10 @@ Use **Review files** to see included paths and exclusions. The size estimate cov
 working files being sent. Git history, messages, file downloads and attachments can add more.
 Nonignored untracked files can include work from another editor. Give parallel chats their
 own worktrees and keep the checkout steady during the move. If files change, check the
-preview again. The destination uses a separate checkout.
+preview again. The destination uses a separate checkout. Vanish checks free space where
+it will stage the upload and keeps at least 8 MiB for recording the move. It also checks
+the repository and worktree locations. A full checkout, submodules and large file downloads
+can need more room than the bundle shows.
 
 In **Continuation note**, describe what the next agent should do first. You can edit an
 agent's suggested instruction. The note stays here until the move is requested. Once the

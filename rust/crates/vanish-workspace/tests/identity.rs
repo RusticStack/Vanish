@@ -62,6 +62,34 @@ fn spellings_of_a_github_remote_give_one_identity() {
 }
 
 #[test]
+fn the_move_picker_drops_a_remote_that_changed_or_was_removed() {
+    let project = repository(&[("origin", "https://github.com/acme/demo.git")]);
+    let resolver = identities();
+    let shown = || {
+        resolver
+            .for_picker(&project.path)
+            .unwrap()
+            .map(|one| one.canonical_key)
+    };
+    assert_eq!(shown().as_deref(), Some("github.com/acme/demo"));
+    assert_eq!(shown().as_deref(), Some("github.com/acme/demo"));
+    run_git(
+        &project.path,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://github.com/acme/another.git",
+        ],
+    );
+    assert_eq!(shown().as_deref(), Some("github.com/acme/another"));
+    resolver.invalidate(&project.path);
+    assert!(resolver.known(&project.path).is_none());
+    run_git(&project.path, &["remote", "remove", "origin"]);
+    assert!(shown().is_none());
+}
+
+#[test]
 fn a_fork_reads_as_its_upstream_and_logins_stay_out() {
     let project = repository(&[
         (

@@ -30,6 +30,7 @@ pub(crate) struct PeerHost {
     pub(crate) moves_dir: PathBuf,
     pub(crate) providers: Providers,
     pub(crate) identities: Arc<RepositoryIdentities>,
+    pub(crate) resources: vanish_machine::HostResources,
     pub(crate) task_folders: Arc<TaskFolders>,
     pub(crate) workspaces: Workspaces,
     pub(crate) launch: Arc<dyn LaunchHost>,
@@ -74,6 +75,17 @@ impl Host for PeerHost {
             let identity = identities.resolve(&folder, true).ok().flatten()?;
             Some(identity.canonical_key)
         }))
+    }
+
+    fn candidate_repository(&self, folder: String) -> BoxFuture<'_, Option<String>> {
+        let identities = Arc::clone(&self.identities);
+        Box::pin(blocking(move || {
+            Some(identities.for_picker(&folder).ok().flatten()?.canonical_key)
+        }))
+    }
+
+    fn free_bytes(&self, folder: PathBuf) -> BoxFuture<'_, Option<u64>> {
+        Box::pin(async move { self.resources.free_at(&folder).await })
     }
 
     fn project_blocked(&self, project: &ProjectId) -> Option<String> {
