@@ -470,7 +470,13 @@ impl Departures {
             match sent {
                 Ok(Status::Received) => {
                     let checked = self
-                        .revalidate(snapshot, parcel.attachments.take(), cancel)
+                        .revalidate(
+                            thread,
+                            target.repository.as_deref(),
+                            snapshot,
+                            parcel.attachments.take(),
+                            cancel,
+                        )
                         .await;
                     if cancel.is_cancelled() {
                         return Err(self.halted());
@@ -496,6 +502,8 @@ impl Departures {
 
     async fn revalidate(
         &self,
+        thread: &OrchestrationV2AppThread,
+        expected_repository: Option<&str>,
         snapshot: Snapshot,
         attachments: Option<Attachments>,
         cancel: &CancellationToken,
@@ -508,11 +516,21 @@ impl Departures {
                 .map_err(|error| error.to_string())??;
         }
         match snapshot {
-            Snapshot::Git(capture) => self
-                .git
-                .revalidate(&capture, cancel)
-                .await
-                .map_err(|error| error.to_string()),
+            Snapshot::Git(capture) => {
+                self.git
+                    .revalidate(&capture, cancel)
+                    .await
+                    .map_err(|error| error.to_string())?;
+                // Git's checkout fingerprint does not cover the choice of primary remote.
+                let current = self
+                    .repository(thread)
+                    .await
+                    .map_err(|error| error.to_string())?;
+                if current.is_none() || current.as_deref() != expected_repository {
+                    return Err("The source repository changed or is no longer available. Review the move again.".to_owned());
+                }
+                Ok(())
+            }
             Snapshot::Folder(folder) => {
                 let cancel = cancel.clone();
                 tokio::task::spawn_blocking(move || folder.verify(&cancel))

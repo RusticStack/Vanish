@@ -74,7 +74,8 @@ fn main() -> ExitCode {
             }
         }
         ["config", "get", "ssh_host", ..] if host == FIRST || host == OTHER => {
-            json!({"ssh_host": if host==FIRST {"ssh.example"} else {"ssh.example:2202"}})
+            let default = (host == FIRST) != dir.join("swap-ssh").exists();
+            json!({"ssh_host": if default {"ssh.example"} else {"ssh.example:2202"}})
         }
         _ if !matches!((host, flag("--user")), (FIRST, "local") | (OTHER, "guest"))
             || selector != "o/r" =>

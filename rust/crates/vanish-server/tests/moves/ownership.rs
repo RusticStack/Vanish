@@ -15,7 +15,7 @@ use tokio::net::{TcpListener, TcpStream};
 use vanish_client::contracts::{OrchestrationV2ThreadHandoff as Handoff, methods as m};
 use vanish_db::rusqlite::Connection;
 
-use super::{World, scheduled::Watch};
+use super::{World, git, scheduled::Watch};
 
 #[derive(Clone)]
 enum Interruption {
@@ -24,6 +24,7 @@ enum Interruption {
         withdrew: SyncSender<()>,
     },
     EditAfterUpload(PathBuf),
+    ChangePrimaryAfterUpload(PathBuf),
 }
 
 /// Forward to the actual recipient, intervening only at the selected boundary.
@@ -51,11 +52,18 @@ async fn through(
     let answer = client.send_request(request).await?;
     let code = answer.status();
     let bytes = answer.into_body().collect().await?.to_bytes();
-    if upload
-        && code.is_success()
-        && let Interruption::EditAfterUpload(file) = &interruption
-    {
-        std::fs::write(file, "alt\n")?;
+    if upload && code.is_success() {
+        match &interruption {
+            Interruption::EditAfterUpload(file) => std::fs::write(file, "alt\n")?,
+            Interruption::ChangePrimaryAfterUpload(project) => {
+                let project = project.clone();
+                tokio::task::spawn_blocking(move || {
+                    git(&project, &["config", "vanish.primaryRemote", "other"]);
+                })
+                .await?;
+            }
+            Interruption::LoseReplies { .. } => {}
+        }
     }
     if let Interruption::LoseReplies { landed, withdrew } = interruption
         && (path.ends_with("/land") || path.ends_with("/withdraw"))
@@ -136,6 +144,49 @@ fn an_edit_between_upload_and_landing_keeps_the_chat_here() {
         "{failure:?}"
     );
     assert_eq!(std::fs::read_to_string(file).unwrap(), "alt\n");
+    let other = world.there.peer();
+    assert!(
+        other
+            .client
+            .server(&other.key)
+            .unwrap()
+            .chats
+            .threads
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_new_source_primary_after_upload_keeps_the_chat_here() {
+    let mut world = World::new();
+    let project = world.here.folders.path("project");
+    git(
+        &project,
+        &[
+            "remote",
+            "add",
+            "other",
+            "https://example.com/acme/other.git",
+        ],
+    );
+    git(&project, &["config", "vanish.primaryRemote", "origin"]);
+    let _runtime = relay(
+        &mut world,
+        Interruption::ChangePrimaryAfterUpload(project.clone()),
+    );
+    let watch = Watch::new(&world.here);
+    world.here.start_move(&world.id);
+    let shell = watch.until("thread-one", |row| {
+        matches!(row.handoff, Some(Handoff::Failed(_) | Handoff::Departed(_)))
+    });
+    let Some(Handoff::Failed(failure)) = &shell.handoff else {
+        panic!("Moved a chat after the source changed its primary repository");
+    };
+    assert!(
+        failure.last_error.contains("source repository"),
+        "{failure:?}"
+    );
+    assert_eq!(git(&project, &["config", "vanish.primaryRemote"]), "other");
     let other = world.there.peer();
     assert!(
         other

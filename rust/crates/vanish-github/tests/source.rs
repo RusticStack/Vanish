@@ -177,23 +177,46 @@ fn lookup(branch: &str) -> ChangeRequestLookup<'_> {
 }
 
 #[tokio::test]
+async fn confirming_a_move_rechecks_the_ssh_alias_even_if_the_accounts_are_the_same() -> Test {
+    let fake = Fake::new()?;
+    let gt = fake.gitea();
+    let remote = "git@ssh.example:o/r.git";
+    let first = "https://git.example:3080/Code/o/r";
+    let second = "https://git.example:3080/code/o/r";
+    assert_eq!(gt.ssh_page(remote, false).await.as_deref(), Some(first));
+    std::fs::write(fake.dir.path().join("swap-ssh"), "")?;
+    assert_eq!(gt.ssh_page(remote, true).await.as_deref(), Some(second));
+    assert_eq!(gt.ssh_page(remote, false).await.as_deref(), Some(second));
+    std::fs::write(fake.dir.path().join("logout"), "")?;
+    assert!(gt.ssh_page(remote, true).await.is_none());
+    assert!(gt.known_hosts().borrow().web_url(remote).is_none());
+    Ok(())
+}
+
+#[tokio::test]
 async fn gitea_origin_beats_a_github_mirror_and_a_primary_change_invalidates_the_branch() -> Test {
     let world = world()?;
     let gt = world.fake.gitea();
     let mut hosts = gt.known_hosts();
     assert!(hosts.borrow().web_url("git@ssh.example:o/r.git").is_none());
-    assert!(gt.ssh_page("git@github.com:o/r.git").await.is_none());
+    assert!(gt.ssh_page("git@github.com:o/r.git", false).await.is_none());
     assert!(
-        gt.ssh_page("https://git.example:3080/Code/o/r.git")
+        gt.ssh_page("https://git.example:3080/Code/o/r.git", false)
             .await
             .is_none()
     );
     assert_eq!(world.fake.count("gt "), 0);
     assert_eq!(
-        gt.ssh_page("git@ssh.example:o/r.git").await.as_deref(),
+        gt.ssh_page("git@ssh.example:o/r.git", false)
+            .await
+            .as_deref(),
         Some("https://git.example:3080/Code/o/r")
     );
-    assert!(gt.ssh_page("git@unrelated.example:o/r.git").await.is_none());
+    assert!(
+        gt.ssh_page("git@unrelated.example:o/r.git", false)
+            .await
+            .is_none()
+    );
     std::fs::write(world.fake.dir.path().join("feature"), &world.feature)?;
     let git = Git::new(GitOptions {
         env: world.env.clone(),

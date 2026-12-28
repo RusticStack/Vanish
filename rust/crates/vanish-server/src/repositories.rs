@@ -46,7 +46,7 @@ impl Repositories {
     }
 
     /// Resolve the selected remote on demand. A matching mirror never identifies
-    /// the destination. Confirmation always re-reads Git, even after a picker hit.
+    /// the destination. Confirmation re-reads both Git and any Gitea SSH aliases.
     pub(crate) async fn move_key(&self, folder: String, confirm: bool) -> Option<String> {
         let identities = Arc::clone(&self.identities);
         let identity = crate::rpc::blocking(move || {
@@ -58,7 +58,11 @@ impl Repositories {
         })
         .await
         .ok()??;
-        if let Some(page) = self.gitea.ssh_page(&identity.locator.remote_url).await {
+        if let Some(page) = self
+            .gitea
+            .ssh_page(&identity.locator.remote_url, confirm)
+            .await
+        {
             return Some(web_key(&page));
         }
         Some(identity.canonical_key)
