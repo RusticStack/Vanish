@@ -271,11 +271,13 @@ impl Diagnostics {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut unclean_end = false;
         if session.is_none() {
+            let began = std::time::Instant::now();
             // A log that cannot be written must not keep the app from starting.
             let started = log::Session::start(&dir).unwrap_or_else(|error| {
                 eprintln!("vanish: the session could not be recorded: {error}");
                 None
             });
+            let marker_us = began.elapsed().as_micros();
             unclean_end = started.as_ref().is_some_and(|(_, unclean)| *unclean);
             *session = Some(started.map(|(run, _)| run));
             if unclean_end {
@@ -284,7 +286,7 @@ impl Diagnostics {
             write(
                 &dir,
                 &format!(
-                    "start of version {}, process {}",
+                    "start of version {}, process {}, session marker {marker_us} us",
                     word(&version),
                     std::process::id()
                 ),

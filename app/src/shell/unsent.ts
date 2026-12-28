@@ -8,7 +8,7 @@ import type { ChatRef } from "./client";
 import { clearContexts, contextCell, contextId, copyContexts, draftContexts, draftKey, offerFiles, readContexts, restoreContexts, takeOfferedFiles, type DraftContext } from "./contexts";
 import { draftGroup, setDraftGroup } from "./draft-group";
 import { copyDraft, discardedDrafts, draft, draftCarries, draftCell, flushDrafts, readDraft, readUnsent, restoreDraft, setDraft, unsentChats } from "./drafts";
-import { clearWorkspaceChoice, setWorkspaceChoice, workspaceChoice, type WorkspaceChoice } from "./git";
+import { choicesLoaded, clearWorkspaceChoice, hasWorkspaceChoice, setWorkspaceChoice, workspaceChoice, type WorkspaceChoice } from "./git";
 import { navigate, replace } from "./navigation";
 import { moveNewChatId } from "./new-chat";
 import { focusRegion } from "./regions";
@@ -197,6 +197,22 @@ export const startNewChat = (at: NewChat, prepare?: () => void) =>
       prepare?.();
       show(at);
     });
+  });
+
+/** Automatic placement only navigates between empty drafts. Never set aside, upload or
+ *  transfer writing that arrived while an earlier capacity request was in flight. */
+export const startEmptyOn = (from: NewChat, to: NewChat, stillWanted: () => boolean, starting: () => void) =>
+  inTurn(async () => {
+    const places = [newIn(from), newIn(to)];
+    await Promise.all([choicesLoaded, ...places.map(readMessage)]);
+    const empty = (place: Place) => {
+      const key = draftKey(place);
+      return !isUnsent(key) && !draft(key) && !draftContexts(key).length && !draftGroup(key)
+        && !hasWorkspaceChoice(place.server, place.projectId);
+    };
+    if (!untracked(() => stillWanted() && places.every(empty))) return;
+    starting();
+    replace({ name: "draft", server: to.server, projectId: to.projectId });
   });
 
 /** What is being written goes to another project. */

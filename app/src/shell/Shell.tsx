@@ -9,6 +9,7 @@ import { FirstRun } from "../features/settings/first-run/first-run";
 import { Split, SplitPanel, Toaster } from "../ui";
 import { Intro, QuickIntro } from "./brand/Intro";
 import { MAIN_BESIDE_PANEL, PanelSheet, usePanelPlace } from "./chat-pane";
+import { client } from "./client";
 import { DialogHost } from "./dialogs";
 import { GitHost } from "./git";
 import { useShortcuts } from "./keys/engine";
@@ -49,6 +50,8 @@ function useLinks() {
 
 function StartAnimation() {
   const show = signal<"first" | "still" | "quick" | null>(null);
+  const done = () => show.set(null);
+  const ready = () => !awaitsUse() || client().threads.keys().length > 0 || client().projects().length > 0;
   let decided = false;
   effect(() => {
     if (decided || !settingsLoaded()) return;
@@ -59,10 +62,12 @@ function StartAnimation() {
         show.set(still ? "still" : "first");
         setSetting("introSeen", true);
         setSetting("firstRunPending", true);
-      } else if (!still) show.set("quick");
+      } else if (!still && !ready()) show.set("quick");
     });
   });
-  const done = () => show.set(null);
+  effect(() => {
+    if (show() === "quick" && ready()) done();
+  });
   return (
     <>
       <If when={show() === "first" || show() === "still"}>
@@ -137,6 +142,7 @@ export function Shell() {
       class="flex-1 bg-background text-foreground"
       onKeyDown={(event) => (used(), heldKeys.onKeyDown(event))}
       onKeyUp={heldKeys.onKeyUp}
+      onPressDown={awaitsUse() ? used : undefined}
       onMouseMove={awaitsUse() ? used : undefined}
       onWheel={(event) => (used(), zoomOnWheel(event))}
     >

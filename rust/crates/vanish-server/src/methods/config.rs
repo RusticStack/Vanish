@@ -2,7 +2,7 @@
 
 use std::net::TcpStream;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, broadcast};
@@ -190,7 +190,12 @@ pub(super) async fn subscribe(
     let providers = statuses.first().to_vec();
     let mut pressure =
         (input.host_pressure == Some(true)).then(|| server.machine.resources.watch_pressure());
+    let began = Instant::now();
     let installed = server.machine.editors.installed().await;
+    tracing::debug!(
+        microseconds = began.elapsed().as_micros(),
+        "wait for installed editors before the first config"
+    );
     let mut on_tailnet = server.on_tailnet.get().cloned();
     let first = blocking({
         let server = Arc::clone(&server);

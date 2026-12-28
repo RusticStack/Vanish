@@ -78,7 +78,7 @@ pub(super) fn with_groups(server: ServerSnapshot) -> ServerSnapshot {
 }
 
 /// The server with projects, each named by its id and in a folder of that name.
-pub(super) fn with_projects(
+pub(crate) fn with_projects(
     mut server: ServerSnapshot,
     projects: &[(&str, Value)],
 ) -> ServerSnapshot {

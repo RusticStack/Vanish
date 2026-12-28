@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tokio::sync::{Notify, mpsc, oneshot};
@@ -19,7 +19,7 @@ use crate::diagnosis::diagnose;
 use crate::environment::{self, Environment, PORT};
 use crate::saved::{self, Kind, LOCAL, Saved, SavedMachine};
 use crate::{
-    Found, Machine, MachineError, MachineKind, Options, Prompt, Shared, Snapshot, TailscalePhase,
+    Found, Latest, Machine, MachineError, MachineKind, Options, Prompt, Snapshot, TailscalePhase,
     Way,
 };
 
@@ -76,7 +76,8 @@ struct State {
 
 pub(crate) struct Hub {
     state: RefCell<State>,
-    shared: Arc<Shared>,
+    latest: Latest,
+    on_change: Box<dyn Fn() + Send + Sync>,
     ssh: SshServers,
     file: PathBuf,
     home: Option<PathBuf>,
@@ -92,30 +93,50 @@ fn now() -> u64 {
     })
 }
 
+fn publish(latest: &Latest, on_change: &dyn Fn(), next: Snapshot) {
+    {
+        let mut held = latest.lock().unwrap_or_else(PoisonError::into_inner);
+        if **held == next {
+            return;
+        }
+        *held = Arc::new(next);
+    }
+    on_change();
+}
+
 impl Hub {
     pub fn new(
         options: Options,
-        saved: Result<Saved, String>,
+        latest: Latest,
         prompts: mpsc::Sender<PasswordPrompt>,
-    ) -> Result<(Self, Arc<Shared>), MachineError> {
-        let (saved, error) = match saved {
+    ) -> Option<Self> {
+        let (saved, error) = match saved::read(&options.file) {
             Ok(saved) => (saved, None),
             Err(error) => (Saved::default(), Some(error)),
         };
         let app_version = options.binaries.version.clone();
         let mut ssh = options.ssh;
         ssh.askpass = options.askpass.map(|program| Askpass { program, prompts });
-        let ssh = SshServers::new(
+        let ssh = match SshServers::new(
             ssh,
             ServerInstall {
                 binaries: options.binaries,
                 launcher_id: Some(saved.launcher_id.clone()),
             },
-        )?;
-        let shared = Arc::new(Shared {
-            snapshot: Mutex::default(),
-            on_change: options.on_change,
-        });
+        ) {
+            Ok(ssh) => ssh,
+            Err(error) => {
+                publish(
+                    &latest,
+                    &options.on_change,
+                    Snapshot {
+                        error: Some(error.to_string()),
+                        ..Snapshot::default()
+                    },
+                );
+                return None;
+            }
+        };
         let hub = Self {
             state: RefCell::new(State {
                 saved,
@@ -128,7 +149,8 @@ impl Hub {
                 asked: 0,
                 probing: None,
             }),
-            shared: shared.clone(),
+            latest,
+            on_change: options.on_change,
             ssh,
             file: options.file,
             home: options.home,
@@ -136,35 +158,14 @@ impl Hub {
             wsl: options.wsl,
             app_version,
         };
-        // What the file says can be shown before the thread has run once.
-        let first = hub.snapshot();
-        *hub.shared
-            .snapshot
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Arc::new(first);
-        Ok((hub, shared))
+        publish(&hub.latest, &hub.on_change, hub.snapshot());
+        Some(hub)
     }
 
     fn with<R>(&self, change: impl FnOnce(&mut State) -> R) -> R {
         let result = change(&mut self.state.borrow_mut());
-        self.publish();
+        publish(&self.latest, &self.on_change, self.snapshot());
         result
-    }
-
-    fn publish(&self) {
-        let next = self.snapshot();
-        {
-            let mut held = self
-                .shared
-                .snapshot
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            if **held == next {
-                return;
-            }
-            *held = Arc::new(next);
-        }
-        (self.shared.on_change)();
     }
 
     fn snapshot(&self) -> Snapshot {

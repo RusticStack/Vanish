@@ -1,10 +1,10 @@
 // The line under a new chat's composer: which machine, folder and branch it starts on.
 import { cleanup, effect, signal, Text, untracked, View } from "nsh";
 import { Button, Dialog, Icon, Menu, type MenuEntry } from "../../ui";
-import { draft, draftContexts, draftKey, findProject, findThread, registerCommands } from "../../shell/api";
+import { draft, draftContexts, draftEdits, draftKey, findProject, findThread, registerCommands } from "../../shell/api";
 import { BranchPicker, WorkspacePicker } from "../../shell/git";
 import { AddProjectDialog } from "../../shell/projects";
-import { moveNewChat } from "../../shell/unsent";
+import { moveNewChat, readMessage, startEmptyOn } from "../../shell/unsent";
 import type { Composing, Machine, Target } from "./data";
 import { PermissionMenu } from "./footer";
 import { hasKeys } from "./state";
@@ -26,7 +26,9 @@ function MachineMenu(props: { target: Target; data: Composing; onClosed: () => v
     moved = draftKey({ chat: null, server, projectId });
     void moveNewChat(props.target, { server, projectId });
   };
+  let manual = false;
   const choose = (machine: Machine) => {
+    manual = true;
     if (machine.server === props.target.server) return;
     if (props.target.projectId !== null && machine.projectId === null) missing.set(machine);
     else move(machine.server, machine.projectId);
@@ -45,15 +47,27 @@ function MachineMenu(props: { target: Target; data: Composing; onClosed: () => v
   if (moved === key) moved = null;
   let here = true;
   cleanup(() => (here = false));
-  const untouched = () => draft(key) === "" && props.data.attachments().length === 0 && draftContexts(key).length === 0;
+  const edits = untracked(draftEdits);
+  const preferences = () => JSON.stringify([props.data.selection(), props.data.runtimeMode(), props.data.interactionMode()]);
+  const untouched = () => here && !manual && draftEdits() === edits && draft(key) === ""
+    && props.data.attachments().length === 0 && draftContexts(key).length === 0;
+  const place = async () => {
+    const initial = preferences();
+    const available = () => untouched() && preferences() === initial;
+    await readMessage(props.target);
+    if (!available()) return;
+    const before = able();
+    const server = await props.data.leastBusy();
+    const machine = before.find((one) => one.server === server);
+    if (!machine || machine.server === props.target.server || !available()) return;
+    const to = { server: machine.server, projectId: machine.projectId };
+    const valid = () => available() && able().some((one) => one.server === to.server && one.projectId === to.projectId);
+    await startEmptyOn(props.target, to, valid, () => { moved = draftKey({ chat: null, ...to }); });
+  };
   effect(() => {
     if (settled || props.data.selection() === null || able().length < 2) return;
     settled = true;
-    if (!untracked(untouched)) return;
-    void props.data.leastBusy().then((server) => {
-      const machine = untracked(able).find((one) => one.server === server);
-      if (machine && here && untracked(untouched)) choose(machine);
-    }, () => undefined);
+    if (untracked(untouched)) void untracked(place).catch(() => undefined);
   });
 
   /** The one after this of those that can take the chat at once. */
@@ -62,7 +76,7 @@ function MachineMenu(props: { target: Target; data: Composing; onClosed: () => v
     return all.length > 1 ? all[(all.findIndex((machine) => machine.server === props.target.server) + 1) % all.length] : undefined;
   };
   registerCommands([
-    { id: "composer.host", title: "Choose the computer", icon: "monitor", enabled: () => machines().length > 1, run: () => open.set(true) },
+    { id: "composer.host", title: "Choose the computer", icon: "monitor", enabled: () => machines().length > 1, run: () => { manual = true; open.set(true); } },
     { id: "composer.cycleHost", title: "Start on the next machine", icon: "monitor", enabled: () => next() !== undefined, run: () => choose(next()!) },
   ], hasKeys(props.data));
   const items = (): MenuEntry[] =>
@@ -84,6 +98,7 @@ function MachineMenu(props: { target: Target; data: Composing; onClosed: () => v
         placement="top"
         open={open()}
         onOpenChange={(on) => {
+          if (on) manual = true;
           open.set(on);
           if (!on && !untracked(missing)) props.onClosed();
         }}

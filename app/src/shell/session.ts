@@ -22,7 +22,7 @@ Application.on("quit", async () => {
 
 /** Call once as the shell starts. */
 export function useSession() {
-  // How long a start took can be read off the log: the first of these frames is on screen by the second.
+  // An estimate of first paint. The measurement copy checks the visible content separately.
   requestAnimationFrame(() => requestAnimationFrame(() => Diagnostics.note("first picture")));
   cleanup(Live.onBusy((title) => toast({ id: "client-busy", type: "warning", title })));
   effect(() => Live.setVisible(lifecycle() !== "background"));

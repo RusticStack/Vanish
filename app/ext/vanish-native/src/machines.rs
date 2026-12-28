@@ -11,6 +11,7 @@ use std::time::UNIX_EPOCH;
 
 use nsh_core::prelude::*;
 use tokio::sync::Notify;
+use vanish_client::composer::Placement;
 use vanish_client::contracts::{
     ClientServerSettingsPatch, EnvironmentMachineKind, ServerRefreshProvidersInput,
     ServerUpdateSettingsInput, methods,
@@ -197,7 +198,7 @@ fn fail(why: String) {
     FAILED.with(|failed| failed.replace(Some(why)));
 }
 
-/// Reads the list and opens the ways, once. Nothing here keeps the app from starting.
+/// The manager reads the list on its thread. Its first change wakes `run` even if it is still starting.
 pub fn start(folder: Option<PathBuf>) {
     let Some(folder) = folder else {
         return fail("This account has no folder for the data of apps.".to_owned());
@@ -231,7 +232,6 @@ pub fn start(folder: Option<PathBuf>) {
     match started {
         Ok(started) => {
             MACHINES.with(|slot| slot.replace(Some(Rc::new(started))));
-            settle();
         }
         Err(error) => fail(error.to_string()),
     }
@@ -276,9 +276,9 @@ pub async fn run() {
         }
     });
     while all().is_some() {
+        woken.notified().await;
         settle();
         SHOWN.with(LiveValue::refresh);
-        woken.notified().await;
     }
 }
 
@@ -319,9 +319,22 @@ fn all() -> Option<Rc<machines::Machines>> {
 }
 
 /// How much of the new chats each computer gets, while Vanish chooses it; `None` when the user does.
-pub fn shares() -> Option<HashMap<String, u8>> {
+pub fn shares() -> Option<HashMap<ServerKey, Placement>> {
     let list = all()?.snapshot();
-    let share = |machine: &machines::Machine| (machine.id.clone(), machine.weight);
+    let share = |machine: &machines::Machine| {
+        let host = if machine.kind == machines::MachineKind::Wsl {
+            LOCAL
+        } else {
+            machine.id.as_str()
+        };
+        (
+            ServerKey::new(&machine.id),
+            Placement {
+                host: ServerKey::new(host),
+                share: machine.weight,
+            },
+        )
+    };
     list.load_balancing
         .then(|| list.machines.iter().map(share).collect())
 }
@@ -346,6 +359,10 @@ fn settle() {
         return;
     };
     let list = all.snapshot();
+    // Nothing is known until the manager has read the saved list, which always includes LOCAL.
+    if list.machines.is_empty() {
+        return;
+    }
     for machine in list.machines.iter().filter(|machine| machine.id != LOCAL) {
         let key = ServerKey::new(&machine.id);
         let known = client.server(&key);

@@ -81,7 +81,7 @@ export function Intro(props: { still: boolean; onDone: () => void }) {
 export function QuickIntro(props: { onDone: () => void }) {
   const time = clock(QUICK_SECONDS, () => props.onDone());
   return (
-    <View class="pointer-events-none absolute inset-0" accessibilityElementsHidden>
+    <View class="pointer-events-none absolute inset-0" accessibilityElementsHidden testID="quick-intro">
       <Canvas class="h-full w-full" draw={(cx, size) => stage(cx, size, BACK, (c) => quick(c, time()))} />
     </View>
   );

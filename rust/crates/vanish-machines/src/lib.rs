@@ -172,50 +172,50 @@ impl<T> Future for Answer<T> {
     }
 }
 
-pub(crate) struct Shared {
-    pub snapshot: Mutex<Arc<Snapshot>>,
-    pub on_change: Box<dyn Fn() + Send + Sync>,
-}
+pub(crate) type Latest = Arc<Mutex<Arc<Snapshot>>>;
 
 /// Dropping it closes the tunnels. The servers at their other ends keep running.
 pub struct Machines {
     jobs: Option<mpsc::UnboundedSender<Job>>,
-    shared: Arc<Shared>,
+    latest: Latest,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Machines {
-    /// Reads the list and opens the way to every computer that is switched on in it.
+    /// Reads the list on the manager thread, before acting on any command.
+    /// The first change reports the saved list or why it could not be opened.
     ///
     /// # Errors
-    /// When the thread cannot be started or the version of the server builds is none.
+    /// When the thread cannot be started.
     pub fn start(options: Options) -> Result<Self, MachineError> {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(MachineError::Thread)?;
-        let saved = saved::read(&options.file);
-        let (prompts, asked) = mpsc::channel(8);
-        let (hub, shared) = Hub::new(options, saved, prompts)?;
+        let latest = Latest::default();
+        let first = Arc::clone(&latest);
         let (jobs, work) = mpsc::unbounded_channel();
         let thread = std::thread::Builder::new()
             .name("vanish-machines".to_owned())
             .spawn(move || {
-                let hub = hub;
+                let (prompts, asked) = mpsc::channel(8);
+                let Some(hub) = Hub::new(options, first, prompts) else {
+                    return;
+                };
                 tokio::task::LocalSet::new().block_on(&runtime, hub::run(hub, work, asked));
             })
             .map_err(MachineError::Thread)?;
         Ok(Self {
             jobs: Some(jobs),
-            shared,
+            latest,
             thread: Some(thread),
         })
     }
 
+    /// Empty until the first change. Even a new list contains this computer.
     #[must_use]
     pub fn snapshot(&self) -> Arc<Snapshot> {
-        self.shared
-            .snapshot
+        self.latest
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()

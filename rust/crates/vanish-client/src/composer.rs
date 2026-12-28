@@ -54,7 +54,7 @@ pub use goal::{Goal, goal};
 pub use history::written_before;
 pub use kept::{Destination, Kept, PendingSend, Unsent, read_kept, write_kept};
 pub(crate) use links::without_context_links;
-pub use machines::{Machine, least_busy, machines};
+pub use machines::{Machine, Placement, least_busy, machines};
 pub use models::{
     Driver, Model, ModelOption, OptionChoice, OptionKind, OptionRole, OptionValue,
     ProviderInstance, Selection, UsageWindow, allowed_interaction_mode, allowed_runtime_mode,

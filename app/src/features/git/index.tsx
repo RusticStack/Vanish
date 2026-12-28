@@ -6,4 +6,4 @@ export { GitDialogs, GitHost } from "./host";
 export { BranchNotice } from "./notice";
 export { GitSection } from "./section";
 export { WorkspacePicker } from "./workspace-picker";
-export { clearWorkspaceChoice, setWorkspaceChoice, workspaceChoice, type WorkspaceChoice } from "./workspace";
+export { choicesLoaded, clearWorkspaceChoice, hasWorkspaceChoice, setWorkspaceChoice, workspaceChoice, type WorkspaceChoice } from "./workspace";

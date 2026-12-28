@@ -767,18 +767,26 @@ impl Composer {
             let shares = machines::shares()?;
             let target = &composer.shared.target;
             let client = live::client()?;
-            let places =
-                logic::machines(&client.servers(), &target.server, target.project.as_ref());
             let selection = composer.shared.selection()?;
-            Some(logic::least_busy(
+            let reply = logic::least_busy(
                 &client,
-                &places,
-                &shares,
-                &selection.instance,
-            ))
+                target.server.clone(),
+                target.project.clone()?,
+                selection.clone(),
+                shares.clone(),
+            );
+            Some((reply, selection, shares))
         });
         match asked {
-            Some(asked) => Ok(told(asked.await)?.map(|server| server.to_string())),
+            Some((asked, selection, shares)) => {
+                let chosen = told(asked.await)?;
+                let still_wanted = this
+                    .with(|composer| composer.shared.selection().as_ref() == Some(&selection))
+                    && machines::shares().as_ref() == Some(&shares);
+                Ok(chosen
+                    .filter(|_| still_wanted)
+                    .map(|server| server.to_string()))
+            }
             None => Ok(None),
         }
     }

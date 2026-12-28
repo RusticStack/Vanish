@@ -30,30 +30,38 @@ for (const found of Object.values(config.dependencies)) {
 }
 writeFileSync(join(target, "nsh.json"), JSON.stringify(config, null, 2));
 
-const entry = readFileSync(join(app, "App.tsx"), "utf8");
-const mounts = "mount(onPhone() ? Phone : Shell);";
-if (!entry.includes(mounts)) throw new Error("App.tsx no longer mounts the shell by itself");
-writeFileSync(
-  join(target, "App.tsx"),
-  entry.replace(
-    mounts,
-    `import { effect } from "nsh";
-import { Diagnostics } from "vanish-native";
-import { client } from "./src/shell/client";
-import { navigate } from "./src/shell/navigation";
+function instrument(file, imports, replacements) {
+  let source = readFileSync(join(app, file), "utf8");
+  for (const [before, after] of replacements) {
+    if (source.split(before).length !== 2) throw new Error(`expected one ${before} in ${file}`);
+    source = source.replace(before, () => after);
+  }
+  writeFileSync(join(target, file), imports + "\n" + source);
+}
 
+cpSync(join(app, "scripts/measure/events.ts"), join(target, "measure.ts"));
+instrument("App.tsx", "", [
+  ["mount(onPhone() ? Phone : Shell);", `import { navigate } from "./src/shell/navigation";
 const chat = process.env.VANISH_MEASURE_CHAT;
 if (chat) navigate({ name: "chat", chat: { server: "local", thread: chat } });
-
-mount(() => {
-  let seen = false;
-  effect(() => {
-    const count = client().threads.keys().length;
-    if (seen || count === 0) return;
-    seen = true;
-    requestAnimationFrame(() => requestAnimationFrame(() => Diagnostics.note("list on screen")));
-  });
-  return <Shell />;
-});`,
-  ),
-);
+mount(Shell);`],
+]);
+// Even the cold run represents an existing user's empty cache. Keep the actual storage read.
+instrument("src/shell/settings.ts", "", [
+  ["introSeen: false,", "introSeen: true,"],
+]);
+instrument("src/shell/Shell.tsx", 'import { uncovered } from "../../measure";', [
+  ['if (show() === "quick" && ready()) done();', `if (show() === "quick" && ready()) done();
+    uncovered.set(settingsLoaded() && show() === null && !setting("firstRunPending"));`],
+]);
+instrument("src/features/sidebar/index.tsx", 'import { viewport } from "../../../measure";', [
+  ["props.onList(made);", "props.onList(made); viewport.set(made);"],
+]);
+instrument("src/features/sidebar/thread-row.tsx", 'import { measuredRow } from "../../../measure";', [
+  ["{...placed(() => props.id)}", '{...measuredRow(() => props.row.thread === "thread-0" ? props.row.title : "", placed(() => props.id))}'],
+]);
+instrument("src/features/composer/field.tsx", 'import { measuredInput } from "../../../measure";', [
+  ['let text = "";', 'let text = ""; const measure = measuredInput(() => editor, () => text, () => !props.readOnly && props.accessibilityLabel === "Message");'],
+  ['<View class="px-4 pt-3.5">', '<View class="px-4 pt-3.5" onLayout={({ bounds }) => measure.placed(bounds.size.height > 0 && bounds.size.width > 0)}>'],
+  ["props.onTyped(value);", "props.onTyped(value); measure.accepted();"],
+]);

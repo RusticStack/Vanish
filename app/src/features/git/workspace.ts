@@ -55,7 +55,7 @@ function load<T>(name: string, into: Signal<Readonly<Record<string, T>>>) {
     .then((stored) => stored && into.update((now) => ({ ...(JSON.parse(stored) as Record<string, T>), ...now })))
     .catch((error) => console.warn(`${name} could not be read`, error));
 }
-void Storage.getItem(UNSENT)
+export const choicesLoaded = Storage.getItem(UNSENT)
   // What was chosen before the read finished wins.
   .then((stored) => stored && choices.update((now) => new Map([...(JSON.parse(stored) as [string, Partial<WorkspaceChoice>][]), ...now])))
   .catch((error) => console.warn("the choices of unsent chats could not be read", error));
@@ -123,6 +123,9 @@ export function workspaceChoice(server: string, projectId: string | null): Works
     repositoriesBranch: (mode === "worktree" && branches()[key]) || null,
   };
 }
+
+/** Automatic placement must leave an explicit branch or worktree choice alone. */
+export const hasWorkspaceChoice = (server: string, projectId: string | null) => choices().has(keyOf(server, projectId));
 
 export function setWorkspaceChoice(server: string, projectId: string | null, change: Partial<WorkspaceChoice>) {
   const key = keyOf(server, projectId);

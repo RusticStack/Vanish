@@ -1,12 +1,17 @@
 # Measures the release build of the copy that copy.mjs makes, against the invented server:
-#   powershell -File scripts/measure/run.ps1 -Exe <the copy's program> -Server <fake_server.exe> -Scenario startup
-# startup: from the start of the process to the first picture, with the list of the last run.
+#   powershell -File scripts/measure/run.ps1 -Exe <copy.exe> -Server <fake_server.exe> -Work <folder> -Scenario startup
+# startup: -StartupCase cold (empty cache), warm (seeded), disconnected (seeded, no server)
+#          or recovering (seeded, real unclean app marker). These are repeat launches.
+#          Add -NormalStart to read computers.json and discover the same invented server by
+#          its lock and address, without VANISH_SERVER. No real server or agent is started.
+#          Frame estimates include a visible fixture title, a one-letter edit through the
+#          composer and a new title unique to this run. They are not display timestamps.
 # idle:    30 seconds in which nothing happens, with a chat open.
 # stream:  30 seconds in which three chats stream and one of them is open.
-# message: from the moment the server sends a piece of an answer until the next picture is on
-#          screen. Needs presentmon.exe, which records only for an administrator or a member of
+# message: estimates time to the next present after a server send. An unrelated frame can count.
+#          Needs presentmon.exe, which records only for an administrator or a member of
 #          the group Performance Log Users; for others the result has no pictures.
-# It stops only what it started, sends no input, and no window stays longer than 88 seconds.
+# It stops only what it started, sends no system input, and no window stays longer than 88 seconds.
 #
 # To repeat all of it:
 #   1. In app: node scripts/measure/copy.mjs <folder>, then in <folder>: nsh package --offline
@@ -21,43 +26,70 @@ param(
   [Parameter(Mandatory)][string]$Exe,
   [Parameter(Mandatory)][string]$Server,
   [Parameter(Mandatory)][string]$Work,
-  [int]$Threads = 2000,
-  [int]$Runs = 10,
-  [int]$Port = 47861
+  [ValidateSet('cold', 'warm', 'disconnected', 'recovering')][string]$StartupCase = 'warm',
+  [switch]$NormalStart,
+  [ValidateRange(1, 100000)][int]$Threads = 2000,
+  [ValidateRange(1, 10000)][int]$Runs = 30,
+  [ValidateRange(0, 65535)][int]$Port = 0
 )
 $ErrorActionPreference = 'Stop'
+if ($env:VANISH_REAL_ACCOUNTS -eq '1' -or $env:VANISH_TAILNET -eq '1') {
+  throw 'Run this harness without real accounts or tailnet access.'
+}
+if ($NormalStart -and $Scenario -ne 'startup') { throw '-NormalStart requires -Scenario startup' }
 $culture = [Globalization.CultureInfo]::InvariantCulture
-$log = "$Work\logs\vanish.log"
 $presentmon = (Get-Command presentmon.exe -ErrorAction SilentlyContinue).Source
-New-Item -ItemType Directory -Force "$Work\home", "$Work\logs" | Out-Null
+$Work = (New-Item -ItemType Directory -Force -Path $Work).FullName
+if ($Scenario -eq 'startup') {
+  $Work = (New-Item -ItemType Directory -Path (Join-Path $Work ([guid]::NewGuid().ToString('N')))).FullName
+}
+
+function Set-ProfileFolder($folder) {
+  $logs = "$folder\logs"
+  if ($Scenario -ne 'startup') { $logs = Join-Path $logs ([guid]::NewGuid().ToString('N')) }
+  New-Item -ItemType Directory -Force "$folder\home\vanish", $logs | Out-Null
+  $script:log = "$logs\vanish.log"
+  $script:serverOutput = "$folder\server.txt"
+  $env:LOCALAPPDATA = $env:APPDATA = "$folder\home"
+  $env:ProgramFiles = ${env:ProgramFiles(x86)} = $env:ProgramW6432 = "$folder\home\programs"
+  $env:PATH = "$env:SystemRoot\System32"
+  $env:VANISH_HOME = "$folder\home\vanish"
+  $env:VANISH_LOG_DIR = $logs
+  $env:VANISH_FIXTURES = '0'
+  $env:VANISH_REPLAY = '1'
+  $env:VANISH_SERVER = 'ws://127.0.0.1:0'
+  $env:VANISH_SERVER_BIN = "$folder\no-server.exe"
+  $env:VANISH_MEASURE_RUNTIME = $env:VANISH_MEASURE_REVISION = $null
+  if ($NormalStart) {
+    $env:VANISH_SERVER = $null
+    $env:VANISH_MEASURE_RUNTIME = "$env:VANISH_HOME\userdata"
+    New-Item -ItemType Directory "$env:VANISH_HOME\app" | Out-Null
+    $computers = '{"version":1,"launcherId":"0123456789abcdef0123456789abcdef","machines":[{"id":"local","kind":"local"}]}'
+    [IO.File]::WriteAllText("$env:VANISH_HOME\app\computers.json", $computers)
+  }
+}
 
 function Load { (Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average }
 
 function Start-Server($streaming, $pieces) {
-  $p = Start-Process $Server -ArgumentList $Threads, $streaming, $Port, 5, $pieces -PassThru -WindowStyle Hidden -RedirectStandardOutput "$Work\server.txt"
+  $numbers = @($Threads, $streaming, $Port, 5, $pieces)
+  if ($Scenario -eq 'startup') { $numbers += $env:VANISH_MEASURE_REVISION }
+  $p = Start-Process $Server -ArgumentList $numbers -PassThru -WindowStyle Hidden -RedirectStandardOutput $serverOutput
   $clock = [Diagnostics.Stopwatch]::StartNew()
-  while (-not (Get-Content "$Work\server.txt" -ErrorAction SilentlyContinue)) {
-    if ($p.HasExited -or $clock.Elapsed.TotalSeconds -gt 20) { throw 'the invented server did not start' }
+  do {
+    if ($p.HasExited) { throw 'the invented server did not start' }
+    if ($clock.Elapsed.TotalSeconds -gt 20) { $p.Kill(); $p.WaitForExit(); throw 'the invented server did not start' }
     Start-Sleep -Milliseconds 50
-  }
+    $address = Get-Content -LiteralPath $serverOutput -TotalCount 1 -ErrorAction SilentlyContinue
+  } until ($address -match '^ws://127\.0\.0\.1:\d+$')
+  if (!$NormalStart) { $env:VANISH_SERVER = $address }
   $p
 }
 
 function Start-App($chat) {
-  Get-ChildItem "$Work\logs" -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
-  $env:LOCALAPPDATA = "$Work\home"
-  $env:APPDATA = "$Work\home"
-  # Nothing of this computer's own programs, and not its Tailscale.
-  $env:ProgramFiles = ${env:ProgramFiles(x86)} = $env:ProgramW6432 = "$Work\home\programs"
-  $env:PATH = "$env:SystemRoot\System32"
-  $env:VANISH_HOME = "$Work\home\vanish"
-  $env:VANISH_LOG_DIR = "$Work\logs"
-  $env:VANISH_SERVER = "ws://127.0.0.1:$Port"
-  $env:VANISH_FIXTURES = '0'
-  $env:VANISH_REPLAY = '1'
   $env:VANISH_MEASURE_CHAT = $chat
   $p = Start-Process $Exe -PassThru
-  Start-Process powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', "`$p = Get-Process -Id $($p.Id); if (-not `$p.WaitForExit(88000)) { `$p.Kill() }"
+  Start-Process "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', "`$p = Get-Process -Id $($p.Id); if (-not `$p.WaitForExit(88000)) { `$p.Kill() }"
   $p
 }
 
@@ -97,27 +129,62 @@ function Median($values) {
 $result = [ordered]@{ scenario = $Scenario; at = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); threads = $Threads; loadBefore = (Load) }
 $streaming = @{ startup = 0; idle = 0; stream = 3; message = 1 }[$Scenario]
 $pieces = if ($Scenario -eq 'message') { 1 } else { 30 }
-$srv = Start-Server $streaming $pieces
-$app = $null; $pm = $null
+$app = $null; $pm = $null; $srv = $null
 try {
   if ($Scenario -eq 'startup') {
-    # The first run fills the cache the others start with.
-    $starts = foreach ($i in 0..$Runs) {
-      $app = Start-App ''
+    $result.startupCase = $StartupCase
+    $result.normalStart = $NormalStart.IsPresent
+    $seed = "$Work\0"
+    $first = if ($StartupCase -eq 'cold') { 1 } else { 0 }
+    $starts = @(foreach ($i in $first..$Runs) {
+      Set-ProfileFolder "$Work\$i"
+      $env:VANISH_MEASURE_REVISION = "$i"
+      $offline = $i -gt 0 -and $StartupCase -eq 'disconnected'
+      if ($i -gt 0 -and $first -eq 0) {
+        New-Item -ItemType Directory -Force "$env:VANISH_HOME\app" | Out-Null
+        Copy-Item -LiteralPath "$seed\home\vanish\app\client" -Destination "$env:VANISH_HOME\app\client" -Recurse
+        if ($StartupCase -eq 'recovering') {
+          Copy-Item -LiteralPath "$seed\logs\session.lock" -Destination "$env:VANISH_LOG_DIR\session.lock"
+        }
+      }
+      if (!$offline) { $srv = Start-Server $streaming $pieces }
+      $app = Start-App 'thread-0'
       $picture = Wait-Line 'first picture' $app
       $list = Wait-Line 'list on screen' $app
-      Start-Sleep 2
+      $live = if (!$offline) { Wait-Line 'live title on screen' $app }
+      if ($i -eq 0) {
+        # The client coalesces cache saves. Check it really published the fixture.
+        Start-Sleep -Seconds 2
+        if (!(Test-Path -LiteralPath "$env:VANISH_HOME\app\client\s-local\shell.json")) { throw 'no cached list' }
+      } else {
+        $inputTime = Wait-Line 'input on screen' $app
+        $lines = Get-Content -LiteralPath $log
+        if ([bool]($lines -match 'the last run ended without a normal end') -ne ($StartupCase -eq 'recovering')) {
+          throw 'unexpected crash recovery state'
+        }
+        $marker = [regex]::Match(($lines -join ' '), 'session marker (\d+) us')
+        if (!$marker.Success) { throw 'session marker timing missing' }
+      }
       Stop-Process -Id $app.Id -Force; $app.WaitForExit()
-      Start-Sleep -Milliseconds 700
-      if ($i -gt 0) { [pscustomobject]@{ picture = $picture; list = $list; load = (Load) } }
-    }
+      if ($srv -and !$srv.HasExited) { $srv.Kill(); $srv.WaitForExit() }
+      if ($i -gt 0) {
+        [pscustomobject]@{ picture = $picture; list = $list; input = $inputTime; live = $live; markerUs = [long]$marker.Groups[1].Value; load = (Load) }
+      }
+    })
     $result.runs = $starts
-    $result.pictureMedianMs = Median $starts.picture
-    $result.pictureWorstMs = ($starts.picture | Measure-Object -Maximum).Maximum
-    $result.listMedianMs = Median $starts.list
-    $result.listWorstMs = ($starts.list | Measure-Object -Maximum).Maximum
+    $result.count = $starts.Count
+    foreach ($metric in 'picture', 'list', 'input', 'live') {
+      if ($metric -eq 'live' -and $StartupCase -eq 'disconnected') { continue }
+      $values = $starts.$metric
+      $result["${metric}MedianMs"] = Median $values
+      $result["${metric}BestMs"] = ($values | Measure-Object -Minimum).Minimum
+      $result["${metric}WorstMs"] = ($values | Measure-Object -Maximum).Maximum
+    }
+    $result.markerMedianUs = Median $starts.markerUs
   }
   else {
+    Set-ProfileFolder $Work
+    $srv = Start-Server $streaming $pieces
     $app = Start-App 'thread-0'
     $null = Wait-Line 'list on screen' $app
     Start-Sleep 10
@@ -140,7 +207,7 @@ catch { $result.error = "$_" }
 finally {
   if ($app -and -not $app.HasExited) { Stop-Process -Id $app.Id -Force; $app.WaitForExit() }
   if ($pm -and -not $pm.WaitForExit(15000)) { Stop-Process -Id $pm.Id -Force }
-  if (-not $srv.HasExited) { Stop-Process -Id $srv.Id -Force }
+  if ($srv -and -not $srv.HasExited) { Stop-Process -Id $srv.Id -Force }
 }
 if ($Scenario -eq 'message' -and (Test-Path "$Work\present.csv")) {
   $rows = @(Import-Csv "$Work\present.csv")
@@ -157,7 +224,7 @@ if ($Scenario -eq 'message' -and (Test-Path "$Work\present.csv")) {
       $at.UtcTicks / 10000.0 + $more
     })
     $epoch = [DateTimeOffset]::new(1970, 1, 1, 0, 0, 0, [TimeSpan]::Zero).UtcTicks / 10000.0
-    $waits = @(Get-Content "$Work\server.txt" | Where-Object { $_ -like 'sent *' } | ForEach-Object {
+    $waits = @(Get-Content -LiteralPath $serverOutput | Where-Object { $_ -like 'sent *' } | ForEach-Object {
       $sent = $epoch + [double]$_.Substring(5) / 1000
       if ($sent -gt $presents[0] -and $sent -lt $presents[-1]) {
         $next = $presents | Where-Object { $_ -ge $sent } | Select-Object -First 1

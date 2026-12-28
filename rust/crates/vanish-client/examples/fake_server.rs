@@ -2,7 +2,10 @@
 //! database. Prints its address, and answers until it is killed.
 //!
 //! `cargo run --release --example fake_server -- [threads] [streaming chats] [port] [projects]
-//! [pieces a second]`
+//! [pieces a second] [startup revision]`
+//!
+//! The Windows startup harness gives each launch a different first title and, for the normal
+//! launch path, a fresh VANISH_MEASURE_RUNTIME in which to announce this server.
 //!
 //! It keeps names, pins, settled marks and deletions, refuses the name "refuse me", and lets
 //! the last answer of the first chats grow by 30 pieces a second. Their rows in the list change
@@ -60,7 +63,7 @@ fn thread_id(index: usize) -> String {
 }
 
 impl Fake {
-    fn new(threads: usize, streaming: usize, projects: usize) -> Self {
+    fn new(threads: usize, streaming: usize, projects: usize, revision: Option<usize>) -> Self {
         let project = fixture(include_str!("../tests/fixtures/project-shell.json"));
         let projects: Vec<Value> = (0..projects)
             .map(|index| {
@@ -80,6 +83,11 @@ impl Fake {
                 let updated = NOW - i64::try_from(index).unwrap() * 60_000;
                 row["id"] = thread_id(index).into();
                 row["title"] = format!("{} {index}", TITLES[index % TITLES.len()]).into();
+                if index == 0
+                    && let Some(number) = revision
+                {
+                    row["title"] = format!("Launch {number}").into();
+                }
                 row["projectId"] = projects[index % projects.len()]["id"].clone();
                 for name in [
                     "createdAt",
@@ -114,7 +122,7 @@ impl Fake {
             projects,
             projection: fixture(include_str!("../tests/fixtures/thread-projection.json")),
             state: Mutex::new(State {
-                sequence: 100,
+                sequence: 100 + u64::try_from(revision.unwrap_or_default()).unwrap(),
                 threads,
                 answers: vec![String::new(); streaming],
             }),
@@ -291,9 +299,23 @@ async fn main() {
     let port = u16::try_from(numbers.next().unwrap_or(0)).unwrap();
     let projects = numbers.next().unwrap_or(1).max(1);
     let pieces = u64::try_from(numbers.next().unwrap_or(30).max(1)).unwrap();
-    let fake = Arc::new(Fake::new(threads, streaming, projects));
+    let fake = Arc::new(Fake::new(threads, streaming, projects, numbers.next()));
     let listener = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
-    println!("ws://{}", listener.local_addr().unwrap());
+    let address = listener.local_addr().unwrap();
+    let _owner = std::env::var_os("VANISH_MEASURE_RUNTIME").map(|folder| {
+        let folder = std::path::PathBuf::from(folder);
+        std::fs::create_dir(&folder).unwrap();
+        let owner = std::fs::File::create_new(folder.join("server-owner.lock")).unwrap();
+        owner.try_lock().unwrap();
+        let record = json!({
+            "pid": std::process::id(),
+            "origin": format!("http://{address}"),
+            "serverVersion": vanish_client::VERSION,
+        });
+        std::fs::write(folder.join("server-runtime.json"), record.to_string()).unwrap();
+        owner
+    });
+    println!("ws://{address}");
     if streaming > 0 {
         let fake = fake.clone();
         tokio::spawn(async move {

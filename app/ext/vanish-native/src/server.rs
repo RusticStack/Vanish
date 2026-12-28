@@ -165,8 +165,8 @@ fn launch() -> Option<Launch> {
 /// it connects as soon as the server is known to run. `url` names a server somebody else runs.
 pub fn add(client: &Client, url: Option<String>) {
     KEPT.set(url.is_none());
-    let running = || launch()?.running().map(|running| running.url());
-    let url = url.or_else(running).unwrap_or_default();
+    // LocalServer::keep reads the lock and runtime file off the UI thread, alongside cache restore.
+    let url = url.unwrap_or_default();
     // Whoever names servers may name more than one, to see the app with several computers.
     let mut urls = url.split(',').map(str::trim);
     let first = urls.next().unwrap_or_default();

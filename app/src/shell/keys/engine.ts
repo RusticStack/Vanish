@@ -4,6 +4,7 @@ import { dialogOpen } from "../../ui";
 import { client, type KeyRule } from "../client";
 import { command, runCommand } from "../commands";
 import { popoutInFront } from "../front";
+import { used } from "../in-use";
 import { focusMain } from "../notify";
 import { keyContext } from "./context";
 import { DEFAULT_KEYBINDINGS } from "./defaults";
@@ -70,6 +71,7 @@ export const commandOn = (keys: string) => rules().findLast((rule) => rule.keys 
 const IN_MAIN = new Set(["commandPalette.toggle", "filePicker.toggle", "projectSearch.toggle", "chat.new", "chat.newLocal", "chat.newWithoutProject", "usage.open"]);
 
 function press(id: string) {
+  used();
   const away = IN_MAIN.has(id) && untracked(popoutInFront) !== null;
   if (runCommand(id) && away) focusMain();
 }

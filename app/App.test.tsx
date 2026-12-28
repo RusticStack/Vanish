@@ -26,6 +26,15 @@ test("a press skips the intro", async () => {
   await app.waitUntil(() => !app.shows(intro));
 });
 
+test("the first message on a repeat start is visible with the restored list", async () => {
+  const app = await start();
+  await app.waitFor("Refactor the event queue");
+  expect(app.shows("id:quick-intro")).toBe(false);
+  await app.waitFor("id:message");
+  await app.type("id:message", "a");
+  expect(app.value("id:message")).toBe("a");
+});
+
 test("with reduced motion the intro is the finished picture and leaves by itself", async () => {
   const app = await start({ storage: {}, reducedMotion: true });
   await app.waitFor(intro);

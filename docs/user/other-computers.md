@@ -4,6 +4,16 @@ Vanish can show the projects and chats of several computers in one window. The a
 
 With more than one computer, the chat list shows all of them, and **Run on** in a new chat says where it works. Under **New chats**, **Choose the computer automatically** lets Vanish pick, and you say for each computer whether it is preferred, used less often, or only used when you choose it.
 
+Automatic choice only applies to an empty new chat. It leaves a draft, an explicit branch
+or worktree and a computer you already picked alone. A candidate needs a single matching
+project and the same verified account, model, options and permissions. If Vanish cannot
+verify them, use **Run on** to pick the computer and check its settings yourself.
+
+The choice uses recent CPU and memory readings, your preferences and work already running.
+It excludes machines with less than 1 GiB free, 5% or less memory available or 95% or more
+CPU usage. WSL shares its Windows PC's load. A slow or unreachable computer can miss the
+comparison. You can still pick it yourself when it reconnects.
+
 ## Your other PCs
 
 Vanish uses [Tailscale](https://tailscale.com) to reach your other PCs. There is no sign-in to Vanish and nothing to open in your router.

@@ -69,7 +69,8 @@ fn start_with(folder: &Path, linux: Option<PathBuf>) -> (Machines, Receiver<()>)
 fn this_computer_is_always_there_and_keeps_its_name() {
     let folder = tempfile::tempdir().unwrap();
     {
-        let (machines, _changes) = start(folder.path());
+        let (machines, changes) = start(folder.path());
+        changes.recv_timeout(Duration::from_secs(20)).unwrap();
         let first = machines.snapshot();
         assert_eq!(first.machines.len(), 1);
         assert_eq!(first.machines[0].label, "This computer");
@@ -82,7 +83,8 @@ fn this_computer_is_always_there_and_keeps_its_name() {
             Err(MachineError::NotSsh)
         ));
     }
-    let (machines, _changes) = start(folder.path());
+    let (machines, changes) = start(folder.path());
+    changes.recv_timeout(Duration::from_secs(20)).unwrap();
     let again = machines.snapshot();
     let desk = &again.machines[0];
     assert_eq!(
@@ -169,11 +171,19 @@ fn a_server_from_elsewhere_is_kept_once_and_stays_off() {
 fn a_list_that_cannot_be_read_is_not_overwritten() {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("machines.json");
-    std::fs::write(&file, "{ broken").unwrap();
-    let (machines, _changes) = start(folder.path());
-    assert!(machines.snapshot().error.is_some());
-    assert!(wait(machines.rename(LOCAL.to_owned(), "Desk".to_owned())).is_err());
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ broken");
+    for text in [
+        "{ broken",
+        r#"{"version":1,"launcherId":"bad","machines":[]}"#,
+    ] {
+        std::fs::write(&file, text).unwrap();
+        let (machines, changes) = start(folder.path());
+        // Even a command sent before the list is ready must respect a failed read.
+        let rename = machines.rename(LOCAL.to_owned(), "Desk".to_owned());
+        changes.recv_timeout(Duration::from_secs(20)).unwrap();
+        assert!(machines.snapshot().error.is_some());
+        assert!(wait(rename).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    }
 }
 
 #[test]
