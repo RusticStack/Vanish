@@ -1,7 +1,7 @@
 // The notice under the list that a computer is short of memory, disk or processors, with the
 // largest agents there.
 import { signal, Text, View } from "nsh";
-import { askPlace, attempt, type ChatRef } from "../../shell/api";
+import { askPlace, attempt, chatInFront, type ChatRef } from "../../shell/api";
 import { Button, Popover, toast } from "../../ui";
 import { openThread } from "./actions";
 import { sidebarData } from "./data";
@@ -20,16 +20,16 @@ function tomorrow() {
   return day.getTime();
 }
 
+function moveFor(at: ChatRef | null) {
+  const menu = at && sidebarData().menu([at]);
+  if (!at || !menu) return null;
+  if (menu.moveAfterRun) return { chat: at, schedule: { run: menu.moveAfterRun, stopFirst: false } };
+  return menu.canMoveAway && menu.running === 0 ? { chat: at, schedule: undefined } : null;
+}
+
 function AgentLine(props: { machine: Machine; agent: Agent; close: () => void }) {
   const stopping = signal(false);
   const chat = (): ChatRef | null => (props.agent.thread == null ? null : { server: props.machine.server, thread: props.agent.thread });
-  const movable = () => {
-    const at = chat();
-    const menu = at && sidebarData().menu([at]);
-    if (!at || !menu) return null;
-    if (menu.moveAfterRun) return { chat: at, schedule: { run: menu.moveAfterRun, stopFirst: false } };
-    return menu.canMoveAway && menu.running === 0 ? { chat: at, schedule: undefined } : null;
-  };
   const stop = async (chat: ChatRef) => {
     stopping.set(true);
     await attempt("Could not force stop the agent", machines().stop(chat).then((said) => said && toast({ type: "info", title: said.title, description: said.text ?? undefined })));
@@ -47,7 +47,7 @@ function AgentLine(props: { machine: Machine; agent: Agent; close: () => void })
         )}
       </If>
       <Text class="shrink-0 text-xs tabular-nums text-muted-foreground">{props.agent.usage}</Text>
-      <If when={movable()}>
+      <If when={moveFor(chat())}>
         {(at) => <Button variant="ghost-muted" size="micro" label={at().schedule ? "Move after turn" : "Move"} hint="Continue on another machine" onPress={() => { props.close(); askPlace(at().chat, at().schedule); }} />}
       </If>
       <If when={chat()}>
@@ -58,14 +58,29 @@ function AgentLine(props: { machine: Machine; agent: Agent; close: () => void })
 }
 
 function Agents(props: { machine: Machine; close: () => void }) {
+  // Shared workers and Windows system readings may have no per-chat attribution.
+  const current = () => {
+    const chat = chatInFront();
+    if (!chat || chat.server !== props.machine.server || props.machine.agents.some((agent) => agent.thread === chat.thread)) return null;
+    return moveFor(chat);
+  };
   return (
-    <If when={props.machine.agents.length > 0}>
-      <View class="mt-1">
-        <Each of={props.machine.agents} key={(agent, index) => agent.thread ?? index}>
-          {(agent) => <AgentLine machine={props.machine} agent={agent()} close={props.close} />}
-        </Each>
-      </View>
-    </If>
+    <>
+      <If when={props.machine.agents.length > 0}>
+        <View class="mt-1">
+          <Each of={props.machine.agents} key={(agent, index) => agent.thread ?? index}>
+            {(agent) => <AgentLine machine={props.machine} agent={agent()} close={props.close} />}
+          </Each>
+        </View>
+      </If>
+      <If when={current()}>
+        {(at) => (
+          <Button variant="ghost" size="compact" class="justify-start" icon="monitor-up"
+            label={at().schedule ? "Move this chat after the turn…" : "Move this chat to another machine…"}
+            onPress={() => { props.close(); askPlace(at().chat, at().schedule); }} />
+        )}
+      </If>
+    </>
   );
 }
 

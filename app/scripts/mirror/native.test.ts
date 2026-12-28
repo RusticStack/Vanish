@@ -125,3 +125,15 @@ test("reviewing a move shows the exact project, account and included files befor
   await app.press("role:button[Done]");
   await app.press("role:button[Cancel]");
 });
+
+test("a resource warning offers the open chat even when it has no individual usage reading", async () => {
+  const app = await open("../../src/features/sidebar/sample-app.tsx", {
+    width: 1100, height: 780, storage: { "vanish.settings": JSON.stringify({ introSeen: true, sidebarProjectFolders: false }) },
+  });
+  const row = "role:button[Refactor the event queue]";
+  await app.waitFor(row);
+  await app.press(row);
+  await app.press("role:button[2 machines need attention]");
+  await app.waitFor("Move this chat to another machine…");
+  await app.screenshot(".nsh/test/native-pressure.png");
+});

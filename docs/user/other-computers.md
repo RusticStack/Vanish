@@ -88,7 +88,9 @@ If either computer is running an older version, update both before moving a chat
 
 When the main PC needs room, turn on **Protect this PC** in its server settings. It slows
 new background work during sustained pressure and releases closed chats from memory. It does
-not stop active tools or send your work to a different machine. Choose the destination yourself.
+not stop active tools or send your work to a different machine. Open the warning below
+the chat list to move the current chat, even if the computer cannot say how much that
+particular chat uses. You choose the destination and confirm the move.
 
 Open the moved chat to see when its first turn is queued, running or waiting for you.
 If the new computer cannot start it, fix the problem shown there and press **Retry first turn**.
