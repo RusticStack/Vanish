@@ -152,6 +152,8 @@ test("text is found in folded files too", async () => {
   await app.waitFor("label:Collapse src/queue/retry.ts");
   await app.keyboard.press("shift+enter");
   await app.waitFor("3 of 3");
+  await app.keyboard.press("enter");
+  await app.waitFor("1 of 3");
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("label:Find"));
 });

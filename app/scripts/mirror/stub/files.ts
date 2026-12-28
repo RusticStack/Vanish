@@ -13,7 +13,8 @@ interface DiffRow { file: number; note?: string | null; image: boolean; lines?: 
 export interface PathItem { id: string; label: string; children?: PathItem[]; expandable?: boolean }
 type Side = "old" | "new";
 export interface Quote { path: string; first: number; last: number; side: Side; line: number; label: string; chip: string; diff: string }
-interface DiffHit { file: number; path: string; side: Side; line: number; start: number; end: number }
+export interface DiffLines { path?: string | null; start: number; end: number }
+interface DiffHit { index: number; file: number; path: string; side: Side; primary: boolean; line: number; start: number; end: number }
 interface Found { hits: number; more: boolean; failure?: string | null }
 type GapOpen = "all" | "up" | "down";
 interface Commit { sha: string; subject: string; at: number }
@@ -26,7 +27,7 @@ interface ComparisonClass {
   setOpen(index: number, open: boolean): void; setAllOpen(open: boolean): void; setHideTests(hide: boolean): void; watch(on: boolean): void; setNear(index: number): void; reveal(path: string): number | null; retry(index: number): void; refresh(): void;
   openGap(row: number, open: GapOpen): Promise<void>; showWhole(index: number, whole: boolean): Promise<void>;
   quote(side: Side, start: number, end: number): Quote | null; relocate(path: string, diff: string, first: number, last: number): Quote | null;
-  find(text: string, matchCase: boolean, word: boolean, regex: boolean): Promise<Found>; hit(index: number): DiffHit | null; hitsIn(path: string, side: Side, first: number, last: number): DiffHit[]; passed(path: string, side: Side, line: number): number | null; dispose(): void;
+  find(text: string, matchCase: boolean, word: boolean, regex: boolean): Promise<Found>; cancelFind(): void; hit(index: number): DiffHit | null; hitsIn(old: DiffLines[], fresh: DiffLines[]): DiffHit[]; passed(path: string, side: Side, line: number): number | null; dispose(): void;
 }
 interface Line { c: " " | "+" | "-"; o: number; n: number; t: string }
 interface F { path: string; previous: string | null; status: FileStatus; added: number; deleted: number; lines: Line[]; changes: Line[]; all: Line[] | null; open: boolean; asked: boolean; failure: string | null }
@@ -39,6 +40,7 @@ const status = (t: string): FileStatus => (t === "new" ? "added" : t === "delete
 function big(count: number): InventedFile[] { return Array.from({ length: count }, (_, i) => { const body = Array.from({ length: 50 }, (_, j) => "-  old(" + i + ", " + j + ");\n+  const value" + j + " = compute(" + i + ", " + j + ");").join("\n"); const path = "src/area" + (i % 20) + "/file" + i + ".ts"; return { path, previousPath: null, changeType: "change", additions: 50, deletions: 50, patch: "@@ -1,50 +1,50 @@\n" + body + "\n" }; }); }
 export class Comparison implements ComparisonClass {
   #input: ComparisonInput; #files: F[] = []; #shown: F[] = []; #listeners = new Set<() => void>(); #state: ComparisonState; #rows: DiffRow[] = []; #hunks: { f: number; before: number }[] = []; #text = ""; #hide: boolean; #hits: DiffHit[] = []; #over = false; #kick = () => {};
+  #sides = new Map<string, Record<Side, DiffHit[]>>();
   constructor(input: ComparisonInput) { this.#input = input; this.#hide = input.hideTests; this.#state = { phase: "loading", refreshing: false, files: 0, added: 0, deleted: 0, tests: 0, anyOpen: false, base: null, head: null, repositories: [], drawing: 0, listing: 0 }; }
   state() { return this.#state; }
   onChange(listener: () => void) { this.#listeners.add(listener); return () => void this.#listeners.delete(listener); }
@@ -63,7 +65,7 @@ export class Comparison implements ComparisonClass {
     this.#show();
     this.#draw({ phase: "ready", refreshing: false, message: null, notice: null, base, head, title, listing: this.#state.listing + 1 });
   }
-  #show() { this.#shown = this.#files.filter((f) => !this.#hide || f.asked || !isTest(f.path)); }
+  #show() { this.cancelFind(); this.#shown = this.#files.filter((f) => !this.#hide || f.asked || !isTest(f.path)); }
   #draw(change: Partial<ComparisonState> = {}) {
     const rows: DiffRow[] = [], hunks: { f: number; before: number }[] = [], out: string[] = []; const can = this.#input.kind !== "turn" && this.#input.kind !== "toolCall";
     this.#shown.forEach((f, i) => {
@@ -91,7 +93,7 @@ export class Comparison implements ComparisonClass {
   setOpen(index: number, open: boolean) { const f = this.#shown[index]; if (f && f.open !== open) { f.open = open; this.#draw(); } }
   setAllOpen(open: boolean) { for (const f of this.#shown) f.open = open; this.#draw(); }
   setHideTests(hide: boolean) { this.#hide = hide; for (const f of this.#files) f.asked = false; this.#show(); this.#draw({ listing: this.#state.listing + 1 }); }
-  watch(_on: boolean) {}
+  watch(on: boolean) { if (!on) this.cancelFind(); }
   setNear(_index: number) {}
   reveal(path: string) { const f = this.#files.find((x) => x.path === path); if (!f) return null; if (!this.#shown.includes(f)) { f.asked = true; this.#show(); } f.open = true; this.#draw({ listing: this.#state.listing + 1 }); return this.indexOf(path); }
   retry(index: number) { const f = this.#shown[index]; if (f) { f.failure = null; this.#draw(); } }
@@ -105,9 +107,49 @@ export class Comparison implements ComparisonClass {
   #quote(f: F, first: number, last: number): Quote { const part = f.lines.slice(first, last + 1), end = part[part.length - 1]!, side: Side = part.every((l) => l.c === "-") ? "old" : "new"; const num = (l: Line) => (side === "old" ? l.o : l.n); const sign = part.every((l) => l.c === "+") ? "+" : side === "old" ? "-" : ""; const label = part.length === 1 ? sign + num(part[0]!) : sign + num(part[0]!) + " to " + sign + num(end); const name = f.path.split("/").pop()!; const on = end.c === "-" ? "old" : "new"; return { path: f.path, first, last, side: on, line: f.open ? this.#view(f, on, end) : -1, label, chip: name + " L" + num(part[0]!) + (part.length > 1 ? " to L" + num(end) : "") + (side === "old" ? " (before)" : ""), diff: "@@ -" + part[0]!.o + "," + part.filter((l) => l.c !== "+").length + " +" + part[0]!.n + "," + part.filter((l) => l.c !== "-").length + " @@\n" + part.map((l) => l.c + l.t).join("\n") }; }
   quote(side: Side, start: number, end: number) { const a = this.#at(side, start), b = this.#at(side, end); if (!a || !b || a.f !== b.f) return null; return this.#quote(a.f, a.f.lines.indexOf(a.line), b.f.lines.indexOf(b.line)); }
   relocate(path: string, diff: string, first: number, last: number) { const f = this.#shown.find((x) => x.path === path); if (!f) return null; const want = diff.split("\n").filter((l) => !l.startsWith("@@")); const same = (at: number) => at >= 0 && want.every((l, i) => f.lines[at + i] && f.lines[at + i]!.c + f.lines[at + i]!.t === l); if (same(first)) return this.#quote(f, first, last); for (let d = 1; d < f.lines.length; d++) for (const at of [first - d, first + d]) if (same(at)) return this.#quote(f, at, at + want.length - 1); return null; }
-  async find(text: string, matchCase: boolean, word: boolean, regex: boolean): Promise<Found> { this.#hits = []; if (!text) return { hits: 0, more: false }; let re: RegExp; try { const body = regex ? text : text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); re = new RegExp(word ? "\\b(?:" + body + ")\\b" : body, matchCase ? "g" : "gi"); } catch { return { hits: 0, more: false, failure: "Invalid regular expression" }; } this.#shown.forEach((f, file) => { for (const l of f.lines) for (const m of l.t.matchAll(re)) if (m[0]) this.#hits.push({ file, path: f.path, side: l.c === "-" ? "old" : "new", line: l.c === "-" ? l.o : l.n, start: m.index, end: m.index + m[0].length }); }); return { hits: this.#hits.length, more: false }; }
+  async find(text: string, matchCase: boolean, word: boolean, regex: boolean): Promise<Found> {
+    this.cancelFind();
+    if (!text) return { hits: 0, more: false };
+    let re: RegExp;
+    try {
+      const body = regex ? text : text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      re = new RegExp(word ? "\\b(?:" + body + ")\\b" : body, matchCase ? "gu" : "giu");
+    } catch {
+      return { hits: 0, more: false, failure: "Invalid regular expression" };
+    }
+    for (const [file, f] of this.#shown.entries()) {
+      const bySide: Record<Side, DiffHit[]> = { old: [], new: [] };
+      this.#sides.set(f.path, bySide);
+      for (const l of f.lines) for (const m of l.t.matchAll(re)) {
+        if (!m[0]) continue;
+        if (this.#hits.length === 100_000) return { hits: this.#hits.length, more: true };
+        const hit: DiffHit = { index: this.#hits.length, file, path: f.path, side: l.c === "-" ? "old" : "new", primary: true, line: l.c === "-" ? l.o : l.n, start: m.index, end: m.index + m[0].length };
+        this.#hits.push(hit);
+        bySide[hit.side].push(hit);
+        if (l.c === " ") bySide.old.push({ ...hit, side: "old", primary: false, line: l.o });
+      }
+    }
+    return { hits: this.#hits.length, more: false };
+  }
+  cancelFind() { this.#hits = []; this.#sides.clear(); }
   hit(index: number) { return this.#hits[index] ?? null; }
-  hitsIn(path: string, side: Side, first: number, last: number) { return this.#hits.filter((h) => h.path === path && (h.side === side || h.side === "new") && h.line > first && h.line <= last + 1); }
+  hitsIn(old: DiffLines[], fresh: DiffLines[]) {
+    const matches = new Set<DiffHit>();
+    for (const [side, runs] of [["old", old], ["new", fresh]] as const) {
+      for (const { path, start, end } of runs) {
+        const hits = path && this.#sides.get(path)?.[side];
+        if (!hits) continue;
+        let lo = 0, hi = hits.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >>> 1;
+          if (hits[mid]!.line <= start) lo = mid + 1;
+          else hi = mid;
+        }
+        for (let at = lo; at < hits.length && hits[at]!.line <= end + 1; at++) matches.add(hits[at]!);
+      }
+    }
+    return [...matches].sort((a, b) => a.index - b.index);
+  }
   passed(path: string, side: Side, line: number) { const at = this.indexOf(path); if (at === null) return null; const first = this.#shown[at]!.lines.find((l) => this.#on(l, side)); return first && (side === "old" ? first.o : first.n) - 1 < line ? at : null; }
   dispose() { this.#over = true; this.#kick(); this.#listeners.clear(); }
 }

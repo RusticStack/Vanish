@@ -1,6 +1,9 @@
 //! What the diff panel shows: which files, which of them are open, what still has to be read,
-//! and where a line of the view belongs. The binding reads from the server and draws.
+//! and where a line of the view belongs. A search shares their lines with a worker, which
+//! indexes matches for navigation and for the visible ranges on both sides.
 
+use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::Arc;
 
 use regex::{Regex, RegexBuilder};
@@ -125,6 +128,73 @@ pub struct Hit {
     pub new: Option<u32>,
     pub start: usize,
     pub end: usize,
+}
+
+/// Loaded files in the order of the comparison. The drawing stays on the UI thread.
+pub struct Search(Vec<(usize, Arc<FileDiff>)>);
+
+/// One entry per matching line, even on a line with thousands of matches.
+struct FoundLine {
+    number: u32,
+    hits: Range<usize>,
+}
+
+#[derive(Default)]
+struct Sides {
+    old: Vec<FoundLine>,
+    new: Vec<FoundLine>,
+}
+
+/// Each match has one place in navigation. Context lines belong to both sides.
+#[derive(Default)]
+pub struct Hits {
+    order: Vec<Hit>,
+    files: HashMap<String, Sides>,
+    pub more: bool,
+}
+
+impl Hits {
+    #[must_use]
+    pub fn all(&self) -> &[Hit] {
+        &self.order
+    }
+
+    /// Inclusive, zero-based visible ranges on one side. Each matching line gives its
+    /// path, one-based number and range in `all`, once and in navigation order.
+    pub fn visible<'a>(
+        &self,
+        side: Side,
+        ranges: impl Iterator<Item = (&'a str, u32, u32)>,
+    ) -> Vec<(&'a str, u32, Range<usize>)> {
+        let mut ranges: Vec<_> = ranges.filter(|(_, start, end)| start <= end).collect();
+        ranges.sort_unstable();
+        let mut ranges = ranges.into_iter().peekable();
+        let mut visible = Vec::new();
+        while let Some((path, first, mut last)) = ranges.next() {
+            while let Some((_, _, end)) =
+                ranges.next_if(|&(next, start, _)| next == path && start <= last.saturating_add(1))
+            {
+                last = last.max(end);
+            }
+            let Some(file) = self.files.get(path) else {
+                continue;
+            };
+            let lines = match side {
+                Side::Old => &file.old,
+                Side::New => &file.new,
+            };
+            let from = lines.partition_point(|line| line.number <= first);
+            let through = last.saturating_add(1);
+            for line in lines[from..]
+                .iter()
+                .take_while(|line| line.number <= through)
+            {
+                visible.push((path, line.number, line.hits.clone()));
+            }
+        }
+        visible.sort_unstable_by_key(|(_, _, hits)| hits.start);
+        visible
+    }
 }
 
 /// What opening a gap came to.
@@ -261,6 +331,12 @@ impl Diff {
         self.shown
             .iter()
             .map(|at| self.files[*at].listed.path.as_str())
+    }
+
+    /// The path of one shown file.
+    #[must_use]
+    pub fn path(&self, index: usize) -> Option<&str> {
+        Some(&self.file(index)?.listed.path)
     }
 
     #[must_use]
@@ -634,32 +710,66 @@ impl Diff {
         Some((index, found))
     }
 
-    /// Looks in every file that was read, also in closed ones. The second value says that there
-    /// are more hits than these.
+    /// Shares the loaded files with a search worker, including closed ones.
+    #[must_use]
+    pub fn searchable(&self) -> Search {
+        Search(
+            self.shown
+                .iter()
+                .enumerate()
+                .filter_map(|(index, at)| Some((index, self.files[*at].diff.clone()?)))
+                .collect(),
+        )
+    }
+
+    /// Looks in every loaded file. The second value says there are more hits than these.
     pub fn find(&self, query: &Query) -> Result<(Vec<Hit>, bool), String> {
-        let mut hits = Vec::new();
-        if query.text.is_empty() {
-            return Ok((hits, false));
+        let hits = self.searchable().find(query, || false)?;
+        Ok((hits.order, hits.more))
+    }
+}
+
+impl Search {
+    /// A superseded search stops without publishing partial results.
+    pub fn find(&self, query: &Query, mut cancelled: impl FnMut() -> bool) -> Result<Hits, String> {
+        let mut hits = Hits::default();
+        if query.text.is_empty() || cancelled() {
+            return Ok(hits);
         }
         let regex = query.compile()?;
-        for (index, at) in self.shown.iter().enumerate() {
-            let Some(diff) = self.files[*at].diff.as_deref() else {
-                continue;
-            };
+        for (index, diff) in &self.0 {
+            if cancelled() {
+                return Ok(Hits::default());
+            }
+            let mut sides = Sides::default();
             for line in diff.lines() {
+                if cancelled() {
+                    return Ok(Hits::default());
+                }
                 let text = diff.text(line);
-                for found in regex.find_iter(text).filter(|found| !found.is_empty()) {
-                    if hits.len() == HITS {
-                        return Ok((hits, true));
+                let first = hits.order.len();
+                let (mut byte, mut column) = (0, 0);
+                for (n, found) in regex.find_iter(text).enumerate() {
+                    if (n + 1).is_multiple_of(256) && cancelled() {
+                        return Ok(Hits::default());
+                    }
+                    if found.is_empty() {
+                        continue;
+                    }
+                    if hits.order.len() == HITS {
+                        hits.more = true;
+                        break;
                     }
                     let side = if line.on(Side::New) {
                         Side::New
                     } else {
                         Side::Old
                     };
-                    let start = text[..found.start()].encode_utf16().count();
-                    hits.push(Hit {
-                        file: index,
+                    let start = column + text[byte..found.start()].encode_utf16().count();
+                    column = start + found.as_str().encode_utf16().count();
+                    byte = found.end();
+                    hits.order.push(Hit {
+                        file: *index,
                         place: Place {
                             side,
                             line: line.number(side).unwrap_or_default(),
@@ -667,12 +777,47 @@ impl Diff {
                         old: line.number(Side::Old),
                         new: line.number(Side::New),
                         start,
-                        end: start + found.as_str().encode_utf16().count(),
+                        end: column,
                     });
                 }
+                if first < hits.order.len() {
+                    let span = |number| FoundLine {
+                        number,
+                        hits: first..hits.order.len(),
+                    };
+                    if let Some(old) = line.number(Side::Old) {
+                        sides.old.push(span(old));
+                    }
+                    if let Some(new) = line.number(Side::New) {
+                        sides.new.push(span(new));
+                    }
+                }
+                if hits.more {
+                    break;
+                }
+            }
+            if !sides.old.is_empty() || !sides.new.is_empty() {
+                hits.files
+                    .entry(diff.path.clone())
+                    .and_modify(|prior| {
+                        prior.old.append(&mut sides.old);
+                        prior.new.append(&mut sides.new);
+                    })
+                    .or_insert(sides);
+            }
+            if hits.more {
+                break;
             }
         }
-        Ok((hits, false))
+        // A pasted patch can have repeated paths or hunks out of line order.
+        for sides in hits.files.values_mut() {
+            if cancelled() {
+                return Ok(Hits::default());
+            }
+            sides.old.sort_unstable_by_key(|line| line.number);
+            sides.new.sort_unstable_by_key(|line| line.number);
+        }
+        Ok(hits)
     }
 }
 
@@ -881,6 +1026,132 @@ mod tests {
         );
         assert_eq!(diff.find(&query("", true, false, true)).unwrap().0.len(), 0);
         assert!(diff.find(&query("(", true, false, true)).is_err());
+    }
+
+    #[test]
+    fn a_viewport_finds_the_same_matches_as_walking_the_patch() {
+        let mut diff = Diff::new(false, true, false);
+        let mut files = patch::read(
+            "diff --git a/a b/a\n@@ -5,3 +8,4 @@\n-x🙂x\n+éxжx\n+🙂x\n x🙂x\n x\n@@ -2 +2 @@\n x\n",
+        )
+        .unwrap();
+        files.push(one("b", "𐐀x\u{301}x"));
+        diff.whole(files);
+        let query = Query {
+            text: "x|🙂|$".to_owned(),
+            regex: true,
+            ..Query::default()
+        };
+        let hits = diff.searchable().find(&query, || false).unwrap();
+        let regex = query.compile().unwrap();
+        let mut expected = Vec::new();
+        for file in 0..diff.len() {
+            let patch = diff.lines(file).unwrap();
+            for line in patch.lines() {
+                let text = patch.text(line);
+                for found in regex.find_iter(text).filter(|m| !m.is_empty()) {
+                    let side = if line.on(Side::New) {
+                        Side::New
+                    } else {
+                        Side::Old
+                    };
+                    expected.push(Hit {
+                        file,
+                        place: Place {
+                            side,
+                            line: line.number(side).unwrap(),
+                        },
+                        old: line.number(Side::Old),
+                        new: line.number(Side::New),
+                        start: text[..found.start()].encode_utf16().count(),
+                        end: text[..found.end()].encode_utf16().count(),
+                    });
+                }
+            }
+        }
+        assert_eq!(hits.all(), expected);
+        assert!(!hits.more);
+        for side in [Side::Old, Side::New] {
+            let check = |runs: &[(&str, u32, u32)]| {
+                let indexed: Vec<_> = hits
+                    .visible(side, runs.iter().copied())
+                    .into_iter()
+                    .flat_map(|(path, line, indices)| indices.map(move |at| (at, path, line)))
+                    .collect();
+                let walked: Vec<_> = expected
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(at, hit)| {
+                        let path = diff.path(hit.file)?;
+                        let line = match side {
+                            Side::Old => hit.old,
+                            Side::New => hit.new,
+                        }?;
+                        runs.iter()
+                            .any(|&(p, start, end)| {
+                                path == p && start < line && line <= end.saturating_add(1)
+                            })
+                            .then_some((at, path, line))
+                    })
+                    .collect();
+                assert_eq!(indexed, walked, "{side:?} {runs:?}");
+            };
+            for first in 0..=12 {
+                for last in first..=12 {
+                    check(&[("a", first, last)]);
+                }
+            }
+            check(&[
+                ("b", 5, 5),
+                ("a", 9, 10),
+                ("a", 0, 9),
+                ("a", 1, 1),
+                ("gone", 0, 9),
+            ]);
+            check(&[("a", 0, 1), ("a", 9, u32::MAX), ("a", 6, 3)]);
+            check(&[]);
+        }
+    }
+
+    #[test]
+    fn the_last_match_is_indexed_even_when_a_long_line_reaches_the_limit() {
+        let query = Query {
+            text: "x".to_owned(),
+            ..Query::default()
+        };
+        for count in [HITS, HITS + 1] {
+            let mut diff = Diff::default();
+            diff.whole(vec![one("a", &format!("🙂{}", "x".repeat(count)))]);
+            let hits = diff.searchable().find(&query, || false).unwrap();
+            assert_eq!(hits.all().len(), HITS);
+            assert_eq!(hits.more, count > HITS);
+            assert_eq!(hits.all()[HITS - 1].end, HITS + 2);
+            assert_eq!(
+                hits.visible(Side::New, [("a", 5, 5), ("a", 5, 6)].into_iter()),
+                [("a", 6, 0..HITS)]
+            );
+        }
+    }
+
+    #[test]
+    fn a_cancelled_search_stops_inside_a_long_line_and_discards_partial_matches() {
+        let mut diff = Diff::default();
+        diff.whole(vec![one("a", &"x".repeat(HITS))]);
+        let mut checks = 0;
+        let query = Query {
+            text: "x".to_owned(),
+            ..Query::default()
+        };
+        let hits = diff
+            .searchable()
+            .find(&query, || {
+                checks += 1;
+                checks >= 10
+            })
+            .unwrap();
+        assert!(hits.all().is_empty());
+        assert!(hits.files.is_empty());
+        assert_eq!(checks, 10);
     }
 
     /// 500 files and 50,000 changed lines: `cargo test --release -- --ignored --nocapture large`.

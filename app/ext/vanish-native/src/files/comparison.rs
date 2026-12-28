@@ -2,6 +2,8 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use nsh_core::prelude::*;
@@ -15,7 +17,7 @@ use vanish_client::contracts::{
     ReviewDiffPreviewResultCompletionMode as CompletionMode, ReviewDiffPreviewSource,
     ReviewDiffPreviewSourceKind as SourceKind, ThreadId, TurnItemId, VcsListRefsInput, methods,
 };
-use vanish_client::files::diff::{Diff, Group, Hit, Listed, Opened, Query};
+use vanish_client::files::diff::{Diff, Group, Hit, Hits, Listed, Opened, Query};
 use vanish_client::files::patch::{self, Excerpt, FileDiff, Gap, Open, Row, Side, Span, Status};
 use vanish_client::files::viewer::{self, Viewer};
 use vanish_client::files::wire;
@@ -221,8 +223,18 @@ pub struct DiffHit {
     pub file: u32,
     pub path: SharedString,
     pub side: DiffSide,
+    /// Navigation goes to this side. A context line also appears on the other one.
+    pub primary: bool,
     /// The number of the line on that side, from 1.
     pub line: u32,
+    pub start: u32,
+    pub end: u32,
+}
+
+/// An inclusive range of visible lines, counted from zero within a file.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct DiffLines {
+    pub path: Option<String>,
     pub start: u32,
     pub end: u32,
 }
@@ -266,8 +278,8 @@ struct Shared {
     loading: Cell<bool>,
     /// Something changed meanwhile: it is read once more afterwards.
     again: Cell<bool>,
-    hits: RefCell<Vec<(Hit, SharedString)>>,
-    searches: Cell<u64>,
+    hits: RefCell<Hits>,
+    searches: Arc<AtomicUsize>,
     on_screen: Cell<bool>,
     stale: Cell<bool>,
     read_at: Cell<Option<Instant>>,
@@ -283,6 +295,7 @@ pub struct Comparison(Rc<Shared>);
 
 impl Drop for Comparison {
     fn drop(&mut self) {
+        self.0.cancel_find();
         self.0.work.end();
         self.0.touched.take();
         self.0.status.take();
@@ -312,7 +325,7 @@ impl Comparison {
             loading: Cell::new(false),
             again: Cell::new(false),
             hits: RefCell::default(),
-            searches: Cell::new(0),
+            searches: Arc::default(),
             on_screen: Cell::new(false),
             stale: Cell::new(false),
             read_at: Cell::new(None),
@@ -454,6 +467,7 @@ impl Comparison {
     pub fn watch(&self, on: bool) {
         self.0.on_screen.set(on);
         if !on {
+            self.0.cancel_find();
             self.0.status.take();
             return;
         }
@@ -547,37 +561,28 @@ impl Comparison {
         regex: bool,
     ) -> Found {
         let me = this.with(|comparison| comparison.0.clone());
-        let search = me.searches.get() + 1;
-        me.searches.set(search);
+        let searches = me.searches.clone();
+        let search = searches.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
+        drop(this);
         let query = Query {
             text,
             case: match_case,
             word,
             regex,
         };
-        // The lines themselves are shared, not copied.
-        let diff = me.diff.borrow().clone();
-        let found = blocking(move || {
-            let found = diff.find(&query);
-            found.map(|(hits, more)| {
-                let paths: Vec<String> = diff.paths().map(str::to_owned).collect();
-                (hits, more, paths)
-            })
-        })
-        .await;
-        // Another search began meanwhile: its answer is the one that counts.
-        if me.searches.get() != search {
+        let files = me.diff.borrow().searchable();
+        let found =
+            blocking(move || files.find(&query, || searches.load(Ordering::Relaxed) != search))
+                .await;
+        if me.searches.load(Ordering::Relaxed) != search {
             return Found::default();
         }
         me.hits.take();
         match found {
-            Ok(Ok((hits, more, paths))) => {
-                let paths: Vec<SharedString> = paths.iter().map(shared).collect();
-                let count = small(hits.len());
-                let named = hits
-                    .into_iter()
-                    .filter_map(|hit| Some((hit, paths.get(hit.file)?.clone())));
-                me.hits.replace(named.collect());
+            Ok(Ok(hits)) => {
+                let count = small(hits.all().len());
+                let more = hits.more;
+                me.hits.replace(hits);
                 Found {
                     hits: count,
                     more,
@@ -592,37 +597,38 @@ impl Comparison {
         }
     }
 
+    /// Stops the worker and releases the previous matches when Find is closed or cleared.
+    pub fn cancel_find(&self) {
+        self.0.cancel_find();
+    }
+
     /// One place that was found.
     pub fn hit(&self, index: u32) -> Option<DiffHit> {
         let hits = self.0.hits.borrow();
-        let (hit, path) = hits.get(index as usize)?;
+        let hit = hits.all().get(index as usize)?;
+        let path = shared(self.0.diff.borrow().path(hit.file)?);
         Some(found(
             index as usize,
             hit,
-            path,
+            &path,
             hit.place.side,
             hit.place.line,
         ))
     }
 
-    /// The places found in lines `first` to `last` of a file, counted from 0 on one side.
-    pub fn hits_in(&self, path: String, side: DiffSide, first: u32, last: u32) -> Vec<DiffHit> {
+    /// All matches visible on either side, in navigation order.
+    pub fn hits_in(&self, old: Vec<DiffLines>, fresh: Vec<DiffLines>) -> Vec<DiffHit> {
         let hits = self.0.hits.borrow();
-        let side = side.into();
-        let of_file = hits
-            .iter()
-            .enumerate()
-            .filter(|(_, (_, of))| of.as_str() == path);
-        of_file
-            .filter_map(|(index, (hit, path))| {
-                let line = match side {
-                    Side::Old => hit.old,
-                    Side::New => hit.new,
-                }?;
-                (first < line && line <= last.saturating_add(1))
-                    .then(|| found(index, hit, path, side, line))
-            })
-            .collect()
+        let mut before = on_side(&hits, Side::Old, &old).peekable();
+        let mut visible = Vec::new();
+        for hit in on_side(&hits, Side::New, &fresh) {
+            while let Some(earlier) = before.next_if(|item| item.index <= hit.index) {
+                visible.push(earlier);
+            }
+            visible.push(hit);
+        }
+        visible.extend(before);
+        visible
     }
 
     /// The file when a line of it, counted from 0 on one side, is among those shown or below them.
@@ -635,12 +641,30 @@ impl Comparison {
     }
 }
 
+fn on_side<'a>(
+    hits: &'a Hits,
+    side: Side,
+    runs: &'a [DiffLines],
+) -> impl Iterator<Item = DiffHit> + 'a {
+    let ranges = runs.iter().filter_map(|run| {
+        let path = run.path.as_deref().filter(|path| !path.is_empty())?;
+        Some((path, run.start, run.end))
+    });
+    hits.visible(side, ranges)
+        .into_iter()
+        .flat_map(move |(path, line, indices)| {
+            let path = shared(path);
+            indices.map(move |at| found(at, &hits.all()[at], &path, side, line))
+        })
+}
+
 fn found(index: usize, hit: &Hit, path: &SharedString, side: Side, line: u32) -> DiffHit {
     DiffHit {
         index: small(index),
         file: small(hit.file),
         path: path.clone(),
         side: side.into(),
+        primary: side == hit.place.side,
         line,
         start: small(hit.start),
         end: small(hit.end),
@@ -678,6 +702,11 @@ fn quoted(diff: &Diff, file: usize, excerpt: Excerpt) -> Quote {
 }
 
 impl Shared {
+    fn cancel_find(&self) {
+        self.searches.fetch_add(1, Ordering::Relaxed);
+        self.hits.take();
+    }
+
     /// Whether the folder has the image that a file without lines is.
     fn is_image(&self, diff: &Diff, file: usize) -> bool {
         self.moves()
@@ -754,6 +783,7 @@ impl Shared {
 
     /// The files changed.
     fn relist(self: &Rc<Self>) {
+        self.cancel_find();
         self.listing.set(self.listing.get() + 1);
         self.redraw();
     }
@@ -1242,4 +1272,83 @@ fn millis(time: &str) -> f64 {
     )]
     time.parse::<jiff::Timestamp>()
         .map_or(0.0, |time| time.as_millisecond() as f64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_context_match_is_drawn_twice_but_selected_on_its_navigation_side_only() {
+        let comparison = Comparison::new(ComparisonInput {
+            server: "local".to_owned(),
+            folder: String::new(),
+            thread: None,
+            kind: ComparisonKind::WorkingTree,
+            base: None,
+            commit: None,
+            turn: None,
+            item: None,
+            repository: None,
+            ignore_whitespace: false,
+            open: false,
+            hide_tests: false,
+        });
+        let files = patch::read("diff --git a/a b/a\n@@ -3,2 +6,2 @@\n-x\n+x\n 🙂x\n").unwrap();
+        comparison.0.diff.borrow_mut().whole(files);
+        let query = Query {
+            text: "x".to_owned(),
+            ..Query::default()
+        };
+        let hits = comparison
+            .0
+            .diff
+            .borrow()
+            .searchable()
+            .find(&query, || false)
+            .unwrap();
+        comparison.0.hits.replace(hits);
+        let ranges = || {
+            vec![
+                DiffLines {
+                    path: Some("a".to_owned()),
+                    start: 2,
+                    end: 6,
+                },
+                DiffLines {
+                    path: Some("a".to_owned()),
+                    start: 3,
+                    end: 6,
+                },
+                DiffLines {
+                    path: None,
+                    start: 0,
+                    end: 0,
+                },
+            ]
+        };
+        let marks = comparison.hits_in(ranges(), ranges());
+        assert_eq!(
+            marks
+                .iter()
+                .map(|hit| (hit.index, hit.side, hit.line, hit.start, hit.primary))
+                .collect::<Vec<_>>(),
+            [
+                (0, DiffSide::Old, 3, 0, true),
+                (1, DiffSide::New, 6, 0, true),
+                (2, DiffSide::Old, 4, 2, false),
+                (2, DiffSide::New, 7, 2, true),
+            ]
+        );
+        for at in [0, 1, 2, 0, 2, 1, 0] {
+            let selected = comparison.hit(at).unwrap();
+            assert_eq!(
+                marks.iter().find(|mark| mark.primary && mark.index == at),
+                Some(&selected)
+            );
+        }
+        comparison.cancel_find();
+        assert!(comparison.hit(0).is_none());
+        assert!(comparison.hits_in(ranges(), ranges()).is_empty());
+    }
 }

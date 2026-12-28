@@ -1,7 +1,7 @@
 // The lines of a comparison: files under their names, what is between the changes, comments.
 import { computed, effect, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { DiffView, type DiffDecoration, type DiffFile, type DiffLineRange, type DiffSeparator, type DiffViewRef } from "nsh/base";
-import type { DiffHeader, Quote } from "vanish-native";
+import type { DiffHeader, DiffLines, Quote } from "vanish-native";
 import { Button, CommentCard, CommentForm, ContextMenu, cx, emptyQuery, FindBar, focusRing, Icon, onePage, onPhone, tooltip, type FindQuery, type IconName, type IconTone } from "../../ui";
 import { attempt, codeFont, contextId, contextLimits, diffColors, DiffStat, draftContexts, draftKey, putContext, focusRegion, removeContext, setting, type ChatRef, type ReviewComment } from "../../shell/api";
 import { fileMenu, openFile } from "../../shell/files";
@@ -133,9 +133,10 @@ export function Code(props: {
   // Find
 
   const query = signal<FindQuery | null>(null);
-  const hits = signal({ count: 0, more: false, failure: null as string | null });
+  const emptyHits = { count: 0, more: false, failure: null as string | null };
+  const hits = signal(emptyHits);
   const current = signal(-1);
-  const visible = signal<{ old: Lines[]; new: Lines[] }>({ old: [], new: [] });
+  const visible = signal<{ old: DiffLines[]; new: DiffLines[] }>({ old: [], new: [] });
   let field: { focus(): void } | undefined;
 
   const goTo = (index: number) => {
@@ -150,8 +151,13 @@ export function Code(props: {
   };
   effect(() => {
     const now = query();
+    if (!now?.text) {
+      rust.cancelFind();
+      current.set(-1);
+      hits.set(emptyHits);
+      return;
+    }
     drawing();
-    if (!now) return;
     let alive = true;
     void rust.find(now.text, now.matchCase, now.word, now.regex).then((found) => {
       if (!alive) return;
@@ -162,6 +168,7 @@ export function Code(props: {
   });
   const search = (next: FindQuery) => {
     current.set(-1);
+    hits.set(emptyHits);
     query.set(next);
   };
   const result = () => {
@@ -172,26 +179,19 @@ export function Code(props: {
     const total = more ? `${count}+` : String(count);
     return current() < 0 ? `${total} ${count === 1 ? "result" : "results"}` : `${current() + 1} of ${total}`;
   };
-  const marks = computed<DiffDecoration[]>(() => {
-    if (!query()?.text || hits().count === 0) return [];
-    const now = current() < 0 ? null : rust.hit(current());
+  const matches = computed(() => {
+    if (hits().count === 0) return [];
     const { old, new: fresh } = visible();
-    const found: DiffDecoration[] = [];
-    for (const [side, runs] of [["old", old], ["new", fresh]] as const) {
-      for (const run of runs) {
-        if (!run.path) continue;
-        for (const hit of rust.hitsIn(run.path, side, run.start, run.end)) {
-          const on = now !== null && now.path === hit.path && now.side === hit.side && now.line === hit.line && now.start === hit.start;
-          found.push({
-            side,
-            path: hit.path,
-            range: { start: { line: hit.line - 1, column: hit.start }, end: { line: hit.line - 1, column: hit.end } },
-            class: on ? "bg-warning/70 text-black" : "bg-warning/30",
-          });
-        }
-      }
-    }
-    return found;
+    return rust.hitsIn(old, fresh);
+  });
+  const marks = computed<DiffDecoration[]>(() => {
+    const selected = current();
+    return matches().map((hit) => ({
+      side: hit.side,
+      path: hit.path,
+      range: { start: { line: hit.line - 1, column: hit.start }, end: { line: hit.line - 1, column: hit.end } },
+      class: hit.index === selected && hit.primary ? "bg-warning/70 text-black" : "bg-warning/30",
+    }));
   });
   const find = () => {
     if (untracked(query)) field?.focus();
@@ -428,12 +428,6 @@ export function Code(props: {
       </If>
     </View>
   );
-}
-
-interface Lines {
-  path?: string | null;
-  start: number;
-  end: number;
 }
 
 function Comment(props: { id: string; comments: readonly ReviewComment[]; onDelete: () => void }) {
