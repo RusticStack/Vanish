@@ -3,6 +3,16 @@ import { cleanup, signal, Storage, untracked, type Signal } from "nsh";
 import { recent } from "./recent";
 import { dismissToast, toast } from "../ui/toast";
 
+// Loading a saved value leaves the cell untouched. Typing and then undoing during
+// recovery still counts as editing, even if the value is back where it started.
+const edited = new WeakSet<object>();
+export const wasEdited = (cell: object) => edited.has(cell);
+
+export function editPart<T>(cell: Signal<T>, value: T) {
+  edited.add(cell);
+  cell.set(value);
+}
+
 /** Loaded drafts may be large. Keep a short history plus the cells still displayed, loading,
  * being edited, or being written. An older reader must always see the same cell. */
 export function draftValues<T>(prefix: string, initial: T, restore: (key: string, slot: Signal<T>, stored: string) => void) {

@@ -498,6 +498,11 @@ impl Composer {
         shared_at(place).recover().await
     }
 
+    /// Check the current files in the same turn that the shell checks and clears the field.
+    pub fn finish_recovery(place: ComposerPlace, id: String, unchanged: bool) -> bool {
+        shared_at(place).finish_recovery(&id, unchanged)
+    }
+
     /// Records that the recovered message is safe in the editor again.
     pub async fn restored(place: ComposerPlace, id: String) -> Result<(), String> {
         attachments::ready().await?;

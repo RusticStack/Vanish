@@ -1032,6 +1032,7 @@ fn discard(prepared: &Prepared) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::state::Local;
     use super::*;
 
     fn file(id: &str) -> ChatAttachment {
@@ -1061,6 +1062,46 @@ mod tests {
             at: now(),
         };
         item
+    }
+
+    #[test]
+    fn a_late_receipt_retires_only_the_unchanged_restored_draft() {
+        let receipt = logic::PendingSend {
+            id: "sent".into(),
+            text: "Review".into(),
+            contexts: serde_json::json!([]),
+            files: vec!["a".into()],
+            destinations: Vec::new(),
+            restored: true,
+        };
+        for (unchanged, items) in [
+            (true, vec![uploaded("b")]),
+            (true, vec![uploaded("a"), uploaded("b")]),
+            (true, vec![Item::of_message(file("a"))]),
+            (true, vec![]),
+            (false, vec![uploaded("a")]),
+        ] {
+            let mut local = Local::default();
+            local.items.extend(items);
+            local.pending = Some(receipt.clone());
+            let before: Vec<_> = local.items.iter().map(Item::view).collect();
+            assert!(local.take_restored_receipt("sent", unchanged).is_none());
+            assert!(local.pending.is_none());
+            assert_eq!(
+                local.items.iter().map(Item::view).collect::<Vec<_>>(),
+                before
+            );
+        }
+
+        let mut local = Local::default();
+        local.items.push(uploaded("a"));
+        local.pending = Some(receipt.clone());
+        assert!(local.take_restored_receipt("stale", true).is_none());
+        assert_eq!(
+            local.take_restored_receipt("sent", true),
+            Some(receipt.files)
+        );
+        assert!(local.take_restored_receipt("sent", true).is_none());
     }
 
     #[test]

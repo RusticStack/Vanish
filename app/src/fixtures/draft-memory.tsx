@@ -2,7 +2,7 @@
 import { mount, signal, Storage, Text, View } from "nsh";
 import { draftContexts, putContext, readContexts } from "../shell/contexts";
 import { draft, flushDrafts, readDraft, setDraft, unsentChats } from "../shell/drafts";
-import { moveMessage, provideDraftFiles, useDiscarded } from "../shell/unsent";
+import { moveMessage, provideDraftFiles, readMessage, useDiscarded } from "../shell/unsent";
 import { Button } from "../ui";
 
 const key = "test/open";
@@ -35,6 +35,32 @@ provideDraftFiles({
 
 const at = (projectId: string) => ({ server: "local", projectId, chat: null });
 
+async function receipts() {
+  const context = { kind: "mention", id: "a", label: "a", path: "a" } as const;
+  provideDraftFiles({
+    move: () => 0,
+    drop: () => {},
+    recover: async ({ projectId }) => {
+      const key = `new/local/${projectId}`;
+      await Promise.all([readDraft(key), readContexts(key)]);
+      // The final values alone cannot tell these edits from the copy on disk.
+      if (projectId === "typing") {
+        setDraft(key, "Review this too");
+        setDraft(key, "Review");
+      }
+      if (projectId === "comment") {
+        putContext(key, { ...context, label: "changed" });
+        putContext(key, context);
+      }
+      return { id: "sent", text: "Review", contexts: [context], models: [], restored: true, arrived: true, missingFiles: false };
+    },
+    finishRecovery: ({ projectId }, _id, unchanged) => unchanged && projectId !== "files",
+  });
+  await Promise.all(["same", "typing", "comment", "files", "space"].map((project) => readMessage(at(project))));
+  await flushDrafts();
+  status.set("Receipts checked");
+}
+
 mount(() => {
   useDiscarded();
   return (
@@ -42,6 +68,7 @@ mount(() => {
     <Text class="text-foreground">{draft(key)}</Text>
     <Text class="text-foreground">{draftContexts(key).map((context) => context.label).join(" and ")}</Text>
     <Button label="Browse and edit" onPress={() => void edit()} />
+    <Button label="Check receipts" onPress={() => void receipts()} />
     <Button label="Set aside files" onPress={() => void moveMessage(at("test"), at("test#moving"), "chat")} />
     <Text class="text-foreground">{unsentChats().map((item) => item.preview).join(" and ")}</Text>
     <Text class="text-foreground">{status()}</Text>

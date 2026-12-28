@@ -3,8 +3,28 @@
 use vanish_client::composer::{Destination, PendingSend};
 
 use super::client;
-use super::state::Shared;
+use super::state::{Local, Shared};
 use super::types::{ComposerMessage, ComposerModelSelection, ComposerRecovery};
+
+impl Local {
+    /// Once the field was restored, even a file in the old message may belong to a new draft.
+    pub(super) fn take_restored_receipt(
+        &mut self,
+        id: &str,
+        unchanged: bool,
+    ) -> Option<Vec<String>> {
+        let pending = self.pending.take_if(|pending| {
+            pending.id == id && pending.restored && pending.destinations.is_empty()
+        })?;
+        let same_files = self.items.len() == pending.files.len()
+            && self
+                .items
+                .iter()
+                .zip(&pending.files)
+                .all(|(item, id)| item.prepared.as_ref().is_some_and(|file| file.id == *id));
+        (unchanged && self.leaving.is_empty() && same_files).then_some(pending.files)
+    }
+}
 
 impl Shared {
     /// Do not retire a field until its message, files and every destination are on disk.
@@ -77,12 +97,11 @@ impl Shared {
                     .any(|item| item.prepared.as_ref().is_some_and(|file| file.id == *id))
             })
         };
-        if arrived {
+        // A restored field is still editable while the shell reads its text and comments.
+        // Wait for that read before deciding whether its files can be retired.
+        if arrived && !pending.restored {
             self.local.borrow_mut().pending = None;
-            self.confirmed(&pending.files);
-            if self.target.thread.is_none() {
-                self.forget_choices();
-            }
+            self.retire_message(&pending.files);
         } else {
             self.local.borrow_mut().pending = Some(pending.clone());
         }
@@ -103,6 +122,24 @@ impl Shared {
             arrived,
             missing_files,
         }))
+    }
+
+    fn retire_message(&self, files: &[String]) {
+        self.confirmed(files);
+        if self.target.thread.is_none() {
+            self.forget_choices();
+        }
+    }
+
+    pub fn finish_recovery(&self, id: &str, unchanged: bool) -> bool {
+        let files = self.local.borrow_mut().take_restored_receipt(id, unchanged);
+        if let Some(files) = files {
+            self.retire_message(&files);
+            true
+        } else {
+            self.keep();
+            false
+        }
     }
 
     pub async fn restored(&self, id: &str) -> Result<(), String> {

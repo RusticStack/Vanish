@@ -1,6 +1,6 @@
 // What is being typed in each composer, saved as it is typed so it outlives a crash.
 import { computed, signal, untracked, type Signal } from "nsh";
-import { draftValues, flushParts, loadPart, readPart, writePart } from "./draft-storage";
+import { draftValues, editPart, flushParts, loadPart, readPart, writePart } from "./draft-storage";
 
 const PREFIX = "vanish.draft.";
 // Typing is saved this long after its first unsaved change, at the latest.
@@ -193,7 +193,7 @@ export function setDraft(key: string, text: string) {
   const value = entry(key);
   const before = untracked(value);
   if (before === text) return;
-  value.set(text);
+  editPart(value, text);
   edits.update((count) => count + 1);
   // A chat enters and leaves the list at once.
   if (!before.trim() || !text.trim()) list([key]);

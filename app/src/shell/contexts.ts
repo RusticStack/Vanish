@@ -4,7 +4,7 @@
 import { signal, untracked } from "nsh";
 import { chatKey, type ChatRef } from "./client";
 import { draftCarries } from "./drafts";
-import { draftValues, writePart } from "./draft-storage";
+import { draftValues, editPart, writePart } from "./draft-storage";
 
 interface Base {
   id: string;
@@ -95,7 +95,7 @@ function change(key: string, next: (list: readonly DraftContext[]) => readonly D
   const before = untracked(list);
   const after = next(before);
   if (after === before) return;
-  list.set(after);
+  editPart(list, after);
   draftCarries(key, "contexts", after.length);
   writePart(PREFIX + key, () => {
     const now = untracked(list);

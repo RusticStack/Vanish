@@ -7,6 +7,7 @@ import { dismissToast, toast } from "../ui";
 import type { ChatRef } from "./client";
 import { clearContexts, contextCell, contextId, copyContexts, draftContexts, draftKey, offerFiles, readContexts, restoreContexts, takeOfferedFiles, type DraftContext } from "./contexts";
 import { draftGroup, setDraftGroup } from "./draft-group";
+import { wasEdited } from "./draft-storage";
 import { copyDraft, discardedDrafts, draft, draftCarries, draftCell, flushDrafts, interruptedMoves, readDraft, readUnsent, reserveDraft, restoreDraft, setDraft, settleDraft, unsentChats } from "./drafts";
 import { choicesLoaded, clearWorkspaceChoice, hasWorkspaceChoice, setWorkspaceChoice, workspaceChoice, type WorkspaceChoice } from "./git";
 import { navigate, replace } from "./navigation";
@@ -24,6 +25,7 @@ type NewChat = Omit<Place, "chat">;
 interface Files {
   count?(at: Place): Promise<number>;
   recover?(at: Place): ReturnType<typeof Composer.recover>;
+  finishRecovery?(at: Place, id: string, unchanged: boolean): boolean;
   restored?(at: Place, id: string): Promise<void>;
   /** They go to another place, with what was chosen for a new chat. */
   move(from: Place, to: Place): number | Promise<number>;
@@ -51,6 +53,7 @@ let files: Files = {
     stopWatching ??= Composer.onJournalError(journalError);
     return Composer.recover(inRust(at));
   },
+  finishRecovery: (at, id, unchanged) => Composer.finishRecovery(inRust(at), id, unchanged),
   restored: (at, id) => Composer.restored(inRust(at), id),
   move: (from, to) => Composer.handOver(inRust(from), inRust(to)),
   drop: (at) => Composer.dropFiles(inRust(at)),
@@ -91,7 +94,7 @@ export async function savedMessage(at: Place, id: string) {
   }
 }
 
-async function recover(at: Place) {
+async function recover(at: Place, { text, contexts }: ReturnType<typeof cells>) {
   const key = draftKey(at);
   // Older versions saved only the text of a departing message.
   const legacy = `sending/${key}`;
@@ -100,8 +103,10 @@ async function recover(at: Place) {
     if (left) restoreDraft(key, left);
     if (!pending) return;
     if (pending.arrived) {
-      // The field was already cleared before dispatch. Only a restored, unchanged copy is ours.
-      if (pending.restored && untracked(() => draft(key)).trim() === pending.text && JSON.stringify(untracked(() => draftContexts(key))) === JSON.stringify(pending.contexts)) {
+      if (!pending.restored) return;
+      const unchanged = !left && !wasEdited(text) && !wasEdited(contexts)
+        && untracked(text) === pending.text && JSON.stringify(untracked(contexts)) === JSON.stringify(pending.contexts);
+      if (files.finishRecovery?.(at, pending.id, unchanged)) {
         setDraft(key, "");
         clearContexts(key);
       }
@@ -125,7 +130,7 @@ export async function readMessage(at: Place) {
   if (current) return current;
   const { text, contexts } = cells(key);
   if (opened.get(text)?.deref() === contexts) return;
-  const loading = recover(at).then((pending) => {
+  const loading = recover(at, { text, contexts }).then((pending) => {
     opened.set(text, new WeakRef(contexts));
     return pending;
   }).finally(() => reading.delete(key));
