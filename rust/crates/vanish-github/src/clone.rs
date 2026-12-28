@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -21,8 +21,6 @@ use crate::source::SourceControl;
 use crate::time;
 use crate::value::trimmed;
 
-/// Git prints nothing while a Git LFS object downloads.
-const LFS_POLL: Duration = Duration::from_secs(2);
 /// Git prints nothing while a transfer waits on the network, so a silent clone says so.
 const STALL_AFTER: Duration = Duration::from_secs(20);
 const DONE_RETENTION: Duration = Duration::from_secs(30);
@@ -135,21 +133,6 @@ pub fn parse_progress_line(line: &str) -> Option<CloneProgress> {
     })
 }
 
-fn lfs_progress(bytes: u64, percent: Option<u8>) -> CloneProgress {
-    #[expect(clippy::cast_precision_loss, reason = "shown with two decimals")]
-    let bytes_f = bytes as f64;
-    let size = if bytes >= 1 << 30 {
-        format!("{:.2} GiB", bytes_f / f64::from(1 << 30))
-    } else {
-        format!("{:.1} MiB", bytes_f / f64::from(1 << 20))
-    };
-    CloneProgress {
-        stage: CloneStage::Checkout,
-        percent,
-        detail: Some(format!("Downloading Git LFS objects: {size} in progress")),
-    }
-}
-
 /// Removes logins and query strings from every URL in `text`.
 #[must_use]
 pub fn redact_url_credentials(text: &str) -> String {
@@ -246,7 +229,6 @@ struct CloneFailure {
 struct Watch<'a> {
     line: Vec<u8>,
     tail: Vec<String>,
-    filter_percent: Option<u8>,
     listener: &'a mut (dyn FnMut(CloneProgress) + Send),
 }
 
@@ -265,9 +247,6 @@ impl Watch<'_> {
         let bytes = std::mem::take(&mut self.line);
         let line = String::from_utf8_lossy(&bytes);
         if let Some(progress) = parse_progress_line(&line) {
-            if line.trim_start().starts_with("Filtering content") {
-                self.filter_percent = progress.percent;
-            }
             (self.listener)(progress);
             return;
         }
@@ -282,15 +261,30 @@ impl Watch<'_> {
     }
 }
 
-async fn lfs_bytes(destination: &Path) -> u64 {
-    let Ok(mut entries) = tokio::fs::read_dir(destination.join(".git/lfs/incomplete")).await else {
-        return 0;
+// Check the original spelling before any display redaction or path normalization.
+// For SSH, apply the same authority and path checks without the literal Git user.
+fn possible_gitea(remote: &str) -> bool {
+    let ssh;
+    let web = if let Some(rest) = remote.strip_prefix("ssh://git@") {
+        ssh = format!("https://{rest}");
+        &ssh
+    } else if let Some((host, path)) = remote.strip_prefix("git@").and_then(|s| s.split_once(':')) {
+        if host.contains('/') {
+            return false;
+        }
+        ssh = format!("https://{host}/{path}");
+        &ssh
+    } else {
+        remote
     };
-    let mut total = 0;
-    while let Ok(Some(entry)) = entries.next_entry().await {
-        total += entry.metadata().await.map_or(0, |meta| meta.len());
-    }
-    total
+    let Some((host, _)) = web
+        .split_once("://")
+        .and_then(|(_, rest)| rest.split_once('/'))
+    else {
+        return false;
+    };
+    !host.eq_ignore_ascii_case("github.com")
+        && vanish_contracts::pull::repository_url(web).is_some()
 }
 
 impl SourceControl {
@@ -299,20 +293,22 @@ impl SourceControl {
     /// # Errors
     /// When it is not a repository name, or the provider cannot show it.
     pub async fn lookup_repository(&self, repository: &str) -> Result<RepositoryInfo> {
-        let parsed = repo::parse_selector(repository, "github.com");
-        let locator = match parsed {
-            Some(known) if repo::is_github_host(&known.host) => known,
-            _ => self
-                .providers
-                .gitea
-                .locate(repository.trim())
-                .await
-                .ok_or_else(|| {
-                    Error::failed(
-                        "Use owner/name on GitHub or the repository URL of a signed-in instance.",
-                    )
-                })?,
+        let selector = repository.trim();
+        let parsed = (!repo::is_ssh_url(selector))
+            .then(|| repo::parse_selector(selector, "github.com"))
+            .flatten();
+        let gitea = if possible_gitea(selector) {
+            self.providers.gitea.locate(selector).await
+        } else {
+            None
         };
+        let locator = gitea
+            .or_else(|| parsed.filter(|known| repo::is_github_host(&known.host)))
+            .ok_or_else(|| {
+                Error::failed(
+                    "Use owner/name on GitHub or the repository URL of a signed-in instance.",
+                )
+            })?;
         let found = interactive(
             self.providers
                 .repository(&locator.host, &locator.name_with_owner()),
@@ -393,6 +389,14 @@ impl SourceControl {
                 Protocol::Ssh | Protocol::Auto => found.ssh_url.clone(),
             });
             repository = Some(found);
+        } else if let Some(remote) = remote_url.as_deref()
+            && possible_gitea(remote)
+            && let Some(at) = self.providers.gitea.locate(remote).await
+        {
+            // A manually entered remote keeps its protocol and spelling. Use only its
+            // matched instance for metadata, including when the remote is an SSH alias.
+            let page = format!("{}/{}", at.host, at.name_with_owner());
+            repository = Some(self.lookup_repository(&page).await?);
         }
         let Some(clone_url) = remote_url.filter(|url| !url.is_empty()) else {
             return Err(Error::failed(
@@ -449,36 +453,16 @@ impl SourceControl {
                 .env("SSH_ASKPASS", "")
                 .env("SSH_ASKPASS_REQUIRE", "never");
         }
-        let watch = Mutex::new(Watch {
+        let mut watch = Watch {
             line: Vec::new(),
             tail: Vec::new(),
-            filter_percent: None,
             listener,
-        });
-        let held = || watch.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut sink = |_, chunk: &[u8]| held().take(chunk);
-        let run = self.git.run_streaming(command, &mut sink, cancel);
-        let poll = async {
-            let mut previous = 0;
-            loop {
-                tokio::time::sleep(LFS_POLL).await;
-                let current = lfs_bytes(destination).await;
-                if current > 0 && current != previous {
-                    let mut watch = held();
-                    let progress = lfs_progress(current, watch.filter_percent);
-                    (watch.listener)(progress);
-                }
-                previous = current;
-            }
         };
-        let output = tokio::select! {
-            output = run => output,
-            () = poll => return Err(plain("The repository could not be cloned.".to_owned())),
-        };
+        let mut sink = |_, chunk: &[u8]| watch.take(chunk);
+        let output = self.git.run_streaming(command, &mut sink, cancel).await;
         match output {
             Ok(output) if output.exit_code == 0 => Ok(()),
             output => {
-                let mut watch = held();
                 watch.finish_line();
                 let detail = if watch.tail.is_empty() {
                     "The repository could not be cloned.".to_owned()

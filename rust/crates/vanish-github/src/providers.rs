@@ -30,6 +30,11 @@ impl From<GitHub> for Providers {
 }
 
 impl Providers {
+    /// A link in a message can use only a known, active Gitea account.
+    pub async fn gitea_signed_in(&self, host: &str) -> bool {
+        self.gitea.signed_in(host).await
+    }
+
     #[must_use]
     pub fn new(github: GitHub, gitea: Gitea) -> Self {
         Self { github, gitea }

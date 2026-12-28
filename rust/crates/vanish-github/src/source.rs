@@ -208,10 +208,14 @@ impl SourceControl {
                 .or_else(|| remotes.first()),
         };
         if let Some((name, url)) = selected {
+            // A signed-in instance is stronger evidence than “github” in
+            // an enterprise hostname or an SSH alias.
+            if homes::host(url).is_some_and(|host| host != "github.com")
+                && let Some(found) = self.providers.gitea.locate(url).await
+            {
+                return Some(found);
+            }
             if repo::api_host_for_remote(url).is_none() {
-                if let Some(found) = self.providers.gitea.locate(url).await {
-                    return Some(found);
-                }
                 // Do not mistake a second remote for the primary when gt is
                 // missing or signed out. A gh enterprise hint is still valid.
                 if primary.is_some()
@@ -255,7 +259,7 @@ impl SourceControl {
 
     pub async fn mirror_error(&self, homes: &homes::Homes) -> Option<String> {
         let primary = homes.remote(homes.primary.as_deref()?)?.url.as_deref()?;
-        if repo::api_host_for_remote(primary).is_some() {
+        if homes::host(primary).as_deref() == Some("github.com") {
             return None;
         }
         let mirror = homes.remote(homes.mirror.as_deref()?)?.url.as_deref()?;
