@@ -42,7 +42,9 @@ cd ext/vanish-native && cargo fmt --check && cargo clippy --all-targets -- -D wa
 
 GitHub runs the tests of a push to `main` and of a pull request, on Windows and Linux (`.github/workflows/test.yml`): only what changed and what uses it, counted from the last push that was green. `gh workflow run Test` tests everything, `gh run watch` follows it and `gh run view --log-failed` shows what went wrong. The tests that need a real server (`scripts/*-live.mjs` and the like) do not run there.
 
-Changes to the binding, its Rust dependencies, its callers or the tests of that boundary also run `--native`. It checks the generated declarations against the stand-in in `scripts/mirror/bindings.ts`, starts with a fresh home and tests recovery after an interrupted run, a long chat, attachment chips and a search reply that arrives after changing chats. It prints timings and saves two pictures in `.nsh/test`. GitHub keeps those pictures for one day in `native-screens`.
+Changes to the binding, its Rust dependencies, its callers or the tests of that boundary also run `--native`. It checks the generated declarations against the stand-in in `scripts/mirror/bindings.ts`, starts with a fresh home and tests recovery after an interrupted run, a long chat, attachment chips and a search reply that arrives after changing chats. It also exercises the long composer, folded diffs, background rules and move review. It prints timings and saves pictures in `.nsh/test`. GitHub keeps those pictures for one day in `native-screens`.
+
+Run the **Startup** workflow by hand to measure a Windows release copy on a hosted machine with an invented local server. It takes five samples each with an empty cache, a warm cache, a disconnected server and an interrupted previous run. For each launch it records the first picture, a visible thread title, a one-letter edit in the composer and, when connected, a fresh title. These are frame estimates. The `startup` artifact also includes 30-second samples at idle and with three streams. See `scripts/measure/run.ps1` for the same measurements on a dedicated machine.
 
 ## Package
 

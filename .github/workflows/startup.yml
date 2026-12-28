@@ -1,0 +1,64 @@
+# Measure an instrumented release build with an invented local server on fresh hosted Windows.
+name: Startup
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  measure:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[startup]')
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/rust
+      - uses: ./.github/actions/nsh
+      - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+        shell: powershell
+      - name: Build the instrumented copy
+        run: |
+          node app/scripts/measure/copy.mjs measurement
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Set-Location measurement
+          & $env:NSH package --target windows --out "$env:RUNNER_TEMP/package" .
+      - name: Build the fixture server
+        working-directory: rust
+        run: cargo build --locked --release -p vanish-client --example fake_server
+      - name: Measure launches and thirty seconds of idle and streaming work
+        env:
+          VANISH_REPLAY: 1
+        run: |
+          $app = @(Get-ChildItem -LiteralPath "$env:RUNNER_TEMP/package" -File -Recurse -Filter "*.exe")
+          if ($app.Count -ne 1) { $app.FullName; throw 'Expected one packaged app' }
+          $server = (Get-Item rust/target/release/examples/fake_server.exe).FullName
+          $out = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/results"
+          $failed = @()
+          foreach ($case in 'cold', 'warm', 'disconnected', 'recovering', 'idle', 'stream') {
+            $work = "$env:RUNNER_TEMP/profile-$case"
+            $options = if ($case -in 'idle', 'stream') { @('-Scenario', $case) }
+                       else { @('-Scenario', 'startup', '-StartupCase', $case, '-Runs', '5', '-NormalStart') }
+            # The harness deliberately replaces PATH and the home for all child processes.
+            $json = pwsh -NoProfile -File app/scripts/measure/run.ps1 -Exe $app[0].FullName -Server $server -Work $work @options
+            $json | Set-Content -LiteralPath "$out/$case.json"
+            $json
+            if ($LASTEXITCODE -ne 0 -or !$json -or ($json | ConvertFrom-Json).error) {
+              $failed += $case
+              Get-ChildItem -LiteralPath $work -Recurse -Filter vanish.log | Select-Object -Last 1 | Get-Content -Tail 30
+            }
+          }
+          if ($failed) { throw "Measurement failed for $failed" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: "!cancelled()"
+        with:
+          name: startup
+          path: ${{ runner.temp }}/results
+          if-no-files-found: warn
+          retention-days: 7

@@ -1,9 +1,8 @@
 // Stands in for ext/vanish-native/src/settings*.rs. The settings work here as in Rust; the other
 // modules only exist: the pages use the invented ones of features/settings/fixture.ts.
 export * from "./settings-types";
-import type { LicensesModule, ArchiveModule, ProjectActionsModule, ProjectDetailsModule, ServerDiagnosticsModule, ServerInfoModule, TasksModule, McpModule, KeybindingsModule, CleanupModule, SettingsFileModule, FontsModule, GitHubModule, ModelChoicesModule, SampleServer, ServerSettingsModule, Setting, SettingsScope } from "./settings-types";
+import type { BackgroundRules, LicensesModule, ArchiveModule, ProjectActionsModule, ProjectDetailsModule, ServerDiagnosticsModule, ServerInfoModule, TasksModule, McpModule, KeybindingsModule, CleanupModule, SettingsFileModule, FontsModule, GitHubModule, ModelChoicesModule, SampleServer, ServerSettingsModule, Setting, SettingsScope } from "./settings-types";
 import { defaults } from "./defaults";
-import type { BackgroundRules } from "./settings-types";
 
 const projectKeys = new Set(["worktreeCleanup", "defaultModelSelection", "defaultRuntimeMode", "defaultThreadEnvMode", "newWorktreesStartFromOrigin", "worktreeSubmodules", "defaultAutoPull", "defaultProjectScripts", "enableAgentBrowserAccess", "enableAgentDeviceAccess", "textGenerationModelSelection", "threadTitleInstructions", "sourceControlWriterModelSelection", "sourceControlWritingStyle", "branchNamingMode", "branchNamePrefix", "branchNameInstructions", "sidebarAutoSettleOnMerge", "sidebarAutoSettleAfterDays", "sidebarAutoSettleKeepPullRequests", "continueThreadsAfterServerUpdate", "responseStreamingMode", "mcpServers", "disabledSkills", "storageCleanup.worktreeOnDelete", "storageCleanup.worktreeOnMerge", "storageCleanup.worktreeAfterDays", "storageCleanup.worktreeSettledAfterDays", "storageCleanup.worktreeUnchanged", "storageCleanup.worktreeKeepWhen"]);
 let servers: SampleServer[] = [{ server: "local", settings: {}, away: false }];
@@ -46,13 +45,17 @@ function write(scope: SettingsScope, path: string, value: unknown) {
 }
 export const ServerSettings: ServerSettingsModule = {
   backgroundRules(value) {
-    // Invented servers start with the Balanced profile.
-    const activity = value as { profile: string; overrides: Partial<BackgroundRules> };
+    const { profile, baseProfile, overrides } = value as { profile: string; baseProfile?: string; overrides: Partial<BackgroundRules> };
+    const preset = profile === "custom" ? baseProfile : profile;
+    const fast = preset === "performance", saving = preset === "battery-saver";
     return {
-      automaticGitFetchInterval: defaults.automaticGitFetchInterval,
-      providerHealthRefreshInterval: defaults.providerHealthRefreshInterval,
-      pauseWhenHostLocked: true, pauseWhenHostLowPower: true, pauseWhenClientLowPower: true, pauseWhenOnBattery: false,
-      ...(activity.profile === "custom" ? activity.overrides : {}),
+      automaticGitFetchInterval: fast ? 15_000 : saving ? 0 : defaults.automaticGitFetchInterval,
+      providerHealthRefreshInterval: fast ? 60_000 : saving ? 900_000 : defaults.providerHealthRefreshInterval,
+      pauseWhenHostLocked: true,
+      pauseWhenHostLowPower: !fast,
+      pauseWhenClientLowPower: !fast,
+      pauseWhenOnBattery: saving,
+      ...(profile === "custom" ? overrides : {}),
     };
   },
   now: read,
