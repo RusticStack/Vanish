@@ -163,6 +163,58 @@ test("pushing to the default branch is asked first", async () => {
   expect(runs.map((item) => (item.value as { newBranch: boolean }).newBranch)).toEqual([false, true]);
 });
 
+test("canceling an LFS upload stops the new branch, commit and push", async () => {
+  const app = await chat(docs);
+  const upload = "https://uploads.example.test/lantern/info/lfs";
+  await sample(app, { ...lantern({ files: [{ path: "picture.png", insertions: 1, deletions: 0 }] }), upload });
+  const start = async () => {
+    await app.waitFor("role:button[Commit & push]");
+    await app.press("role:button[Commit & push]");
+    await app.press("role:button[Check out feature branch & continue]");
+    await app.waitFor("Upload Git LFS files here?");
+    await app.waitFor(`text:${upload}`);
+  };
+  await start();
+  await app.press("role:button[Cancel]");
+  await app.waitFor("id:git-upload", { state: "gone" });
+  expect(app.shows("role:button[Branch: main]")).toBe(true);
+  expect(app.shows("role:button[Commit & push]")).toBe(true);
+  await start();
+  await app.press("role:button[Allow this push]");
+  await app.waitFor("Pushed 3f9c2ab to origin/feature/update");
+});
+
+test("a menu push reviews the destination again after a failure", async () => {
+  const app = await chat(docs);
+  const push = async (upload: string) => {
+    await sample(app, { upload });
+    await app.press("role:button[Git action options]");
+    await app.press("role:menuitem[Push]");
+    await app.press("role:button[Push to main]");
+    await app.waitFor(`text:${upload}`);
+  };
+  await sample(app, { fail: "The remote refused the push." });
+  await push("https://first.example.test/large-files");
+  await app.press("role:button[Allow this push]");
+  await app.waitFor("The remote refused the push.");
+  await push("https://second.example.test/large-files");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:git-upload", { state: "gone" });
+  expect(app.shows("role:button[Push]")).toBe(true);
+});
+
+test("an LFS confirmation cannot follow a checkout to a different branch", async () => {
+  const app = await chat(docs);
+  await sample(app, { upload: "https://uploads.example.test/lfs" });
+  await app.press("role:button[Push]");
+  await app.press("role:button[Push to main]");
+  await app.waitFor("Upload Git LFS files here?");
+  await sample(app, lantern({ branch: "guide", ahead: 1 }));
+  await app.press("role:button[Allow this push]");
+  await app.waitFor("The checkout changed. Review the push again.");
+  expect(app.shows("role:button[Push]")).toBe(true);
+});
+
 test("a running push says what it does and can be cancelled", async () => {
   const app = await chat(queue);
   await sample(app, { pauseAt: "Pushing" });

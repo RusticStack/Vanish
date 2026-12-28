@@ -5,7 +5,8 @@ import { useOwnWindow, windowOf } from "../../ui";
 import { gitDialog, closeGitDialog, type GitDialog } from "./actions";
 import { CommitDialog } from "./commit-dialog";
 import { begin } from "./data";
-import { ApprovalQuestion, DefaultBranchQuestion, LeftWorktreeQuestion } from "./questions";
+import { RemotesHost } from "./homes";
+import { ApprovalQuestion, DefaultBranchQuestion, LeftWorktreeQuestion, UploadQuestion } from "./questions";
 
 function folderOf(place: GitPlace) {
   const checkout = new Checkout(place);
@@ -40,6 +41,15 @@ const askedIn = windowOf(gitDialog);
 
 /** The question asked in its window. Mounted once in each. */
 export function GitDialogs() {
+  return (
+    <>
+      <RemotesHost />
+      <Questions />
+    </>
+  );
+}
+
+function Questions() {
   const own = useOwnWindow();
   const asked = () => (own(askedIn()) ? gitDialog() : null);
   return (
@@ -48,6 +58,7 @@ export function GitDialogs() {
         const shown: GitDialog = dialog();
         if (shown.kind === "commit") return <CommitDialog place={shown.place} folder={folderOf(shown.place)} onClose={closeGitDialog} />;
         if (shown.kind === "question") return <DefaultBranchQuestion ask={shown} />;
+        if (shown.kind === "upload") return <UploadQuestion ask={shown} />;
         if (shown.kind === "left") return <LeftWorktreeQuestion ask={shown} />;
         return <ApprovalQuestion ask={shown} />;
       }}

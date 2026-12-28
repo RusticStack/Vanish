@@ -26,7 +26,7 @@ function Line(props: { chat: ChatRef; pullRequest: PanelPullRequest }) {
   return (
     <ContextMenu
       items={[
-        { label: "Open on GitHub", icon: "arrow-up-right", onSelect: () => void openPullRequest(props.pullRequest) },
+        { label: "Open pull request", icon: "arrow-up-right", onSelect: () => void openPullRequest(props.pullRequest) },
         { label: "Copy link", icon: "copy", onSelect: () => void copyReference(props.pullRequest.url, "Link") },
         "separator",
         ...linkEntries(props.chat, props.pullRequest),

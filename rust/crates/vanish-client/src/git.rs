@@ -4,6 +4,7 @@
 
 pub mod actions;
 pub mod branches;
+pub mod homes;
 pub mod progress;
 pub mod repositories;
 pub mod selection;

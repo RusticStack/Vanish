@@ -57,11 +57,11 @@ fn defaults_and_compiled_rules_match_the_recording() {
         rules
     };
     // These have a shortcut since after the recording: the list of subagents at work is new, and a
-    // second thread in the same folder had none.
+    // second thread in the same folder had none. The remotes panel is new too.
     let ours = |mut rules: Value| {
         let list = rules.as_array_mut().unwrap();
         let before = list.len();
-        let new = ["thread.goToAgents", "chat.newOnBranch"];
+        let new = ["thread.goToAgents", "chat.newOnBranch", "git.homes"];
         list.retain(|rule| !new.contains(&rule["command"].as_str().unwrap()));
         assert_eq!(list.len() + new.len(), before);
         rules

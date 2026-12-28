@@ -7,6 +7,7 @@ mod ask;
 mod branches;
 mod commands;
 mod folders;
+mod homes;
 pub mod invented;
 mod queries;
 mod views;
@@ -23,6 +24,7 @@ use vanish_client::git::actions::{self, ActionKind, Lines, Situation};
 use vanish_client::git::repositories::{self, OwnFolder, Reach, Tracked};
 use vanish_client::git::worktree::name as folder_name;
 
+use commands::GitPush;
 pub use folders::FolderStatus;
 use folders::{Detail, Folder, State, Want};
 use invented::GitSample;
@@ -36,7 +38,9 @@ use crate::live::{ListChange, Rows};
 pub fn register(registry: &mut Registry) {
     registry
         .module::<Git>()
+        .class::<GitPush>()
         .class::<Checkout>()
+        .class::<homes::GitRemotes>()
         .class::<CommitFiles>()
         .class::<Branches>()
         .class::<Workspace>()
@@ -136,6 +140,8 @@ pub struct GitDone {
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct CheckoutState {
     pub folder: Option<String>,
+    /// The server can show Git remotes and large files in this checkout.
+    pub git_homes: bool,
     /// The folder's own name.
     pub name: String,
     /// Its status was read.
@@ -453,6 +459,7 @@ fn controls(at: &At, state: &State, connected: bool) -> CheckoutState {
     let path = at.folder.as_ref().map(|folder| folder.path.as_str());
     CheckoutState {
         folder: path.map(Into::into),
+        git_homes: repository && connected && homes::supported(&at.server),
         name: path.map(folder_name).unwrap_or_default().to_owned(),
         ready: status.is_some(),
         repository,
@@ -1037,7 +1044,12 @@ impl Git {
         folders::to_the_end(commands::init(place)).await
     }
 
-    /// Commits, pushes or both. False when it was cancelled.
+    /// Reviews a push or commit and push before starting either step.
+    pub async fn review_push(place: GitPlace, run: GitRun) -> Result<GitPush, String> {
+        commands::review_push(place, run).await
+    }
+
+    /// Runs an action without a push. False when it was cancelled.
     pub async fn run(place: GitPlace, run: GitRun) -> Result<bool, String> {
         folders::to_the_end(commands::run(place, run)).await
     }

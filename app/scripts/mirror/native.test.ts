@@ -110,6 +110,37 @@ test("a missing worker can be retried on an already connected computer", async (
   await app.waitFor("Connected · ada@build.harbor.example:2222");
 });
 
+test("the shortcut reviews a mirror and a third-party LFS destination in the active checkout", async () => {
+  const app = await open("../../App.tsx", {
+    width: 1280, height: 880, host: {},
+    storage: { "vanish.settings": JSON.stringify({ introSeen: true, threadPanelOpen: true }) },
+  });
+  const chat = "role:button[Refactor the event queue]";
+  await app.waitFor(chat);
+  await app.host.send("git", { homes: "own", upload: "https://assets.harbor.test/harbor-api/info/lfs" });
+  await app.press(chat);
+  await app.waitFor("label:Git remotes and large files");
+  await app.screenshot(".nsh/test/native-remotes-row.png");
+  await app.keyboard.press("ctrl+alt+g");
+  await app.waitFor("role:button[Keep feature/billing locally]");
+  expect(app.shows("Mirror has commits of its own")).toBe(true);
+  await app.screenshot(".nsh/test/native-remotes.png");
+  await app.press("role:button[Download large files]");
+  await app.waitFor("role:button[Download once]");
+  await app.screenshot(".nsh/test/native-download.png");
+  await app.press("role:button[Cancel]");
+  await app.press("role:button[Done]");
+  await app.waitFor("id:git-remotes", { state: "gone" });
+  await app.press("role:button[Write the setup guide]");
+  await app.waitFor("role:button[Push]");
+  await app.press("role:button[Push]");
+  await app.press("role:button[Push to main]");
+  await app.waitFor("role:button[Allow this push]");
+  await app.screenshot(".nsh/test/native-upload.png");
+  await app.press("role:button[Cancel]");
+  await app.waitFor("id:git-upload", { state: "gone" });
+});
+
 test("finding a match in a folded file opens the correct side", async () => {
   const app = await open("../../App.tsx", {
     width: 1280, height: 800, storage: { "vanish.settings": JSON.stringify({ introSeen: true, rightPanelWidth: 640 }) },

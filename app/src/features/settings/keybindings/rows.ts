@@ -50,6 +50,7 @@ const names: Record<string, string> = {
   "thread.moveAfterTurn": "Move after this turn",
   "thread.stopThenMove": "Stop, then move",
   "thread.popout": "Thread: Pop Out into Window",
+  "git.homes": "Git remotes and large files",
   "thread.goToAgents": "Thread: Go to Running Subagents",
   "chat.newOnBranch": "Chat: New on This Branch",
 };

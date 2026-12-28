@@ -37,6 +37,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("mod+w", "rightPanel.close", "!terminalFocus"),
     ("mod+shift+t", "view.reopenClosed", ""),
     ("mod+d", "diff.toggle", "!terminalFocus"),
+    ("mod+alt+g", "git.homes", "!terminalFocus"),
     ("mod+shift+j", "preview.toggle", ""),
     ("mod+r", "preview.refresh", "previewFocus"),
     ("mod+l", "preview.focusUrl", "previewFocus"),

@@ -15,6 +15,7 @@ These are the shortcuts Vanish starts with. The command palette, `Ctrl+K`, finds
 | `Ctrl+Shift+B` | The chat's card at the top right |
 | `Ctrl+J` | Terminal |
 | `Ctrl+D` | Diff |
+| `Ctrl+Alt+G` | Git remotes and large files |
 | `Ctrl+Shift+J` | Browser |
 | `Ctrl+U` | Usage |
 | `Ctrl+W` | Close the open tab of the panel |

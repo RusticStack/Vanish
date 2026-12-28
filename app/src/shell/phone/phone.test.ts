@@ -12,6 +12,21 @@ async function openChat(app: App, title: string) {
 const sent = (app: App) =>
   (JSON.parse(app.storage()["fixture.composer.sent"] ?? "[]") as { command: string; value: { id: string; text: string; runtimeMode: string; interactionMode: string; wasAway: boolean } }[]).filter((entry) => entry.command === "send").map((entry) => entry.value);
 
+test("a phone can review remotes and decline a download in the thread menu", async () => {
+  const app = await start();
+  await app.host.send("git", { homes: "own" });
+  await openChat(app, "Refactor the event queue");
+  await app.press("label:Refactor the event queue. Actions");
+  await app.press("role:menuitem[Git remotes and large files]");
+  await app.waitFor("role:button[Keep feature/billing locally]");
+  await app.press("role:button[Download large files]");
+  await app.waitFor("role:button[Download once]");
+  await app.press("role:button[Cancel]");
+  await app.press("role:button[Done]");
+  await app.waitFor("id:git-remotes", { state: "gone" });
+  await app.waitFor(message);
+});
+
 test("a message written while the computer is away goes out once it is back", async () => {
   const app = await start();
   await openChat(app, "Refactor the event queue");

@@ -2,13 +2,14 @@
 // project's other repositories.
 import { computed, Text, untracked, View, type JSX } from "nsh";
 import { Checkout, Git, type CheckoutState, type GitActionKind, type GitChanges, type GitLines, type GitPlace } from "vanish-native";
-import { DiffStat, findThread, type ChatRef } from "../../shell/api";
+import { DiffStat, findThread, registerCommands, type ChatRef } from "../../shell/api";
 import { openNewDiff } from "../../shell/files";
 import { useClock } from "../../shell/time";
 import { Button, cx, HoverCard, Icon, Menu, PanelChevron, PanelRow, Skeleton, Spinner, tooltip, type IconName, type MenuEntry } from "../../ui";
 import { gitDialog, initialize, run } from "./actions";
 import { BranchPicker } from "./branch-picker";
 import { follow, placeFor } from "./data";
+import { openRemotes, RemoteSummary, remotesTitle } from "./homes";
 import { Repositories } from "./repositories";
 
 const icons: Record<GitActionKind, IconName> = { commit: "git-commit-horizontal", commitPush: "cloud-upload", push: "cloud-upload", pull: "cloud-download", sync: "info" };
@@ -54,11 +55,24 @@ function Report(props: { leading: "running" | "done"; title: string; below?: str
 }
 
 /** What can be done with a folder: the usual thing, and a menu with the others. */
-export function GitActions(props: { place: GitPlace; state: CheckoutState }) {
+export function GitActions(props: { place: GitPlace; state: CheckoutState; quiet?: boolean }) {
+  return (
+    <>
+      <If when={!props.quiet}>
+        <Actions place={props.place} state={props.state} />
+      </If>
+      <If when={props.state.gitHomes && (props.state.ready || props.state.error) && props.state.folder}>
+        {(folder) => <RemoteSummary place={{ server: props.place.server, folder: folder() }} />}
+      </If>
+    </>
+  );
+}
+
+function Actions(props: { place: GitPlace; state: CheckoutState }) {
   const state = () => props.state;
-  const empty = () => state().menu.every((line) => line.reason) && state().notices.length === 0;
+  const empty = () => !state().gitHomes && state().menu.every((line) => line.reason) && state().notices.length === 0;
   // An open menu is built anew only when its own lines change.
-  const lines = computed(() => JSON.stringify([state().menu, state().notices]));
+  const lines = computed(() => JSON.stringify([state().menu, state().notices, state().gitHomes]));
   const items = (): MenuEntry[] => {
     lines();
     return untracked(entries);
@@ -71,6 +85,7 @@ export function GitActions(props: { place: GitPlace; state: CheckoutState }) {
       reason: line.reason ?? undefined,
       onSelect: () => (line.kind === "commit" ? gitDialog.set({ kind: "commit", place: props.place }) : run(props.place, line.kind)),
     })),
+    ...(state().gitHomes ? [{ label: remotesTitle, icon: "cloud-cog" as const, onSelect: () => openRemotes(props.place) }] : []),
     ...state().notices.map((notice) => ({ note: notice.text, tone: notice.error ? ("destructive" as const) : ("warning" as const) })),
   ];
   return (
@@ -191,6 +206,18 @@ export function GitSection(props: GitSectionProps) {
   const project = () => (props.chat ? findThread(props.chat)?.projectId : props.projectId) ?? null;
   const place = () => placeFor({ chat: props.chat, server: server(), projectId: project() });
   const state = follow(place, (at) => new Checkout(at));
+  // Target the thread's checkout, never one of the nested repositories.
+  registerCommands((["push", "commitPush"] as const).map((kind) => ({
+    id: `git.${kind}`,
+    title: kind === "push" ? "Git push" : "Git commit & push",
+    icon: icons[kind],
+    enabled: () => {
+      const current = state();
+      const offered = current.action.kind === kind ? current.action : current.menu.find((line) => line.kind === kind);
+      return !!offered && !offered.reason && !current.running && !gitDialog();
+    },
+    run: () => run(place(), kind),
+  })));
   return (
     <If when={state().folder}>
       <View class="gap-0.5" role="group" accessible={false} accessibilityLabel="Version Control" testID="git">
@@ -201,8 +228,8 @@ export function GitSection(props: GitSectionProps) {
         <If when={!state().repository && !state().holdsRepositories}>
           <InitRow place={place()} state={state()} />
         </If>
-        <If when={state().repository && !state().quiet}>
-          <GitActions place={place()} state={state()} />
+        <If when={state().repository}>
+          <GitActions place={place()} state={state()} quiet={state().quiet} />
         </If>
         <If when={state().repository && state().counts}>
           <ChangesRow chat={props.chat} place={place()} state={state()} />

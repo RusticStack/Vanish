@@ -24,7 +24,7 @@ import { surfacePages } from "./surfaces";
 /** What a thread's row offers; one that is folded away in the list still has the usual. */
 function entriesOf(chat: ChatRef): readonly MenuEntry[] {
   const row = sidebarData().keys().includes(rowKey(chat)) ? sidebarData().row(rowKey(chat)).thread : null;
-  const rest: MenuEntry[] = [commandEntry("preview.toggle", "Browser"), commandEntry("device.toggle", "Devices"), commandEntry("chat.find"), commandEntry("thread.openPullRequest"), "separator"];
+  const rest: MenuEntry[] = [commandEntry("preview.toggle", "Browser"), commandEntry("device.toggle", "Devices"), commandEntry("chat.find"), commandEntry("thread.openPullRequest"), commandEntry("git.homes"), "separator"];
   if (row) return [...rest, ...threadEntries(row)];
   return [...rest, commandEntry("thread.rename"), commandEntry("thread.pin"), commandEntry("thread.settle"), "separator", commandEntry("thread.delete")];
 }

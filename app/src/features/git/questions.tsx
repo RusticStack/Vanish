@@ -1,6 +1,5 @@
-// The questions Git asks: before pushing to the default branch, before a project may run its own
-// commands for worktrees, and before the last chat of a worktree is deleted.
-import { Text, View } from "nsh";
+// Questions before a push, a worktree command or removing the last chat of a worktree.
+import { cleanup, Text, View } from "nsh";
 import type { WorktreeCommand } from "vanish-native";
 import { Button, Dialog, ScrollArea } from "../../ui";
 import { closeGitDialog, runNow, type GitDialog, type WorktreeFate } from "./actions";
@@ -31,6 +30,37 @@ export function DefaultBranchQuestion(props: { ask: Extract<GitDialog, { kind: "
       }
     >
       <If when={question().noBranch}>{(why) => <Text class="text-xs text-muted-foreground">{why()}</Text>}</If>
+    </Dialog>
+  );
+}
+
+export function UploadQuestion(props: { ask: Extract<GitDialog, { kind: "upload" }> }) {
+  const { done } = props.ask;
+  const answer = (approved: boolean) => {
+    done(approved);
+    closeGitDialog();
+  };
+  cleanup(() => done(false));
+  return (
+    <Dialog
+      open
+      size="lg"
+      title="Upload Git LFS files here?"
+      description="Git LFS may send file contents to this address. Cancel to stop before any commit or push."
+      onOpenChange={(open) => {
+        if (!open) answer(false);
+      }}
+      testID="git-upload"
+      footer={
+        <>
+          <Button variant="outline" label="Cancel" onPress={() => answer(false)} />
+          <Button label="Allow this push" onPress={() => answer(true)} />
+        </>
+      }
+    >
+      <ScrollArea class="max-h-48 rounded-lg border border-border bg-muted" contentClass="px-3 py-2">
+        <Text class="font-mono text-sm text-foreground">{props.ask.address}</Text>
+      </ScrollArea>
     </Dialog>
   );
 }

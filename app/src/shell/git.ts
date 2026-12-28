@@ -14,6 +14,7 @@ export {
   GitHost,
   GitSection,
   keepRepositories,
+  openGitHomes,
   setWorkspaceChoice,
   workspaceChoice,
   WorkspacePicker,

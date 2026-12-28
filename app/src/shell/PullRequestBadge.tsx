@@ -1,4 +1,4 @@
-// The state of a thread's pull request, wherever the thread is shown. It opens GitHub.
+// The state of a thread's pull request, wherever the thread is shown.
 import { openUrl } from "nsh";
 import { Badge, toast, type BadgeVariant, type IconName, type IconTone } from "../ui";
 import type { PullRequestState } from "./client";
@@ -38,7 +38,7 @@ export function PullRequestBadge(props: { pullRequest: PullRequestState }) {
       icon="git-pull-request"
       label={`#${props.pullRequest.number}`}
       variant={shown(props.pullRequest).variant}
-      hint={`Pull request #${props.pullRequest.number}, ${shown(props.pullRequest).words}: open on GitHub`}
+      hint={`Pull request #${props.pullRequest.number}, ${shown(props.pullRequest).words}, open pull request`}
       onPress={() => void openPullRequest(props.pullRequest)}
     />
   );

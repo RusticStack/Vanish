@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use vanish_contracts as contracts;
 use vanish_contracts::{
     GitActionProgressEvent as Event, GitRunStackedActionResultBranchStatus as BranchStatus,
-    VcsStatusStreamEvent, WorkspaceFolderState,
+    GitRunStackedActionResultPushStatus as PushStatus, VcsStatusStreamEvent, WorkspaceFolderState,
 };
 
 use super::branches::Ref;
@@ -155,6 +155,7 @@ pub enum Step {
     Done {
         done: Done,
         branch: Option<String>,
+        pushed: bool,
     },
     Failed {
         text: String,
@@ -176,6 +177,7 @@ pub fn step(event: Event) -> Step {
             let (branch, toast) = (event.result.branch, event.result.toast);
             Step::Done {
                 done: done(&toast.title, toast.description.as_deref()),
+                pushed: event.result.push.status == PushStatus::Pushed,
                 branch: branch
                     .name
                     .filter(|_| branch.status == BranchStatus::Created),
@@ -366,12 +368,25 @@ mod tests {
             ("created", Some("feature/limits")),
             ("skipped_not_requested", None),
         ] {
-            let Step::Done { done, branch } = step(serde_json::from_value(event(status)).unwrap())
+            let Step::Done {
+                done,
+                branch,
+                pushed,
+            } = step(serde_json::from_value(event(status)).unwrap())
             else {
                 panic!("not done");
             };
             assert_eq!(done.title, "Committed 3f9c2ab");
             assert_eq!(branch.as_deref(), made);
+            assert!(!pushed);
+        }
+        for (status, expected) in [("pushed", true), ("skipped_up_to_date", false)] {
+            let mut answer = event("skipped_not_requested");
+            answer["result"]["push"]["status"] = json!(status);
+            let Step::Done { pushed, .. } = step(serde_json::from_value(answer).unwrap()) else {
+                panic!("not done");
+            };
+            assert_eq!(pushed, expected);
         }
     }
 

@@ -34,6 +34,7 @@ export const DEFAULT_KEYBINDINGS: readonly KeyRule[] = [
   { keys: "mod+w", command: "rightPanel.close", when: "!terminalFocus" },
   { keys: "mod+shift+t", command: "view.reopenClosed" },
   { keys: "mod+d", command: "diff.toggle", when: "!terminalFocus" },
+  { keys: "mod+alt+g", command: "git.homes", when: "!terminalFocus" },
   { keys: "mod+shift+j", command: "preview.toggle" },
   { keys: "mod+r", command: "preview.refresh", when: "previewFocus" },
   { keys: "mod+l", command: "preview.focusUrl", when: "previewFocus" },

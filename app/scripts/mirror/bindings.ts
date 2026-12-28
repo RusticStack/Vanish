@@ -9,7 +9,9 @@ type Base = "Live" | "Diagnostics" | "Threads" | "Projects" | "Connections";
 type Feed = "keys" | "onChange" | "find" | "marked" | "dispose";
 type ProjectFeed = "projects" | "project" | "onProjects";
 type DraftText = "edit" | "lineStart" | "wordStart" | "read" | "dispose";
+type Push = "address" | "proceed" | "dispose";
 type Matches = "find" | "cancelFind" | "hitsIn" | "hit";
+type Remotes = "now" | "onChange" | "branch" | "refresh" | "save" | "rescue" | "download" | "dispose";
 
 export type Bindings = [
   Check<Same<Exclude<keyof typeof Native, keyof typeof Stub>, never>>,
@@ -20,8 +22,12 @@ export type Bindings = [
   Assignable<Pick<Stub.ChatFeed, Feed>, Pick<Native.ChatFeed, Feed>>,
   Assignable<Pick<Native.ComposerText, DraftText>, Pick<Stub.ComposerText, DraftText>>,
   Assignable<Pick<Stub.ComposerText, DraftText>, Pick<Native.ComposerText, DraftText>>,
+  Assignable<Pick<Native.GitPush, Push>, Pick<Stub.GitPush, Push>>,
+  Assignable<Pick<Stub.GitPush, Push>, Pick<Native.GitPush, Push>>,
   Assignable<Pick<Native.Comparison, Matches>, Pick<Stub.Comparison, Matches>>,
   Assignable<Pick<Stub.Comparison, Matches>, Pick<Native.Comparison, Matches>>,
+  Assignable<Pick<Native.GitRemotes, Remotes>, Pick<Stub.GitRemotes, Remotes>>,
+  Assignable<Pick<Stub.GitRemotes, Remotes>, Pick<Native.GitRemotes, Remotes>>,
   Check<Same<Native.OpenFile["edit"], Stub.OpenFile["edit"]>>,
   Check<Same<Native.ChatRow["body"]["kind"], Stub.ChatRow["body"]["kind"]>>,
 ];

@@ -18,7 +18,7 @@ const states = {
   closed: { word: "Closed", ink: "text-muted-foreground" },
 };
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
-// Typing asks GitHub once it rests.
+// Look up the pull request once typing stops.
 const REST = 450;
 
 interface Asked {

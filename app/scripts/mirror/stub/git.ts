@@ -19,6 +19,7 @@ interface GitRunning { text: string; output?: string | null; startedAt?: number 
 interface GitDone { title: string; description?: string | null }
 export interface CheckoutState {
   folder?: string | null;
+  gitHomes: boolean;
   name: string;
   ready: boolean;
   repository: boolean;
@@ -88,6 +89,8 @@ export interface SampleRepository {
 export interface SampleChat { server: string; thread: string; project: string; worktree?: string | null; branch?: string | null; running: boolean; ran: boolean; updatedAt: number }
 interface SampleProject { server: string; project: string; folder: string; repositories: TrackedRepository[]; worktreeByDefault: boolean; fromOriginByDefault: boolean; scratch?: boolean | null; commands: WorktreeCommand[] }
 export interface GitSample {
+  homes?: string | null;
+  upload?: string | null;
   repositories?: SampleRepository[]; chats?: SampleChat[]; projects?: SampleProject[];
   fail?: string | null;
   pauseAt?: string | null; pauseOutput?: string | null;
@@ -140,7 +143,7 @@ function stateOf(place: GitPlace): CheckoutState {
     holdsRepositories: status?.repository === false && (projectOf(place)?.repositories.length ?? 0) > 0, initializing: initializing.has(key), switching: switching.has(key), action: quickAction(status, busy, !away), menu: menu(status, busy, !away), notices: notices(status, error), changes: changes(status), error, running: running.get(key) ?? null, done: done.get(key) ?? null,
   };
   const still = quiet(chat?.ran ?? false, state);
-  return { ...state, quiet: still, counts: !still || state.action.reason === NO_ORIGIN };
+  return { ...state, gitHomes: state.repository && !away, quiet: still, counts: !still || state.action.reason === NO_ORIGIN };
 }
 /** What was done stays in the place of the button for ten seconds. */
 const finished = (key: string, title: string, description: string | null) => { const it = { title, description }; done.set(key, it); setTimeout(() => { if (done.get(key) === it && done.delete(key)) post(); }, 10_000); post(); };
@@ -152,6 +155,128 @@ export class Checkout {
   constructor(private place: GitPlace) {}
   now(): CheckoutState { return stateOf(this.place); }
   onChange(listener: (state: CheckoutState) => void): () => void { return watch(() => stateOf(this.place), listener); }
+}
+
+export interface GitRemoteOption { value: string; label: string }
+export interface GitMirrorRow { name: string; label: string; commit?: string | null }
+export interface GitMirrorReport {
+  title: string; warning: boolean; branches: number; detail?: string | null; lastError?: string | null;
+}
+export interface GitRemoteInfo {
+  show: boolean; options: GitRemoteOption[]; readyToCompare: boolean;
+  primary?: string | null; mirror?: string | null; chosenPrimary?: string | null; chosenMirror?: string | null;
+  warning?: string | null; report?: GitMirrorReport | null; missing?: string | null; blocked?: string | null;
+  largeFilesError?: string | null; download?: string | null; upload?: string | null; askDownload: boolean;
+}
+export interface GitRemoteState {
+  folder: string; revision: number; busy: boolean; error?: string | null; info?: GitRemoteInfo | null;
+}
+
+let homes = "plain", generation = 0;
+const choices = new Map<string, { primary: string | null; mirror: string | null }>();
+const downloaded = new Set<string>();
+const panels = new Map<string, { count: number; revision: number; folder: string; compared: boolean }>();
+const selected = (key: string) => choices.get(key) ?? (homes === "plain" || homes === "unconfigured"
+  ? { primary: null, mirror: null } : { primary: "gitea", mirror: "origin" });
+function reread(key: string, compare: boolean) {
+  const panel = panels.get(key);
+  if (!panel) return;
+  panel.revision = ++generation;
+  if (compare) {
+    panel.compared = !!selected(key).mirror;
+    if (panel.compared) sent.push({ command: "compareMirror", value: { cwd: panel.folder } });
+  }
+  post();
+}
+function mirrorReport(): GitMirrorReport {
+  switch (homes) {
+    case "own": return { title: "Mirror has commits of its own", warning: true, branches: 1, detail: "The next sync will remove commits found only on the mirror. Keep them on a new local branch first.", lastError: "The mirror rejected the last update." };
+    case "behind": return { title: "Mirror is behind", warning: true, branches: 1 };
+    case "catching-up": return { title: "Mirror is catching up", warning: false, branches: 1 };
+    case "unknown": return { title: "Could not compare", warning: true, branches: 1, detail: "Local history is incomplete." };
+    case "unavailable": return { title: "Could not compare", warning: true, branches: 0, detail: "The mirror did not respond." };
+    default: return { title: "In sync", warning: false, branches: 0 };
+  }
+}
+export class GitRemotes {
+  private readonly key: string;
+  private readonly folder: string;
+  private readonly stops: (() => void)[] = [];
+  constructor(place: GitPlace) {
+    this.key = keyOf(place);
+    this.folder = folderOf(place) ?? "";
+    const panel = panels.get(this.key);
+    if (panel) panel.count++;
+    else {
+      panels.set(this.key, { count: 1, revision: 0, folder: this.folder, compared: false });
+      this.refresh();
+    }
+  }
+  dispose() {
+    for (const stop of this.stops) stop();
+    const panel = panels.get(this.key);
+    if (panel && --panel.count === 0) panels.delete(this.key);
+  }
+  onChange(listener: (state: GitRemoteState) => void): () => void {
+    const stop = watch(() => this.now(), listener);
+    this.stops.push(stop);
+    return stop;
+  }
+  now(): GitRemoteState {
+    const base = { folder: this.folder, revision: panels.get(this.key)?.revision ?? 0, busy: false };
+    if (!this.folder || away) return { ...base, error: away ? "Not connected." : "No checkout is selected." };
+    const { primary, mirror } = selected(this.key);
+    const plain = homes === "plain";
+    const options = !plain || repositories.get(this.key)?.origin ? [{ value: "origin", label: "origin · github.com" }] : [];
+    if (!plain) options.push({ value: "gitea", label: "gitea · git.harbor.test:3000" });
+    const label = (name: string | null) => options.find((option) => option.value === name)?.label ?? null;
+    return { ...base, info: {
+      show: !plain || !!primary, options, chosenPrimary: primary, chosenMirror: mirror,
+      primary: label(primary ?? "origin"), mirror: label(mirror), report: panels.get(this.key)?.compared ? mirrorReport() : null,
+      readyToCompare: !!mirror && !panels.get(this.key)?.compared,
+      warning: primary && primary !== "origin" ? `Vanish pushes to ${primary}. Git would push to origin.` : null,
+      missing: plain || downloaded.has(this.key) ? null : "2 large files missing · 12.5 MB",
+      download: plain ? null : "https://assets.harbor.test/harbor-api/info/lfs",
+      upload: plain ? null : "https://git.harbor.test:3000/harbor-api/info/lfs",
+      askDownload: !plain,
+    } };
+  }
+  refresh() { reread(this.key, true); }
+  branch(index: number): GitMirrorRow | null {
+    if (index !== 0 || !this.now().info?.report?.branches) return null;
+    if (homes === "own" || homes === "unknown") return { name: "feature/billing", label: homes === "own" ? "Only on mirror" : "History unknown", commit: "a".repeat(12) };
+    return { name: "main", label: homes === "behind" ? "Behind" : "Catching up" };
+  }
+  private check(revision: number) {
+    if (away || panels.get(this.key)?.revision !== revision) throw new Error("The repository changed. Review the refreshed details and try again.");
+    const why = taken();
+    if (why) throw new Error(why);
+  }
+  async save(revision: number, primary: string, mirror: string) {
+    this.check(revision);
+    if (mirror && (!primary || primary === mirror)) throw new Error("Choose a primary remote and a different mirror, or use Git defaults.");
+    const pair = { primary: primary || null, mirror: mirror || null };
+    sent.push({ command: "setHomes", value: { cwd: this.folder, ...pair } });
+    const before = selected(this.key);
+    if (before.primary !== pair.primary || before.mirror !== pair.mirror) panels.get(this.key)!.compared = false;
+    choices.set(this.key, pair);
+    reread(this.key, false);
+  }
+  async rescue(revision: number, index: number, local: string) {
+    this.check(revision);
+    const branch = this.branch(index), repo = repositories.get(this.key)!;
+    if (!branch?.commit || repo.branches.some((b) => b.name === local)) throw new Error("Choose a new branch name and check the mirror commit.");
+    sent.push({ command: "rescueMirror", value: { cwd: this.folder, mirror: selected(this.key).mirror, branch: branch.name, oid: "a".repeat(40), local } });
+    change(this.key, { branches: [...repo.branches, { name: local, remote: false }] });
+    reread(this.key, false);
+  }
+  async download(revision: number, approved: boolean) {
+    this.check(revision);
+    if (!approved || !this.now().info?.missing) throw new Error("Confirm the download address.");
+    sent.push({ command: "downloadLargeFiles", value: { cwd: this.folder, confirmation: "download-assets" } });
+    downloaded.add(this.key);
+    reread(this.key, false);
+  }
 }
 const chosenOf = (place: GitPlace) => { const out = excluded.get(keyOf(place)) ?? new Set<string>(); return (statusOf(place)?.files ?? []).filter((file) => !out.has(file.path)); };
 export class CommitFiles {
@@ -264,27 +389,64 @@ async function pick(place: GitPlace, name: string, remote: boolean, make: boolea
   return { worktreePath: place.worktree ?? null };
 }
 const lostIn = (at: SampleRepository | undefined) => (at?.files.length ? [`${nameOf(at.folder)}: has uncommitted changes (${at.files.length} ${at.files.length === 1 ? "file" : "files"})`] : []);
+let upload: string | null = null;
+
+export class GitPush {
+  private consumed = false;
+  private readonly key: string;
+  private readonly branch: string | null;
+  private readonly destination: string | null = upload;
+
+  constructor(private place: GitPlace, private run: GitRun) {
+    this.key = keyOf(place);
+    this.branch = statusOf(place)?.branch ?? null;
+  }
+
+  address(): string | null { return this.consumed ? null : this.destination; }
+  dispose() { this.consumed = true; }
+  async proceed(approved: boolean): Promise<boolean> {
+    if (this.consumed) throw new Error("Review this push again.");
+    this.consumed = true;
+    if (!approved) return false;
+    if (keyOf(this.place) !== this.key || (statusOf(this.place)?.branch ?? null) !== this.branch) throw new Error("The checkout changed. Review the push again.");
+    if (this.destination !== upload) throw new Error("The upload address changed. Review the push again.");
+    return perform(this.place, this.run, this.destination !== null);
+  }
+}
+
+async function perform(place: GitPlace, run: GitRun, lfsApproved: boolean): Promise<boolean> {
+  const key = keyOf(place), all = statusOf(place)?.files ?? [], files = run.chosenFiles ? chosenOf(place) : all, at = () => repositories.get(key)!, branch = at().branch!;
+  sent.push({ command: "run", value: { action: run.action, message: run.message ?? null, newBranch: run.newBranch, files: files.length === all.length ? null : files.map((file) => file.path), branch, lfsApproved } });
+  canceled.delete(key); done.delete(key);
+  const pushes = run.action === "push" || run.action === "commitPush", commits = run.action !== "push" && files.length > 0;
+  const steps = ["Starting source control action...", ...(run.newBranch ? ["Preparing feature branch..."] : []), ...(commits && !run.message ? ["Generating commit message..."] : []), ...(commits ? ["Committing..."] : []), ...(pushes ? ["Pushing..."] : [])];
+  for (const text of steps) { await step(key, text, pushes); if (canceled.has(key)) { running.delete(key); post(); return false; } }
+  running.delete(key);
+  const why = taken(); if (why) { post(); throw why; }
+  if (run.newBranch) change(key, { branch: "feature/update", upstream: false, ahead: 0, behind: 0, branches: [...at().branches, { name: "feature/update", remote: false }] });
+  if (commits) { change(key, { files: at().files.filter((file) => !files.includes(file)), ahead: at().ahead + 1 }); excluded.delete(key); }
+  if (pushes) {
+    change(key, { ahead: 0, upstream: true });
+    reread(key, true);
+  }
+  const subject = run.message?.split("\n")[0] ?? "Limit how often one key may call the public routes";
+  finished(key, pushes ? `Pushed ${commits ? "3f9c2ab " : ""}to origin/${at().branch}` : "Committed 3f9c2ab", commits ? subject : null);
+  return true;
+}
+
 export const Git = {
   async init(place: GitPlace): Promise<void> {
     sent.push({ command: "init", value: folderOf(place) });
     const key = keyOf(place); initializing.add(key); post(); await paused("Initializing", key); initializing.delete(key); const why = taken(); post(); if (why) throw why;
     repositories.set(key, { server: place.server, folder: folderOf(place)!, repository: true, branch: "main", defaultBranch: "main", origin: false, upstream: false, ahead: 0, behind: 0, files: [], insertions: 0, deletions: 0, branches: [{ name: "main", remote: false }] }); post();
   },
+  async reviewPush(place: GitPlace, run: GitRun): Promise<GitPush> {
+    if (run.action !== "push" && run.action !== "commitPush") throw new Error("This action does not push.");
+    return new GitPush(place, run);
+  },
   async run(place: GitPlace, run: GitRun): Promise<boolean> {
-    const key = keyOf(place), all = statusOf(place)?.files ?? [], files = run.chosenFiles ? chosenOf(place) : all, at = () => repositories.get(key)!, branch = at().branch!;
-    sent.push({ command: "run", value: { action: run.action, message: run.message ?? null, newBranch: run.newBranch, files: files.length === all.length ? null : files.map((file) => file.path), branch } });
-    canceled.delete(key); done.delete(key);
-    const pushes = run.action === "push" || run.action === "commitPush", commits = run.action !== "push" && files.length > 0;
-    const steps = ["Starting source control action...", ...(run.newBranch ? ["Preparing feature branch..."] : []), ...(commits && !run.message ? ["Generating commit message..."] : []), ...(commits ? ["Committing..."] : []), ...(pushes ? ["Pushing..."] : [])];
-    for (const text of steps) { await step(key, text, pushes); if (canceled.has(key)) { running.delete(key); post(); return false; } }
-    running.delete(key);
-    const why = taken(); if (why) { post(); throw why; }
-    if (run.newBranch) change(key, { branch: "feature/update", upstream: false, ahead: 0, behind: 0, branches: [...at().branches, { name: "feature/update", remote: false }] });
-    if (commits) { change(key, { files: at().files.filter((file) => !files.includes(file)), ahead: at().ahead + 1 }); excluded.delete(key); }
-    if (pushes) change(key, { ahead: 0, upstream: true });
-    const subject = run.message?.split("\n")[0] ?? "Limit how often one key may call the public routes";
-    finished(key, pushes ? `Pushed ${commits ? "3f9c2ab " : ""}to origin/${at().branch}` : "Committed 3f9c2ab", commits ? subject : null);
-    return true;
+    if (run.action === "push" || run.action === "commitPush") throw new Error("Review the push before continuing.");
+    return perform(place, run, false);
   },
   async pull(place: GitPlace): Promise<void> {
     sent.push({ command: "pull", value: folderOf(place) });
@@ -326,6 +488,13 @@ export const Git = {
   async worktreeLosses(server: string, path: string): Promise<string[]> { return statusError ? [`${nameOf(path)}: could not be checked (${statusError})`] : lostIn(repositories.get(server + "/" + path)); },
   async removeWorktree(server: string, project: string, path: string): Promise<void> { sent.push({ command: "removeWorktree", value: path }); const why = taken(); if (why) throw why; },
   sample(next: GitSample): void {
+    if (next.homes != null) {
+      homes = next.homes || "plain";
+      choices.clear();
+      downloaded.clear();
+      for (const key of panels.keys()) reread(key, true);
+    }
+    if (next.upload != null) upload = next.upload || null;
     for (const item of next.repositories ?? []) repositories.set(item.server + "/" + item.folder, item);
     for (const item of next.chats ?? []) chats.set(item.server + "/" + item.thread, item);
     for (const item of next.projects ?? []) projects.set(item.server + "/" + item.project, item);

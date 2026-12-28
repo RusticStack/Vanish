@@ -1,6 +1,8 @@
 //! Invented repositories, chats and projects, for tests and pictures. They answer the requests a
 //! server would, so the rest of this module runs as it does in the app.
 
+mod remotes;
+
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -99,6 +101,10 @@ pub struct GitSample {
     pub repositories: Option<Vec<SampleRepository>>,
     pub chats: Option<Vec<SampleChat>>,
     pub projects: Option<Vec<SampleProject>>,
+    /// The mirror and large files shown for a checkout.
+    pub homes: Option<String>,
+    /// Ask before uploading large files to this address. An empty address clears it.
+    pub upload: Option<String>,
     /// The next command fails with this.
     pub fail: Option<String>,
     /// Commands stop at this step until it is taken away with "".
@@ -118,6 +124,8 @@ struct Sample {
     repositories: Vec<SampleRepository>,
     chats: Vec<SampleChat>,
     projects: Vec<SampleProject>,
+    homes: remotes::SampleHomes,
+    upload: Option<String>,
     fail: Option<String>,
     pause_at: String,
     pause_output: Option<String>,
@@ -146,6 +154,7 @@ fn put<T>(all: &mut Vec<T>, new: Option<Vec<T>>, same: impl Fn(&T, &T) -> bool) 
 
 /// Takes over a change of the invented data.
 pub fn change(next: GitSample) {
+    let changed = next.homes.is_some();
     sample(|all| {
         put(&mut all.repositories, next.repositories, |a, b| {
             a.server == b.server && a.folder == b.folder
@@ -159,6 +168,12 @@ pub fn change(next: GitSample) {
         if next.fail.is_some() {
             all.fail = next.fail;
         }
+        if let Some(upload) = next.upload {
+            all.upload = Some(upload).filter(|address| !address.is_empty());
+        }
+        if let Some(mode) = next.homes {
+            all.homes = remotes::SampleHomes::new(mode);
+        }
         if let Some(step) = next.pause_at {
             all.pause_at = step;
             all.pause_output = next.pause_output;
@@ -171,6 +186,9 @@ pub fn change(next: GitSample) {
     });
     queries::forget();
     show();
+    if changed {
+        super::homes::sample_changed();
+    }
 }
 
 /// The status can be read again.
@@ -435,12 +453,28 @@ pub fn answer(method: &str, input: &Value) -> Option<Result<Value, String>> {
             | "vcs.createRef"
             | "vcs.switchRef"
             | "vcs.removeWorktree"
+            | "git.setHomes"
+            | "git.rescueMirror"
+            | "git.downloadLargeFiles"
             | "workspace.approveLayoutCommands"
     );
     if changes && let Some(error) = sample(|all| all.fail.take()) {
         return Some(Err(error));
     }
     let answer = match method {
+        "git.readHomes"
+        | "git.setHomes"
+        | "git.compareMirror"
+        | "git.rescueMirror"
+        | "git.downloadLargeFiles" => remotes::answer(method, input),
+        "git.reviewPush" => {
+            let upload = sample(|all| all.upload.clone());
+            on_repository(input, |_| {
+                upload.map_or(Value::Null, |address| {
+                json!({ "address": address, "confirmation": "invented-upload-permission" })
+            })
+            })
+        }
         "vcs.listRefs" => on_repository(input, |repository| list(repository, input)),
         "vcs.refreshStatus" => on_repository(input, |repository| status(repository, input)),
         "vcs.pull" => on_repository(input, |repository| {
@@ -742,6 +776,7 @@ impl Run {
         let subject = message.lines().next().filter(|_| commits);
         Step::Done {
             done: done(&title, subject),
+            pushed: pushes,
             branch: self.new_branch.then(|| NEW_BRANCH.to_owned()),
         }
     }

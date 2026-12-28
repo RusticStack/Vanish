@@ -5,12 +5,14 @@ use std::pin::pin;
 use std::rc::Rc;
 use std::task::Poll;
 
+use nsh_core::prelude::*;
 use serde_json::json;
 use tokio::sync::Notify;
 use vanish_client::contracts::{
-    GitActionProgressEvent, GitRunStackedActionInput, GitStackedAction, ProjectId, ThreadId,
-    VcsCreateRefInput, VcsInitInput, VcsPullInput, VcsPullResultStatus, VcsRemoveWorktreeInput,
-    VcsSwitchRefInput, WorkspaceAddTaskFolderRepositoryInput, WorkspaceApproveLayoutCommandsInput,
+    GitActionProgressEvent, GitHomeInput, GitLfsEndpoint, GitRunStackedActionInput,
+    GitStackedAction, ProjectId, ThreadId, VcsCreateRefInput, VcsInitInput, VcsPullInput,
+    VcsPullResultStatus, VcsRemoveWorktreeInput, VcsSwitchRefInput,
+    WorkspaceAddTaskFolderRepositoryInput, WorkspaceApproveLayoutCommandsInput,
     WorkspaceApproveLayoutCommandsInputApprovalsItem, WorkspaceLayoutCommandsInput,
     WorkspaceTaskFolderInput, WorktreeLayoutCommand, WorktreeLayoutCommandKind, methods,
 };
@@ -93,17 +95,98 @@ fn stop(folder: &Folder) {
     });
 }
 
-/// Commits, pushes or both. False when it was cancelled.
+/// One proposed push. Only the display address leaves Rust. Closing the dialog drops the
+/// confirmation and continuing consumes it, even when the command fails.
+#[class]
+pub struct GitPush(Option<Reviewed>);
+
+struct Reviewed {
+    place: GitPlace,
+    run: GitRun,
+    at: At,
+    branch: Option<String>,
+    endpoint: Option<GitLfsEndpoint>,
+}
+
+pub async fn review_push(place: GitPlace, run: GitRun) -> Result<GitPush, String> {
+    if !matches!(run.action, GitActionKind::Push | GitActionKind::CommitPush) {
+        return Err("This action does not push.".to_owned());
+    }
+    let at = At::of(&place);
+    let folder = at.found()?;
+    let branch = folders::with(&folder, |state| state.branch().map(str::to_owned));
+    let endpoint = if super::homes::supported(&folder.server) {
+        let input = GitHomeInput { cwd: folder.path };
+        ask::<methods::GitReviewPush>(&folder.server, input)
+            .await?
+            .filter(|endpoint| endpoint.confirmation.is_some())
+    } else {
+        None
+    };
+    Ok(GitPush(Some(Reviewed {
+        place,
+        run,
+        at,
+        branch,
+        endpoint,
+    })))
+}
+
+#[class]
+impl GitPush {
+    /// Where Git LFS would upload files, only when this push needs permission.
+    pub fn address(&self) -> Option<String> {
+        Some(self.0.as_ref()?.endpoint.as_ref()?.address.clone())
+    }
+
+    /// Start the exact action just reviewed. A refusal never reaches the commit step.
+    pub async fn proceed(this: Instance<Self>, approved: bool) -> Result<bool, String> {
+        let Some(checked) = this.with_mut(|push| push.answer(approved))? else {
+            return Ok(false);
+        };
+        folders::to_the_end(checked.execute()).await
+    }
+
+    fn answer(&mut self, approved: bool) -> Result<Option<Reviewed>, String> {
+        let checked = self.0.take().ok_or("Review this push again.")?;
+        Ok(approved.then_some(checked))
+    }
+}
+
+impl Reviewed {
+    async fn execute(self) -> Result<bool, String> {
+        let current = At::of(&self.place);
+        let folder = current.found()?;
+        if self.at.folder != current.folder
+            || self.at.project_id != current.project_id
+            || self.at.thread != current.thread
+            || self.at.worktree != current.worktree
+            || !folders::with(&folder, |state| state.branch() == self.branch.as_deref())
+        {
+            return Err("The checkout changed. Review the push again.".to_owned());
+        }
+        let confirmation = self.endpoint.and_then(|endpoint| endpoint.confirmation);
+        execute(current, self.run, confirmation).await
+    }
+}
+
+/// A local action can start directly. Every action which pushes goes through GitPush.
 pub async fn run(place: GitPlace, run: GitRun) -> Result<bool, String> {
+    if matches!(run.action, GitActionKind::Push | GitActionKind::CommitPush) {
+        return Err("Review the push before continuing.".to_owned());
+    }
+    execute(At::of(&place), run, None).await
+}
+
+async fn execute(at: At, run: GitRun, lfs_confirmation: Option<String>) -> Result<bool, String> {
     let kind = ActionKind::from(run.action);
     let action = match kind {
         ActionKind::Commit => GitStackedAction::Commit,
         ActionKind::Push => GitStackedAction::Push,
         ActionKind::CommitPush => GitStackedAction::CommitPush,
-        ActionKind::Pull => return pull(place).await.map(|()| true),
+        ActionKind::Pull => return pull_at(at).await.map(|()| true),
         ActionKind::Sync => return Err("Rebase or merge the branch first.".to_owned()),
     };
-    let at = At::of(&place);
     let folder = at.found()?;
     let message = run.message.as_deref().and_then(text);
     let (files, branch) = folders::with(&folder, |state| {
@@ -115,6 +198,7 @@ pub async fn run(place: GitPlace, run: GitRun) -> Result<bool, String> {
     let mut steps = match live::client() {
         Some(client) => {
             let input = GitRunStackedActionInput {
+                lfs_confirmation,
                 action_id: new_id().to_string(),
                 cwd: folder.path.clone(),
                 action,
@@ -140,6 +224,7 @@ pub async fn run(place: GitPlace, run: GitRun) -> Result<bool, String> {
                     "newBranch": run.new_branch,
                     "files": files,
                     "branch": branch,
+                    "lfsApproved": lfs_confirmation.is_some(),
                 }),
             );
             Steps::Invented(invented::Run::new(
@@ -161,9 +246,16 @@ pub async fn run(place: GitPlace, run: GitRun) -> Result<bool, String> {
                     running.apply(progress, now());
                 }
             }),
-            Some(Ok(Step::Done { done, branch })) => {
+            Some(Ok(Step::Done {
+                done,
+                branch,
+                pushed,
+            })) => {
                 folders::quietly(&folder, |state| state.selection.clear());
                 folders::finished(&folder, done);
+                if pushed {
+                    super::homes::after_push(&folder);
+                }
                 break (Ok(true), branch);
             }
             Some(Ok(Step::Failed { text, branch })) => {
@@ -212,7 +304,11 @@ async fn follow(at: &At, branch: String, worktree: Option<String>) -> Result<(),
 }
 
 pub async fn pull(place: GitPlace) -> Result<(), String> {
-    let folder = At::of(&place).found()?;
+    pull_at(At::of(&place)).await
+}
+
+async fn pull_at(at: At) -> Result<(), String> {
+    let folder = at.found()?;
     invented::note("pull", &json!(folder.path));
     start(&folder, ActionKind::Pull)?;
     invented::pause("Pulling").await;
@@ -532,5 +628,54 @@ impl From<ActionKind> for GitActionKind {
             ActionKind::Pull => Self::Pull,
             ActionKind::Sync => Self::Sync,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn proposed() -> GitPush {
+        let place = GitPlace {
+            server: "local".into(),
+            thread: None,
+            project: None,
+            worktree: None,
+            folder: Some("example".into()),
+        };
+        GitPush(Some(Reviewed {
+            at: At::of(&place),
+            place,
+            run: GitRun {
+                action: GitActionKind::CommitPush,
+                message: None,
+                new_branch: true,
+                chosen_files: false,
+            },
+            branch: Some("main".into()),
+            endpoint: Some(GitLfsEndpoint {
+                address: "https://uploads.example.test/lfs".into(),
+                confirmation: Some("only-this-request".into()),
+            }),
+        }))
+    }
+
+    #[test]
+    fn accepting_or_canceling_consumes_the_push() {
+        let mut canceled = proposed();
+        assert!(canceled.answer(false).unwrap().is_none());
+        assert!(canceled.answer(true).is_err());
+        let mut agreed = proposed();
+        assert_eq!(
+            agreed.address().as_deref(),
+            Some("https://uploads.example.test/lfs")
+        );
+        let received = agreed.answer(true).unwrap().unwrap();
+        assert_eq!(
+            received.endpoint.unwrap().confirmation.as_deref(),
+            Some("only-this-request")
+        );
+        assert!(agreed.address().is_none());
+        assert!(agreed.answer(true).is_err());
     }
 }

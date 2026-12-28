@@ -1,13 +1,14 @@
 // What the buttons, the menus and the questions do, and what they say when it fails.
 import { signal, untracked } from "nsh";
 import { Git, type GitActionKind, type GitPlace, type GitQuestion, type GitRun, type WorktreeCommand, type LeftWorktree } from "vanish-native";
-import { findProject, findThread, setDraft, type ChatRef } from "../../shell/api";
-import { toast } from "../../ui";
+import { findProject, findThread, route, setDraft, type ChatRef } from "../../shell/api";
+import { toast, windowInFront } from "../../ui";
 import { errorText } from "./data";
 
 export type GitDialog =
   | { kind: "commit"; place: GitPlace }
   | { kind: "question"; place: GitPlace; run: GitRun; question: GitQuestion }
+  | { kind: "upload"; address: string; done: (approved: boolean) => void }
   | { kind: "approve"; name: string; commands: readonly WorktreeCommand[]; done: (approved: boolean) => void }
   | { kind: "left"; left: LeftWorktree; done: (answer: WorktreeFate | null) => void };
 
@@ -22,10 +23,27 @@ export const messageKey = (server: string, folder: string | null | undefined) =>
 
 const failed = (title: string, error: unknown) => void toast({ type: "error", title, description: errorText(error) || "An error occurred." });
 
-/** Runs it without a question. The message typed for it stays until it worked. */
+/** Review follows the default-branch choice and precedes both steps of commit and push. */
+async function push(place: GitPlace, run: GitRun): Promise<boolean> {
+  const page = untracked(route);
+  const window = windowInFront();
+  const here = () => untracked(route) === page && windowInFront() === window;
+  const review = await Git.reviewPush(place, run);
+  try {
+    if (!here() || untracked(gitDialog)) return false;
+    const address = review.address();
+    const approved = address === null || await new Promise<boolean>((done) => gitDialog.set({ kind: "upload", address, done }));
+    return await review.proceed(approved && here());
+  } finally {
+    review.dispose();
+  }
+}
+
+/** The message typed for the action stays until it worked. */
 export async function runNow(place: GitPlace, run: GitRun, draftKey?: string): Promise<void> {
   try {
-    if ((await Git.run(place, run)) && draftKey) setDraft(draftKey, "");
+    const done = run.action === "push" || run.action === "commitPush" ? await push(place, run) : await Git.run(place, run);
+    if (done && draftKey) setDraft(draftKey, "");
   } catch (error) {
     failed("Action failed", error);
   }

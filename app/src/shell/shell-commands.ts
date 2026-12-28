@@ -5,6 +5,7 @@ import { copyReference } from "./copy";
 import { openPullRequest } from "./PullRequestBadge";
 import { prompt } from "./dialogs";
 import { chatInFront, popoutInFront } from "./front";
+import { openGitHomes } from "./git";
 import { provideKeyContext } from "./keys/context";
 import { attempt } from "./live";
 import { canGoBack, canGoForward, currentChat, goBack, goForward, navigate, route } from "./navigation";
@@ -40,14 +41,19 @@ function toggleSurface(kind: SurfaceKind) {
   else openSurface(kind);
 }
 
+function gitProject() {
+  const chat = chatInFront();
+  if (chat) {
+    const projectId = findThread(chat)?.projectId;
+    return projectId ? { chat, server: chat.server, projectId } : null;
+  }
+  const at = route();
+  return at.name === "draft" && at.projectId ? { chat: null, server: at.server, projectId: at.projectId } : null;
+}
+
 const pullRequestInFront = () => {
   const chat = chatInFront();
   return (chat && findThread(chat)?.pullRequest) || null;
-};
-
-const thread = () => {
-  const chat = currentChat();
-  return chat ? findThread(chat) : undefined;
 };
 
 export function useShellCommands() {
@@ -86,18 +92,29 @@ export function useShellCommands() {
     { id: "settings.open", title: "Open settings", icon: "settings", run: () => navigate({ name: "settings", page: "general" }) },
     { id: "usage.open", title: "Open usage", icon: "chart-no-axes-column", run: () => navigate({ name: "usage" }) },
     {
+      id: "git.homes",
+      title: "Git remotes and large files",
+      icon: "cloud-cog",
+      keywords: ["primary", "mirror", "LFS", "Gitea", "GitHub", "download", "rescue"],
+      enabled: () => gitProject() !== null,
+      run: () => {
+        const at = gitProject();
+        if (at) openGitHomes(at.chat, at.server, at.projectId);
+      },
+    },
+    {
       id: "thread.openPullRequest",
-      title: "Open pull request on GitHub",
+      title: "Open pull request",
       icon: "git-pull-request",
-      enabled: () => Boolean(thread()?.pullRequest),
-      run: () => void openPullRequest(thread()!.pullRequest!),
+      enabled: () => !!pullRequestInFront(),
+      run: () => void openPullRequest(pullRequestInFront()!),
     },
     {
       id: "pullRequest.copyNumber",
       title: "Copy pull request number",
       icon: "copy",
-      enabled: () => Boolean(thread()?.pullRequest),
-      run: () => void copyReference(`#${thread()!.pullRequest!.number}`, "Pull request number"),
+      enabled: () => !!pullRequestInFront(),
+      run: () => void copyReference(`#${pullRequestInFront()!.number}`, "Pull request number"),
     },
     { id: "workflows.open", title: "Open workflows", icon: "workflow", run: () => navigate({ name: "workflows" }) },
     { id: "zoom.in", title: "Zoom in", keywords: ["text size"], run: () => zoomBy(1) },

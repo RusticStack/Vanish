@@ -3,6 +3,7 @@ export { approveWorktreeCommands, askAboutWorktree, deleteWorktree, worktreeLoss
 export { BaseBranchPicker, BranchPicker } from "./branch-picker";
 export { chatRepositories, keepRepositories } from "./data";
 export { GitDialogs, GitHost } from "./host";
+export { openGitHomes } from "./homes";
 export { BranchNotice } from "./notice";
 export { GitSection } from "./section";
 export { WorkspacePicker } from "./workspace-picker";

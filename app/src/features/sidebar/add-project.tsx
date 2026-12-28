@@ -202,7 +202,7 @@ function Form(props: Omit<AddProjectProps, "open" | "project">) {
         </If>
       </View>
       <If when={way() === "clone"}>
-        <Field label="Repository" help="A Git address, or owner/name on GitHub.">
+        <Field label="Repository" help="A Git address, a Gitea repository URL or owner/name on GitHub.">
           <Input accessibilityLabel="Repository" autoFocus placeholder="https://github.com/owner/name" value={repository()} onChange={repository.set} onSubmit={() => void submit()} />
         </Field>
       </If>
