@@ -190,12 +190,10 @@ jobs:
           CARGO_TARGET_DIR: ${{ github.workspace }}/app/ext/vanish-native/target
         run: node scripts/screens-test.mjs --native
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: runner.os == 'Windows'
+        if: "!cancelled() && runner.os == 'Windows'"
         with:
           name: native-screens
-          path: |
-            app/.nsh/test/native-chat.png
-            app/.nsh/test/native-excerpt.png
+          path: app/.nsh/test/native-*.png
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 1

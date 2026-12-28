@@ -9,6 +9,7 @@ type Base = "Live" | "Diagnostics" | "Threads" | "Projects" | "Connections";
 type Feed = "keys" | "onChange" | "find" | "marked" | "dispose";
 type ProjectFeed = "projects" | "project" | "onProjects";
 type DraftText = "edit" | "lineStart" | "wordStart" | "read" | "dispose";
+type Matches = "find" | "cancelFind" | "hitsIn" | "hit";
 
 export type Bindings = [
   Check<Same<Exclude<keyof typeof Native, keyof typeof Stub>, never>>,
@@ -19,6 +20,8 @@ export type Bindings = [
   Assignable<Pick<Stub.ChatFeed, Feed>, Pick<Native.ChatFeed, Feed>>,
   Assignable<Pick<Native.ComposerText, DraftText>, Pick<Stub.ComposerText, DraftText>>,
   Assignable<Pick<Stub.ComposerText, DraftText>, Pick<Native.ComposerText, DraftText>>,
+  Assignable<Pick<Native.Comparison, Matches>, Pick<Stub.Comparison, Matches>>,
+  Assignable<Pick<Stub.Comparison, Matches>, Pick<Native.Comparison, Matches>>,
   Check<Same<Native.ChatRow["body"]["kind"], Stub.ChatRow["body"]["kind"]>>,
 ];
 

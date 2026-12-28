@@ -53,3 +53,53 @@ test("a search reply left outstanding by a chat switch cannot replace the new ma
   expect(app.shows("Match for part 1.")).toBe(true);
   expect(app.shows("Match for slider")).toBe(false);
 });
+
+test("a long editable message preserves a chip boundary and continues a list", async () => {
+  const app = await open("../../App.tsx", {
+    width: 1280, height: 800, storage: { "vanish.settings": JSON.stringify({ introSeen: true }) },
+  });
+  const chat = "role:button[Refactor the event queue]";
+  await app.waitFor(chat);
+  await app.press(chat);
+  await app.waitFor("id:message");
+  const prefix = "🧭 one line\n".repeat(200) + "- note ";
+  await app.paste("id:message", { text: prefix + "[𝛃](./x)" });
+  await app.keyboard.press("backspace");
+  expect(app.value("id:message")).toBe(prefix);
+  await app.keyboard.press("shift+enter");
+  expect(app.value("id:message")).toBe(prefix + "\n- ");
+  await app.screenshot(".nsh/test/native-draft.png");
+});
+
+test("the maintenance page has a switch for protecting a busy computer", async () => {
+  const app = await open("../../Scenario.tsx", {
+    width: 1280, height: 800, storage: { scenario: "{}", "vanish.settings": JSON.stringify({ introSeen: true, firstRunPending: false }) },
+  });
+  await app.waitFor("role:navigation[Sidebar]");
+  await app.openWithUrl("vanish://settings/maintenance");
+  await app.waitFor("role:switch[Protect this PC]");
+  await app.press("role:switch[Protect this PC]");
+  await app.waitFor("label:Reset Protect this PC");
+  await app.screenshot(".nsh/test/native-settings.png");
+});
+
+test("finding a match in a folded file opens the correct side", async () => {
+  const app = await open("../../App.tsx", {
+    width: 1280, height: 800, storage: { "vanish.settings": JSON.stringify({ introSeen: true, rightPanelWidth: 640 }) },
+  });
+  const chat = "role:button[Refactor the event queue]";
+  await app.waitFor(chat);
+  await app.press(chat);
+  await app.keyboard.press("ctrl+d");
+  await app.waitFor("label:Expand src/queue/worker.ts");
+  await app.press("label:Copy file path >> nth=0");
+  await app.screenshot(".nsh/test/native-folded.png");
+  await app.keyboard.press("ctrl+f");
+  await app.waitFor("label:Find");
+  await app.type("label:Find", "MAX_ATTEMPTS");
+  await app.waitFor("3 results");
+  await app.keyboard.press("enter");
+  await app.waitFor("1 of 3");
+  await app.waitFor("label:Collapse src/queue/retry.ts");
+  await app.screenshot(".nsh/test/native-diff.png");
+});

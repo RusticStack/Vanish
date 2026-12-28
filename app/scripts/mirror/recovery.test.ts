@@ -9,6 +9,7 @@ test("after an unclean end the app says so and offers the log", async () => {
   });
   await app.waitFor("Vanish did not close normally last time");
   await app.waitFor("role:button[Open log]");
+  await app.screenshot(".nsh/test/native-recovery.png");
   // Pressing Open log on the Windows host launches another program.
   await app.press("role:button[Dismiss]");
   await app.waitFor("role:button[Open log]", { state: "gone" });
