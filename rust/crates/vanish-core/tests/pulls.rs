@@ -424,6 +424,31 @@ async fn the_agent_of_a_sleeping_chat_is_not_told_what_wakes_it() {
 }
 
 #[tokio::test]
+async fn an_agent_can_link_a_gitea_pull_request_without_opening_the_chat() {
+    let server = server(vec![thread("thread:1", json!({}))]).await;
+    assert_eq!(server.quiet().await, None);
+    let url = "https://forge.example:3443/Team/T/Kit/pulls/9";
+    let created = command(
+        "thread:1",
+        "item:1",
+        "run:1",
+        "gt pr create --title fix",
+        url,
+    );
+    write(&server.store, vec![created]).await;
+    assert_eq!(server.quiet().await, None);
+    let linked = server.link("thread:1").await;
+    assert_eq!(linked["source"], "created");
+    assert_eq!(linked["host"], "https://forge.example:3443/Team");
+    assert_eq!(linked["url"], url);
+    assert_eq!(linked["number"], 9);
+    assert!(linked["snapshot"].is_null());
+    server.pulls.somebody_looks();
+    assert_eq!(server.after(24 * 60 * MINUTE).await, 0);
+    assert_eq!(server.quiet().await, None);
+}
+
+#[tokio::test]
 async fn the_agents_own_commands_link_push_and_merge() {
     let mut server = server(vec![thread("thread:1", json!({}))]).await;
     let passed = check_run("build", "COMPLETED", Some("SUCCESS"));

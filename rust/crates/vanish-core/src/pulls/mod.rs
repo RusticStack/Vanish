@@ -144,6 +144,27 @@ fn is_missing(error: &GitHubError) -> bool {
     error.ends_watch()
 }
 
+/// Cancel the read when its last view closes. The CLI child belongs to the read future.
+async fn while_needed<T>(
+    live: &Live,
+    wanted: impl Fn() -> bool,
+    read: impl Future<Output = T>,
+) -> Option<T> {
+    let mut changes = live.view_changes();
+    let closed = async {
+        while wanted() {
+            if changes.changed().await.is_err() {
+                break;
+            }
+        }
+    };
+    tokio::select! {
+        biased;
+        () = closed => None,
+        answer = read => Some(answer),
+    }
+}
+
 impl PullRequests {
     #[must_use]
     pub fn new(
@@ -484,44 +505,73 @@ impl PullRequests {
         }
     }
 
+    async fn states(
+        &self,
+        work: Vec<Work>,
+    ) -> Vec<(Work, vanish_github::Result<vanish_github::Reading>)> {
+        let mut pending = work.into_iter().peekable();
+        let mut answers = Vec::new();
+        while let Some(first) = pending.next() {
+            // The tracker sorts by host and repository. GitHub batches across repositories,
+            // while gt reads one repository at a time. Recheck demand before each one.
+            let mut batch = vec![first];
+            let gitea = batch[0].pull.is_gitea();
+            while let Some(next) = pending.next_if(|next| {
+                !gitea
+                    || (next.pull.host == batch[0].pull.host
+                        && next.pull.repository == batch[0].pull.repository)
+            }) {
+                batch.push(next);
+            }
+            if gitea {
+                let followed = self.followed();
+                batch.retain(|item| item.wanted(&self.live, &followed));
+                if batch.is_empty() {
+                    continue;
+                }
+            }
+            let pulls: Vec<_> = batch.iter().map(|item| item.pull.clone()).collect();
+            let with_remarks = batch
+                .iter()
+                .filter(|item| !item.sleepers.is_empty())
+                .map(|item| item.pull.clone())
+                .collect();
+            // The Gitea list lacks check counters. All remaining Gitea requests need them.
+            let with_checks = pulls
+                .iter()
+                .filter(|pull| pull.is_gitea())
+                .cloned()
+                .collect();
+            let read = self.providers.states(&pulls, &with_remarks, &with_checks);
+            let results = if gitea {
+                let wanted = || {
+                    let followed = self.followed();
+                    batch.iter().any(|item| item.wanted(&self.live, &followed))
+                };
+                let Some(results) = while_needed(&self.live, wanted, read).await else {
+                    continue;
+                };
+                results
+            } else {
+                read.await
+            };
+            answers.extend(batch.into_iter().zip(results));
+        }
+        answers
+    }
+
     /// Reads what is due. States first and together; then in full what a watch or a workflow
     /// has to see. Every chat gets its links at once and one message at the end.
     async fn pass(self, started: i64, work: Vec<Work>) -> Passed {
         let ended = self.agents.done();
-        let pulls: Vec<PullRef> = work.iter().map(|work| work.pull.clone()).collect();
-        // A chat that waits for a comment costs a field of the query, not a request.
-        let with_remarks = work
-            .iter()
-            .filter(|work| !work.sleepers.is_empty())
-            .map(|work| work.pull.clone())
-            .collect();
-        // A Gitea list has no check rollup. Only an open detail view,
-        // a workflow or a watch may trigger those extra CLI requests.
-        let mut with_checks = self.followed();
-        with_checks.extend(
-            work.iter()
-                .filter(|item| {
-                    item.pull.is_gitea()
-                        && (!item.watches.is_empty()
-                            || !item.sleepers.is_empty()
-                            || item.links.iter().any(|(id, _)| self.live.viewers(id) > 0)
-                            || item
-                                .branches
-                                .iter()
-                                .any(|(id, _)| self.live.viewers(id) > 0))
-                })
-                .map(|item| item.pull.clone()),
-        );
-        let answers = self
-            .providers
-            .states(&pulls, &with_remarks, &with_checks)
-            .await;
+        let (gitea, github) = work.into_iter().partition(|item| item.pull.is_gitea());
+        let (github, gitea) = tokio::join!(self.states(github), self.states(gitea));
         let mut held = Vec::new();
         let mut ended_branches = Vec::new();
         let mut outcomes = Vec::new();
         let mut open: Vec<Option<Open>> = Vec::new();
         let mut reads: JoinSet<Read> = JoinSet::new();
-        for (mut work, answer) in work.into_iter().zip(answers) {
+        for (mut work, answer) in github.into_iter().chain(gitea) {
             let (pull, full) = match answer {
                 Ok(read) => (read.pull, read.detail),
                 Err(error) => {
@@ -849,7 +899,9 @@ impl PullRequests {
     /// Whether a follower has not seen these counters.
     fn is_news(&self, pull: &PullRef, fingerprint: &Fingerprint) -> bool {
         self.inbox().followers.iter().any(|follower| {
-            follower.pull == *pull && follower.last.as_ref() != Some(&fingerprint.status)
+            !follower.readings.is_closed()
+                && follower.pull == *pull
+                && follower.last.as_ref() != Some(&fingerprint.status)
         })
     }
 

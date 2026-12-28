@@ -128,6 +128,39 @@ pub(crate) fn pull_ref(link: &ThreadPullRequestLink) -> PullRef {
     )
 }
 
+/// Whether this thread still follows Gitea after its last view closes.
+pub(super) fn follows_gitea(thread: &OrchestrationV2AppThread) -> bool {
+    if is_settled(thread) {
+        return false;
+    }
+    let asleep = asleep_until_change(thread).is_some();
+    let can_watch = !is_subagent_lineage(&thread.lineage)
+        && !matches!(
+            thread.handoff,
+            Some(
+                OrchestrationV2ThreadHandoff::Departing(_)
+                    | OrchestrationV2ThreadHandoff::Departed(_)
+            )
+        );
+    let links = links_of(thread);
+    let mut shown = links
+        .iter()
+        .filter(|link| link.source != ThreadPullRequestLinkSource::StackDismissed)
+        .peekable();
+    if shown.peek().is_some() {
+        return shown.any(|link| {
+            (asleep || (can_watch && link.watch.is_some()))
+                && vanish_github::repo::is_gitea(link.host.trim())
+        });
+    }
+    asleep
+        && thread
+            .branch_pull_request
+            .as_ref()
+            .and_then(Option::as_ref)
+            .is_some_and(|branch| pull_ref(&legacy_link(branch)).is_gitea())
+}
+
 fn is_settled(thread: &OrchestrationV2AppThread) -> bool {
     use vanish_contracts::OrchestrationV2AppThreadSettledOverride as Override;
     thread.settled_at.is_some() || thread.settled_override == Some(Override::Settled)

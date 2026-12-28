@@ -13,6 +13,7 @@ use super::PullRequests;
 use super::due::{self, Backoff, FRESH, SLOW};
 use super::links::Chat;
 use super::watches::{Target, WatchKey};
+use crate::streams::Live;
 
 /// What the last reads of one pull request found.
 #[derive(Default)]
@@ -34,6 +35,8 @@ struct Memory {
 /// Who wants to know about a pull request, and how often in milliseconds.
 #[derive(Default)]
 struct Need {
+    /// A recently closed Gitea pull request may have reopened while nobody looked.
+    check_on_open: bool,
     linked: Option<i64>,
     watched: Option<i64>,
     followed: bool,
@@ -63,6 +66,18 @@ pub(super) struct Work {
     /// Absent when a watch joined since.
     pub seen: Option<(Seen, HashSet<WatchKey>)>,
     pub failures: u32,
+}
+
+impl Work {
+    /// A view or workflow can go away while an earlier batch is being read.
+    pub(super) fn wanted(&self, live: &Live, followed: &HashSet<PullRef>) -> bool {
+        !self.pull.is_gitea()
+            || !self.watches.is_empty()
+            || !self.sleepers.is_empty()
+            || followed.contains(&self.pull)
+            || self.links.iter().any(|(id, _)| live.viewers(id) > 0)
+            || self.branches.iter().any(|(id, _)| live.viewers(id) > 0)
+    }
 }
 
 pub(super) enum Answer {
@@ -214,29 +229,33 @@ impl Tracker {
         now: i64,
         looking: bool,
         followed: &HashSet<PullRef>,
-        live: &crate::streams::Live,
+        live: &Live,
     ) -> HashMap<PullRef, Need> {
         let mut needs: HashMap<PullRef, Need> = HashMap::new();
-        let mut linked = |pull: &PullRef, every: Option<i64>, chat: &Chat| {
-            if pull.is_gitea() && chat.asleep_since.is_none() && live.viewers(&chat.id) == 0 {
-                return;
-            }
-            if let Some(every) = every {
-                // Nobody sees the badge now; a look makes up for it.
-                let every = if looking { every } else { every.max(SLOW) };
-                sooner(&mut needs.entry(pull.clone()).or_default().linked, every);
-            }
-        };
+        let mut linked =
+            |pull: &PullRef, snapshot: Option<&ThreadPullRequestSnapshot>, chat: &Chat| {
+                if pull.is_gitea() {
+                    if chat.asleep_since.is_none() && live.viewers(&chat.id) == 0 {
+                        return;
+                    }
+                    // A manual refresh or a look can request a reading even without an interval.
+                    let need = needs.entry(pull.clone()).or_default();
+                    need.check_on_open |= snapshot.is_some_and(|known| due::may_reopen(known, now));
+                }
+                if let Some(every) = due::linked(snapshot, now) {
+                    // Nobody sees the badge now; a look makes up for it.
+                    let every = if looking { every } else { every.max(SLOW) };
+                    sooner(&mut needs.entry(pull.clone()).or_default().linked, every);
+                }
+            };
         for chat in &self.chats {
-            for link in chat.links.iter().filter(|link| !link.idle) {
-                linked(
-                    &link.pull,
-                    due::linked(link.link.snapshot.as_ref(), now),
-                    chat,
-                );
+            for link in &chat.links {
+                if !link.idle || link.pull.is_gitea() {
+                    linked(&link.pull, link.link.snapshot.as_ref(), chat);
+                }
             }
             if let Some((pull, reference)) = &chat.branch {
-                linked(pull, due::linked(reference.snapshot.as_ref(), now), chat);
+                linked(pull, reference.snapshot.as_ref(), chat);
             }
         }
         for target in &self.targets {
@@ -284,10 +303,15 @@ impl Tracker {
         now: i64,
         looking: bool,
         followed: &HashSet<PullRef>,
-        live: &crate::streams::Live,
+        live: &Live,
     ) -> Due {
         self.paused.retain(|_, until| *until > now);
         let mut needs = self.needs(now, looking, followed, live);
+        for (pull, need) in &needs {
+            if need.check_on_open && !self.pulls.contains_key(pull) {
+                self.ask(pull, now);
+            }
+        }
         // What nobody names any more is forgotten.
         self.pulls
             .retain(|pull, memory| (memory.asked && !pull.is_gitea()) || needs.contains_key(pull));
@@ -404,5 +428,159 @@ impl Tracker {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use crate::pulls::links::Linked;
+    use serde_json::json;
+
+    const FORGE: &str = "https://forge.example/Team";
+
+    fn linked(id: &str, host: &str, number: u64) -> Chat {
+        let pull = PullRef::new(host, "o/r", number);
+        let link = serde_json::from_value(json!({
+            "host": host, "repository": "o/r", "number": number, "url": pull.url(),
+            "source": "manual", "linkedAt": "2026-01-01T00:00:00Z", "snapshot": null, "stack": null,
+        }))
+        .unwrap();
+        Chat {
+            id: ThreadId::new(id).unwrap(),
+            is_subagent: false,
+            asleep_since: None,
+            moving: None,
+            links: vec![Linked {
+                pull,
+                link,
+                idle: false,
+            }],
+            branch: None,
+        }
+    }
+
+    #[test]
+    fn gitea_only_wakes_for_the_open_chat_and_drops_queued_and_scheduled_work() {
+        let live = Live::default();
+        let mut tracker = Tracker::new(0);
+        let first = linked("thread:1", FORGE, 1);
+        let second = linked("thread:2", FORGE, 2);
+        let id = first.id.clone();
+        let pull = first.links[0].pull.clone();
+        let other_id = second.id.clone();
+        assert!(tracker.replace(vec![first, second], 0).is_empty());
+        let none = HashSet::new();
+        assert!(matches!(tracker.due(0, true, &none, &live), Due::Never));
+        let view = live.view(&id);
+        let due = tracker.due(0, true, &none, &live);
+        assert!(matches!(&due, Due::Now(work) if work.len() == 1 && work[0].pull == pull));
+        let other = live.view(&other_id);
+        drop(view);
+        assert!(matches!(&due, Due::Now(work) if !work[0].wanted(&live, &none)));
+        drop(other);
+        // A late failure from a read that already started must not leave a retry.
+        tracker.merge(
+            0,
+            0,
+            vec![Outcome {
+                pull: pull.clone(),
+                asked: true,
+                answer: Answer::Failed,
+                seen: None,
+                failures: 0,
+            }],
+        );
+        tracker.ask(&pull, 1);
+        assert!(matches!(tracker.due(1, true, &none, &live), Due::Never));
+        let view = live.view(&id);
+        assert!(matches!(tracker.due(2, false, &none, &live), Due::Now(_)));
+        tracker.merge(
+            2,
+            2,
+            vec![Outcome {
+                pull,
+                asked: false,
+                answer: Answer::Read,
+                seen: None,
+                failures: 0,
+            }],
+        );
+        assert!(matches!(tracker.due(3, true, &none, &live), Due::At(FRESH)));
+        drop(view);
+        assert!(matches!(tracker.due(3, true, &none, &live), Due::Never));
+    }
+
+    #[test]
+    fn opening_a_recently_closed_gitea_pull_request_checks_it_once() {
+        let live = Live::default();
+        let mut tracker = Tracker::new(0);
+        let mut chat = linked("thread:1", FORGE, 1);
+        let pull = chat.links[0].pull.clone();
+        let id = chat.id.clone();
+        chat.links[0].link.snapshot = Some(
+            serde_json::from_value(json!({
+                "state": "closed", "title": "Fix", "headBranch": "topic", "baseBranch": "main",
+                "isDraft": false, "updatedAt": null, "syncedAt": "1970-01-01T00:00:00Z",
+                "closedAt": "1970-01-01T00:00:00Z",
+            }))
+            .unwrap(),
+        );
+        assert!(tracker.replace(vec![chat], 0).is_empty());
+        let none = HashSet::new();
+        tracker.look(1);
+        assert!(matches!(tracker.due(1, true, &none, &live), Due::Never));
+        let _view = live.view(&id);
+        assert!(matches!(tracker.due(2, true, &none, &live), Due::Now(_)));
+        tracker.merge(
+            2,
+            2,
+            vec![Outcome {
+                pull,
+                asked: true,
+                answer: Answer::Read,
+                seen: None,
+                failures: 0,
+            }],
+        );
+        assert!(matches!(tracker.due(3, true, &none, &live), Due::Never));
+    }
+
+    #[test]
+    fn gitea_watches_snoozes_and_followers_survive_a_closed_chat_and_github_is_unchanged() {
+        let live = Live::default();
+        let mut tracker = Tracker::new(0);
+        let mut watched = linked("thread:1", FORGE, 1);
+        watched.links[0].link.watch = Some(
+            serde_json::from_value(json!({
+                "startedAt": "2026-01-01T00:00:00Z", "headSha": null, "failedChecks": [],
+                "passed": false, "remarksThrough": "2026-01-01T00:00:00Z", "remarkIds": [],
+                "conflicting": false, "wakes": 0, "checksPending": true,
+            }))
+            .unwrap(),
+        );
+        let mut sleeper = linked("thread:2", FORGE, 2);
+        sleeper.asleep_since = Some(0);
+        let github = linked("thread:3", "github.com", 3);
+        let other = linked("thread:4", FORGE, 4);
+        let followed = HashSet::from([PullRef::new(FORGE, "o/r", 5)]);
+        assert!(
+            tracker
+                .replace(vec![watched, sleeper, github, other], 0)
+                .is_empty()
+        );
+        assert!(tracker.checks_running());
+        let due = tracker.due(0, false, &followed, &live);
+        assert!(matches!(&due, Due::Now(work) if
+            work.iter().map(|item| item.pull.number).collect::<HashSet<_>>() == HashSet::from([1, 2, 3, 5])
+             && work.iter().all(|item| item.wanted(&live, &followed))
+        ));
+        assert!(tracker.replace(Vec::new(), 0).is_empty());
+        assert!(matches!(
+            tracker.due(1, false, &HashSet::new(), &live),
+            Due::Never
+        ));
     }
 }

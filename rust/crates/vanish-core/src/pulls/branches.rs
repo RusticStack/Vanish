@@ -22,16 +22,17 @@ use vanish_db::rusqlite::Connection;
 use vanish_github::branches::BranchOf;
 use vanish_github::model::State;
 use vanish_github::pull::{PullRef, PullRequest};
-use vanish_github::repo::Locator;
+use vanish_github::repo::{Locator, is_gitea};
 
 use super::due::millis;
 use super::links::{self, pull_ref};
-use super::{PullRequests, command_id};
+use super::{PullRequests, command_id, while_needed};
 use crate::decide::pull_requests::{legacy_link, links_of};
 use crate::decide::task_result::is_terminal_run;
 use crate::decide::thread_state::is_subagent_lineage;
 use crate::model::{DomainEvent, Error, ProjectRecord, Publication};
 use crate::store::reads;
+use crate::streams::Live;
 
 /// The events of a run's end come within moments of each other.
 const GATHER: Duration = Duration::from_millis(if cfg!(feature = "testing") { 0 } else { 500 });
@@ -159,6 +160,25 @@ struct Candidate {
     folders: Vec<PathBuf>,
 }
 
+struct Lookup<'a> {
+    candidate: &'a Candidate,
+    of: BranchOf,
+    /// Absent for a tracked folder, which has its own repository.
+    repository: Option<&'a Locator>,
+}
+
+impl Lookup<'_> {
+    fn needs_gt(&self, live: &Live) -> bool {
+        // Keep GitHub branches together even if only one of their chats is open.
+        self.repository.is_none_or(|repo| is_gitea(&repo.host))
+            && wants_gitea(live, &self.candidate.thread)
+    }
+}
+
+fn wants_gitea(live: &Live, thread: &OrchestrationV2AppThread) -> bool {
+    live.viewers(&thread.id) > 0 || links::follows_gitea(thread)
+}
+
 fn candidate(
     conn: &Connection,
     thread_id: &ThreadId,
@@ -260,7 +280,7 @@ impl PullRequests {
             }
             if views.has_changed().unwrap_or(false) {
                 views.mark_unchanged();
-                let open: HashSet<_> = self.live.open_threads().into_iter().collect();
+                let open = self.live.open_threads();
                 for id in open.difference(&visible) {
                     lookups.want(id, false);
                 }
@@ -345,15 +365,8 @@ impl PullRequests {
     /// Looks up the branches of these threads and stores what is new. Returns where it looked.
     async fn find(&self, wanted: HashMap<ThreadId, bool>) -> Vec<(ThreadId, Place)> {
         let candidates = self.candidates(wanted).await;
-        let mut reader = self.clone();
-        if !candidates.iter().any(|c| {
-            self.live.viewers(&c.thread.id) > 0
-                || links_of(&c.thread).iter().any(|link| link.watch.is_some())
-        }) {
-            reader.source = self.source.without_gitea();
-        }
-        reader.find_branches(&candidates).await;
-        reader.find_in_folders(&candidates).await;
+        self.find_branches(&candidates).await;
+        self.find_in_folders(&candidates).await;
         candidates
             .into_iter()
             .map(|candidate| (candidate.thread.id.clone(), place(&candidate.thread)))
@@ -374,16 +387,31 @@ impl PullRequests {
     }
 
     async fn find_branches(&self, candidates: &[Candidate]) {
-        let mut repositories: HashMap<&str, Option<Locator>> = HashMap::new();
-        let mut lookups: Vec<(&Candidate, PathBuf, &Locator)> = Vec::new();
+        let github_only = self.source.without_gitea();
+        let mut repositories = HashMap::new();
         for candidate in candidates {
             let root = candidate.project.workspace_root.as_str();
             let known = candidate.thread.branch_pull_request.as_ref();
             match &candidate.thread.branch {
                 Some(_) => {
-                    if !repositories.contains_key(root) {
-                        let repository = self.source.repository(Path::new(root), None).await;
-                        repositories.insert(root, repository);
+                    // Looking up a remote can itself run gt. An open chat in the same project
+                    // must not enable it for other chats.
+                    let enabled = wants_gitea(&self.live, &candidate.thread);
+                    let key = (root, enabled);
+                    if let std::collections::hash_map::Entry::Vacant(slot) = repositories.entry(key)
+                    {
+                        let repository = if enabled {
+                            let wanted = || wants_gitea(&self.live, &candidate.thread);
+                            let read = self.source.repository(Path::new(root), None);
+                            let Some(repository) = while_needed(&self.live, wanted, read).await
+                            else {
+                                continue;
+                            };
+                            repository
+                        } else {
+                            github_only.repository(Path::new(root), None).await
+                        };
+                        slot.insert(repository);
                     }
                 }
                 // Its branch is gone, and with it the pull request.
@@ -393,41 +421,76 @@ impl PullRequests {
                 None => {}
             }
         }
+        let mut lookups = Vec::new();
         for candidate in candidates {
             let root = candidate.project.workspace_root.as_str();
-            if candidate.thread.branch.is_some()
-                && let Some(Some(repository)) = repositories.get(root)
+            let key = (root, wants_gitea(&self.live, &candidate.thread));
+            if let Some(branch) = &candidate.thread.branch
+                && let Some(Some(repository)) = repositories.get(&key)
             {
-                lookups.push((candidate, checkout_of(candidate).await, repository));
+                lookups.push(Lookup {
+                    candidate,
+                    of: BranchOf {
+                        cwd: checkout_of(candidate).await,
+                        branch: branch.clone(),
+                    },
+                    repository: Some(repository),
+                });
             }
         }
+        self.read_branches(&lookups).await;
+    }
+
+    async fn read_branches(&self, lookups: &[Lookup<'_>]) {
+        let github_only = self.source.without_gitea();
+        let mut linked = HashSet::new();
         for refresh in [true, false] {
-            let lookups: Vec<_> = lookups
+            let (active, closed): (Vec<_>, Vec<_>) = lookups
                 .iter()
-                .filter(|(candidate, ..)| candidate.refresh == refresh)
-                .collect();
-            let wanted: Vec<BranchOf> = lookups
-                .iter()
-                .map(|(candidate, cwd, _)| BranchOf {
-                    cwd: cwd.clone(),
-                    branch: candidate.thread.branch.clone().unwrap_or_default(),
-                })
-                .collect();
-            if wanted.is_empty() {
-                continue;
-            }
-            let answers = self.source.branch_pull_requests(&wanted, refresh).await;
-            for (((candidate, _, repository), of), answer) in
-                lookups.into_iter().zip(&wanted).zip(answers)
-            {
-                match answer {
-                    Ok(detected) => {
-                        self.associate(candidate, of, repository, detected.as_ref())
-                            .await;
+                .filter(|lookup| lookup.candidate.refresh == refresh)
+                .partition(|lookup| lookup.needs_gt(&self.live));
+            for (gt, batch) in [(true, active), (false, closed)] {
+                if batch.is_empty() {
+                    continue;
+                }
+                let wanted: Vec<_> = batch.iter().map(|lookup| lookup.of.clone()).collect();
+                let answers = if gt {
+                    let interested = || batch.iter().any(|lookup| lookup.needs_gt(&self.live));
+                    let read = self.source.branch_pull_requests(&wanted, refresh);
+                    let Some(answers) = while_needed(&self.live, interested, read).await else {
+                        continue;
+                    };
+                    answers
+                } else {
+                    github_only.branch_pull_requests(&wanted, refresh).await
+                };
+                for (lookup, answer) in batch.into_iter().zip(answers) {
+                    let of = &lookup.of;
+                    let detected = match answer {
+                        Ok(detected) => detected,
+                        Err(error) => {
+                            tracing::info!(branch = of.branch, %error, "a branch was not looked up");
+                            continue;
+                        }
+                    };
+                    let thread = &lookup.candidate.thread;
+                    if let Some(repository) = lookup.repository {
+                        if !is_gitea(&repository.host) || wants_gitea(&self.live, thread) {
+                            self.associate(lookup.candidate, of, repository, detected.as_ref())
+                                .await;
+                        }
+                        continue;
                     }
-                    // The thread keeps what it has.
-                    Err(error) => {
-                        tracing::info!(branch = of.branch, %error, "a branch was not looked up");
+                    let Some(pull) = detected.filter(|pull| pull.state == State::Open) else {
+                        continue;
+                    };
+                    let Some(key) = PullRef::from_url(&pull.url) else {
+                        continue;
+                    };
+                    // One the user took off stays off.
+                    let known = links_of(thread).iter().any(|link| pull_ref(link) == key);
+                    if !known && linked.insert((thread.id.clone(), key.clone())) {
+                        self.link_of_folder(&thread.id, key, pull.url).await;
                     }
                 }
             }
@@ -476,11 +539,18 @@ impl PullRequests {
         {
             branch = None;
         }
+        // A previous link can belong to a different host than the branch does now.
+        let can_read = |reference: &ThreadLinkedPullRequest| {
+            !pull_ref(&legacy_link(reference)).is_gitea() || wants_gitea(&self.live, thread)
+        };
         // The branch is deleted after a merge, while the thread still shows it.
         if branch.is_none()
             && thread.worktree_path.is_none()
             && let Some(known) = &known
         {
+            if !can_read(known) {
+                return;
+            }
             match self.ended_on(known).await {
                 Ok(Some(ended)) if ended.head_branch == of.branch => {
                     branch = Some(ThreadLinkedPullRequest {
@@ -501,6 +571,7 @@ impl PullRequests {
             && thread.pull_requests.as_ref().is_none_or(Vec::is_empty)
             && let Some(old) = thread.linked_pull_request.as_ref().and_then(Option::as_ref)
             && !is_same(old, &reference)
+            && can_read(old)
             && matches!(self.ended_on(old).await, Ok(Some(_)))
         {
             linked = Some(ThreadLinkedPullRequest {
@@ -597,48 +668,26 @@ impl PullRequests {
     /// The project's tracked folders have branches of their own in a thread's worktrees. An
     /// open pull request there is linked like one the thread opened.
     async fn find_in_folders(&self, candidates: &[Candidate]) {
-        for refresh in [true, false] {
-            let mut threads = Vec::new();
-            let mut wanted = Vec::new();
-            for candidate in candidates.iter().filter(|c| c.refresh == refresh) {
-                for cwd in &candidate.folders {
-                    let Some(branch) = self.source.own_branch(cwd).await else {
-                        continue;
-                    };
-                    let thread = &candidate.thread;
-                    if thread.worktree_path.is_none() || thread.branch.as_ref() == Some(&branch) {
-                        threads.push(thread);
-                        wanted.push(BranchOf {
-                            cwd: cwd.clone(),
-                            branch,
-                        });
-                    }
-                }
-            }
-            if wanted.is_empty() {
-                continue;
-            }
-            let answers = self.source.branch_pull_requests(&wanted, refresh).await;
-            let mut linked = HashSet::new();
-            for (thread, answer) in threads.into_iter().zip(answers) {
-                let detected = match answer {
-                    Ok(detected) => detected.filter(|pull| pull.state == State::Open),
-                    Err(error) => {
-                        tracing::info!(%error, "a tracked folder's branch was not looked up");
-                        continue;
-                    }
-                };
-                let Some(pull) = detected else { continue };
-                let Some(key) = PullRef::from_url(&pull.url) else {
+        let mut lookups = Vec::new();
+        for candidate in candidates {
+            for cwd in &candidate.folders {
+                let Some(branch) = self.source.own_branch(cwd).await else {
                     continue;
                 };
-                // One the user took off stays off.
-                let known = links_of(thread).iter().any(|link| pull_ref(link) == key);
-                if !known && linked.insert((thread.id.clone(), key.clone())) {
-                    self.link_of_folder(&thread.id, key, pull.url).await;
+                let thread = &candidate.thread;
+                if thread.worktree_path.is_none() || thread.branch.as_ref() == Some(&branch) {
+                    lookups.push(Lookup {
+                        candidate,
+                        of: BranchOf {
+                            cwd: cwd.clone(),
+                            branch,
+                        },
+                        repository: None,
+                    });
                 }
             }
         }
+        self.read_branches(&lookups).await;
     }
 
     async fn link_of_folder(&self, thread_id: &ThreadId, key: PullRef, url: String) {
@@ -664,5 +713,123 @@ impl PullRequests {
             .await
         })
         .await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use serde_json::json;
+    use vanish_contracts::{DateTimeUtc, UNTIL_PULL_REQUEST_CHANGES};
+
+    const START: &str = "2026-01-01T00:00:00.000Z";
+
+    fn on_branch(id: &str) -> Candidate {
+        let thread = serde_json::from_value(json!({
+            "createdBy": "user", "creationSource": "web", "id": id, "projectId": "project:1",
+            "title": id, "providerInstanceId": "codex",
+            "modelSelection": { "instanceId": "codex", "model": "gpt-5" },
+            "runtimeMode": "full-access", "interactionMode": "default",
+            "branch": "feature", "worktreePath": null, "activeProviderThreadId": null,
+            "lineage": { "parentThreadId": null, "relationshipToParent": null, "rootThreadId": id },
+            "forkedFrom": null, "createdAt": START, "updatedAt": START, "archivedAt": null,
+            "deletedAt": null,
+        }))
+        .unwrap();
+        let project = serde_json::from_value(json!({
+            "projectId": "project:1", "title": "Work", "workspaceRoot": "work",
+            "hasCustomTitle": false, "autoPull": false, "scripts": [], "trackedFolders": [],
+            "createdAt": START, "updatedAt": START,
+        }))
+        .unwrap();
+        Candidate {
+            thread,
+            project,
+            sequence: 0,
+            refresh: true,
+            folders: Vec::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn one_view_never_enables_gt_for_another_branch_or_tracked_folder() {
+        let live = Live::default();
+        let first = on_branch("thread:1");
+        let second = on_branch("thread:2");
+        let forge = Locator {
+            host: "https://forge.example".into(),
+            owner: "o".into(),
+            name: "r".into(),
+        };
+        let github = Locator {
+            host: "github.com".into(),
+            ..forge.clone()
+        };
+        let of = BranchOf {
+            cwd: "work".into(),
+            branch: "feature".into(),
+        };
+        let lookups = [
+            Lookup {
+                candidate: &first,
+                of: of.clone(),
+                repository: Some(&forge),
+            },
+            Lookup {
+                candidate: &second,
+                of: of.clone(),
+                repository: Some(&forge),
+            },
+            Lookup {
+                candidate: &first,
+                of: of.clone(),
+                repository: None,
+            },
+            Lookup {
+                candidate: &second,
+                of: of.clone(),
+                repository: None,
+            },
+            Lookup {
+                candidate: &first,
+                of,
+                repository: Some(&github),
+            },
+        ];
+        let enabled = || lookups.each_ref().map(|lookup| lookup.needs_gt(&live));
+        assert_eq!(enabled(), [false; 5]);
+        let view = live.view(&first.thread.id);
+        assert_eq!(enabled(), [true, false, true, false, false]);
+        let wanted = || lookups.iter().any(|lookup| lookup.needs_gt(&live));
+        let reading = async move {
+            drop(view);
+            std::future::pending::<()>().await
+        };
+        assert_eq!(while_needed(&live, wanted, reading).await, None);
+        assert_eq!(enabled(), [false; 5]);
+    }
+
+    #[test]
+    fn only_a_snooze_for_pull_request_news_keeps_a_branch_active() {
+        let live = Live::default();
+        let mut candidate = on_branch("thread:1");
+        let thread = &mut candidate.thread;
+        thread.branch_pull_request = Some(Some(ThreadLinkedPullRequest {
+            project_id: thread.project_id.clone(),
+            repository: "o/r".into(),
+            number: 9,
+            url: "https://forge.example/o/r/pulls/9".into(),
+            snapshot: None,
+        }));
+        thread.snoozed_until = Some(Some(thread.updated_at));
+        assert!(!wants_gitea(&live, thread));
+        thread.snoozed_until = Some(Some(
+            DateTimeUtc::from_epoch_millis(UNTIL_PULL_REQUEST_CHANGES).unwrap(),
+        ));
+        assert!(wants_gitea(&live, thread));
+        thread.settled_at = Some(thread.updated_at);
+        assert!(!wants_gitea(&live, thread));
     }
 }

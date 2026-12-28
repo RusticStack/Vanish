@@ -1,7 +1,7 @@
 //! What a provider shows while it works and is never stored: command output and prompt
 //! suggestions. Also who is looking at which thread.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use tokio::sync::{Notify, watch};
@@ -186,7 +186,7 @@ impl Live {
         self.views.subscribe()
     }
 
-    pub(crate) fn open_threads(&self) -> Vec<ThreadId> {
+    pub(crate) fn open_threads(&self) -> HashSet<ThreadId> {
         lock(&self.viewers).keys().cloned().collect()
     }
 
@@ -276,5 +276,30 @@ impl Live {
             .iter()
             .find(|(key, _)| key == command)
             .map(|(_, screen)| screen.format())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_first_and_last_view_notify() -> Result<(), Box<dyn std::error::Error>> {
+        let id = ThreadId::new("thread:1")?;
+        let live = Live::default();
+        let mut changes = live.view_changes();
+        assert!(!changes.has_changed()?);
+        let one = live.view(&id);
+        assert!(changes.has_changed()?);
+        changes.mark_unchanged();
+        assert_eq!(live.open_threads(), HashSet::from([id.clone()]));
+        let two = live.view(&id);
+        drop(one);
+        assert_eq!(live.viewers(&id), 1);
+        assert!(!changes.has_changed()?);
+        drop(two);
+        assert!(changes.has_changed()?);
+        assert!(live.open_threads().is_empty());
+        Ok(())
     }
 }
