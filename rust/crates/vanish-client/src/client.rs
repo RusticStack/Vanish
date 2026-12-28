@@ -313,7 +313,37 @@ impl Client {
 
     /// Connects to a server and keeps it connected. A server with this key is replaced.
     pub fn add_server(&self, target: ServerTarget) {
-        self.run(move |core| add_server(core, target));
+        self.run(move |core| {
+            add_server(core, target);
+        });
+    }
+
+    /// Reads an address on a worker while restoring the saved list. The client can connect
+    /// before the UI asks for the rest of the lookup result. A later address always wins.
+    pub fn add_server_with_lookup<T: Send + 'static>(
+        &self,
+        target: ServerTarget,
+        find: impl FnOnce() -> (Option<String>, T) + Send + 'static,
+    ) -> Pending<T> {
+        self.answer_with(Work::Control, move |core| {
+            let added = add_server(&core, target);
+            async move {
+                let (address, info) = tokio::task::spawn_blocking(find)
+                    .await
+                    .map_err(|error| CommandError::Unreadable(error.to_string()))?;
+                core.with(|state| {
+                    let server = state
+                        .servers
+                        .get_mut(&added.key)
+                        .filter(|server| Rc::ptr_eq(&server.target, &added))
+                        .ok_or(CommandError::Stopped)?;
+                    if let Some(url) = address {
+                        set_address(server, url);
+                    }
+                    Ok(info)
+                })
+            }
+        })
     }
 
     /// The server is now at another address: connects there and keeps everything it has. A
@@ -321,18 +351,9 @@ impl Client {
     pub fn move_server(&self, key: ServerKey, url: String) {
         self.run(move |core| {
             core.with(|state| {
-                let Some(server) = state.servers.get_mut(&key) else {
-                    return;
-                };
-                if server.target.url == url {
-                    signal(server, Control::Retry);
-                    return;
+                if let Some(server) = state.servers.get_mut(&key) {
+                    set_address(server, url);
                 }
-                server.target = Rc::new(ServerTarget {
-                    url,
-                    ..(*server.target).clone()
-                });
-                signal(server, Control::Moved);
             });
         });
     }
@@ -697,7 +718,24 @@ fn signal(server: &Server, control: Control) {
     let _ = server.control.try_send(control);
 }
 
-fn add_server(core: &Rc<Core>, target: ServerTarget) {
+fn set_address(server: &mut Server, url: String) {
+    let control = if server.target.url == url {
+        Control::Retry
+    } else {
+        server.target = Rc::new(ServerTarget {
+            url,
+            ..(*server.target).clone()
+        });
+        Control::Moved
+    };
+    // During restore no socket exists. The supervisor reads the latest target on
+    // entry. A queued move would cancel that first connection as soon as it opened.
+    if !server.tasks.is_empty() {
+        signal(server, control);
+    }
+}
+
+fn add_server(core: &Rc<Core>, target: ServerTarget) -> Rc<ServerTarget> {
     let key = target.key.clone();
     let target = Rc::new(target);
     let (control, signals) = mpsc::channel(16);
@@ -734,6 +772,7 @@ fn add_server(core: &Rc<Core>, target: ServerTarget) {
     });
     let start = {
         let core = core.clone();
+        let target = target.clone();
         async move {
             // The cache shows first; it must not overwrite what a fast connection brings.
             if !cache::restore_server(&core, &key).await {
@@ -760,6 +799,7 @@ fn add_server(core: &Rc<Core>, target: ServerTarget) {
         }
     };
     tokio::task::spawn_local(start);
+    target
 }
 
 fn open_chat(core: &Rc<Core>, key: ChatKey) {
@@ -922,6 +962,71 @@ async fn shut_down(core: &Rc<Core>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finding_the_address_during_restore_does_not_restart_the_first_connection() {
+        let folder = tempfile::tempdir().unwrap();
+        let client = Client::start(Options {
+            cache_dir: Some(folder.path().to_owned()),
+            ..Options::default()
+        })
+        .unwrap();
+        let cache = client
+            .answer(|core| async move { Ok(core.cache_reads.clone()) })
+            .wait()
+            .unwrap();
+        let paused = cache
+            .try_acquire_many(cache.available_permits() as u32)
+            .unwrap();
+        let key = ServerKey::new("desk");
+        let target = ServerTarget::new(key.clone(), "Desk", "");
+        let lookup = client.add_server_with_lookup(target, || {
+            (
+                Some("ws://127.0.0.1:0".to_owned()),
+                std::thread::current().id(),
+            )
+        });
+        let worker = lookup.wait().unwrap();
+        let (url, restoring, restart, owner) = client
+            .answer(move |core| async move {
+                Ok(core.with(|state| {
+                    let server = &state.servers[&key];
+                    (
+                        server.target.url.clone(),
+                        server.tasks.is_empty(),
+                        server.control.capacity() < server.control.max_capacity(),
+                        std::thread::current().id(),
+                    )
+                }))
+            })
+            .wait()
+            .unwrap();
+        assert_ne!(worker, std::thread::current().id());
+        assert_ne!(worker, owner);
+        assert!(restoring && !restart);
+        assert_eq!(url, "ws://127.0.0.1:0");
+        drop(client);
+        drop(paused);
+    }
+
+    #[test]
+    fn a_late_address_cannot_redirect_a_replacement_server() {
+        let client = Client::start(Options::default()).unwrap();
+        let (release, waiting) = std::sync::mpsc::channel();
+        let key = ServerKey::new("desk");
+        let original = ServerTarget::new(key.clone(), "Old", "");
+        let lookup = client.add_server_with_lookup(original, move || {
+            waiting.recv_timeout(Duration::from_secs(10)).unwrap();
+            (Some("ws://127.0.0.1:0".to_owned()), ())
+        });
+        client.add_server(ServerTarget::new(key.clone(), "New", ""));
+        client.answer(|_| async { Ok(()) }).wait().unwrap();
+        release.send(()).unwrap();
+        assert_eq!(lookup.wait(), Err(CommandError::Stopped));
+        let current = client.server(&key).unwrap();
+        assert_eq!(current.label, "New");
+        assert!(current.url.is_empty());
+    }
 
     #[tokio::test]
     async fn losing_the_local_pressure_feed_restores_the_remote_chat_cache() {

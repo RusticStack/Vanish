@@ -160,12 +160,13 @@ impl Live {
             return Ok(());
         }
         let named = asked("VANISH_SERVER");
-        if named.is_none() {
+        let managed = named.is_none();
+        server::add(&client, named);
+        if managed {
             machines::start(folder(nsh_core::data_dir()));
         } else {
             machines::do_without();
         }
-        server::add(&client, named);
         Ok(())
     }
 

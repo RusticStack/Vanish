@@ -63,6 +63,18 @@ impl Running {
     pub fn url(&self) -> String {
         self.origin.replacen("http", "ws", 1)
     }
+
+    /// Whether somebody listens where the record says.
+    #[must_use]
+    pub fn answers(&self) -> bool {
+        let address = self.origin.strip_prefix("http://");
+        // Windows tries a refused address of its own again for two seconds.
+        address
+            .and_then(|address| address.parse().ok())
+            .is_some_and(|address| {
+                TcpStream::connect_timeout(&address, Duration::from_millis(300)).is_ok()
+            })
+    }
 }
 
 /// The server program and the data folder it serves.
@@ -115,7 +127,7 @@ impl Launch {
                 source,
             })?;
             // After a crash the record is the old one's until the new server has written its own.
-            if taken && let Some(running) = read_runtime(&state).filter(answers) {
+            if taken && let Some(running) = read_runtime(&state).filter(Running::answers) {
                 // The one started here lost to another that was started at the same moment.
                 let own = child.filter(|child| child.id() == running.pid);
                 return Ok((running, own));
@@ -162,7 +174,7 @@ impl Launch {
             if Instant::now() > deadline {
                 return false;
             }
-            if !asked && let Some(running) = self.running().filter(answers) {
+            if !asked && let Some(running) = self.running().filter(Running::answers) {
                 if ask_to_stop(&running, "").is_err() {
                     return !self.is_held();
                 }
@@ -281,17 +293,6 @@ fn ensure_poll_delay(elapsed: Duration) -> Duration {
 
 fn is_free(port: u16) -> bool {
     TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok()
-}
-
-/// Whether somebody listens where the record says.
-fn answers(server: &Running) -> bool {
-    let address = server.origin.strip_prefix("http://");
-    // Windows tries a refused address of its own again for two seconds.
-    address
-        .and_then(|address| address.parse().ok())
-        .is_some_and(|address| {
-            TcpStream::connect_timeout(&address, Duration::from_millis(300)).is_ok()
-        })
 }
 
 fn ask_to_stop(server: &Running, when: &str) -> io::Result<()> {
@@ -425,6 +426,20 @@ mod tests {
     fn record(state: &Path, port: u16) {
         let text = format!(r#"{{"pid":4,"origin":"http://127.0.0.1:{port}"}}"#);
         std::fs::write(state.join("server-runtime.json"), text).unwrap();
+    }
+
+    #[test]
+    fn only_a_listening_owner_can_supply_the_starting_address() {
+        let (_folder, launch) = launch("none");
+        let state = launch.state_dir();
+        let owned = taken(&state);
+        record(&state, 0);
+        assert!(!launch.running().unwrap().answers());
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        record(&state, listener.local_addr().unwrap().port());
+        assert!(launch.running().unwrap().answers());
+        drop(owned);
+        assert!(launch.running().is_none());
     }
 
     fn listens_later(state: &Path) -> TcpListener {

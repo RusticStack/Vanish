@@ -6,7 +6,9 @@ Vanish servers and every piece of their state, kept once. Plain Rust, no UI.
 ## Covers
 
 - Connection per server over `vanish-rpc`: the `x-vanish-app` header, liveness, backoff and
-  status texts, resubscribing without loss or repeats, immediate retry on wake.
+  status texts, resubscribing without loss or repeats, immediate retry on wake. On desktop
+  the first local address lookup and the saved list load run together. An address found
+  after the server was replaced cannot redirect its replacement.
 - `git::homes` checks the primary and mirror choices, describes branch differences and prepares
   requests to save one mirror tip or download large files. The panel asks for comparisons on
   open, refresh and successful push. A status subscription never polls the mirror.

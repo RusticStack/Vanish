@@ -11,8 +11,8 @@ use nsh_core::prelude::*;
 use tokio::sync::Notify;
 use tokio::task::spawn_blocking;
 use vanish_client::contracts::{self, methods};
-use vanish_client::{Client, Phase, ServerKey, ServerTarget, VERSION};
-use vanish_launch::{Launch, PORT};
+use vanish_client::{Client, Pending, Phase, ServerKey, ServerTarget, VERSION};
+use vanish_launch::{Launch, PORT, Running};
 
 use crate::live::{self, LiveValue};
 use crate::machines;
@@ -79,6 +79,7 @@ thread_local! {
     static LOOK: Arc<Notify> = Arc::default();
     /// Whether the app starts and ends this server at all.
     static KEPT: Cell<bool> = const { Cell::new(false) };
+    static INITIAL: RefCell<Option<Pending<Option<FirstLook>>>> = const { RefCell::new(None) };
     static STARTS_LEFT: Cell<u32> = const { Cell::new(STARTS) };
     /// The app ended it or is about to, so nobody misses it.
     static STOPPED: Cell<bool> = const { Cell::new(false) };
@@ -165,12 +166,49 @@ fn launch() -> Option<Launch> {
     })
 }
 
+struct FirstLook {
+    launch: Launch,
+    has_record: bool,
+    ready: Option<Running>,
+}
+
+fn find_local() -> (Option<String>, Option<FirstLook>) {
+    let Some(launch) = launch() else {
+        return (None, None);
+    };
+    let running = launch.running();
+    let has_record = running.is_some();
+    // A server starting after a crash can still have the previous process's address.
+    let ready = running.filter(Running::answers);
+    let url = ready.as_ref().map(Running::url);
+    (
+        url,
+        Some(FirstLook {
+            launch,
+            has_record,
+            ready,
+        }),
+    )
+}
+
+fn check_version(launch: &Launch, running: &Running) {
+    // It went on while the app was updated. The new one starts once it is gone.
+    if is_older(running.server_version.as_deref().unwrap_or("0"), VERSION) {
+        let here = launch.clone();
+        drop(spawn_blocking(move || here.stop_when_idle()));
+    }
+}
+
 /// Adds the server of this computer to the client. Its list of the last run shows at once, and
 /// it connects as soon as the server is known to run. `url` names a server somebody else runs.
 pub fn add(client: &Client, url: Option<String>) {
     KEPT.set(url.is_none());
-    // LocalServer::keep reads the lock and runtime file off the UI thread, alongside cache restore.
-    let url = url.unwrap_or_default();
+    let Some(url) = url else {
+        let mut local = ServerTarget::new(ServerKey::new(LOCAL), "This computer", "");
+        local.this_machine = true;
+        INITIAL.set(Some(client.add_server_with_lookup(local, find_local)));
+        return;
+    };
     // Whoever names servers may name more than one, to see the app with several computers.
     let mut urls = url.split(',').map(str::trim);
     let first = urls.next().unwrap_or_default();
@@ -202,15 +240,8 @@ impl LocalServer {
     /// Finds or starts the server, and again whenever its connection is lost, for as long as
     /// the app runs. Call it once and do not wait for it.
     pub async fn keep() {
-        if !KEPT.get() {
+        let Some(initial) = INITIAL.take() else {
             say(LocalServerState::Running, None);
-            return;
-        }
-        let Some(launch) = launch() else {
-            say(
-                LocalServerState::Failed,
-                Some("This account has no home folder.".to_owned()),
-            );
             return;
         };
         let look = LOOK.with(Arc::clone);
@@ -233,22 +264,60 @@ impl LocalServer {
                 _ => {}
             }
         });
+        let first = match initial.await {
+            Ok(Some(first)) => first,
+            Ok(None) => {
+                say(
+                    LocalServerState::Failed,
+                    Some("This account has no home folder.".to_owned()),
+                );
+                return;
+            }
+            Err(error) => {
+                say(LocalServerState::Failed, Some(error.to_string()));
+                return;
+            }
+        };
+        let launch = first.launch;
+        let mut known = Some(first.has_record);
+        if let Some(running) = first.ready {
+            if !STOPPED.get() {
+                check_version(&launch, &running);
+                say(LocalServerState::Running, None);
+            }
+            // The connection can fail before the listener above was installed.
+            if live::client()
+                .and_then(|client| client.connection(&ServerKey::new(LOCAL)))
+                .is_some_and(|status| status.phase == Phase::Reconnecting)
+            {
+                look.notify_one();
+            }
+            look.notified().await;
+            known = None;
+        }
         let mut child: Option<Child> = None;
         loop {
-            let here = launch.clone();
-            let running = spawn_blocking(move || here.running()).await.ok().flatten();
+            let has_record = match known.take() {
+                Some(known) => known,
+                None => {
+                    let here = launch.clone();
+                    spawn_blocking(move || here.running().is_some())
+                        .await
+                        .unwrap_or(false)
+                }
+            };
             // One that is ending still has its folder: looking for it would start the next one.
             if STOPPED.get() {
                 look.notified().await;
                 continue;
             }
-            if running.is_none() && STARTS_LEFT.get() == 0 {
+            if !has_record && STARTS_LEFT.get() == 0 {
                 let text = format!("The server on this computer ended {STARTS} times in a row.");
                 say(LocalServerState::Failed, Some(text));
                 look.notified().await;
                 continue;
             }
-            if running.is_none() {
+            if !has_record {
                 STARTS_LEFT.set(STARTS_LEFT.get() - 1);
                 say(LocalServerState::Starting, None);
             }
@@ -263,11 +332,8 @@ impl LocalServer {
             child = None;
             match ensured {
                 Ok(Ok((running, started))) => {
-                    let version = running.server_version.as_deref().unwrap_or("0");
-                    // It went on while the app was updated. The new one starts once it is gone.
-                    if started.is_none() && is_older(version, VERSION) {
-                        let here = launch.clone();
-                        drop(spawn_blocking(move || here.stop_when_idle()));
+                    if started.is_none() {
+                        check_version(&launch, &running);
                     }
                     child = started;
                     if let Some(client) = live::client() {
