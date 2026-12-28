@@ -73,10 +73,8 @@ test("a long editable message preserves a chip boundary and continues a list", a
 
 test("the maintenance page has a switch for protecting a busy computer", async () => {
   const app = await open("../../Scenario.tsx", {
-    width: 1280, height: 800, storage: { scenario: "{}", "vanish.settings": JSON.stringify({ introSeen: true, firstRunPending: false }) },
+    width: 1280, height: 800, storage: { scenario: JSON.stringify({ page: "maintenance" }), "vanish.settings": JSON.stringify({ introSeen: true, firstRunPending: false }) },
   });
-  await app.waitFor("role:navigation[Sidebar]");
-  await app.openWithUrl("vanish://settings/maintenance");
   await app.waitFor("role:switch[Protect this PC]");
   await app.press("role:switch[Protect this PC]");
   await app.waitFor("label:Reset Protect this PC");
@@ -86,12 +84,10 @@ test("the maintenance page has a switch for protecting a busy computer", async (
 test("a missing worker can be retried on an already connected computer", async () => {
   const app = await open("../../Scenario.tsx", {
     width: 1280, height: 800, storage: {
-      scenario: JSON.stringify({ connections: "worker" }),
+      scenario: JSON.stringify({ page: "connections", connections: "worker" }),
       "vanish.settings": JSON.stringify({ introSeen: true, firstRunPending: false }),
     },
   });
-  await app.waitFor("role:navigation[Sidebar]");
-  await app.openWithUrl("vanish://settings/connections");
   await app.waitFor("Connected. Claude setup failed. Choose Try now in the menu to retry.");
   await app.press("role:button[More for build]");
   await app.waitFor("role:menuitem[Try now]");

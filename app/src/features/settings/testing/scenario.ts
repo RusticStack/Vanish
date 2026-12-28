@@ -1,4 +1,5 @@
 import { open, type OpenOptions } from "nsh/test";
+import type { SettingsPage } from "../../../shell/navigation";
 import type { SnapShotScenario } from "../../../shell/snapshots-fixture";
 import type { AccountsScenario } from "../accounts/fixture";
 import type { ConnectionsScenario } from "../connections/fixture";
@@ -6,6 +7,8 @@ import type { OrcaScenario } from "../orca/fixture";
 import type { SettingsScenario } from "../fixture";
 
 export interface Scenario {
+  /** The native Windows test host cannot open a URL. */
+  page?: SettingsPage;
   accounts?: AccountsScenario;
   connections?: ConnectionsScenario;
   orca?: OrcaScenario;
