@@ -7,6 +7,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 use vanish_contracts as wire;
 use wire::WorkflowRunReferenceOrigin as Origin;
+use wire::pull::PullPage;
 
 use super::def::{Ask, Tpl};
 use super::store::{self, Run, State, Step};
@@ -155,38 +156,32 @@ fn accept(step: &Step, value: &Value, signal: &Signal, now: &str) -> Result<Valu
     }
 }
 
-/// A thing named by a web address. GitHub pull requests are recognised.
+/// A thing named by a web address. Tabs of one pull request share its reference.
 pub(super) fn reference(url: &str) -> wire::WorkflowRunReference {
-    let parts: Vec<&str> = url
-        .strip_prefix("https://")
-        .unwrap_or_default()
-        .split(['?', '#'])
-        .next()
-        .unwrap_or_default()
-        .split('/')
-        .collect();
-    let (kind, key, address) = match parts.as_slice() {
-        [host, owner, repo, "pull", number, ..] if number.parse::<u64>().is_ok() => {
-            let number: u64 = number.parse().unwrap_or_default();
-            let repository = format!("{owner}/{repo}");
-            (
-                "pullRequest",
-                json!([host, repository, number]).to_string(),
-                json!({ "host": host, "repository": repository, "number": number }),
-            )
-        }
-        _ => ("url", url.to_owned(), json!({ "url": url })),
+    let (kind, key, address, url) = match PullPage::parse(url) {
+        Some(PullPage {
+            host,
+            repository,
+            number,
+            url,
+        }) => (
+            "pullRequest",
+            json!([host, repository, number]).to_string(),
+            json!({ "host": host, "repository": repository, "number": number }),
+            url,
+        ),
+        None => ("url", url.to_owned(), json!({ "url": url }), url.to_owned()),
     };
     wire::WorkflowRunReference {
         kind: kind.to_owned(),
         key,
         address,
         title: if kind == "url" {
-            url.to_owned()
+            url.clone()
         } else {
             String::new()
         },
-        url: Some(url.to_owned()),
+        url: Some(url),
         state: None,
         steps: Vec::new(),
         origin: Origin::Step,
@@ -518,4 +513,30 @@ fn waiting(
         }
     }
     Ok(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pull_references_group_tabs_but_keep_instances_apart() {
+        let url = "https://forge.test:3000/Tea/Acme/Kit/pulls/7";
+        let page = reference(url);
+        assert_eq!(page.kind, "pullRequest");
+        assert_eq!(page.url.as_deref(), Some(url));
+        assert_eq!(
+            page.address,
+            json!({
+                "host": "https://forge.test:3000/Tea", "repository": "Acme/Kit", "number": 7
+            })
+        );
+        assert_eq!(
+            reference(&format!("{url}/files?view=split#diff")).key,
+            page.key
+        );
+        assert_ne!(reference(&url.replace("/Tea/", "/tea/")).key, page.key);
+        assert_ne!(reference(&url.replace(":3000", ":3001")).key, page.key);
+        assert_eq!(reference(&url.replace("/pulls/", "/issues/")).kind, "url");
+    }
 }

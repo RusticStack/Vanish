@@ -6,6 +6,7 @@
 use std::fmt;
 
 use vanish_contracts::FilesystemBrowseEntry;
+use vanish_contracts::pull::{PullPage, parse_number};
 
 /// Where a path starts and how its parts are joined.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -408,33 +409,27 @@ fn is_folder_name(name: &str) -> bool {
         && !numbered
 }
 
-/// The pull request in what was typed or pasted: a number, its page on GitHub, or the command
+/// The pull request in what was typed or pasted: a number, its page, or the command
 /// that checks it out. A number comes without its `#`.
 #[must_use]
 pub fn pull_request(typed: &str) -> Option<String> {
     let typed = typed.trim();
-    let named = typed.strip_prefix("gh pr checkout ").map_or(typed, |rest| {
-        rest.split_whitespace()
-            .next()
-            .unwrap_or_default()
-            .trim_matches(['"', '\''])
-    });
-    let is_number = |text: &str| {
-        (1..=9).contains(&text.len())
-            && text.chars().all(|c| c.is_ascii_digit())
-            && !text.starts_with('0')
-    };
+    let named = typed
+        .strip_prefix("gh pr checkout ")
+        .or_else(|| typed.strip_prefix("gt pr checkout "))
+        .map_or(typed, |rest| {
+            rest.split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .trim_matches(['"', '\''])
+        });
     let number = named.strip_prefix('#').unwrap_or(named);
-    if is_number(number) {
+    if number.len() <= 9 && parse_number(number).is_some() {
         return Some(number.to_owned());
     }
-    let page = named.strip_prefix("https://github.com/")?;
-    let mut parts = page.split(['?', '#']).next()?.split('/');
-    let (owner, name) = (parts.next()?, parts.next()?);
-    let is_pull = parts.next() == Some("pull");
-    let number = parts.next()?;
-    (is_pull && !owner.is_empty() && !name.is_empty() && is_number(number))
-        .then(|| format!("https://github.com/{owner}/{name}/pull/{number}"))
+    let page = PullPage::parse(named)?;
+    let github = named.starts_with("https://") && page.host == "github.com";
+    (page.number <= 999_999_999 && (github || page.is_gitea())).then_some(page.url)
 }
 
 #[cfg(test)]
@@ -559,6 +554,28 @@ mod tests {
         );
         assert_eq!(pull_request("0"), None);
         assert_eq!(pull_request("my-branch"), None);
+    }
+
+    #[test]
+    fn checkout_can_name_a_gitea_instance_but_does_not_expand_github_hosts() {
+        assert_eq!(
+            pull_request("gt pr checkout 42 --force").as_deref(),
+            Some("42")
+        );
+        let page = "https://forge.test:8443/Team/Acme/Harbor/pulls/42";
+        assert_eq!(
+            pull_request(&format!("gt pr checkout '{page}/files#comment'")).as_deref(),
+            Some(page)
+        );
+        assert_eq!(
+            pull_request("https://github.com.other.test/o/r/pull/42"),
+            None
+        );
+        assert_eq!(
+            pull_request("gt pr checkout https://me@forge.test/o/r/pulls/42"),
+            None
+        );
+        assert_eq!(pull_request("gt pr checkout 00042"), None);
     }
 
     #[test]

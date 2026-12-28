@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use serde_json::{Value, json};
+use vanish_contracts::pull::{PullPage, parse_number, valid_number};
 use vanish_db::rusqlite::OptionalExtension as _;
 use vanish_github::model::{Check, CheckStatus, Mergeability, State as PrState};
 use vanish_github::pull::{Detail, PullRef, PullRequest};
@@ -18,7 +19,7 @@ use crate::host::Repository;
 use crate::schedule;
 use crate::time;
 
-/// How long GitHub lists no checks before there are taken to be none.
+/// How long a provider lists no checks before there are taken to be none.
 const NO_CHECKS_SETTLES_MS: i64 = 2 * 60_000;
 
 pub(super) fn state_id(definition: &Definition, trigger: &Trigger) -> Option<String> {
@@ -60,20 +61,6 @@ fn settled(until: &str, state: &str, checks: &str, without_checks_ms: i64) -> bo
             || checks == "none" && without_checks_ms >= NO_CHECKS_SETTLES_MS)
 }
 
-fn pull_url(url: &str) -> Option<(String, String, u64)> {
-    let mut parts = url
-        .strip_prefix("https://")?
-        .split(['?', '#'])
-        .next()?
-        .split('/');
-    let (host, owner, name) = (parts.next()?, parts.next()?, parts.next()?);
-    if parts.next()? != "pull" {
-        return None;
-    }
-    let number = parts.next()?.parse().ok()?;
-    Some((host.to_owned(), format!("{owner}/{name}"), number))
-}
-
 impl Workflows {
     /// The wait a `wait_pull_request` step opens, from a URL, a number or a map.
     pub(super) async fn pull_request_wait(
@@ -82,17 +69,19 @@ impl Workflows {
         project: Option<String>,
         until: Until,
     ) -> Result<State, String> {
-        let unreadable = || format!("{target} does not name a pull request.");
+        let unreadable = || "This does not name a pull request.".to_owned();
         let (host, repository, number) = match target {
-            Value::String(url) if url.starts_with("https://") => {
-                pull_url(url).ok_or_else(unreadable)?
+            Value::String(url) if url.contains("://") => {
+                let page = PullPage::parse(url).ok_or_else(unreadable)?;
+                (page.host, page.repository, page.number)
             }
             other => {
                 let field = |name: &str| other.get(name).filter(|v| !v.is_null());
-                let number = field("number")
-                    .unwrap_or(other)
+                let number = field("number").unwrap_or(other);
+                let number = number
                     .as_u64()
-                    .or_else(|| other.as_str()?.parse().ok())
+                    .filter(|&n| valid_number(n))
+                    .or_else(|| parse_number(number.as_str()?))
                     .ok_or_else(unreadable)?;
                 let host = field("host").and_then(Value::as_str);
                 match field("repository").and_then(Value::as_str) {
@@ -128,7 +117,9 @@ impl Workflows {
     async fn repository(&self, project: &str) -> Result<Repository, String> {
         match self.inner.host.repository(project).await {
             Ok(Some(repository)) => Ok(repository),
-            Ok(None) => Err(format!("The project {project} has no GitHub repository.")),
+            Ok(None) => Err(format!(
+                "The project {project} has no supported repository."
+            )),
             Err(error) => Err(error.to_string()),
         }
     }

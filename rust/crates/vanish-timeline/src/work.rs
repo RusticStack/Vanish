@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use vanish_contracts::OrchestrationV2TurnItem as TurnItem;
+use vanish_contracts::pull::page_url;
 
 use crate::item::{head, is_active};
 use crate::message::{question_answer, question_card, question_preview};
@@ -233,8 +234,7 @@ pub(crate) fn own_tool(
     own_tool_from(definition(item, raw_label), item, status)
 }
 
-/// GitHub, for the short rows about a pull request: watching and linking it,
-/// and being woken by it.
+/// The page behind a short row about linking, watching or waking on a pull request.
 fn pull_request_link(item: &TurnItem, presentation: Option<&OwnTool>) -> Option<String> {
     if let TurnItem::Notification(v) = item {
         let vanish_contracts::OrchestrationV2NotificationSource::Monitor(monitor) = &v.source
@@ -242,11 +242,10 @@ fn pull_request_link(item: &TurnItem, presentation: Option<&OwnTool>) -> Option<
             return None;
         };
         let stamp = monitor.pull_request.as_ref()?;
-        return Some(format!(
-            "https://{}/{}/pull/{}",
+        return Some(page_url(
             stamp.host.as_str(),
             stamp.repository.as_str(),
-            stamp.number
+            stamp.number,
         ));
     }
     presentation?.action?;

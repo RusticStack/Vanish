@@ -1,5 +1,6 @@
 //! A pull request by its place: the host, the repository and its number.
 
+use vanish_contracts::pull::{PullPage, page_url};
 use vanish_contracts::{
     RepositoryIdentity, ThreadPullRequestLink as Link, ThreadPullRequestLinkSource as Source,
 };
@@ -20,31 +21,28 @@ impl PullRequestPlace {
     /// From the address of its page or of one of the page's tabs.
     #[must_use]
     pub fn at(address: &str) -> Option<Self> {
-        let page = address
-            .strip_prefix("https://")
-            .or_else(|| address.strip_prefix("http://"))?;
-        let mut parts = page.split(['?', '#']).next()?.split('/');
-        let (host, owner, name) = (parts.next()?, parts.next()?, parts.next()?);
-        let is_pull = parts.next() == Some("pull");
-        let number = parts.next()?.parse().ok().filter(|number| *number > 0)?;
-        (is_pull && ![host, owner, name].contains(&"")).then(|| Self {
-            host: host.to_owned(),
-            repository: format!("{owner}/{name}"),
-            number,
+        let page = PullPage::parse(address)?;
+        Some(Self {
+            host: page.host,
+            repository: page.repository,
+            number: page.number,
         })
     }
 
     #[must_use]
     pub fn address(&self) -> String {
-        format!(
-            "https://{}/{}/pull/{}",
-            self.host, self.repository, self.number
-        )
+        page_url(&self.host, &self.repository, self.number)
     }
 
     fn is_of(&self, link: &Link) -> bool {
+        // A Gitea host includes its case-sensitive installation path.
+        let same_host = if self.host.contains("://") {
+            link.host == self.host
+        } else {
+            link.host.eq_ignore_ascii_case(&self.host)
+        };
         link.number == self.number
-            && link.host.eq_ignore_ascii_case(&self.host)
+            && same_host
             && link.repository.eq_ignore_ascii_case(&self.repository)
     }
 
@@ -58,12 +56,18 @@ impl PullRequestPlace {
     }
 }
 
+fn gitea(own: &RepositoryIdentity) -> bool {
+    own.provider
+        .as_ref()
+        .is_some_and(|kind| kind.as_str() == "gitea")
+}
+
 /// The pull request in what was typed or pasted; none for anything else. A number alone is one of
 /// `own`, the repository of the chat's project.
 ///
 /// # Errors
 ///
-/// When a number is typed and the project has no page on the web.
+/// When the project cannot resolve a number for the requested provider.
 pub fn typed(
     text: &str,
     own: Option<&RepositoryIdentity>,
@@ -77,14 +81,25 @@ pub fn typed(
     if let Some(place) = PullRequestPlace::at(&reference) {
         return Ok(Some(place));
     }
-    let page = own.and_then(|own| own.web_url.as_deref());
-    page.and_then(|page| {
-        PullRequestPlace::at(&format!("{}/pull/{reference}", page.trim_end_matches('/')))
-    })
+    let missing = "Paste the full address. This thread has no repository to look the number up in.";
+    let own = own.ok_or(missing)?;
+    let page = own.web_url.as_deref().ok_or(missing)?;
+    if page.contains(['?', '#']) {
+        return Err(missing);
+    }
+    let on_gitea = gitea(own);
+    if (on_gitea && text.trim().starts_with("gh pr checkout "))
+        || (!on_gitea && text.trim().starts_with("gt pr checkout "))
+    {
+        return Err("Paste the full address. This command is for a different provider.");
+    }
+    let route = if on_gitea { "pulls" } else { "pull" };
+    PullRequestPlace::at(&format!(
+        "{}/{route}/{reference}",
+        page.trim_end_matches('/')
+    ))
     .map(Some)
-    .ok_or(
-        "Paste the full address. This thread has no repository on GitHub to look the number up in.",
-    )
+    .ok_or(missing)
 }
 
 /// The commit an address shows, when it is one of `own`.
@@ -93,7 +108,13 @@ pub fn own_commit(address: &str, own: &RepositoryIdentity) -> Option<String> {
     let page = own.web_url.as_deref()?.trim_end_matches('/');
     let rest = address
         .get(..page.len())
-        .filter(|start| start.eq_ignore_ascii_case(page))
+        .filter(|start| {
+            if gitea(own) {
+                *start == page
+            } else {
+                start.eq_ignore_ascii_case(page)
+            }
+        })
         .and_then(|_| address[page.len()..].strip_prefix("/commit/"))?;
     let sha = rest.split(['?', '#', '/']).next()?;
     let is_sha = (7..=40).contains(&sha.len()) && sha.chars().all(|c| c.is_ascii_hexdigit());
@@ -103,6 +124,40 @@ pub fn own_commit(address: &str, own: &RepositoryIdentity) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_number_belongs_to_the_projects_exact_gitea_instance() -> serde_json::Result<()> {
+        let root = "https://forge.test:3000/Tea";
+        let own: RepositoryIdentity = serde_json::from_value(serde_json::json!({
+            "canonicalKey": "forge.test:3000/Tea/Acme/Harbor",
+            "locator": { "source": "git-remote", "remoteName": "origin", "remoteUrl": "git@ssh.test:Acme/Harbor.git" },
+            "webUrl": format!("{root}/Acme/Harbor/"),
+            "provider": "gitea",
+        }))?;
+        let place = PullRequestPlace {
+            host: root.to_owned(),
+            repository: "Acme/Harbor".to_owned(),
+            number: 42,
+        };
+        assert_eq!(place.address(), format!("{root}/Acme/Harbor/pulls/42"));
+        for input in ["42", "#42", "gt pr checkout 42"] {
+            assert_eq!(typed(input, Some(&own)), Ok(Some(place.clone())));
+        }
+        assert!(typed("gh pr checkout 42", Some(&own)).is_err());
+        assert_eq!(PullRequestPlace::at(&place.address()), Some(place.clone()));
+        let mut link: Link = serde_json::from_value(serde_json::json!({
+            "host": root, "repository": "Acme/Harbor", "number": 42, "url": place.address(),
+            "source": "manual", "linkedAt": "2026-01-01T00:00:00Z", "snapshot": null, "stack": null
+        }))?;
+        assert!(place.is_of(&link));
+        link.host = "https://forge.test:3000/tea".to_owned();
+        assert!(!place.is_of(&link));
+        assert_eq!(
+            own_commit(&format!("{}/Acme/Harbor/commit/abc1234", link.host), &own),
+            None
+        );
+        Ok(())
+    }
 
     #[test]
     fn a_pull_request_is_known_by_its_page_or_its_number() {

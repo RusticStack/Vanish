@@ -855,6 +855,29 @@ const PULL: &str = "steps:
   - stop: ${{ steps.pr.output.state }} ${{ steps.pr.output.checks }} ${{ steps.pr.output.url }}
 ";
 
+#[tokio::test]
+async fn a_pending_wait_keeps_the_gitea_instance_for_restart() {
+    let source = PULL.replace("UNTIL", "merged").replace(
+        "{ repository: o/n, number: 3 }",
+        "'http://forge.test:3000/Team/Tea/Acme/Kit/pulls/42/files#diff'",
+    );
+    let home = Home::new(&[("review.yaml", &source)]);
+    let (db, workflows) = home.open().await;
+    let run = start(&workflows, "review", json!({})).await;
+    let record = db
+        .read(move |conn| {
+            let sql =
+                "SELECT record FROM workflow_steps WHERE run_id = ?1 AND name = 'pr' AND open = 1";
+            Ok::<String, vanish_db::Error>(conn.query_row(sql, [run], |row| row.get(0))?)
+        })
+        .await
+        .unwrap();
+    let row: Value = serde_json::from_str(&record).unwrap();
+    assert_eq!(row["state"]["host"], "http://forge.test:3000/Team/Tea");
+    assert_eq!(row["state"]["repository"], "Acme/Kit");
+    assert_eq!(row["state"]["number"], 42);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wait_for_a_pull_request_follows_it_to_its_end() {
     let home = Home::new(&[

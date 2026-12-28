@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use serde_json::{Map, Value};
+use vanish_contracts::pull::{PullPage, valid_number};
 
 use super::own_table::{MCP_SERVER_REMOVE, SERVER_ALIASES, TOOLS};
 use crate::row::{Icon, ToolStatus};
@@ -205,15 +206,15 @@ impl Definition {
     }
 }
 
-/// The GitHub address of the pull request a watch or link call was about: what
+/// The address of the pull request a watch or link call was about: what
 /// the tool answered, or what it was asked with. Calls about several have none.
 pub(crate) fn pull_request_link(input: &Value, output: &Value) -> Option<String> {
     let url = |data: &Map<String, Value>| {
         data.get("url")
             .or_else(|| data.get("pullRequest")?.get("url"))
             .and_then(Value::as_str)
-            .filter(|url| url_pull_number(url).is_some())
-            .map(str::to_owned)
+            .and_then(PullPage::parse)
+            .map(|page| page.url)
     };
     loose(output, 0)
         .data
@@ -222,25 +223,12 @@ pub(crate) fn pull_request_link(input: &Value, output: &Value) -> Option<String>
         .or_else(|| input.as_object().and_then(url))
 }
 
-/// The number in a GitHub pull request URL.
-fn url_pull_number(url: &str) -> Option<u64> {
-    let rest = url
-        .trim()
-        .strip_prefix("https://")
-        .or_else(|| url.trim().strip_prefix("http://"))?;
-    let mut parts = rest.split(['/', '?', '#']);
-    let host = parts.next()?;
-    let (owner, repo, kind, number) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
-    (host.contains("github") && !owner.is_empty() && !repo.is_empty() && kind == "pull")
-        .then(|| number.parse().ok())
-        .flatten()
-}
-
 fn pull_request_number(data: &Value) -> Option<u64> {
     let url = data
         .get("url")
         .and_then(Value::as_str)
-        .and_then(url_pull_number);
+        .and_then(PullPage::parse)
+        .map(|page| page.number);
     let number = url.or_else(|| {
         data.get("number").and_then(|n| {
             n.as_u64().or_else(|| {
@@ -250,7 +238,7 @@ fn pull_request_number(data: &Value) -> Option<u64> {
             })
         })
     });
-    number.filter(|n| *n > 0)
+    number.filter(|&n| valid_number(n))
 }
 
 #[derive(Debug, Default)]
@@ -919,4 +907,35 @@ pub(crate) fn summarize(action: &str, calls: &[Call<'_>]) -> (String, usize) {
         _ => String::new(),
     };
     (label, failed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_pull_row_uses_the_returned_page_then_the_requested_one() {
+        let requested = "https://code.test/Acme/Kit/pull/42";
+        let returned = "https://forge.test:3000/Tea/Acme/Kit/pulls/7";
+        let input = json!({ "url": format!("{requested}/checks") });
+        let output = json!({ "structuredContent": { "pullRequest": { "url": returned } } });
+        assert_eq!(
+            pull_request_link(&input, &output).as_deref(),
+            Some(returned)
+        );
+        assert_eq!(
+            pull_request_link(&input, &Value::Null).as_deref(),
+            Some(requested)
+        );
+        assert_eq!(
+            pull_request_number(&json!({ "url": format!("{returned}/files#r1") })),
+            Some(7)
+        );
+        let invalid = json!({ "url": "https://me:secret@forge.test/Acme/Kit/pulls/7" });
+        assert_eq!(pull_request_link(&invalid, &Value::Null), None);
+        assert_eq!(pull_request_number(&invalid), None);
+        assert_eq!(pull_request_number(&json!({ "number": 0 })), None);
+        assert_eq!(pull_request_number(&json!({ "number": 1_u64 << 53 })), None);
+    }
 }
