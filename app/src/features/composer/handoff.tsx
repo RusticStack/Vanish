@@ -1,4 +1,4 @@
-import { computed, signal, Text, View } from "nsh";
+import { computed, effect, signal, Text, View } from "nsh";
 import { findThread, MoveTarget, moveTarget } from "../../shell/api";
 import { addElsewhere } from "../../shell/projects";
 import { Button, Select, Spinner } from "../../ui";
@@ -13,7 +13,12 @@ export function HandoffCard(props: RequestCardProps) {
   const review = () => props.request.handoff;
   const places = () => review()?.places ?? null;
   const machine = signal<string | null>(null);
-  const place = computed(() => places()?.find((item) => item.environmentId === machine()) ?? places()?.find((item) => !item.problem) ?? places()?.find(isOpen));
+  const place = computed(() => places()?.find((item) => item.environmentId === machine() && isOpen(item)));
+  effect(() => {
+    if (machine() !== null) return;
+    const available = places()?.find((item) => !item.problem) ?? (!review()?.checking && places()?.find(isOpen));
+    if (available) machine.set(available.environmentId);
+  });
   const { chat, id } = props.request;
   const choice = moveTarget(place, review, JSON.stringify([chat.server, chat.thread, id]));
   const refresh = () => {
@@ -52,13 +57,13 @@ export function HandoffCard(props: RequestCardProps) {
       }
     >
       <Text class="text-sm text-muted-foreground">It moves with its conversation and its code, uncommitted changes included. This copy becomes read-only.</Text>
-      <If when={places() === null}>
+      <If when={places() === null || review()?.checking}>
         <View class="flex-row items-center gap-2">
           <Spinner size="sm" tone="muted" />
           <Text class="text-sm text-muted-foreground">Asking linked machines…</Text>
         </View>
       </If>
-      <If when={places()?.length === 0 && !review()?.problem}>
+      <If when={places()?.length === 0 && !review()?.checking && !review()?.problem}>
         <Text class="text-sm text-foreground">No other machine is linked.</Text>
       </If>
       <If when={(places()?.length ?? 0) > 0}>

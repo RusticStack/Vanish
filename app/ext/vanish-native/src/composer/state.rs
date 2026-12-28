@@ -107,7 +107,7 @@ pub struct Local {
     pub pending: Option<logic::PendingSend>,
     /// Where the chat can go, by request.
     places: HashMap<Id, logic::HandoffReview>,
-    asked_places: HashSet<Id>,
+    asked_places: HashMap<Id, Kept<()>>,
     /// The notices as they stand, with what their actions do.
     pub notices: Vec<logic::Notice>,
     /// Child chats that wait for an approval, open while they do.
@@ -349,6 +349,10 @@ impl Shared {
         let children = std::mem::take(&mut local.children);
         let timer = local.timer.take();
         let staying = local.staying.take();
+        for (_, check) in local.asked_places.drain() {
+            check.cancel();
+        }
+        local.places.clear();
         local.folder = None;
         local.next_prompt.stop();
         // Outside the borrow: closing a chat can call back.
@@ -792,13 +796,21 @@ impl Shared {
         found.retain(|request| {
             !local.answers.hides(&request.id) && !local.dismissed.contains(&*request.id)
         });
+        let still_wanted = |id: &Id| {
+            found
+                .iter()
+                .any(|request| request.id == *id && matches!(request.ask, logic::Ask::Handoff(_)))
+        };
+        local.places.retain(|id, _| still_wanted(id));
+        for (_, check) in local.asked_places.extract_if(|id, _| !still_wanted(id)) {
+            check.cancel();
+        }
         let unknown: Vec<Id> = found
             .iter()
             .filter(|request| matches!(request.ask, logic::Ask::Handoff(None)))
             .map(|request| request.id.clone())
-            .filter(|request| !local.asked_places.contains(request))
+            .filter(|request| !local.asked_places.contains_key(request))
             .collect();
-        local.asked_places.extend(unknown.iter().cloned());
         drop(local);
         for request in unknown {
             self.ask_places(client, request);
@@ -813,7 +825,9 @@ impl Shared {
     pub(super) fn refresh_handoff(self: &Rc<Self>, request: &str) {
         let mut local = self.local.borrow_mut();
         local.places.remove(request);
-        local.asked_places.remove(request);
+        if let Some(check) = local.asked_places.remove(request) {
+            check.cancel();
+        }
         drop(local);
         self.reread(Stale::CHAT);
     }
@@ -822,18 +836,23 @@ impl Shared {
     fn ask_places(self: &Rc<Self>, client: &Client, request: Id) {
         let Some(chat) = self.chat() else { return };
         let answer = logic::handoff_options(client, chat);
-        let shared = Rc::clone(self);
-        keep_running(async move {
-            let review = match answer.await {
-                Ok(options) => logic::HandoffReview::new(&options, logic::handoff_places(&options)),
-                Err(error) => logic::HandoffReview {
-                    problem: Some(error.to_string()),
-                    ..Default::default()
-                },
-            };
-            shared.local.borrow_mut().places.insert(request, review);
-            shared.reread(Stale::CHAT);
+        let weak = Rc::downgrade(self);
+        let id = request.clone();
+        let check = keep_running(async move {
+            answer
+                .show(None, |review| {
+                    let Some(shared) = weak.upgrade() else { return };
+                    let mut local = shared.local.borrow_mut();
+                    if !review.checking {
+                        local.asked_places.remove(&id);
+                    }
+                    local.places.insert(id.clone(), review);
+                    drop(local);
+                    shared.reread(Stale::CHAT);
+                })
+                .await;
         });
+        self.local.borrow_mut().asked_places.insert(request, check);
     }
 
     fn wake_at(self: &Rc<Self>, at: Option<i64>) {

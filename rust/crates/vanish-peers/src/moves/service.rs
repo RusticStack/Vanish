@@ -340,34 +340,126 @@ impl Moves {
         &self,
         thread_id: &ThreadId,
     ) -> Result<ThreadHandoffOptionsOutput, ThreadHandoffError> {
+        self.check_options(thread_id, None).await
+    }
+
+    /// Show remembered names before asking about the checkout. Only a fresh prospect
+    /// and a complete source preview can make any of those names selectable.
+    ///
+    /// # Errors
+    /// When a thread, the source checkout or the directory cannot be read.
+    pub async fn check_options(
+        &self,
+        thread_id: &ThreadId,
+        updates: Option<&watch::Sender<Option<ThreadHandoffOptionsOutput>>>,
+    ) -> Result<ThreadHandoffOptionsOutput, ThreadHandoffError> {
         let thread = self.thread(thread_id).await?;
         let ready = self.readiness(thread_id).await.map_err(broken)?;
-        let computers = self.0.departures.directory.all().await.map_err(broken)?;
+        let directory = &self.0.departures.directory;
+        let mut output = ThreadHandoffOptionsOutput {
+            checking: true,
+            preview: None,
+            boundary: ready.boundary.filter(|_| ready.running),
+            options: Vec::new(),
+            scratch: None,
+        };
+        if let Some(updates) = updates {
+            let names = directory.known().await.map_err(broken)?;
+            output.options = names.iter().map(checking).collect();
+            updates.send_replace(Some(output.clone()));
+        }
         let kind = self.kind(&thread).await.map_err(broken)?;
         let question = Arc::new(self.question(&thread, kind).await?);
-        let mut asked = JoinSet::new();
-        for (index, computer) in computers.into_iter().enumerate() {
-            let question = Arc::clone(&question);
-            asked.spawn(async move { (index, place(computer, kind, &question).await) });
-        }
-        let preview = match kind {
-            Kind::Neither => None,
-            _ => Some(
-                self.0
+        output.scratch = Some(kind == Kind::Scratch);
+        let mut progress = directory.progress();
+        let all = directory.all();
+        tokio::pin!(all);
+        let mut complete = false;
+        let mut previewed = false;
+        let preview = async {
+            match kind {
+                Kind::Neither => Ok(None),
+                _ => self
+                    .0
                     .departures
                     .preview(&thread, kind == Kind::Scratch)
                     .await
-                    .map_err(refused)?,
-            ),
+                    .map(Some)
+                    .map_err(refused),
+            }
         };
-        let mut places = asked.join_all().await;
-        places.sort_by_key(|(index, _)| *index);
-        Ok(ThreadHandoffOptionsOutput {
-            preview,
-            boundary: ready.boundary.filter(|_| ready.running),
-            options: places.into_iter().map(|(_, place)| place).collect(),
-            scratch: Some(kind == Kind::Scratch),
-        })
+        tokio::pin!(preview);
+        let mut asked = JoinSet::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut pending = std::collections::VecDeque::new();
+        let mut checked: HashMap<EnvironmentId, Place> = HashMap::new();
+        loop {
+            while asked.len() < 6
+                && let Some(computer) = pending.pop_front()
+            {
+                let question = Arc::clone(&question);
+                asked.spawn(async move { place(computer, kind, &question).await });
+            }
+            if complete && previewed && asked.is_empty() {
+                output.checking = false;
+                return Ok(output);
+            }
+            let found = tokio::select! {
+                result = &mut all, if !complete => {
+                    complete = true;
+                    Some(result.map_err(broken)?)
+                }
+                Ok(()) = progress.changed(), if !complete => {
+                    progress.borrow_and_update().as_ref().map(|look| look.found.clone())
+                }
+                result = &mut preview, if !previewed => {
+                    output.preview = result?;
+                    previewed = true;
+                    None
+                }
+                Some(answer) = asked.join_next(), if !asked.is_empty() => {
+                    let answer = answer.map_err(|error| refused(error.to_string()))?;
+                    checked.insert(answer.environment_id.clone(), answer);
+                    None
+                }
+            };
+            if let Some(computers) = found {
+                if complete {
+                    // Names no longer in the tailnet drop out of the list.
+                    output.options = computers.iter().map(checking).collect();
+                }
+                for computer in computers {
+                    if !seen.insert(computer.environment_id.clone()) {
+                        continue;
+                    }
+                    if !complete
+                        && !output
+                            .options
+                            .iter()
+                            .any(|row| row.environment_id == computer.environment_id)
+                    {
+                        output.options.push(checking(&computer));
+                    }
+                    pending.push_back(computer);
+                }
+            }
+            if previewed {
+                for option in &mut output.options {
+                    if let Some(answer) = checked.get(&option.environment_id) {
+                        option.clone_from(answer);
+                    }
+                }
+            }
+            if let Some(updates) = updates {
+                updates.send_if_modified(|previous| {
+                    if previous.as_ref() == Some(&output) {
+                        return false;
+                    }
+                    *previous = Some(output.clone());
+                    true
+                });
+            }
+        }
     }
 
     /// Match even an explicitly supplied project against a fresh answer from that computer.
@@ -1109,6 +1201,19 @@ enum Kind {
 }
 
 /// Whether a chat can go to a computer.
+fn checking(computer: &Computer) -> Place {
+    Place {
+        environment_id: computer.environment_id.clone(),
+        label: computer.label.clone(),
+        project_id: None,
+        reason: Some("Checking…".to_owned()),
+        project_selection_required: None,
+        project_choices: None,
+        targets: None,
+        suggested_instance_id: None,
+    }
+}
+
 async fn place(computer: Computer, kind: Kind, question: &Question) -> Place {
     let Computer {
         environment_id,

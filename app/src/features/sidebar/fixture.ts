@@ -312,26 +312,35 @@ export function fixtureSidebar(): SidebarData {
     searchProjects: (query) => projects().filter((project) => has(project.title, query)).map((project) => project.key),
     rank: (query, names) => names.flatMap((item, at) => ([item.name, ...item.words].some((text) => has(text, query)) ? [at] : [])),
     moveToProject: async () => {},
-    places: async () => ({
-      preview: {
-        estimate: "21 KB",
-        included: "2 untracked files included",
-        paths: "src/decoder.rs\nnotes for review.txt",
-        omissions: "Ignored files stay here. Large files may need a separate download.",
-        revision: "sample",
-      },
-      places: [
-        {
-          environmentId: "laptop", label: "Laptop", problem: null, addTo: null,
-          projects: [{ id: "harbor", title: "Harbor", path: "D:/harbor" }],
-          accounts: [
-            { projectId: "harbor", instanceId: "work", label: "Dev", model: "example", suggested: false, problem: null, selection: "harbor-work" },
-            { projectId: "harbor", instanceId: "personal", label: "Dev", model: "example", suggested: false, problem: null, selection: "harbor-personal" },
-          ],
+    places: (_chat, next) => {
+      next({
+        checking: true,
+        places: [{ environmentId: "laptop", label: "Laptop", problem: "Checking…", addTo: null, accounts: [], projects: [] }],
+      });
+      let open = true;
+      void Promise.resolve().then(() => open && next({
+        checking: false,
+        preview: {
+          estimate: "21 KB",
+          included: "2 untracked files included",
+          paths: "src/decoder.rs\nnotes for review.txt",
+          omissions: "Ignored files stay here. Large files may need a separate download.",
+          revision: "sample",
         },
-        { environmentId: "tower", label: "Tower", problem: "No project there has this repository (example/harbor-api). Add it there first.", projects: [], accounts: [], addTo: "tower" },
-      ],
-    }),
+        places: [
+          {
+            environmentId: "laptop", label: "Laptop", problem: null, addTo: null,
+            projects: [{ id: "harbor", title: "Harbor", path: "D:/harbor" }],
+            accounts: [
+              { projectId: "harbor", instanceId: "work", label: "Dev", model: "example", suggested: false, problem: null, selection: "harbor-work" },
+              { projectId: "harbor", instanceId: "personal", label: "Dev", model: "example", suggested: false, problem: null, selection: "harbor-personal" },
+            ],
+          },
+          { environmentId: "tower", label: "Tower", problem: "No project there has this repository (example/harbor-api). Add it there first.", projects: [], accounts: [], addTo: "tower" },
+        ],
+      }));
+      return () => { open = false; };
+    },
     moveAway: async () => {},
     becomeProject: async () => {},
     setProjectPinned: async (key, on) => {

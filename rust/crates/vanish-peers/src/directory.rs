@@ -23,6 +23,7 @@ const PORT: u16 = 8264;
 const ANSWERS_WITHIN: Duration = Duration::from_secs(3);
 /// One look serves the list and the click that follows it.
 const FRESH: Duration = Duration::from_secs(10);
+const PROBES: usize = 8;
 /// Starts the name of a computer that only an app has a way to.
 const OFFERED: &str = "ssh:";
 
@@ -140,11 +141,33 @@ struct Environment {
     label: String,
 }
 
-struct Look {
+pub(crate) struct Look {
     at: Instant,
     /// Which offers it knew.
     offers: u64,
-    found: Vec<Computer>,
+    complete: bool,
+    pub(crate) found: Vec<Computer>,
+}
+
+impl Look {
+    fn heard(&mut self, place: &Place, environment: &Environment) {
+        let next = Computer {
+            environment_id: environment.environment_id.clone(),
+            label: environment.label.clone(),
+            address: Some(place.address.clone()),
+        };
+        if let Some(known) = self
+            .found
+            .iter_mut()
+            .find(|c| c.environment_id == environment.environment_id)
+        {
+            if !place.name.starts_with(OFFERED) {
+                *known = next;
+            }
+        } else {
+            self.found.push(next);
+        }
+    }
 }
 
 struct Inner {
@@ -152,7 +175,9 @@ struct Inner {
     db: Database,
     neighbours: Arc<dyn Neighbours>,
     /// Held while looking, so that two who ask at once share one look.
-    last: tokio::sync::Mutex<Option<Look>>,
+    looking: tokio::sync::Mutex<()>,
+    /// Complete and in-progress answers are readable without queuing behind slow peers.
+    last: watch::Sender<Option<Look>>,
     /// What the connected apps offer, by the number of the offer.
     offers: Mutex<BTreeMap<u64, Offered>>,
     /// The number of changes to `offers`.
@@ -204,7 +229,8 @@ impl Directory {
             here,
             db,
             neighbours,
-            last: tokio::sync::Mutex::default(),
+            looking: tokio::sync::Mutex::default(),
+            last: watch::Sender::new(None),
             offers: Mutex::default(),
             changed: watch::Sender::new(0),
         }))
@@ -262,31 +288,89 @@ impl Directory {
         self.look(FRESH).await
     }
 
+    pub(crate) fn progress(&self) -> watch::Receiver<Option<Look>> {
+        self.0.last.subscribe()
+    }
+
+    /// Labels are only hints. A previous address never authorizes a move.
+    pub(crate) async fn known(&self) -> Result<Vec<Computer>, Error> {
+        self.0
+            .db
+            .read(move |conn| {
+                let mut query = conn.prepare(
+                    "SELECT environment_id, label FROM peer_computers ORDER BY seen_at DESC LIMIT 128"
+                )?;
+                let rows =
+                    query.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get(1)?)))?;
+                let mut names = Vec::new();
+                for row in rows {
+                    let (id, label) = row?;
+                    if let Ok(environment_id) = EnvironmentId::new(id) {
+                        names.push(Computer {
+                            environment_id,
+                            label,
+                            address: None,
+                        });
+                    }
+                }
+                Ok::<_, Error>(names)
+            })
+            .await
+    }
+
     async fn look(&self, fresh: Duration) -> Result<Vec<Computer>, Error> {
-        let mut last = self.0.last.lock().await;
+        let _one_scan = self.0.looking.lock().await;
         let offers = *self.0.changed.borrow();
-        let known = last
-            .as_ref()
-            .filter(|last| last.offers == offers && last.at.elapsed() < fresh);
-        if let Some(known) = known {
+        if let Some(known) = self.0.last.borrow().as_ref()
+            && known.complete
+            && known.offers == offers
+            && known.at.elapsed() < fresh
+        {
             return Ok(known.found.clone());
         }
-        let places = self.0.neighbours.places().await;
-        let names: Option<Vec<String>> = places
-            .as_ref()
-            .map(|places| places.iter().map(|place| place.name.clone()).collect());
+        self.0.last.send_replace(Some(Look {
+            at: Instant::now(),
+            offers,
+            complete: false,
+            found: Vec::new(),
+        }));
+        let mut neighbours = self.0.neighbours.places();
+        let mut listed = false;
+        let mut names = None;
+        let mut pending = std::collections::VecDeque::from(self.offered());
         let mut asked = JoinSet::new();
-        let places = places.into_iter().flatten().chain(self.offered());
-        for place in places.filter(|place| place.online) {
-            asked.spawn(async move { ask(&place).await.map(|environment| (place, environment)) });
-        }
         let mut answered = Vec::new();
-        while let Some(answer) = asked.join_next().await {
-            let Ok(Some((place, environment))) = answer else {
-                continue;
-            };
-            if environment.environment_id != self.0.here {
-                answered.push((place, environment));
+        loop {
+            while asked.len() < PROBES
+                && let Some(place) = pending.pop_front()
+            {
+                asked.spawn(
+                    async move { ask(&place).await.map(|environment| (place, environment)) },
+                );
+            }
+            tokio::select! {
+                places = &mut neighbours, if !listed => {
+                    listed = true;
+                    if let Some(places) = places {
+                        names = Some(places.iter().map(|place| place.name.clone()).collect());
+                        pending.extend(places.into_iter().filter(|place| place.online));
+                    }
+                }
+                next = asked.join_next(), if !asked.is_empty() => {
+                    let Some(Ok(Some((place, environment)))) = next else { continue };
+                    if environment.environment_id == self.0.here
+                        || place.name.strip_prefix(OFFERED).is_some_and(|id| id != environment.environment_id.as_str())
+                    {
+                        continue;
+                    }
+                    self.0.last.send_modify(|current| {
+                        if let Some(look) = current {
+                            look.heard(&place, &environment);
+                        }
+                    });
+                    answered.push((place, environment));
+                }
+                else => break,
             }
         }
         // A computer that is reached both ways needs no app in between.
@@ -298,11 +382,12 @@ impl Directory {
             (a.label.to_lowercase(), &a.environment_id)
                 .cmp(&(b.label.to_lowercase(), &b.environment_id))
         });
-        *last = Some(Look {
+        self.0.last.send_replace(Some(Look {
             at: Instant::now(),
             offers,
+            complete: true,
             found: found.clone(),
-        });
+        }));
         Ok(found)
     }
 
@@ -374,6 +459,18 @@ impl Directory {
     /// # Errors
     /// When the database cannot be used.
     pub async fn find(&self, id: &EnvironmentId) -> Result<Option<Computer>, Error> {
+        // A click can arrive while a different peer is still being checked.
+        let offers = *self.0.changed.borrow();
+        if let Some(latest) = self.0.last.borrow().as_ref()
+            && latest.offers == offers
+            && latest.at.elapsed() < FRESH
+            && let Some(known) = latest
+                .found
+                .iter()
+                .find(|one| one.environment_id == *id && one.address.is_some())
+        {
+            return Ok(Some(known.clone()));
+        }
         for fresh in [FRESH, Duration::ZERO] {
             let found = self.look(fresh).await?;
             let found = found

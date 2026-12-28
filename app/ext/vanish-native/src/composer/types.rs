@@ -919,6 +919,7 @@ impl From<logic::HandoffPlace> for ComposerHandoffPlace {
 /// The agent wants to go on elsewhere.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ComposerHandoffAsk {
+    pub checking: bool,
     /// Null while the machines are being asked.
     pub places: Option<Vec<ComposerHandoffPlace>>,
     pub preview: Option<ComposerHandoffPreview>,
@@ -940,6 +941,7 @@ impl From<Option<logic::HandoffReview>> for ComposerHandoffAsk {
         let ready = review.is_some();
         let review = review.unwrap_or_default();
         Self {
+            checking: review.checking,
             places: ready.then(|| all(review.places)),
             proposed: review.proposed,
             problem: review.problem,

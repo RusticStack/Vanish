@@ -322,6 +322,7 @@ export interface ComposerHandoffPreview {
   revision: string;
 }
 export interface ComposerHandoffAsk {
+  checking: boolean;
   places?: (ComposerHandoffPlace)[] | null;
   preview?: ComposerHandoffPreview | null;
   proposed?: string | null;

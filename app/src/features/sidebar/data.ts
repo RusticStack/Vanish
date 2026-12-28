@@ -86,7 +86,7 @@ export interface SidebarData {
   /** `project` is a member's id on the thread's server. */
   moveToProject(chat: SidebarChat, project: string): Promise<void>;
   /** The computers a thread could go on on, and why not on some of them. */
-  places(chat: SidebarChat, run?: string): Promise<ComposerHandoffAsk>;
+  places(chat: SidebarChat, next: (review: ComposerHandoffAsk) => void, run?: string): () => void;
   /** Starts the move. The thread itself tells how it goes. */
   moveAway(chat: SidebarChat, selection: string, stopFirst?: boolean, prompt?: string | null, revision?: string | null): Promise<void>;
   /** Makes a project of the folder in which a thread without one works. */

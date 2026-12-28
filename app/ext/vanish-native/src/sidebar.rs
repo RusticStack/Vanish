@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use nsh_core::prelude::*;
-use vanish_client::composer::{handoff_places, scheduled_move, scheduled_places};
+use vanish_client::composer::{HandoffReview, handoff_options, scheduled_move};
 use vanish_client::contracts::{self, OrchestrationThreadSearchMatch as Found, methods};
 use vanish_client::sidebar::{self as side, drop, groups, search, snooze};
 use vanish_client::{Changes, ChatKey, Client, Phase, ServerKey, ServerSnapshot, ThreadCommand};
@@ -498,24 +498,31 @@ impl Sidebar {
     }
 
     /// The computers a thread could go on on, and why not on some of them.
-    pub async fn places(
+    pub fn places(
         server: String,
         thread: String,
+        #[args(review)] listener: Callback<ComposerHandoffAsk>,
         run: Option<String>,
-    ) -> Result<ComposerHandoffAsk, String> {
-        let input = serde_json::json!({ "threadId": thread }).to_string();
-        let input: contracts::ThreadHandoffOptionsInput = contracts::json::from_str(&input)
-            .map_err(|error: serde_json::Error| error.to_string())?;
-        let options = live::command(|client| {
-            client.call::<methods::ThreadHandoffOptions>(ServerKey::new(server), &input)
-        });
-        let options = options.await?;
-        let places = match run {
-            Some(run) => scheduled_places(&options, &run)?,
-            None => handoff_places(&options),
+    ) -> Stop {
+        let Some(client) = live::client() else {
+            live::tell(
+                &listener,
+                ComposerHandoffAsk::from(Some(HandoffReview {
+                    problem: Some("The client has stopped.".to_owned()),
+                    ..Default::default()
+                })),
+            );
+            return Stop::new(|| {});
         };
-        let review = vanish_client::composer::HandoffReview::new(&options, places);
-        Ok(ComposerHandoffAsk::from(Some(review)))
+        let options = handoff_options(&client, ChatKey::new(ServerKey::new(server), thread));
+        let check = live::keep_running(async move {
+            options
+                .show(run.as_deref(), |review| {
+                    live::tell(&listener, ComposerHandoffAsk::from(Some(review)));
+                })
+                .await;
+        });
+        Stop::new(move || check.cancel())
     }
 
     /// Starts to move a thread to another computer, with its conversation and its files. The

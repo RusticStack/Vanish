@@ -27,6 +27,7 @@ ServerGetDatabaseStorage = "server.getDatabaseStorage", Stream, Empty => Option<
 ServerReclaimDatabaseSpace = "server.reclaimDatabaseSpace", Unary, Empty => (), DatabaseReclaimError;
 ServerUpdateSettings = "server.updateSettings", Unary, ServerUpdateSettingsInput => ServerSettings, ServerSettingsError;
 ThreadHandoffOptions = "threadHandoff.options", Unary, ThreadHandoffOptionsInput => ThreadHandoffOptionsOutput, ThreadHandoffError;
+ThreadHandoffWatch = "threadHandoff.watch", Stream, ThreadHandoffOptionsInput => ThreadHandoffOptionsOutput, ThreadHandoffError;
 ThreadHandoffStart = "threadHandoff.start", Unary, ThreadHandoffStartInput => OrchestrationV2ThreadHandoff, ThreadHandoffError;
 ThreadHandoffSchedule = "threadHandoff.schedule", Unary, ThreadHandoffScheduleInput => OrchestrationV2ThreadHandoff, ThreadHandoffError;
 ThreadHandoffCancel = "threadHandoff.cancel", Unary, ThreadHandoffCancelInput => Empty, ThreadHandoffError;

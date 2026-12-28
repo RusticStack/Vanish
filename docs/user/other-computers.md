@@ -65,6 +65,10 @@ In a chat menu, choose **Continue on another machine…**. If an agent is workin
 Vanish waits for the agent to release the checkout. A new instruction cancels a scheduled
 move. A chat can also show a request from the agent with **Move** and **Not now**.
 
+Previously seen computers show **Checking…** while Vanish checks access and the project.
+Choose an available computer as soon as it answers. **Refresh** starts a new check and
+keeps your note. A disconnected machine cannot take the chat.
+
 Use **Review files** to see included paths and exclusions. The size estimate covers the
 working files being sent. Git history, messages, file downloads and attachments can add more.
 Nonignored untracked files can include work from another editor. Give parallel chats their

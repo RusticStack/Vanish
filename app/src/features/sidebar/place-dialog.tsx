@@ -1,5 +1,5 @@
 // Lets a thread go on on another computer, with its conversation and its code.
-import { computed, signal, Text, untracked, View } from "nsh";
+import { cleanup, computed, signal, Text, untracked, View } from "nsh";
 import type { ComposerHandoffAsk } from "vanish-native";
 import { confirm, findThread, MoveTarget, moveTarget, movingAway, type MoveChoice } from "../../shell/api";
 import { Button, Dialog, RadioGroup, ScrollArea, Spinner } from "../../ui";
@@ -20,18 +20,28 @@ function Form(props: { request: MoveChoice }) {
   const close = () => movingAway.set(null);
 
   const open = computed(() => (places() ?? []).filter(isOpen));
-  const place = computed(() => open().find((one) => one.environmentId === picked()) ?? (open().length === 1 ? open()[0] : undefined));
+  const place = computed(() => open().find((one) => one.environmentId === picked()));
   const choice = moveTarget(place, review, JSON.stringify([chat.server, chat.thread]));
   let generation = 0;
+  let stop: (() => void) | undefined;
+  cleanup(() => { ++generation; stop?.(); });
   const refresh = () => {
     choice.reset();
     problem.set(null);
     review.set(null);
     const mine = ++generation;
-    void sidebarData().places(chat, schedule?.run).then(
-      (options) => { if (mine === generation) review.set(options); },
-      (error) => { if (mine === generation) say(error); },
-    );
+    stop?.();
+    try {
+      stop = sidebarData().places(chat, (options) => {
+        if (mine !== generation) return;
+        review.set(options);
+        if (options.problem) problem.set(options.problem);
+        const eligible = options.places?.filter(isOpen) ?? [];
+        if (untracked(picked) === null && eligible.length === 1 && !eligible[0]!.addTo) picked.set(eligible[0]!.environmentId);
+      }, schedule?.run);
+    } catch (error) {
+      say(error);
+    }
   };
   refresh();
   const ready = () => !!place()?.addTo || (!!choice.account() && choice.valid());
@@ -98,13 +108,13 @@ function Form(props: { request: MoveChoice }) {
         <If when={schedule}>
           <Text class="text-sm text-muted-foreground">New instructions cancel the move. You can also cancel it from the thread.</Text>
         </If>
-        <If when={places() === null && problem() === null}>
+        <If when={(places() === null || review()?.checking) && problem() === null}>
           <View class="flex-row items-center gap-2">
             <Spinner size="sm" tone="muted" />
             <Text class="text-sm text-muted-foreground">Asking your other machines…</Text>
           </View>
         </If>
-        <If when={places()?.length === 0}>
+        <If when={places()?.length === 0 && !review()?.checking && !problem()}>
           <Text class="text-sm text-muted-foreground">None of your other machines answers right now.</Text>
         </If>
         <If when={(places()?.length ?? 0) > 0}>

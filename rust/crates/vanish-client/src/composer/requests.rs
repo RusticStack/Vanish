@@ -126,6 +126,7 @@ pub struct SecretField {
 /// One source preview, shared by every destination in the picker.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HandoffReview {
+    pub checking: bool,
     pub places: Vec<HandoffPlace>,
     pub preview: Option<HandoffPreview>,
     pub proposed: Option<String>,
@@ -168,6 +169,7 @@ impl HandoffReview {
             }
         });
         Self {
+            checking: options.checking,
             places,
             preview,
             ..Self::default()

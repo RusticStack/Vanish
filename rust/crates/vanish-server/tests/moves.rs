@@ -156,6 +156,85 @@ impl World {
 }
 
 #[test]
+fn the_ready_destination_can_be_chosen_while_another_is_still_checking() {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    use vanish_client::FeedEvent;
+    use vanish_client::contracts::{ThreadHandoffOptionsInput, ThreadId};
+
+    let mut world = World::new();
+    world.here.kill();
+    let stalled = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    stalled.set_nonblocking(true).unwrap();
+    let port = world.there.program.as_ref().unwrap().port;
+    let list = json!([
+        {"name":"other","host":"127.0.0.1","port":port},
+        {"name":"duplicate","host":"127.0.0.1","port":port},
+        {"name":"busy","host":"127.0.0.1","port":stalled.local_addr().unwrap().port()}
+    ]);
+    std::fs::write(world.here.folders.path("others.json"), list.to_string()).unwrap();
+    world.here.start("Desk");
+    let peer = world.here.peer();
+    let mut feed = peer.client.perform::<m::ThreadHandoffWatch>(
+        peer.key.clone(),
+        &ThreadHandoffOptionsInput {
+            thread_id: ThreadId::new("thread-one").unwrap(),
+        },
+    );
+    let clock = std::time::Instant::now();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let slow = async {
+            let listener = tokio::net::TcpListener::from_std(stalled).unwrap();
+            let (mut probe, _) = listener.accept().await.unwrap();
+            let mut first = [0; 3];
+            probe.read_exact(&mut first).await.unwrap();
+            assert_eq!(first, *b"GET");
+            let body = r#"{"environmentId":"busy","label":"Busy"}"#;
+            let response = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            probe.write_all(response.as_bytes()).await.unwrap();
+            probe.shutdown().await.unwrap();
+            // The compatibility request cannot finish until the test releases this socket.
+            let (socket, _) = listener.accept().await.unwrap();
+            (probe, socket)
+        };
+        let useful = async {
+            while let Some(event) = feed.next().await {
+                let FeedEvent::Value(batch) = event else { panic!("discovery failed") };
+                assert!(batch.checking);
+                let mut choices = batch.options.iter().filter(|row| row.environment_id.as_str() == world.id);
+                if let Some(laptop) = choices.next()
+                    && laptop.reason.is_none()
+                {
+                    assert!(choices.next().is_none());
+                    assert!(batch.preview.is_some());
+                    assert!(!laptop.targets.as_ref().unwrap().is_empty());
+                    return clock.elapsed();
+                }
+            }
+            panic!("discovery ended before a choice was ready");
+        };
+        let (held, first) = tokio::time::timeout(Duration::from_secs(30), async { tokio::join!(slow, useful) }).await.unwrap();
+        drop(held);
+        let last = tokio::time::timeout(Duration::from_secs(30), async {
+            while let Some(FeedEvent::Value(batch)) = feed.next().await {
+                if !batch.checking {
+                    return batch;
+                }
+            }
+            panic!("missing final list");
+        }).await.unwrap();
+        println!("first eligible {first:?}, all answers {:?}", clock.elapsed());
+        assert_eq!(last.options.len(), 2);
+        let failed = last.options.iter().find(|row| row.label == "Busy").unwrap();
+        assert!(failed.reason.is_some());
+        assert!(failed.targets.is_none());
+    });
+}
+
+#[test]
 fn a_chat_goes_on_at_the_other_computer_with_its_changes() {
     let world = World::new();
     let option = World::only_option(&world.here);

@@ -3,14 +3,15 @@
 use serde_json::json;
 use vanish_contracts::{
     ProjectEntry, ProviderRuntimeModeLimitReason as LimitReason, RuntimeMode,
-    ThreadHandoffOptionsOutput, ThreadHandoffTarget, methods,
+    ThreadHandoffOptionsInput, ThreadHandoffOptionsOutput, ThreadHandoffTarget, ThreadId, methods,
 };
 
 use super::context::{ContextPart, shown_part};
 use super::notices::{Action, MOVE_NOTICE};
+use super::requests::{HandoffReview, handoff_places, scheduled_places};
 use super::send::{base, resume};
 use super::wire::{Reply, call, dispatch, run, send_command};
-use crate::{ChatKey, Client, CommandError, Id, ServerKey};
+use crate::{ChatKey, Client, CommandError, Feed, FeedEvent, Id, ServerKey};
 
 /// Does what a notice offers.
 pub fn act(
@@ -119,12 +120,67 @@ pub fn dismiss(
     act(client, server, chat, Action::CancelHandoff { handoff })
 }
 
-/// Where the chat can go on when the agent asks to move.
-pub fn handoff_options(client: &Client, chat: ChatKey) -> Reply<ThreadHandoffOptionsOutput> {
-    run(client, move |core| async move {
+/// Older servers provide just the complete list.
+pub enum HandoffOptions {
+    List(Reply<ThreadHandoffOptionsOutput>),
+    Progress(Feed<ThreadHandoffOptionsOutput>),
+}
+
+/// A single, cancellable check of the destination machines.
+pub fn handoff_options(client: &Client, chat: ChatKey) -> HandoffOptions {
+    if client
+        .server(&chat.server)
+        .and_then(|server| server.config.clone())
+        .is_some_and(|config| config.environment.capabilities.handoff_progress)
+        && let Ok(thread_id) = ThreadId::new(chat.thread.to_string())
+    {
+        return HandoffOptions::Progress(client.perform::<methods::ThreadHandoffWatch>(
+            chat.server,
+            &ThreadHandoffOptionsInput { thread_id },
+        ));
+    }
+    HandoffOptions::List(run(client, move |core| async move {
         let input = json!({ "threadId": &*chat.thread });
         call::<methods::ThreadHandoffOptions>(&core, &chat.server, &input, true).await
-    })
+    }))
+}
+
+impl HandoffOptions {
+    /// Each answer replaces the last. Dropping this future closes the discovery stream.
+    pub async fn show(self, turn: Option<&str>, mut display: impl FnMut(HandoffReview)) {
+        let review = |options: ThreadHandoffOptionsOutput| {
+            let places = match turn {
+                Some(run) => scheduled_places(&options, run)?,
+                None => handoff_places(&options),
+            };
+            Ok::<_, String>(HandoffReview::new(&options, places))
+        };
+        let result = match self {
+            Self::List(reply) => reply
+                .await
+                .map_err(|error| error.to_string())
+                .and_then(review),
+            Self::Progress(mut feed) => loop {
+                match feed.next().await {
+                    Some(FeedEvent::Value(options)) if options.checking => match review(options) {
+                        Ok(next) => display(next),
+                        Err(error) => break Err(error),
+                    },
+                    Some(FeedEvent::Value(options)) => break review(options),
+                    Some(FeedEvent::Failed(error)) => break Err(error.to_string()),
+                    Some(FeedEvent::Restarted) | None => {
+                        break Err(
+                            "The connection changed. Refresh the list of machines.".to_owned()
+                        );
+                    }
+                }
+            },
+        };
+        display(result.unwrap_or_else(|problem| HandoffReview {
+            problem: Some(problem),
+            ..Default::default()
+        }));
+    }
 }
 
 /// Answers the agent's wish to move: with a place, or with no.

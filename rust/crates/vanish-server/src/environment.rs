@@ -23,6 +23,7 @@ const CAPABILITIES: &[&str] = &[
     "messageModes",
     "pullRequestSnooze",
     "scheduledHandoff",
+    "handoffProgress",
 ];
 
 pub(crate) struct Environment {

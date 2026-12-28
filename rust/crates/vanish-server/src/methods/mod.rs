@@ -249,6 +249,7 @@ pub(crate) fn call(
         }
         Method::LaunchThread => one!(LaunchThread, launch::launch),
         Method::ThreadHandoffOptions => one!(ThreadHandoffOptions, moves::options),
+        Method::ThreadHandoffWatch => many!(ThreadHandoffWatch, moves::watch),
         Method::ThreadHandoffStart => one!(ThreadHandoffStart, moves::start),
         Method::ThreadHandoffSchedule => one!(ThreadHandoffSchedule, moves::schedule),
         Method::ThreadHandoffCancel => one!(ThreadHandoffCancel, moves::cancel),

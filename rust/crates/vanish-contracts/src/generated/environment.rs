@@ -78,6 +78,13 @@ pub struct ExecutionEnvironmentCapabilities {
         deserialize_with = "de_null_default_bool"
     )]
     pub scheduled_handoff: bool,
+    /// The move picker can show machines as they answer.
+    #[serde(
+        default,
+        skip_serializing_if = "std::ops::Not::not",
+        deserialize_with = "de_null_default_bool"
+    )]
+    pub handoff_progress: bool,
     /// `server.updateItself` works there.
     #[serde(
         default,
