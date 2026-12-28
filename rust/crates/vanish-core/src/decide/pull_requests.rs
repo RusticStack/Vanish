@@ -1,4 +1,4 @@
-//! Pull request links of a thread and the watch wakes queued for them. GitHub only, so a link's key
+//! Pull request links of a thread and the watch wakes queued for them. A link's key
 //! is its host, repository and number.
 
 use std::borrow::Cow;
@@ -15,7 +15,8 @@ use vanish_contracts::{
 #[must_use]
 pub fn key_equal(left: (&str, &str, u64), right: (&str, &str, u64)) -> bool {
     left.2 == right.2
-        && left.0.trim().eq_ignore_ascii_case(right.0.trim())
+        && vanish_github::repo::host_key(left.0.trim())
+            == vanish_github::repo::host_key(right.0.trim())
         && left.1.trim().eq_ignore_ascii_case(right.1.trim())
 }
 
@@ -32,21 +33,11 @@ pub fn same_pull_request(
     )
 }
 
-/// The host of a web address.
-fn url_host(url: &str) -> Option<&str> {
-    let rest = url.split_once("://")?.1;
-    let authority = rest.split(['/', '?', '#']).next()?;
-    let host = authority.rsplit('@').next()?;
-    let host = host.split(':').next()?;
-    (!host.is_empty()).then_some(host)
-}
-
 /// The link the one legacy field stands for.
 #[must_use]
 pub fn legacy_link(linked: &ThreadLinkedPullRequest) -> ThreadPullRequestLink {
-    let host = url_host(&linked.url)
-        .map(|host| host.trim().to_lowercase())
-        .filter(|host| !host.is_empty())
+    let host = vanish_contracts::pull::PullPage::parse(&linked.url)
+        .map(|page| page.host)
         .unwrap_or_else(|| "unknown".to_owned());
     ThreadPullRequestLink {
         host,

@@ -214,9 +214,13 @@ impl Tracker {
         now: i64,
         looking: bool,
         followed: &HashSet<PullRef>,
+        live: &crate::streams::Live,
     ) -> HashMap<PullRef, Need> {
         let mut needs: HashMap<PullRef, Need> = HashMap::new();
-        let mut linked = |pull: &PullRef, every: Option<i64>| {
+        let mut linked = |pull: &PullRef, every: Option<i64>, chat: &Chat| {
+            if pull.is_gitea() && chat.asleep_since.is_none() && live.viewers(&chat.id) == 0 {
+                return;
+            }
             if let Some(every) = every {
                 // Nobody sees the badge now; a look makes up for it.
                 let every = if looking { every } else { every.max(SLOW) };
@@ -225,10 +229,14 @@ impl Tracker {
         };
         for chat in &self.chats {
             for link in chat.links.iter().filter(|link| !link.idle) {
-                linked(&link.pull, due::linked(link.link.snapshot.as_ref(), now));
+                linked(
+                    &link.pull,
+                    due::linked(link.link.snapshot.as_ref(), now),
+                    chat,
+                );
             }
             if let Some((pull, reference)) = &chat.branch {
-                linked(pull, due::linked(reference.snapshot.as_ref(), now));
+                linked(pull, due::linked(reference.snapshot.as_ref(), now), chat);
             }
         }
         for target in &self.targets {
@@ -271,12 +279,18 @@ impl Tracker {
     }
 
     /// What is due now, or when something is next.
-    pub(super) fn due(&mut self, now: i64, looking: bool, followed: &HashSet<PullRef>) -> Due {
+    pub(super) fn due(
+        &mut self,
+        now: i64,
+        looking: bool,
+        followed: &HashSet<PullRef>,
+        live: &crate::streams::Live,
+    ) -> Due {
         self.paused.retain(|_, until| *until > now);
-        let mut needs = self.needs(now, looking, followed);
+        let mut needs = self.needs(now, looking, followed, live);
         // What nobody names any more is forgotten.
         self.pulls
-            .retain(|pull, memory| memory.asked || needs.contains_key(pull));
+            .retain(|pull, memory| (memory.asked && !pull.is_gitea()) || needs.contains_key(pull));
         for (pull, memory) in &self.pulls {
             if memory.asked {
                 needs.entry(pull.clone()).or_default();

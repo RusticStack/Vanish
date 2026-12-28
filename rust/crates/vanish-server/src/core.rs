@@ -18,7 +18,7 @@ use vanish_core::sessions::Sessions;
 use vanish_core::streams::{CoreStreams, Live};
 use vanish_db::rusqlite::Connection;
 use vanish_git::checkpoint::Checkpoints;
-use vanish_github::GitHub;
+use vanish_github::Providers as SourceProviders;
 use vanish_github::source::SourceControl;
 
 use crate::disk::Disk;
@@ -41,7 +41,7 @@ impl Core {
         records: &Records,
         disk: &Disk,
         repositories: Arc<Repositories>,
-        github: GitHub,
+        services: SourceProviders,
         control: SourceControl,
         accounts: Arc<dyn Accounts>,
         at_computer: watch::Receiver<AtComputer>,
@@ -56,6 +56,7 @@ impl Core {
         let live = Arc::new(Live::default());
         let sessions = Sessions::new(env.clone(), Arc::clone(&live), Vec::new());
         sessions.use_git(disk.driver.clone());
+        sessions.use_source(control.clone());
         let launches = Launches::new(accounts, Arc::clone(&env.clock));
         sessions.use_launches(Arc::clone(&launches));
         sessions.use_viewers({
@@ -69,7 +70,8 @@ impl Core {
             Arc::clone(&dispatcher),
         ));
         let commands = Arc::clone(&dispatcher) as _;
-        let pulls = PullRequests::new(env.clone(), commands, github, control);
+        let pulls = PullRequests::new(env.clone(), commands, services, control)
+            .with_live(Arc::clone(&live));
         let opened = {
             let sessions = Arc::clone(&sessions);
             move |thread_id: &ThreadId| sessions.viewed(thread_id)

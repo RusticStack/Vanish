@@ -28,7 +28,7 @@ use vanish_db::{Database, LockError, OwnerLock, Schema};
 use vanish_device::Devices;
 use vanish_git::checkpoint::Checkpoints;
 use vanish_github::clone::CloneTracker;
-use vanish_github::{GhProgram, GitHub};
+use vanish_github::{GhProgram, GitHub, Gitea, Providers as SourceProviders};
 use vanish_http::secrets::{SecretError, SecretStore};
 use vanish_http::{Body, Limits, ListenError, ServerOptions};
 use vanish_launch::Launch;
@@ -512,13 +512,22 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     } else {
         Background::default()
     });
-    let mut gh = GhProgram::default();
-    if let Some(folder) = whose.fakes() {
-        gh.program = folder.join("gh");
-    }
-    let github = GitHub::new(gh);
+    let program = |name: &str| GhProgram {
+        program: match &whose {
+            Accounts::Fakes(folder) => folder.join(name),
+            Accounts::Real => PathBuf::from(name),
+            Accounts::Replay => PathBuf::new(),
+        },
+        env: Vec::new(),
+    };
+    let gitea = if replay {
+        Gitea::default()
+    } else {
+        Gitea::new(program("gt"))
+    };
+    let services = SourceProviders::new(GitHub::new(program("gh")), gitea);
     let source = Source::new(
-        github.clone(),
+        services.clone(),
         &disk,
         &records,
         Arc::clone(&background),
@@ -529,7 +538,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         providers.clone(),
         Arc::clone(&settings),
         disk.git.clone(),
-        github.clone(),
+        services.clone(),
         &paths,
     ));
     let identities = Arc::new(RepositoryIdentities::new(Arc::clone(&disk.runner)));
@@ -538,7 +547,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         &records,
         &disk,
         Arc::clone(&repositories),
-        github,
+        services,
         source.control.clone(),
         Arc::new(providers.clone()),
         background.at_computer(),

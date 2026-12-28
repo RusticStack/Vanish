@@ -7,13 +7,13 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{Value, json};
 use vanish_acp::{Attachment, AttachmentKind, SessionInfo, prompt_blocks};
-use vanish_contracts::{ChatAttachment, ModelSelection, ProviderInteractionMode};
+use vanish_contracts::{ChatAttachment, ProviderInteractionMode};
 
-use crate::model::RuntimePolicy;
+use crate::model::TurnInput;
 use crate::sessions::attachments::{attachment_path, text_with_attachment_paths};
 use crate::sessions::instructions::{
     BROWSER_TOOL_INSTRUCTIONS, DEVICE_TOOL_INSTRUCTIONS, Runtime, orchestration_instructions,
-    runtime_instructions,
+    primary_instructions, runtime_instructions,
 };
 use crate::sessions::mcp::McpSession;
 use crate::sessions::mentions::mentions;
@@ -152,10 +152,10 @@ impl Message {
         mut self,
         harness: &str,
         info: &SessionInfo,
-        selection: &ModelSelection,
-        policy: &RuntimePolicy,
+        turn: &TurnInput,
         mcp: Option<&McpSession>,
     ) -> Self {
+        let policy = &turn.runtime_policy;
         let mut parts = vec![
             match policy.interaction_mode {
                 ProviderInteractionMode::Plan => PLAN_MODE,
@@ -173,10 +173,17 @@ impl Message {
             parts.push(orchestration_instructions().trim().to_owned());
             parts.push(DEFERRED_TOOLS.to_owned());
         }
+        if let Some(primary) = turn
+            .primary_repository
+            .as_ref()
+            .and_then(primary_instructions)
+        {
+            parts.push(primary);
+        }
         self.instructions = parts.join("\n\n");
         self.runtime = runtime_instructions(Runtime {
             harness,
-            model: Some(&selection.model),
+            model: Some(&turn.model_selection.model),
             reasoning_effort: info
                 .option("thought_level")
                 .and_then(|option| option["currentValue"].as_str()),

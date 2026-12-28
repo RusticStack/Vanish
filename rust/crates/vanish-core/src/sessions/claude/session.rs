@@ -47,6 +47,7 @@ use crate::model::{
     RollbackTarget, SteerInput, StoppedOutcome, TurnInput, TurnMessage, Update,
 };
 use crate::sessions::bridge::{strong_ref, weak_ref};
+use crate::sessions::instructions::primary_instructions;
 use crate::sessions::mcp::McpStartupFailure;
 use crate::sessions::sign_in::{self, not_reconnected};
 use crate::sessions::suggestion::{can_suggest, offerable};
@@ -691,6 +692,14 @@ impl Actor {
         };
         let policy = query_policy(runtime, availability.as_ref());
         let mut launch = launch(config, runtime, &input.app_thread, mcp.as_ref(), policy);
+        if let Some(primary) = input
+            .primary_repository
+            .as_ref()
+            .and_then(primary_instructions)
+        {
+            launch.append_system_prompt.push_str("\n\n");
+            launch.append_system_prompt.push_str(&primary);
+        }
         // A changed folder list alone ends nothing; a later process picks the folders up.
         if let Some(query) = &self.query
             && self.would_end_work(&query.launch, &launch)

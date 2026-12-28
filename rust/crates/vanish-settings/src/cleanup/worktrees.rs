@@ -3,11 +3,12 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use vanish_contracts::{
     StorageCleanupReportEntryKind, StorageCleanupReportEntryOutcome, WorktreeKeepWhen,
 };
+use vanish_git::homes;
 use vanish_git::worktree::RemoveWorktreeInput;
 
 use super::host::{Host, PendingDeletion, Project, PullRequestQuery, Snapshot, Thread};
@@ -58,6 +59,20 @@ struct Candidate<'a> {
     group: Vec<&'a Thread>,
     path: PathBuf,
     key: PathBuf,
+}
+
+/// One sweep can see several worktrees and even a change of primary. The
+/// effective URL is compared in memory only, never included in a report.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(super) struct MergeSource {
+    common: PathBuf,
+    config: (SystemTime, u64),
+    primary: Option<(String, String)>,
+}
+
+pub(super) struct DefaultBranch {
+    name: String,
+    commit: String,
 }
 
 struct World<'a> {
@@ -494,13 +509,18 @@ impl<H: Host> Sweep<'_, H> {
         }
         let commit = self.head_commit(path).await?;
 
+        let mut merge_source = None;
         if !eligible {
             let repository = absolute(&project.workspace_root);
+            let Some(source) = self.merge_source(&repository, path).await else {
+                return keep("primary repository is unavailable or changed");
+            };
             let merged = self
                 .merged(
                     candidate,
                     rules,
                     &repository,
+                    &source,
                     &commit,
                     unchanged_applies,
                     settled_thread.is_some(),
@@ -511,6 +531,7 @@ impl<H: Host> Sweep<'_, H> {
                 Ok(reason) => {
                     removal = reason;
                     eligible = true;
+                    merge_source = Some(source);
                 }
                 Err(Some(reason)) => return keep(reason),
                 Err(None) => {}
@@ -574,14 +595,15 @@ impl<H: Host> Sweep<'_, H> {
 
         // Git removes a worktree through the repository that registered it, which need not be
         // the project's checkout any more.
-        let common = checks
-            .output(
-                "StorageCleanup.worktreeRepository",
-                path,
-                ["rev-parse", "--git-common-dir"],
-            )
-            .await?;
-        let common = path.join(common.stdout.trim());
+        let common = if let Some(source) = merge_source {
+            let repository = absolute(&project.workspace_root);
+            if self.merge_source(&repository, path).await.as_ref() != Some(&source) {
+                return keep("primary repository changed since check");
+            }
+            source.common
+        } else {
+            self.common_directory(path).await?
+        };
         let repository = match (common.file_name(), common.parent()) {
             (Some(name), Some(parent)) if name == ".git" => parent.to_path_buf(),
             _ => common,
@@ -623,37 +645,114 @@ impl<H: Host> Sweep<'_, H> {
             .map_err(|error| inspect::first_line(&error.to_string()))
     }
 
-    /// The default branch of `remote`, asking the remote when there is no local record: a
-    /// conventional name may be a feature branch.
-    async fn default_branch(
-        &mut self,
-        repository: &Path,
-        remote: &str,
-    ) -> Result<Option<String>, String> {
-        let key = (repository.to_path_buf(), remote.to_owned());
-        if let Some(known) = self.default_branches.get(&key) {
-            return Ok(known.clone());
+    async fn common_directory(&self, path: &Path) -> Result<PathBuf, String> {
+        let common = self
+            .checks()
+            .output(
+                "StorageCleanup.worktreeRepository",
+                path,
+                ["rev-parse", "--git-common-dir"],
+            )
+            .await?;
+        real_path(&path.join(common.stdout.trim_end_matches('\n')))
+    }
+
+    async fn merge_source(&self, repository: &Path, path: &Path) -> Option<MergeSource> {
+        let common = self.common_directory(repository).await.ok()?;
+        if self.common_directory(path).await.ok()? != common {
+            return None;
         }
-        let mut branch = self
+        let config = homes::config_stamp(&common).await?;
+        let remote = self
             .driver
-            .resolve_default_branch_name(repository, remote, self.cancel)
+            .find_primary_remote_name(repository, self.cancel)
             .await
-            .map_err(|error| inspect::first_line(&error.to_string()))?;
-        if branch.is_none() {
-            let command =
-                vanish_git::GitCommand::new("StorageCleanup.resolveDefaultBranch", repository)
-                    .args(["ls-remote", "--symref", "--", remote, "HEAD"])
-                    .timeout(Duration::from_secs(20));
-            branch = self.checks().run(command).await.ok().and_then(|output| {
-                output.stdout.lines().find_map(|line| {
-                    line.strip_prefix("ref: refs/heads/")?
-                        .strip_suffix("\tHEAD")
-                        .map(str::to_owned)
-                })
-            });
+            .ok()?;
+        let primary = if let Some(remote) = remote {
+            // Worktree-specific config may give the same name another address.
+            let checks = self.checks();
+            let address = async |cwd: &Path, name: &str| {
+                let out = checks
+                    .output(
+                        "StorageCleanup.primaryAddress",
+                        cwd,
+                        ["remote", "get-url", "--", name],
+                    )
+                    .await
+                    .ok()?;
+                let url = out.stdout.strip_suffix('\n')?;
+                (!out.stdout_invalid_utf8 && !url.is_empty() && !url.contains(char::is_control))
+                    .then(|| url.to_owned())
+            };
+            let url = address(repository, &remote).await?;
+            if address(path, &remote).await? != url {
+                return None;
+            }
+            // Git applies insteadOf rewrites before fetching. Different names
+            // alone cannot establish that the mirror is a separate repository.
+            let mirror = checks
+                .status(
+                    "StorageCleanup.mirror",
+                    repository,
+                    ["config", "--local", "--get", "vanish.mirrorRemote"],
+                )
+                .await
+                .ok()?;
+            match mirror.exit_code {
+                1 if mirror.stdout.is_empty() => {}
+                0 => {
+                    let name = mirror.stdout.strip_suffix('\n')?;
+                    let other = address(repository, name).await?;
+                    if homes::same_destination(repository, &url, &other).await {
+                        return None;
+                    }
+                }
+                _ => return None,
+            }
+            Some((remote, url))
+        } else {
+            None
+        };
+        Some(MergeSource {
+            common,
+            config,
+            primary,
+        })
+    }
+
+    /// Ask the primary which commit is its default. A local remote HEAD may
+    /// still name a branch from before the address or default branch changed.
+    async fn fetch_default(&self, repository: &Path, remote: &str) -> Option<DefaultBranch> {
+        let command =
+            vanish_git::GitCommand::new("StorageCleanup.resolveDefaultBranch", repository)
+                .args(["ls-remote", "--symref", "--", remote, "HEAD"])
+                .timeout(Duration::from_secs(20));
+        let output = self.checks().run(command).await.ok()?;
+        if output.stdout_invalid_utf8 || output.stdout_truncated {
+            return None;
         }
-        self.default_branches.insert(key, branch.clone());
-        Ok(branch)
+        let name = output.stdout.lines().find_map(|line| {
+            line.strip_prefix("ref: refs/heads/")?
+                .strip_suffix("\tHEAD")
+        })?;
+        self.driver
+            .fetch_remote_tracking_branch(repository, remote, name, self.cancel)
+            .await
+            .ok()?;
+        let reference = format!("refs/remotes/{remote}/{name}");
+        let commit = self
+            .driver
+            .resolve_commit(repository, &reference, self.cancel)
+            .await
+            .ok()?;
+        output
+            .stdout
+            .lines()
+            .any(|line| line.strip_suffix("\tHEAD") == Some(commit.as_str()))
+            .then(|| DefaultBranch {
+                name: name.to_owned(),
+                commit,
+            })
     }
 
     /// The merge and unchanged rules. `Ok(Ok(reason))` removes; `Ok(Err(reason))` keeps, with a
@@ -664,6 +763,7 @@ impl<H: Host> Sweep<'_, H> {
         candidate: &Candidate<'_>,
         rules: &Rules,
         repository: &Path,
+        source: &MergeSource,
         commit: &str,
         unchanged_applies: bool,
         settled: bool,
@@ -672,38 +772,16 @@ impl<H: Host> Sweep<'_, H> {
         let thread = candidate.thread;
         let path = candidate.path.as_path();
         let checks = self.checks();
-        let remotes = checks
-            .output("StorageCleanup.listRemotes", repository, ["remote"])
-            .await?;
-        let remote = if remotes.stdout.trim().is_empty() {
-            None
-        } else {
-            Some(
-                self.driver
-                    .resolve_primary_remote_name(repository, self.cancel)
-                    .await
-                    .map_err(|error| inspect::first_line(&error.to_string()))?,
-            )
-        };
-        let (branch, default_ref) = if let Some(remote) = &remote {
-            let Some(branch) = self.default_branch(repository, remote).await? else {
+        let remote = source.primary.as_ref();
+        let (branch, base) = if let Some((name, _)) = remote {
+            if !self.fetched.contains_key(source) {
+                let fetched = self.fetch_default(repository, name).await;
+                self.fetched.insert(source.clone(), fetched);
+            }
+            let Some(Some(default)) = self.fetched.get(source) else {
                 return Ok(Err(Some("default branch is unavailable".into())));
             };
-            let default_ref = format!("refs/remotes/{remote}/{branch}");
-            // Fetched once a sweep; a failure is remembered too.
-            let fetched = (repository.to_path_buf(), default_ref.clone());
-            if !self.fetched.contains_key(&fetched) {
-                let result = self
-                    .driver
-                    .fetch_remote_tracking_branch(repository, remote, &branch, self.cancel)
-                    .await
-                    .map_err(|error| inspect::first_line(&error.to_string()));
-                self.fetched.insert(fetched.clone(), result);
-            }
-            if let Some(result) = self.fetched.get(&fetched) {
-                result.clone()?;
-            }
-            (branch, default_ref)
+            (default.name.clone(), default.commit.clone())
         } else {
             if !unchanged_applies {
                 return Ok(Err((!rules.unchanged).then(|| {
@@ -725,13 +803,13 @@ impl<H: Host> Sweep<'_, H> {
                 .strip_prefix("refs/heads/")
                 .unwrap_or(&default_ref)
                 .to_owned();
-            (branch, default_ref)
+            let base = self
+                .driver
+                .resolve_commit(repository, &default_ref, self.cancel)
+                .await
+                .map_err(|error| inspect::first_line(&error.to_string()))?;
+            (branch, base)
         };
-        let base = self
-            .driver
-            .resolve_commit(path, &default_ref, self.cancel)
-            .await
-            .map_err(|error| inspect::first_line(&error.to_string()))?;
         let is_ancestor = async |base: &str| {
             checks
                 .status(

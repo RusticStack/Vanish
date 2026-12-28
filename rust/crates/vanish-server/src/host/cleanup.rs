@@ -25,6 +25,7 @@ use vanish_core::store::reads;
 use vanish_db::rusqlite::{self, Connection};
 use vanish_git::status::ChangeRequestLookup;
 use vanish_github::model::State;
+use vanish_github::{pull, repo};
 use vanish_settings::cleanup::{
     CheckpointScope, Host, HostError, HostResult, PendingDeletion, Project, PullRequest,
     PullRequestQuery, Snapshot, Terminal, Thread,
@@ -333,6 +334,36 @@ impl CleanupHost {
     }
 }
 
+/// A branch can have an identically named pull request on a mirror. Recheck
+/// the repository after the provider replied, including the instance path.
+fn cleanup_pull(
+    repository: &repo::Locator,
+    branch: &str,
+    pull: pull::PullRequest,
+) -> Option<PullRequest> {
+    if repository.host.is_empty()
+        || repository.owner.is_empty()
+        || repository.name.is_empty()
+        || repo::host_key(&pull.host) != repo::host_key(&repository.host)
+        || !pull
+            .repository
+            .eq_ignore_ascii_case(&repository.name_with_owner())
+        || pull.number == 0
+        || pull.is_cross_repository
+        || branch.is_empty()
+        || pull.head_branch != branch
+        || pull.base_branch.is_empty()
+    {
+        return None;
+    }
+    Some(PullRequest {
+        merged: pull.state == State::Merged,
+        head_ref: pull.head_branch,
+        base_ref: pull.base_branch,
+        head_sha: pull.head_sha,
+    })
+}
+
 impl Host for CleanupHost {
     type Guard = Lease;
 
@@ -355,13 +386,17 @@ impl Host for CleanupHost {
             is_default_branch: false,
             refresh_missing: query.manual,
         };
-        let found = self.source.branch_pull_request(&query.cwd, &lookup).await;
-        Ok(found.map(|pull| PullRequest {
-            merged: pull.state == State::Merged,
-            head_ref: pull.head_branch,
-            base_ref: pull.base_branch,
-            head_sha: pull.head_sha,
-        }))
+        let Some(pull) = self
+            .source
+            .verified_branch_pull_request(&query.cwd, &lookup)
+            .await
+        else {
+            return Ok(None);
+        };
+        let Some(repository) = self.source.repository(&query.cwd).await else {
+            return Ok(None);
+        };
+        Ok(cleanup_pull(&repository, &query.branch, pull))
     }
 
     async fn worktree_changed(&self, path: &Path) {
@@ -387,5 +422,43 @@ impl Host for CleanupHost {
             Ok::<_, Error>(())
         });
         removal.await.map_err(failed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_merge_must_belong_to_this_branch_on_the_primary_instance() {
+        let mut repository = repo::Locator {
+            host: "https://forge.example:3000/Team".into(),
+            owner: "Owner".into(),
+            name: "Repo".into(),
+        };
+        let merged = |host: &str| pull::PullRequest {
+            host: host.into(),
+            repository: "owner/repo".into(),
+            number: 12,
+            state: State::Merged,
+            head_branch: "feature".into(),
+            base_branch: "main".into(),
+            ..Default::default()
+        };
+        let pull = merged(&repository.host);
+        assert!(cleanup_pull(&repository, "feature", pull.clone()).is_some_and(|p| p.merged));
+        assert!(cleanup_pull(&repository, "other", pull).is_none());
+        for host in [
+            "github.com",
+            "https://forge.example:3000/team",
+            "https://forge.example:3001/Team",
+        ] {
+            assert!(cleanup_pull(&repository, "feature", merged(host)).is_none());
+        }
+        repository.host = "github.com".into();
+        let pull = merged("GitHub.com");
+        assert!(cleanup_pull(&repository, "feature", pull.clone()).is_some_and(|p| p.merged));
+        repository.owner = "another".into();
+        assert!(cleanup_pull(&repository, "feature", pull).is_none());
     }
 }

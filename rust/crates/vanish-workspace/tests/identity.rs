@@ -123,6 +123,96 @@ fn a_fork_reads_as_its_upstream_and_logins_stay_out() {
 }
 
 #[test]
+fn a_github_mirror_does_not_replace_the_original_forge() {
+    let project = repository(&[
+        (
+            "origin",
+            "https://user:secret@forge.example:3000/Forge/Team/Repo.git?token=secret#secret",
+        ),
+        ("upstream", "https://github.com/Team/Repo.git"),
+    ]);
+    run_git(
+        &project.path,
+        &["config", "remote.upstream.gh-resolved", "base"],
+    );
+    let found = identity(&project.path).unwrap();
+    assert_eq!(found["locator"]["remoteName"], "origin");
+    assert_eq!(found["canonicalKey"], "forge.example:3000/Forge/team/repo");
+    assert_eq!(found["displayName"], "Forge/Team/Repo");
+    assert_eq!(found["owner"], "Team");
+    assert!(!found.to_string().contains("secret"));
+    for (url, key) in [
+        (
+            "https://forge.example:3001/Forge/Team/Repo",
+            "forge.example:3001/Forge/team/repo",
+        ),
+        (
+            "https://forge.example:3000/forge/Team/Repo",
+            "forge.example:3000/forge/team/repo",
+        ),
+        (
+            "ssh://git@forge.example:2222/Team/Repo",
+            "forge.example:2222/team/repo",
+        ),
+    ] {
+        run_git(&project.path, &["remote", "set-url", "origin", url]);
+        assert_eq!(identity(&project.path).unwrap()["canonicalKey"], key);
+    }
+}
+
+#[test]
+fn a_linked_worktree_uses_the_same_primary_and_never_falls_back_to_the_mirror() {
+    let project = repository(&[
+        ("origin", "https://github.com/team/repo.git"),
+        ("forge", "https://forge.example/team/repo.git"),
+    ]);
+    run_git(
+        &project.path,
+        &["config", "remote.origin.gh-resolved", "base"],
+    );
+    run_git(
+        &project.path,
+        &["commit", "-q", "--allow-empty", "-m", "root"],
+    );
+    let other = temp();
+    let linked = at(&other.path, "linked checkout");
+    run_git(
+        &project.path,
+        &["worktree", "add", "-q", "-b", "feature", &linked],
+    );
+    let resolver = identities();
+    let key = |folder: &str| {
+        resolver
+            .for_picker(folder)
+            .unwrap()
+            .map(|one| one.canonical_key)
+    };
+    assert_eq!(key(&project.path).as_deref(), Some("github.com/team/repo"));
+    run_git(
+        &linked,
+        &["config", "--local", "vanish.primaryRemote", "forge"],
+    );
+    run_git(
+        &linked,
+        &["config", "--local", "vanish.mirrorRemote", "origin"],
+    );
+    assert_eq!(
+        resolver
+            .resolve(&project.path, false)
+            .unwrap()
+            .unwrap()
+            .canonical_key,
+        "forge.example/team/repo"
+    );
+    for folder in [&project.path, &linked] {
+        assert_eq!(key(folder).as_deref(), Some("forge.example/team/repo"));
+    }
+    run_git(&project.path, &["remote", "remove", "forge"]);
+    assert_eq!(key(&linked), None);
+    assert_eq!(key(&project.path), None);
+}
+
+#[test]
 fn folders_without_a_remote_have_no_identity_until_asked_again() {
     let project = repository(&[]);
     let resolver = identities();

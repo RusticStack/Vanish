@@ -154,11 +154,7 @@ impl PullRequests {
         held: &mut Vec<Held>,
     ) {
         for target in targets {
-            if target.asleep
-                || self
-                    .agents
-                    .ended_by_agent(&target.thread_id, target.pull.number)
-            {
+            if target.asleep || self.agents.ended_by_agent(&target.thread_id, &target.pull) {
                 self.record(target, target.read(None, None)).await;
             } else {
                 held.push(end_of(
@@ -187,11 +183,7 @@ impl PullRequests {
                 });
             match merged {
                 None => open.push(target),
-                Some(_)
-                    if self
-                        .agents
-                        .ended_by_agent(&target.thread_id, target.pull.number) =>
-                {
+                Some(_) if self.agents.ended_by_agent(&target.thread_id, &target.pull) => {
                     self.record(&target, target.read(None, None)).await;
                 }
                 Some(snapshot) => held.push(end_of(

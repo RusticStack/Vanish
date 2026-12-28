@@ -178,6 +178,8 @@ pub struct TurnMessage {
 
 #[derive(Debug, Clone)]
 pub struct TurnInput {
+    /// Resolved for the active checkout at turn start. Never persisted in the conversation.
+    pub primary_repository: Option<vanish_github::repo::Locator>,
     pub app_thread: Box<OrchestrationV2AppThread>,
     pub run_id: RunId,
     pub run_ordinal: u64,

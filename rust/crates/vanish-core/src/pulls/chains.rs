@@ -9,8 +9,12 @@ pub type Key = (String, u64);
 
 #[must_use]
 pub fn key(host: &str, repository: &str, number: u64) -> Key {
-    let name = format!("{}/{}", host.trim(), repository.trim());
-    (name.to_lowercase(), number)
+    let name = format!(
+        "{}/{}",
+        vanish_github::repo::host_key(host.trim()),
+        repository.trim().to_lowercase()
+    );
+    (name, number)
 }
 
 #[must_use]

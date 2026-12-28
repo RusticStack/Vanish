@@ -38,6 +38,8 @@ use vanish_contracts::{
     ProviderThreadId, RunId, RuntimeMode, ThreadId,
 };
 use vanish_git::driver::GitDriver;
+use vanish_github::repo::Locator;
+use vanish_github::source::SourceControl;
 
 pub use self::batch::Viewed;
 pub use self::machine::Machine;
@@ -104,6 +106,7 @@ pub struct Sessions {
     shared: Arc<Shared>,
     adapters: RwLock<Adapters>,
     runtime_modes: OnceLock<RuntimeModes>,
+    source: OnceLock<SourceControl>,
     continuations:
         Mutex<Option<mpsc::UnboundedReceiver<(ProviderDriverKind, ContinuationRequest)>>>,
 }
@@ -139,6 +142,7 @@ impl Sessions {
             shared: Shared::new(env, live, deps, continuations),
             adapters: RwLock::new(by_instance(adapters)),
             runtime_modes: OnceLock::new(),
+            source: OnceLock::new(),
             continuations: Mutex::new(Some(requests)),
         })
     }
@@ -146,6 +150,11 @@ impl Sessions {
     /// Lets ingestion see that git renamed a branch while a child thread was being created.
     pub fn use_git(&self, git: GitDriver) {
         let _ = self.shared.deps.git.set(git);
+    }
+
+    /// Lets a turn name the CLI of its checkout's primary remote.
+    pub fn use_source(&self, source: SourceControl) {
+        let _ = self.source.set(source);
     }
 
     /// Where runs report how delegated starts went and which errors their accounts answered with.
@@ -480,6 +489,7 @@ impl Sessions {
                 instance_id: instance_id.clone(),
                 driver: adapter.driver().clone(),
                 cwd,
+                primary: None,
                 record: provider_session.clone(),
                 provider_thread: provider_thread.clone(),
                 holds: Arc::new(()),
@@ -753,6 +763,40 @@ impl Sessions {
         ))
     }
 
+    /// A reused session picks up changes to the common Git config on the next turn.
+    /// Never resolve a host for an idle session or a replay.
+    async fn primary_repository(
+        &self,
+        session_id: &ProviderSessionId,
+        turn: &TurnInput,
+    ) -> Option<Locator> {
+        let source = self.source.get()?;
+        let git = self.shared.deps.git.get()?;
+        let cwd = Path::new(turn.runtime_policy.cwd.as_deref()?);
+        let key = key(session_id, &turn.app_thread.id);
+        let cached = {
+            let registry = self.shared.registry();
+            let entry = registry.sessions.get(&key)?;
+            if entry.driver.as_str() == "devReplay" {
+                return None;
+            }
+            entry.primary.clone()
+        };
+        let stamp = vanish_git::homes::checkout_config_stamp(git, cwd).await?;
+        if let Some((known, repository)) = cached
+            && known == stamp
+        {
+            return Some(repository);
+        }
+        let repository = source.repository(cwd, None).await?;
+        if let Some(entry) = self.shared.registry().sessions.get_mut(&key)
+            && entry.cwd == turn.runtime_policy.cwd
+        {
+            entry.primary = Some((stamp, repository.clone()));
+        }
+        Some(repository)
+    }
+
     /// Starts a turn on an open session and ingests its updates from then on. The run, attempt
     /// and root node are stored as running already.
     ///
@@ -763,7 +807,7 @@ impl Sessions {
     pub async fn start_turn(
         &self,
         session_id: &ProviderSessionId,
-        turn: TurnInput,
+        mut turn: TurnInput,
         inline_handoffs: Vec<OrchestrationV2ContextHandoff>,
     ) -> Result<(), Error> {
         let (session, commands, account) = self
@@ -794,6 +838,11 @@ impl Sessions {
         let started = if compact {
             session.compact(turn).await
         } else {
+            turn.primary_repository =
+                tokio::time::timeout(PROBE, self.primary_repository(session_id, &turn))
+                    .await
+                    .ok()
+                    .flatten();
             session.start_turn(turn).await
         };
         let launches = self.shared.deps.launches.get();

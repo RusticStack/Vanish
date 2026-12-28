@@ -625,6 +625,7 @@ fn turn_input(args: &Value, resume: bool) -> Result<TurnInput, String> {
         args["message"].clone()
     };
     Ok(TurnInput {
+        primary_repository: None,
         app_thread: read(&args["appThread"], "appThread")?,
         run_id: read(&args["runId"], "runId")?,
         run_ordinal: read(&args["runOrdinal"], "runOrdinal")?,

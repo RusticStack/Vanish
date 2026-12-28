@@ -24,7 +24,7 @@ use vanish_git::status::{
     SourceControlProviderInfo, Status, StatusError, StatusHost, StatusWorkflow, auto_pull_blocker,
 };
 use vanish_git::{CommitDriver, DriverError, Git, GitCommandError, GitDriver};
-use vanish_github::GitHub;
+use vanish_github::Providers as SourceProviders;
 use vanish_github::source::SourceControl;
 use vanish_workspace::lease::{Lease, Leases};
 use vanish_workspace::paths;
@@ -47,14 +47,14 @@ pub(crate) struct Source {
 
 impl Source {
     pub(crate) fn new(
-        github: GitHub,
+        services: SourceProviders,
         disk: &Disk,
         records: &Records,
         background: Arc<Background>,
         state_dir: &Path,
         secrets_dir: &Path,
     ) -> Self {
-        let control = SourceControl::new(github, disk.git.clone(), disk.driver.clone());
+        let control = SourceControl::new(services, disk.git.clone(), disk.driver.clone());
         let host = Arc::new(GitHost {
             records: records.clone(),
             background,
@@ -646,16 +646,16 @@ impl StackedHost for Stacked<'_> {
 }
 
 impl GitHost {
-    /// The pull request of a branch, as far as it is known.
-    pub(crate) async fn branch_pull_request(
+    /// For deletion decisions only a fresh answer from the primary is evidence.
+    pub(crate) async fn verified_branch_pull_request(
         &self,
         cwd: &Path,
         lookup: &ChangeRequestLookup<'_>,
     ) -> Option<vanish_github::pull::PullRequest> {
-        self.control.branch_pull_request(cwd, lookup).await
+        self.control.verified_branch_pull_request(cwd, lookup).await
     }
 
-    /// The GitHub repository a folder is a clone of.
+    /// The repository a folder is a clone of.
     pub(crate) async fn repository(&self, cwd: &Path) -> Option<vanish_github::repo::Locator> {
         self.control.repository(cwd, None).await
     }

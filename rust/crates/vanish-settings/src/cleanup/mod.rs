@@ -81,8 +81,7 @@ struct Sweep<'a, H: Host> {
     now: i64,
     manual: bool,
     entries: Vec<StorageCleanupReportEntry>,
-    default_branches: HashMap<(PathBuf, String), Option<String>>,
-    fetched: HashMap<(PathBuf, String), Result<(), String>>,
+    fetched: HashMap<worktrees::MergeSource, Option<worktrees::DefaultBranch>>,
 }
 
 impl<'a, H: Host> Sweep<'a, H> {
@@ -248,7 +247,6 @@ impl<H: Host> StorageCleanup<H> {
             now: started,
             manual: trigger == StorageCleanupReportTrigger::Manual,
             entries: Vec::new(),
-            default_branches: HashMap::new(),
             fetched: HashMap::new(),
         };
         if let Err(error) = sweep.checkpoint_refs().await {

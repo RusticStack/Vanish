@@ -9,7 +9,7 @@ use vanish_core::effects::TitleRequest;
 use vanish_core::sessions::attachments::attachment_path;
 use vanish_git::Git;
 use vanish_git::stacked::{CommitMessageRequest, GeneratedCommitMessage, StackedError};
-use vanish_github::GitHub;
+use vanish_github::Providers as SourceProviders;
 use vanish_providers::registry::Providers;
 use vanish_settings::paths::DataPaths;
 use vanish_settings::settings::Settings;
@@ -30,7 +30,7 @@ impl Texts {
         providers: Providers,
         settings: Arc<Settings>,
         git: Git,
-        github: GitHub,
+        services: SourceProviders,
         paths: &DataPaths,
     ) -> Self {
         let accounts = ServerAccounts {
@@ -39,7 +39,7 @@ impl Texts {
         };
         let titles = paths.provider_status_cache_dir.join("claude-title");
         Self {
-            generator: TextGenerator::new(accounts, git, github, titles),
+            generator: TextGenerator::new(accounts, git, services, titles),
             attachments_dir: paths.attachments_dir.clone(),
         }
     }

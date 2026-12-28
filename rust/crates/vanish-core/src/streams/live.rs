@@ -67,6 +67,7 @@ pub struct Live {
     commands: Mutex<Commands>,
     suggestions: Mutex<HashMap<ThreadId, (RunId, String)>>,
     suggested: watch::Sender<()>,
+    views: watch::Sender<()>,
     viewers: Arc<Mutex<HashMap<ThreadId, u32>>>,
 }
 
@@ -76,6 +77,7 @@ impl Default for Live {
             commands: Mutex::default(),
             suggestions: Mutex::default(),
             suggested: watch::Sender::new(()),
+            views: watch::Sender::new(()),
             viewers: Arc::default(),
         }
     }
@@ -83,7 +85,8 @@ impl Default for Live {
 
 /// A subscriber looking at a thread, until dropped.
 #[derive(Debug)]
-pub(super) struct Viewing {
+pub(crate) struct Viewing {
+    views: watch::Sender<()>,
     viewers: Arc<Mutex<HashMap<ThreadId, u32>>>,
     thread_id: ThreadId,
 }
@@ -95,6 +98,8 @@ impl Drop for Viewing {
             *count -= 1;
             if *count == 0 {
                 viewers.remove(&self.thread_id);
+                drop(viewers);
+                self.views.send_replace(());
             }
         }
     }
@@ -177,9 +182,26 @@ impl Live {
         lock(&self.viewers).get(thread_id).copied().unwrap_or(0)
     }
 
-    pub(super) fn view(&self, thread_id: &ThreadId) -> Viewing {
-        *lock(&self.viewers).entry(thread_id.clone()).or_default() += 1;
+    pub(crate) fn view_changes(&self) -> watch::Receiver<()> {
+        self.views.subscribe()
+    }
+
+    pub(crate) fn open_threads(&self) -> Vec<ThreadId> {
+        lock(&self.viewers).keys().cloned().collect()
+    }
+
+    pub(crate) fn view(&self, thread_id: &ThreadId) -> Viewing {
+        let first = {
+            let mut viewers = lock(&self.viewers);
+            let count = viewers.entry(thread_id.clone()).or_default();
+            *count += 1;
+            *count == 1
+        };
+        if first {
+            self.views.send_replace(());
+        }
         Viewing {
+            views: self.views.clone(),
             viewers: Arc::clone(&self.viewers),
             thread_id: thread_id.clone(),
         }

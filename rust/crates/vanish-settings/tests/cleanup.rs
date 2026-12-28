@@ -622,6 +622,82 @@ async fn merged_work_is_removed_and_unmerged_work_is_not() {
 }
 
 #[tokio::test]
+async fn unchanged_work_must_land_on_the_selected_primary() {
+    let world = World::new();
+    for name in ["origin", "forge"] {
+        let bare = world.root.join(format!("{name}.git"));
+        let url = bare.to_str().unwrap();
+        git(&world.root, &["init", "-q", "--bare", "-b", "main", url]);
+        git(&world.project, &["remote", "add", name, url]);
+        git(&world.project, &["push", "-q", name, "main"]);
+    }
+    git(&world.project, &["config", "vanish.primaryRemote", "forge"]);
+    git(&world.project, &["config", "vanish.mirrorRemote", "origin"]);
+    write(&world.worktree.join("file.txt"), "work on a branch\n");
+    git(&world.worktree, &["commit", "-qam", "work"]);
+    git(&world.worktree, &["push", "-q", "origin", "feature:main"]);
+    // Both the mirror and a stale local record of the primary's default point
+    // at this commit. The live primary still has it on a feature branch only.
+    git(&world.worktree, &["push", "-q", "forge", "feature"]);
+    git(&world.project, &["remote", "set-head", "forge", "feature"]);
+    world.thread(|t| t.archived = true);
+    world.rules(json!({"worktreeUnchanged": true}));
+    world.kept("Has commits beyond the default branch").await;
+
+    let primary = git(&world.project, &["remote", "get-url", "forge"]);
+    let mirror = git(&world.project, &["remote", "get-url", "origin"]);
+    let retarget = |url: &str| {
+        git(&world.project, &["remote", "set-url", "forge", url]);
+    };
+    retarget(&mirror);
+    world
+        .kept("Primary repository is unavailable or changed")
+        .await;
+    retarget(world.root.join("missing.git").to_str().unwrap());
+    world.kept("Default branch is unavailable").await;
+    retarget(&primary);
+
+    git(&world.worktree, &["push", "-q", "forge", "feature:main"]);
+    let project = world.project.clone();
+    *world.core.on_hold.lock().unwrap() = Some(Box::new(move |_| {
+        git(&project, &["config", "vanish.primaryRemote", "missing"]);
+    }));
+    world.kept("Primary repository changed since check").await;
+    world
+        .kept("Primary repository is unavailable or changed")
+        .await;
+    git(&world.project, &["config", "vanish.primaryRemote", "forge"]);
+    world.removed("No commits beyond the default branch").await;
+}
+
+#[tokio::test]
+async fn a_different_clone_or_a_missing_primary_cannot_vouch_for_an_old_checkout() {
+    let world = World::new();
+    world.thread(|t| t.archived = true);
+    world.rules(json!({"worktreeUnchanged": true}));
+    git(
+        &world.project,
+        &["config", "vanish.primaryRemote", "removed"],
+    );
+    world
+        .kept("Primary repository is unavailable or changed")
+        .await;
+    git(
+        &world.project,
+        &["config", "--unset", "vanish.primaryRemote"],
+    );
+    let copy = world.root.join("different clone");
+    git(
+        &world.root,
+        &["clone", "-q", "project", copy.to_str().unwrap()],
+    );
+    world.edit(|snapshot| snapshot.projects[0].workspace_root = copy);
+    world
+        .kept("Primary repository is unavailable or changed")
+        .await;
+}
+
+#[tokio::test]
 async fn scratch_folders_keep_their_files_unless_told_otherwise() {
     let world = World::new();
     let scratch = world.paths.scratch_dir.join("chat");

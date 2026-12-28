@@ -671,6 +671,7 @@ impl Effects {
                 .iter()
                 .any(|attempt| attempt.native_thread_id.is_some()));
         Ok(TurnInput {
+            primary_repository: None,
             app_thread: Box::new(loaded.thread.clone()),
             run_id: loaded.run.id.clone(),
             run_ordinal: loaded.run.ordinal,

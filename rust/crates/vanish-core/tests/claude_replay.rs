@@ -316,6 +316,7 @@ fn turn_input(
     let native_thread_has_turns = !seen.turns.is_empty();
     seen.active = true;
     TurnInput {
+        primary_repository: None,
         app_thread: serde_json::from_value(app_thread).unwrap(),
         run_id: serde_json::from_value(json!(format!("run-{n}"))).unwrap(),
         run_ordinal: n,

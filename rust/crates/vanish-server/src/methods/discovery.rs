@@ -1,5 +1,6 @@
-//! Whether Git and GitHub's program are installed, and who is signed in to the latter.
+//! Which source control programs and accounts this server can use.
 
+use std::path::Path;
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
@@ -25,10 +26,14 @@ struct Output {
 }
 
 /// `None` when the program is not there or does not answer.
-async fn output(program: &str, arguments: &[&str]) -> Option<Output> {
+async fn output(program: &Path, arguments: &[&str]) -> Option<Output> {
     let mut command = Command::new(program);
     command
         .args(arguments)
+        .env("GH_DEBUG", "")
+        .env("GH_PROMPT_DISABLED", "1")
+        .env("GH_NO_UPDATE_NOTIFIER", "1")
+        .env("NO_COLOR", "1")
         .stdin(Stdio::null())
         .kill_on_drop(true);
     #[cfg(windows)]
@@ -53,22 +58,95 @@ fn first_line(text: &str) -> Option<String> {
 
 /// The host and the account in `gh auth status`: "Logged in to github.com account name (…)".
 fn signed_in(text: &str) -> Option<(String, String)> {
-    let (_, rest) = text.split_once("Logged in to ")?;
-    let mut words = rest.split_whitespace();
-    let host = words.next()?;
-    // "as" before version 2.40.
-    matches!(words.next()?, "account" | "as").then_some(())?;
-    Some((host.to_owned(), words.next()?.to_owned()))
+    let account = |section: &str| {
+        let mut words = section.lines().next()?.split_whitespace();
+        let host = words.next()?;
+        // "as" before gh 2.40.
+        matches!(words.next()?, "account" | "as").then_some(())?;
+        Some((host.to_owned(), words.next()?.to_owned()))
+    };
+    let mut legacy = None;
+    for section in text.split("Logged in to ").skip(1) {
+        if section.contains("Active account: true") {
+            return account(section);
+        }
+        if !section.contains("Active account:") && legacy.is_none() {
+            legacy = account(section);
+        }
+    }
+    legacy
+}
+
+fn gitea(found: vanish_github::GiteaDiscovery) -> Vec<SourceControlProviderDiscoveryItem> {
+    let Ok(kind) = SourceControlProviderKind::new("gitea") else {
+        return Vec::new();
+    };
+    let mut entries: Vec<_> = found
+        .accounts
+        .into_iter()
+        .map(|account| (Some(account.host), account.user))
+        .collect();
+    if entries.is_empty() {
+        entries.push((None, None));
+    }
+    entries
+        .into_iter()
+        .map(|(host, account)| {
+            let installed = found.version.is_some();
+            let status = match (installed, found.failed, account.is_some()) {
+                (false, _, _) | (_, true, _) => SourceControlProviderAuthStatus::Unknown,
+                (_, _, true) => SourceControlProviderAuthStatus::Authenticated,
+                _ => SourceControlProviderAuthStatus::Unauthenticated,
+            };
+            SourceControlProviderDiscoveryItem {
+                kind: kind.clone(),
+                label: "Gitea".to_owned(),
+                executable: Some("gt".to_owned()),
+                status: if installed {
+                    SourceControlDiscoveryStatus::Available
+                } else {
+                    SourceControlDiscoveryStatus::Missing
+                },
+                version: EffectOption(found.version.clone()),
+                install_hint:
+                    "Install the Gitea CLI (gt 2.3 or later) from https://docs.gitea.com/cli/."
+                        .to_owned(),
+                detail: EffectOption(
+                    found
+                        .failed
+                        .then(|| "Check gt auth status on this computer.".to_owned()),
+                ),
+                auth: SourceControlProviderAuth {
+                    status,
+                    account: EffectOption(account),
+                    host: EffectOption(host),
+                    detail: EffectOption(None),
+                    accounts: None,
+                },
+            }
+        })
+        .collect()
 }
 
 pub(super) async fn discover(
-    _: Arc<Server>,
+    server: Arc<Server>,
     _: Empty,
 ) -> Result<SourceControlDiscoveryResult, Never> {
-    let (git, gh, auth) = tokio::join!(
-        output("git", &["--version"]),
-        output("gh", &["--version"]),
-        output("gh", &["auth", "status"]),
+    let github = async {
+        let gh = match &server.whose {
+            crate::replay::Accounts::Fakes(folder) => folder.join("gh"),
+            crate::replay::Accounts::Real => "gh".into(),
+            crate::replay::Accounts::Replay => return (None, None),
+        };
+        tokio::join!(
+            output(&gh, &["--version"]),
+            output(&gh, &["auth", "status"])
+        )
+    };
+    let (git, (gh, auth), gt) = tokio::join!(
+        output(Path::new("git"), &["--version"]),
+        github,
+        server.source.control.gitea_discovery()
     );
     let status = |found: &Option<Output>| match found {
         Some(found) if found.success => SourceControlDiscoveryStatus::Available,
@@ -112,6 +190,7 @@ pub(super) async fn discover(
                     accounts: None,
                 },
             })
+            .chain(gitea(gt))
             .collect(),
     })
 }
@@ -126,6 +205,13 @@ mod tests {
         let old = "github.com\n  ✓ Logged in to github.com as someone (oauth_token)\n";
         let expected = Some(("github.com".to_owned(), "someone".to_owned()));
         assert_eq!(signed_in(new), expected);
+        let several = format!(
+            "Logged in to github.com account other (keyring)\n  - Active account: false\n{new}  - Active account: true"
+        );
+        assert_eq!(signed_in(&several), expected);
+        assert!(
+            signed_in("Logged in to github.com account other\n - Active account: false").is_none()
+        );
         assert_eq!(signed_in(old), expected);
         assert_eq!(signed_in("You are not logged into any GitHub hosts."), None);
     }

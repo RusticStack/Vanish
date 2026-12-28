@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use regex::Regex;
 use serde_json::{Value, json};
 use vanish_contracts::RepositoryIdentity;
+use vanish_git::homes::{self, is_github_host};
 use vanish_git::remote_url::normalize_git_remote_url;
 
 use crate::blocking;
@@ -38,7 +39,8 @@ pub type SshConfig = dyn Fn(&str) -> Option<String> + Send + Sync;
 struct Cached {
     identity: Option<RepositoryIdentity>,
     until: Instant,
-    picker: Option<(Instant, ConfigStamp)>,
+    config: Option<ConfigStamp>,
+    picker: Option<Instant>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -92,7 +94,6 @@ patterns! {
     VERSION: r"(\d+)\.(\d+)";
     HELPER: r"(?i)^([a-z][a-z0-9+.-]*::)((?s).*)$";
     AUTHORITY: r"(?i)^([a-z][a-z0-9+.-]*://)([^/]*)((?s).*)$";
-    QUERY: r"\?[^#]*";
     PATH_IN_URL: r"(?i)^(?:[^@/:\s]+@[^:/\s]+:/?|[^@:/\\\s]{2,}:/?|(?:ssh|https?|git)://[^/\s]+/)((?:[^/\s]+(?: +[^/\s]+)*/)+[^/\s]+?(?: +[^/\s]+?)*)(?:\.git)?/?$";
     SSH_REMOTE: r"(?s)^((?:ssh://)?)((?:[^-@/:][^@/:]*@)?)([A-Za-z0-9][A-Za-z0-9._-]*)([:/].*)$";
     SSH_HOST: r"^[a-z0-9][a-z0-9.-]*$";
@@ -148,12 +149,6 @@ fn remote_host(remote: &str) -> Option<(String, String)> {
     Some((host, name))
 }
 
-fn is_github_host(name: &str) -> bool {
-    name == "github.com"
-        || name.ends_with(".ghe.com")
-        || name.split('.').any(|part| part == "github")
-}
-
 fn is_recognized(remote: &str) -> bool {
     remote_host(remote).is_some_and(|(_, name)| is_github_host(&name))
 }
@@ -189,8 +184,9 @@ fn without_credentials(url: &str) -> String {
     if let Some(helper) = captures(&HELPER, url) {
         return format!("{}{}", &helper[1], without_credentials(&helper[2]));
     }
-    let Some(parts) = captures(&AUTHORITY, url) else {
-        return url.to_owned();
+    let clean = url.split(['?', '#']).next().unwrap_or_default();
+    let Some(parts) = captures(&AUTHORITY, clean) else {
+        return clean.to_owned();
     };
     let (scheme, authority, path) = (&parts[1], &parts[2], &parts[3]);
     // A login may hold `@`: the last one separates the host.
@@ -200,9 +196,6 @@ fn without_credentials(url: &str) -> String {
     let address = format!("{host}{path}");
     // Git reaches these over SSH, where the user is part of the address.
     if !matches!(scheme, "ssh://" | "git+ssh://" | "ssh+git://") {
-        let address = QUERY
-            .as_ref()
-            .map_or_else(|| address.clone(), |q| q.replace(&address, "").into_owned());
         return format!("{scheme}{address}");
     }
     let user = login
@@ -265,11 +258,46 @@ fn marked_remote<'a>(
 fn primary_remote<'a>(
     remotes: &'a HashMap<String, String>,
     config: &str,
+    selected: Option<&str>,
 ) -> Option<(&'a String, &'a String)> {
-    marked_remote(remotes, config)
+    if let Some(selected) = selected {
+        return remotes.get_key_value(selected);
+    }
+    let preferred = marked_remote(remotes, config)
         .or_else(|| remotes.get_key_value("upstream"))
         .or_else(|| remotes.get_key_value("origin"))
-        .or_else(|| remotes.iter().min_by(|a, b| locale_compare(a.0, b.0)))
+        .or_else(|| remotes.iter().min_by(|a, b| locale_compare(a.0, b.0)))?;
+    // A GitHub mirror may be marked by gh, which doesn't know the original forge.
+    if let Some(origin) = remotes.get_key_value("origin")
+        && !is_recognized(origin.1)
+        && is_recognized(preferred.1)
+    {
+        return Some(origin);
+    }
+    Some(preferred)
+}
+
+/// Separate instances can share a host and an owner/repository. Only the latter
+/// pair is case-insensitive on a forge served under a path prefix.
+fn repository_key(url: &str, normalized: &str) -> String {
+    let Some((_, path)) = normalized
+        .split_once('/')
+        .filter(|(_, path)| !path.starts_with('/'))
+    else {
+        return normalized.to_owned();
+    };
+    let Some(host) = homes::host(url) else {
+        return normalized.to_owned();
+    };
+    if let Some((prefix, repo)) = path.rsplit_once('/')
+        && let Some((_, owner)) = prefix.rsplit_once('/')
+        && let Some(address) = homes::display_url(url)
+        && let Ok(url) = url::Url::parse(&address)
+        && let Some(base) = url.path().trim_matches('/').rsplitn(3, '/').nth(2)
+    {
+        return format!("{host}/{base}/{owner}/{repo}");
+    }
+    format!("{host}/{path}")
 }
 
 /// The path as the remote spells it, when it names the same repository as the key.
@@ -303,8 +331,9 @@ fn identity_of(
     origin_key_url: Option<&str>,
     root: &str,
 ) -> Option<RepositoryIdentity> {
-    let key = normalize_git_remote_url(key_url);
-    let path = repository_path(&key, url);
+    let normalized = normalize_git_remote_url(key_url);
+    let key = repository_key(key_url, &normalized);
+    let path = repository_path(&normalized, url);
     let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
     let mut identity = json!({
         "canonicalKey": key,
@@ -318,13 +347,18 @@ fn identity_of(
     };
     set("displayName", (!path.is_empty()).then(|| json!(path)));
     set("provider", is_recognized(url).then(|| json!("github")));
-    set("owner", segments.first().map(|owner| json!(owner)));
+    set(
+        "owner",
+        segments.iter().rev().nth(1).map(|owner| json!(owner)),
+    );
     set("name", segments.last().map(|name| json!(name)));
     if let Some(origin) = remotes.get("origin") {
-        let origin_key = normalize_git_remote_url(origin_key_url.unwrap_or(origin));
+        let address = origin_key_url.unwrap_or(origin);
+        let normalized = normalize_git_remote_url(address);
+        let origin_key = repository_key(address, &normalized);
         if origin_key != key {
             let mut found = json!({ "canonicalKey": origin_key, "remoteUrl": origin });
-            let display = repository_path(&origin_key, origin);
+            let display = repository_path(&normalized, origin);
             if !display.is_empty() {
                 found["displayName"] = json!(display);
             }
@@ -397,7 +431,7 @@ impl RepositoryIdentities {
         let output = git::collect(&*self.git, cwd, args, b"", TIMEOUT, OUTPUT_MAX);
         *self.running.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
         self.freed.notify_one();
-        let output = output.ok_or(Unavailable)?;
+        let output = output.filter(|out| !out.truncated).ok_or(Unavailable)?;
         Ok((
             output.code,
             String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -499,10 +533,24 @@ impl RepositoryIdentities {
             return Ok(None);
         }
         // Exits 1 when no key matches.
-        let filter = r"^(remote\..*\.(url|gh-resolved)|include(if\..*)?\.path)$";
-        let config = match run(&["config", "--get-regexp", filter]) {
-            Ok((0, out)) => out,
-            _ => String::new(),
+        let filter = r"^(vanish\.(primaryremote|mirrorremote)|remote\..*\.(url|gh-resolved)|include(if\..*)?\.path)$";
+        let config = match run(&["config", "--get-regexp", filter])? {
+            (0, out) => out,
+            (1, out) if out.is_empty() => out,
+            _ => return Err(Unavailable),
+        };
+        // Only a clone-local choice counts, including in its linked worktrees.
+        let selected = if config.lines().any(|line| line.starts_with("vanish.")) {
+            let (code, local) = run(&homes::EXPLICIT_CONFIG_ARGS)?;
+            if code != 0 && !(code == 1 && local.is_empty()) {
+                return Err(Unavailable);
+            }
+            let Ok(primary) = homes::explicit_primary_from_config(Path::new(&root), &local) else {
+                return Ok(None);
+            };
+            primary
+        } else {
+            None
         };
         // From Git 2.46 an empty value clears the URLs before it.
         let clears = config.lines().any(|line| matches(&EMPTY_URL, line))
@@ -532,8 +580,12 @@ impl RepositoryIdentities {
                 None => {}
             }
         }
+        if let Some(name) = selected.as_deref() {
+            // Use the effective fetch address of the chosen remote.
+            configured.remove(name);
+        }
         let remotes = fetch_urls(&listed, &configured);
-        let Some((name, url)) = primary_remote(&remotes, &config) else {
+        let Some((name, url)) = primary_remote(&remotes, &config, selected.as_deref()) else {
             return Ok(None);
         };
         let key_url = self.behind_alias(url);
@@ -561,7 +613,7 @@ impl RepositoryIdentities {
         cache.get(cwd).map(|found| found.identity.clone())
     }
 
-    /// Whether [`Self::resolve`] would answer without asking Git.
+    /// Whether the last answer is still within its lifetime, without touching disk.
     #[must_use]
     pub fn is_fresh(&self, cwd: &str) -> bool {
         let cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
@@ -583,30 +635,7 @@ impl RepositoryIdentities {
     /// # Errors
     /// If Git did not answer.
     pub fn for_picker(&self, cwd: &str) -> Result<Option<RepositoryIdentity>, Unavailable> {
-        let before = config_stamp(cwd);
-        if let Some(stamp) = before {
-            let cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some(entry) = cache.get(cwd)
-                && let Some((at, previous)) = entry.picker
-                && previous == stamp
-                && at.elapsed() < Duration::from_secs(10)
-            {
-                return Ok(entry.identity.clone());
-            }
-        }
-        let identity = self.resolve(cwd, true)?;
-        if let Some(stamp) = before
-            && config_stamp(cwd) == Some(stamp)
-            && let Some(entry) = self
-                .cache
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .get_mut(cwd)
-            && entry.identity == identity
-        {
-            entry.picker = Some((Instant::now(), stamp));
-        }
-        Ok(identity)
+        self.lookup(cwd, false, true)
     }
 
     /// The repository of `cwd`, or `None` outside one and without a remote. `refresh`
@@ -616,13 +645,37 @@ impl RepositoryIdentities {
         cwd: &str,
         refresh: bool,
     ) -> Result<Option<RepositoryIdentity>, Unavailable> {
+        self.lookup(cwd, refresh, false)
+    }
+
+    fn lookup(
+        &self,
+        cwd: &str,
+        refresh: bool,
+        picker: bool,
+    ) -> Result<Option<RepositoryIdentity>, Unavailable> {
+        let config = config_stamp(cwd);
         if !refresh {
             let cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
             if let Some(found) = cache.get(cwd).filter(|found| found.until > Instant::now()) {
-                return Ok(found.identity.clone());
+                let unchanged = config.is_some() && found.config == config;
+                let usable = if picker {
+                    unchanged
+                        && found
+                            .picker
+                            .is_some_and(|at| at.elapsed() < Duration::from_secs(10))
+                } else {
+                    unchanged || found.identity.is_none()
+                };
+                if usable {
+                    return Ok(found.identity.clone());
+                }
             }
         }
         let identity = self.read(cwd)?;
+        if config.is_some() && config_stamp(cwd) != config {
+            return Err(Unavailable);
+        }
         let ttl = if identity.is_some() {
             FOUND_TTL
         } else {
@@ -641,7 +694,8 @@ impl RepositoryIdentities {
             Cached {
                 identity: identity.clone(),
                 until: Instant::now() + ttl,
-                picker: None,
+                config,
+                picker: picker.then(Instant::now),
             },
         );
         Ok(identity)

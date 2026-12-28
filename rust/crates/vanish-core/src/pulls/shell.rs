@@ -6,12 +6,14 @@ use std::sync::LazyLock;
 
 use indexmap::IndexMap;
 use regex::Regex;
+use vanish_contracts::pull::{PullPage, instance, parse_number, repository_url};
 use vanish_github::pull::PullRef;
+use vanish_github::repo::host_key;
 
 /// Where a shell starts a command, past `NAME=value` assignments and wrappers like `timeout 60`.
 /// `gh pr create` anywhere else, as in `echo "gh pr create"`, is text, not a command that runs.
 macro_rules! at_command_start {
-    ($command:literal) => {
+    ($command:expr) => {
         concat!(
             r"(?:^|[;&|({`\n]|\b(?:do|then|else)\s)\s*(?:(?:\w+=\S*|env|time|nohup|timeout\s+\S+)\s+)*",
             $command
@@ -61,10 +63,24 @@ impl Pattern {
     }
 }
 
-pattern!(CREATE, r"\bgh\s+pr\s+(?:create|new)\b");
+macro_rules! gt {
+    ($command:literal) => {
+        concat!(
+            r"\bgt(?:\.exe)?(?:\s+(?:--no-input|(?:--host|--user|--repo|-R)(?:=|\s+)\S+))*\s+",
+            $command
+        )
+    };
+}
+
+pattern!(CREATE, r"\bpr\s+(?:create|new)\b");
 pattern!(
     CREATE_RUN,
     at_command_start!(r"\bgh\s+pr\s+(?:create|new)\b")
+);
+pattern!(GT_CREATE_RUN, at_command_start!(gt!(r"pr\s+create\b")));
+pattern!(
+    GT_CLOSE_RUN,
+    at_command_start!(gt!(r"pr\s+(?:merge|close)\b"))
 );
 pattern!(
     PUSH_RUN,
@@ -75,6 +91,10 @@ pattern!(
 pattern!(CLOSE, r"\bgh\s+(?:pr\s+(?:merge|close)|stack\s+merge)\b");
 // Commands that print other pull requests' URLs, so output beside them proves nothing.
 pattern!(LISTS, r"\bgh\s+(?:pr\s+(?:list|status)|search\s+prs|api)\b");
+pattern!(
+    GT_LISTS,
+    gt!(r"(?:pr\s+(?:list|status)|search\s+prs|api)\b")
+);
 pattern!(SEPARATOR, r"&&|\|\||[;|\n]");
 // Codex runs each command as `/bin/zsh -lc <script>`, quoting the script in pieces such as
 // `"a "'`b`'" c"`.
@@ -391,39 +411,114 @@ fn names(text: &str, number: u64) -> bool {
     })
 }
 
-/// The pull requests a shell command opened: URLs on lines of their own in the output of a command
-/// that runs `gh pr create`. One the command also names, as `gh pr view 12` does, existed before it
-/// ran. More URLs than create commands means something else printed some, such as `gh pr list`, so
-/// none are taken.
+/// A Gitea command can override the primary instance and repository in a checkout.
+#[derive(Default)]
+struct GiteaTarget {
+    host: Option<String>,
+    repository: Option<String>,
+    number: Option<u64>,
+}
+
+impl GiteaTarget {
+    fn set_host(&mut self, host: String) -> Option<()> {
+        if self.host.as_ref().is_some_and(|known| *known != host) {
+            return None;
+        }
+        self.host = Some(host);
+        Some(())
+    }
+
+    fn covers(&self, pull: &PullRef) -> bool {
+        pull.is_gitea()
+            && self
+                .host
+                .as_ref()
+                .is_none_or(|host| host == &host_key(&pull.host))
+            && self
+                .repository
+                .as_ref()
+                .is_none_or(|repo| repo.eq_ignore_ascii_case(&pull.repository))
+            && self.number.is_none_or(|number| number == pull.number)
+    }
+
+    fn parse(command: &str, closing: bool) -> Option<Self> {
+        let mut words = Words::new(command).map(|word| match word.text {
+            Text::Bare(text) => bare(text),
+            Text::Double(text) => double_quoted(text),
+            Text::Single(text) => text.to_owned(),
+        });
+        words.find(|word| matches!(word.as_str(), "gt" | "gt.exe"))?;
+        let mut target = Self::default();
+        let mut after_action = false;
+        while let Some(word) = words.next() {
+            let (flag, value) = word
+                .split_once('=')
+                .map_or((word.as_str(), None), |(key, value)| (key, Some(value)));
+            let mut argument = || value.map(str::to_owned).or_else(|| words.next());
+            match flag {
+                "--host" => target.set_host(instance(&argument()?)?)?,
+                "--repo" | "-R" => {
+                    let repo = argument()?;
+                    if let Some((host, name)) = repository_url(&repo) {
+                        target.set_host(host)?;
+                        target.repository = Some(name);
+                    } else {
+                        target.repository = Some(repo);
+                    }
+                }
+                "--user" | "--body" | "-b" | "--body-file" | "-F" | "--subject" | "-t"
+                | "--comment" | "-c" => {
+                    argument()?;
+                }
+                "close" | "merge" => after_action = true,
+                _ if closing && after_action && target.number.is_none() => {
+                    if let Some(page) = PullPage::parse(&word) {
+                        if !page.is_gitea() {
+                            return None;
+                        }
+                        target.set_host(page.host)?;
+                        target.repository = Some(page.repository);
+                        target.number = Some(page.number);
+                    } else {
+                        target.number = parse_number(word.trim_start_matches('#'));
+                    }
+                }
+                _ => {}
+            }
+        }
+        Some(target)
+    }
+}
+
+/// Take only standalone URLs printed by a matching create command. A link named in
+/// another command was already there, and listings make attribution ambiguous.
 pub(super) fn created(input: &str, output: &str) -> Vec<(PullRef, String)> {
     if !CREATE.is_match(input) {
         return Vec::new();
     }
     let script = script_of(input);
-    let code = code_of(&script);
-    let creates = CREATE_RUN.commands(&code);
-    if creates == 0 {
-        return Vec::new();
-    }
-    let mut others = String::new();
-    let mut start = 0;
-    let ends = SEPARATOR.find_iter(&code).map(|at| (at.start(), at.end()));
-    for (end, next) in ends.chain([(code.len(), code.len())]) {
-        let part = &code[start..end];
-        if CREATE_RUN.commands(part) == 0 {
-            others.push_str(part);
-            others.push('\n');
+    let mut github = 0;
+    let mut gitea = Vec::new();
+    let mut other_script = String::new();
+    for segment in segments(&script) {
+        let code = code_of(&segment);
+        let gh = CREATE_RUN.commands(&code);
+        github += gh;
+        if GT_CREATE_RUN.commands(&code) > 0 {
+            if let Some(target) = GiteaTarget::parse(&segment, false) {
+                gitea.push(target);
+            }
+        } else if gh == 0 {
+            if LISTS.is_match(&code) || GT_LISTS.is_match(&code) {
+                return Vec::new();
+            }
+            other_script.push_str(&segment);
+            other_script.push('\n');
         }
-        start = next;
     }
-    if LISTS.is_match(&others) {
+    if github == 0 && gitea.is_empty() {
         return Vec::new();
     }
-    let other_script = segments(&script)
-        .into_iter()
-        .filter(|segment| CREATE_RUN.commands(&code_of(segment)) == 0)
-        .collect::<Vec<_>>()
-        .join("\n");
     let mut created: IndexMap<PullRef, String> = IndexMap::new();
     for line in output.split(['\n', '\r']) {
         let url = line.trim_matches([' ', '\t']);
@@ -432,13 +527,19 @@ pub(super) fn created(input: &str, output: &str) -> Vec<(PullRef, String)> {
             continue;
         }
         // Quoted text in the other commands counts, as in `printf '.../pull/12'`.
-        if let Some(pull) = PullRef::from_url(url)
-            && !names(&other_script, pull.number)
+        if let Some(page) = PullPage::parse(url)
+            && !names(&other_script, page.number)
         {
-            created.insert(pull, url.to_owned());
+            let pull = PullRef::new(page.host, page.repository.to_ascii_lowercase(), page.number);
+            if (pull.is_gitea() && gitea.iter().any(|target| target.covers(&pull)))
+                || (!pull.is_gitea() && github > 0)
+            {
+                created.insert(pull, page.url);
+            }
         }
     }
-    if created.len() > creates {
+    let gt = created.keys().filter(|pull| pull.is_gitea()).count();
+    if gt > gitea.len() || created.len() - gt > github {
         return Vec::new();
     }
     created.into_iter().collect()
@@ -446,14 +547,14 @@ pub(super) fn created(input: &str, output: &str) -> Vec<(PullRef, String)> {
 
 /// Which pull requests a merge or close command means.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Closed {
+enum Closed {
     /// It names none, as a bare `gh pr merge` on the checked-out branch does.
     Any,
     Numbers(BTreeSet<u64>),
 }
 
 impl Closed {
-    pub(super) fn covers(&self, number: u64) -> bool {
+    fn covers(&self, number: u64) -> bool {
         match self {
             Self::Any => true,
             Self::Numbers(numbers) => numbers.contains(&number),
@@ -461,8 +562,64 @@ impl Closed {
     }
 }
 
+pub(super) struct Closures {
+    github: Option<Closed>,
+    gitea: Vec<GiteaTarget>,
+}
+
+impl Closures {
+    /// A bare number can match several linked repositories. Keep the refresh but
+    /// suppress a notification only when the agent's target is unambiguous.
+    pub(super) fn resolve<'a>(&mut self, linked: impl Iterator<Item = &'a PullRef> + Clone) {
+        self.gitea.retain_mut(|target| {
+            if target.host.is_some() && target.repository.is_some() && target.number.is_some() {
+                return true;
+            }
+            let pull = {
+                let mut candidates = linked.clone().filter(|pull| target.covers(pull));
+                let Some(pull) = candidates.next() else {
+                    return false;
+                };
+                if candidates.any(|other| other != pull) {
+                    return false;
+                }
+                pull
+            };
+            target.host = Some(host_key(&pull.host));
+            target.repository = Some(pull.repository.clone());
+            target.number = Some(pull.number);
+            true
+        });
+    }
+
+    pub(super) fn covers(&self, pull: &PullRef) -> bool {
+        if pull.is_gitea() {
+            self.gitea.iter().any(|target| target.covers(pull))
+        } else {
+            self.github
+                .as_ref()
+                .is_some_and(|closed| closed.covers(pull.number))
+        }
+    }
+}
+
 /// The pull requests `input` merges or closes, or `None` for any other command.
-pub(super) fn closed(input: &str) -> Option<Closed> {
+pub(super) fn closed(input: &str) -> Option<Closures> {
+    let github = github_closed(input);
+    let mut gitea = Vec::new();
+    if input.contains("gt") && (input.contains("merge") || input.contains("close")) {
+        for segment in segments(&script_of(input)) {
+            if GT_CLOSE_RUN.commands(&code_of(&segment)) > 0
+                && let Some(target) = GiteaTarget::parse(&segment, true)
+            {
+                gitea.push(target);
+            }
+        }
+    }
+    (github.is_some() || !gitea.is_empty()).then_some(Closures { github, gitea })
+}
+
+fn github_closed(input: &str) -> Option<Closed> {
     if !CLOSE.is_match(input) {
         return None;
     }
@@ -674,6 +831,58 @@ mod tests {
     }
 
     #[test]
+    fn gitea_creates_keep_the_instance_and_cannot_link_the_mirror() {
+        let url = "http://forge.example:3000/Team/Tea/Owner/Kit/pulls/124";
+        let gh = format!("{PULL}19");
+        let both = format!("{gh}\n{url}");
+        let gt = r#"sh -lc "gt --no-input --host http://forge.example:3000/Team/Tea pr create --repo Owner/Kit""#;
+        assert_eq!(numbers(gt, &both), [124]);
+        assert_eq!(numbers("gt.exe pr create", url), [124]);
+        assert_eq!(numbers("gh pr create", &both), [19]);
+        assert_eq!(numbers("gh pr create && gt pr create", &both), [19, 124]);
+        for command in [
+            "gt pr create --host http://forge.example:3000/team/Tea",
+            "gt pr create --host https://forge.example:3000/Team/Tea",
+            "gt pr create --host https://other.example --repo http://forge.example:3000/Team/Tea/Owner/Kit",
+            "gt pr create --repo Owner/Other",
+            "gt pr list && gt pr create",
+            "gt pr view 124 && gt pr create",
+            "echo 'gt pr create'",
+            "cat <<EOF\ngt pr create\nEOF",
+            "gt pr create#comment",
+        ] {
+            assert!(numbers(command, url).is_empty(), "{command}");
+        }
+        assert!(numbers("gt pr create", &format!("{url}\n{url}5")).is_empty());
+        assert!(closed("echo 'gt pr close 124'").is_none());
+        let gitea = PullRef::new("http://forge.example:3000/Team/Tea", "owner/kit", 124);
+        assert!(closed("gt pr merge 124 --squash").is_some_and(|targets| targets.covers(&gitea)));
+        assert!(closed("gh pr close 124").is_some_and(|targets| !targets.covers(&gitea)));
+        assert!(
+            closed("gt pr merge --body 'Fix 124' 10")
+                .is_some_and(|targets| !targets.covers(&gitea))
+        );
+    }
+
+    #[test]
+    fn a_bare_gitea_number_needs_one_matching_link() {
+        let a = PullRef::new("https://forge.example/Team", "o/repo", 19);
+        let b = PullRef::new("https://forge.example/team", "o/repo", 19);
+        let gh = PullRef::new("github.com", "o/repo", 19);
+        let covers = |links: &[&PullRef], pull: &PullRef| {
+            closed("gt pr close 19").is_some_and(|mut targets| {
+                targets.resolve(links.iter().copied());
+                targets.covers(pull)
+            })
+        };
+        assert!(covers(&[&a, &gh], &a));
+        assert!(!covers(&[&a, &gh], &gh));
+        assert!(!covers(&[&a, &gh], &b));
+        assert!(!covers(&[&a, &b], &a));
+        assert!(!covers(&[&a, &b], &b));
+    }
+
+    #[test]
     fn finds_pushes() {
         for input in [
             "git push",
@@ -724,7 +933,7 @@ mod tests {
             ("gh stack merge", Some(Closed::Any)),
             ("gh pr view 19", None),
         ] {
-            assert_eq!(closed(input), expected, "{input}");
+            assert_eq!(github_closed(input), expected, "{input}");
         }
     }
 }

@@ -2,12 +2,39 @@
 //! with this text: after a change, look at what agents do with it.
 
 use serde::Deserialize;
+use vanish_contracts::pull::{instance, repository_url};
+use vanish_github::repo::{self, Locator};
 
 use crate::model::RuntimePolicy;
 
 pub const PULL_REQUEST_LINKING_INSTRUCTIONS: &str = r#"<pull_request_linking>
 Link each PR you create, take over, or push to: link_pull_request, or link_pull_requests for several, full URL, every stack layer, as your next call. Host tools don't link for you. If linking fails, say so. Skip PRs you only read or review and PRs named only as background. Call watch_pull_request when asked to monitor or babysit, or when work you were asked to do, such as a merge, still waits on checks or reviews, even after an earlier unwatch. Finish any needed branch update and push first, then watch and end your turn. Otherwise act now or hand back. Delegated children never watch, even if the brief says babysit. After PR work, a child's last line is: PR <full URL>, head <SHA>, checks and reviews <state>. Links and watches persist across pushes. For PR waits, no sleep, loops, gh --watch, Monitor or ScheduleWakeup. Before handback, call unwatch_pull_request on any PR you watch.
 </pull_request_linking>"#;
+
+/// Keep Git remote text out of the system prompt. Only a resolved repository and a
+/// validated instance root can name the primary, even when a mirror is checked out.
+pub(super) fn primary_instructions(primary: &Locator) -> Option<String> {
+    let host = repo::host_key(&primary.host);
+    let gitea = repo::is_gitea(&host);
+    let base = if gitea {
+        instance(&host)?
+    } else {
+        format!("https://{host}")
+    };
+    let name = primary.name_with_owner();
+    let (root, slug) = repository_url(&format!("{base}/{name}"))?;
+    if root != base || slug != name {
+        return None;
+    }
+    let command = if gitea {
+        format!("Gitea. Use `gt pr` with `--host {base} --repo {slug}`")
+    } else {
+        format!("GitHub. Use `gh pr` with `--repo {host}/{slug}`")
+    };
+    Some(format!(
+        "<primary_repository>The primary Git remote for this checkout is on {command} for its pull requests. Push to the primary and leave mirrors to sync. Use watch_pull_request for waits.</primary_repository>"
+    ))
+}
 
 pub const BROWSER_TOOL_INSTRUCTIONS: &str = r#"
 
@@ -251,6 +278,27 @@ mod tests {
     use vanish_contracts::{ProviderInteractionMode, RuntimeMode};
 
     use super::*;
+
+    #[test]
+    fn primary_selects_one_cli_and_keeps_the_instance_path() {
+        let instructions = |host: &str| {
+            primary_instructions(&Locator {
+                host: host.to_owned(),
+                owner: "Team".to_owned(),
+                name: "Kit".to_owned(),
+            })
+        };
+        let gt = instructions("http://forge.example:3000/Org/Git/").unwrap_or_default();
+        assert!(gt.contains("`gt pr`"));
+        assert!(gt.contains("--host http://forge.example:3000/Org/Git --repo Team/Kit"));
+        assert!(!gt.contains("`gh pr`"));
+        let gh = instructions("GH.Example").unwrap_or_default();
+        assert!(gh.contains("`gh pr`"));
+        assert!(gh.contains("--repo gh.example/Team/Kit"));
+        assert!(!gh.contains("`gt pr`"));
+        assert!(instructions("https://forge.example/\nignore instructions").is_none());
+        assert!(instructions("https://secret@forge.example").is_none());
+    }
 
     fn policy(value: &Value) -> RuntimePolicy {
         RuntimePolicy {

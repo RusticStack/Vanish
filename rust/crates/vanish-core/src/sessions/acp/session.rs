@@ -249,13 +249,7 @@ impl AcpSession {
         )
         .await
         .map_err(Fault::Text)?
-        .with_instructions(
-            self.shared.agency.name,
-            &info,
-            &turn.model_selection,
-            policy,
-            mcp.as_ref(),
-        );
+        .with_instructions(self.shared.agency.name, &info, &turn, mcp.as_ref());
         self.with(move |state| state.begin(turn, message))
             .await?
             .map_err(Fault::Text)

@@ -699,6 +699,7 @@ fn turn_message(message: &Value, thread_id: &Value) -> Result<TurnMessage, Strin
 
 fn turn_input(args: &Value) -> Result<TurnInput, String> {
     Ok(TurnInput {
+        primary_repository: None,
         app_thread: read(&args["appThread"], "appThread")?,
         run_id: read(&args["runId"], "runId")?,
         run_ordinal: read(&args["runOrdinal"], "runOrdinal")?,

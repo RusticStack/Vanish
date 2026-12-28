@@ -11,7 +11,7 @@ use super::config::{ServerNames, thread_config};
 use crate::model::{RuntimePolicy, TurnInput};
 use crate::sessions::instructions::{
     BROWSER_TOOL_INSTRUCTIONS, DEVICE_TOOL_INSTRUCTIONS, Runtime, orchestration_sections,
-    runtime_instructions, workspace_instructions,
+    primary_instructions, runtime_instructions, workspace_instructions,
 };
 use crate::sessions::mcp::McpSession;
 
@@ -217,6 +217,13 @@ fn additional_context(
         if !tools.is_empty() {
             context.insert("vanish_tools".to_owned(), application(tools.join("\n\n")));
         }
+    }
+    if let Some(primary) = input
+        .primary_repository
+        .as_ref()
+        .and_then(primary_instructions)
+    {
+        context.insert("vanish_primary".to_owned(), application(primary));
     }
     // Its own entry, so the folder list reaches the model without Vanish's tools too.
     let workspace = workspace_instructions(&input.runtime_policy);

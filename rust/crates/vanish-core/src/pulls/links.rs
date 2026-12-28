@@ -122,7 +122,7 @@ impl Chat {
 /// The name under which a link is asked for.
 pub(crate) fn pull_ref(link: &ThreadPullRequestLink) -> PullRef {
     PullRef::new(
-        link.host.trim().to_lowercase(),
+        vanish_github::repo::host_key(link.host.trim()),
         link.repository.trim().to_lowercase(),
         link.number,
     )

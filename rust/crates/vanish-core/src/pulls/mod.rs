@@ -30,7 +30,7 @@ use vanish_github::model::{Comment, State};
 use vanish_github::pull::{Detail, PullRef, PullRequest};
 use vanish_github::source::SourceControl;
 use vanish_github::watch::{Fingerprint, Plan, Seen, plan_read};
-use vanish_github::{Error as GitHubError, GitHub};
+use vanish_github::{Error as GitHubError, Providers};
 
 use crate::Env;
 use crate::decide::pull_requests::links_of;
@@ -39,6 +39,7 @@ use crate::dispatch::CommandSink;
 use crate::model::{Command, DomainEvent, Error, IdRequest, Publication, ServerCommand};
 use crate::nap;
 use crate::store::reads;
+use crate::streams::Live;
 
 use agent::{Agents, Did};
 pub(crate) use links::{is_linked, pull_ref};
@@ -74,7 +75,8 @@ struct Inbox {
 pub struct PullRequests {
     env: Env,
     commands: Arc<dyn CommandSink>,
-    github: GitHub,
+    providers: Providers,
+    live: Arc<Live>,
     source: SourceControl,
     agents: Arc<Agents>,
     inbox: Arc<Mutex<Inbox>>,
@@ -147,13 +149,14 @@ impl PullRequests {
     pub fn new(
         env: Env,
         commands: Arc<dyn CommandSink>,
-        github: GitHub,
+        providers: impl Into<Providers>,
         source: SourceControl,
     ) -> Self {
         Self {
             env,
             commands,
-            github,
+            providers: providers.into(),
+            live: Arc::default(),
             source,
             agents: Arc::default(),
             inbox: Arc::default(),
@@ -164,6 +167,12 @@ impl PullRequests {
             #[cfg(feature = "testing")]
             quiet: Arc::default(),
         }
+    }
+
+    #[must_use]
+    pub fn with_live(mut self, live: Arc<Live>) -> Self {
+        self.live = live;
+        self
     }
 
     fn inbox(&self) -> MutexGuard<'_, Inbox> {
@@ -186,7 +195,7 @@ impl PullRequests {
     /// # Errors
     /// When GitHub does not answer, or not with this pull request.
     pub async fn read(&self, pull: &PullRef) -> Result<PullRequest, GitHubError> {
-        vanish_github::interactive(self.github.pull_request(pull)).await
+        vanish_github::interactive(self.providers.pull_request(pull)).await
     }
 
     /// The pull request in full, now and after every change, until the receiver is dropped. It
@@ -261,6 +270,7 @@ impl PullRequests {
     async fn follow_states(&self) -> Result<(), Error> {
         let mut published = self.env.store.subscribe();
         let mut looks = self.looks();
+        let mut views = self.live.view_changes();
         let mut tracker = Tracker::new(self.now());
         let mut pass: JoinSet<Passed> = JoinSet::new();
         let mut reload = true;
@@ -292,7 +302,7 @@ impl PullRequests {
             if pass.is_empty() {
                 let now = self.now();
                 let looking = now.saturating_sub(*self.looked_at.borrow()) < LOOKING;
-                match tracker.due(now, looking, &self.followed()) {
+                match tracker.due(now, looking, &self.followed(), &self.live) {
                     Due::Now(work) => {
                         let this = self.clone();
                         pass.spawn(async move { this.pass(now, work).await });
@@ -315,6 +325,7 @@ impl PullRequests {
                 },
                 Some(passed) = pass.join_next() => self.passed(passed, &mut tracker),
                 Ok(()) = looks.changed() => looks.mark_changed(),
+                Ok(()) = views.changed() => {}
                 () = self.wake.notified() => {}
                 () = nap::until(&*self.env.clock, wake) => {}
             }
@@ -379,7 +390,7 @@ impl PullRequests {
                 }
                 DomainEvent::TurnItemUpdated(event) => {
                     if let OrchestrationV2TurnItem::CommandExecution(item) = &event.payload {
-                        for did in self.agents.command(item) {
+                        for did in self.agents.command(item, &tracker.chats) {
                             self.agent_did(&event.thread_id, item.id.as_str(), did, tracker)
                                 .await;
                         }
@@ -484,9 +495,26 @@ impl PullRequests {
             .filter(|work| !work.sleepers.is_empty())
             .map(|work| work.pull.clone())
             .collect();
+        // A Gitea list has no check rollup. Only an open detail view,
+        // a workflow or a watch may trigger those extra CLI requests.
+        let mut with_checks = self.followed();
+        with_checks.extend(
+            work.iter()
+                .filter(|item| {
+                    item.pull.is_gitea()
+                        && (!item.watches.is_empty()
+                            || !item.sleepers.is_empty()
+                            || item.links.iter().any(|(id, _)| self.live.viewers(id) > 0)
+                            || item
+                                .branches
+                                .iter()
+                                .any(|(id, _)| self.live.viewers(id) > 0))
+                })
+                .map(|item| item.pull.clone()),
+        );
         let answers = self
-            .github
-            .pull_requests_with_remarks(&pulls, &with_remarks)
+            .providers
+            .states(&pulls, &with_remarks, &with_checks)
             .await;
         let mut held = Vec::new();
         let mut ended_branches = Vec::new();
@@ -494,8 +522,8 @@ impl PullRequests {
         let mut open: Vec<Option<Open>> = Vec::new();
         let mut reads: JoinSet<Read> = JoinSet::new();
         for (mut work, answer) in work.into_iter().zip(answers) {
-            let pull = match answer {
-                Ok(pull) => pull,
+            let (pull, full) = match answer {
+                Ok(read) => (read.pull, read.detail),
                 Err(error) => {
                     let watches = std::mem::take(&mut work.watches);
                     let mut outcome = Outcome {
@@ -550,15 +578,22 @@ impl PullRequests {
                 outcomes.push(outcome);
                 continue;
             }
-            let (github, reference, index) = (self.github.clone(), work.pull.clone(), open.len());
+            let (providers, reference, index) =
+                (self.providers.clone(), work.pull.clone(), open.len());
             reads.spawn(async move {
                 let remarks = async {
                     match plan.remarks {
-                        true => Some(github.remarks(&reference).await),
+                        true => Some(providers.remarks(&reference).await),
                         false => None,
                     }
                 };
-                let (detail, remarks) = tokio::join!(github.detail(&reference), remarks);
+                let detail = async {
+                    match full {
+                        Some(detail) => Ok(detail),
+                        None => providers.detail(&reference).await,
+                    }
+                };
+                let (detail, remarks) = tokio::join!(detail, remarks);
                 Read {
                     index,
                     detail,

@@ -560,6 +560,7 @@ async fn drive(
         .ok_or("message")?
         .clone();
     let turn = TurnInput {
+        primary_repository: None,
         run_id: run.id.clone(),
         run_ordinal: run.ordinal,
         attempt_id,

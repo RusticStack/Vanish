@@ -10,7 +10,8 @@ use vanish_contracts::{
 };
 use vanish_github::pull::PullRef;
 
-use super::shell::{self, Closed};
+use super::links::Chat;
+use super::shell::{self, Closures};
 use crate::read::tool::command_failed;
 
 /// What an update of a shell command asks for.
@@ -23,7 +24,7 @@ pub(super) enum Did {
 }
 
 struct End {
-    closed: Closed,
+    closed: Closures,
     run_id: Option<RunId>,
     /// It succeeded, and counts until the read it asked for is done.
     done: bool,
@@ -46,14 +47,25 @@ impl Agents {
 
     /// An update of a shell command. Every kind of answer but the first comes once, when the
     /// command ends.
-    pub(super) fn command(&self, item: &OrchestrationV2TurnItemCommandExecution) -> Vec<Did> {
+    pub(super) fn command(
+        &self,
+        item: &OrchestrationV2TurnItemCommandExecution,
+        chats: &[Chat],
+    ) -> Vec<Did> {
         let input = &item.input;
-        if !input.contains("gh") && !input.contains("push") {
+        if !input.contains("gh") && !input.contains("gt") && !input.contains("push") {
             return Vec::new();
         }
         let ended = !is_active(&item.status);
         let mut did = Vec::new();
-        if let Some(closed) = shell::closed(input) {
+        if let Some(mut closed) = shell::closed(input) {
+            let linked = chats
+                .iter()
+                .find(|chat| chat.id == item.thread_id)
+                .into_iter()
+                .flat_map(|chat| &chat.links)
+                .map(|link| &link.pull);
+            closed.resolve(linked);
             let mut ends = self.ends();
             let commands = ends.entry(item.thread_id.clone()).or_default();
             let known = commands.get(&item.id).is_some_and(|end| end.done);
@@ -111,10 +123,10 @@ impl Agents {
         ends.retain(|_, commands| !commands.is_empty());
     }
 
-    pub(super) fn ended_by_agent(&self, thread_id: &ThreadId, number: u64) -> bool {
+    pub(super) fn ended_by_agent(&self, thread_id: &ThreadId, pull: &PullRef) -> bool {
         self.ends()
             .get(thread_id)
-            .is_some_and(|commands| commands.values().any(|end| end.closed.covers(number)))
+            .is_some_and(|commands| commands.values().any(|end| end.closed.covers(pull)))
     }
 
     /// The commands that ended before a read starts; [`Self::forget`] them once it is done.
@@ -136,5 +148,56 @@ impl Agents {
             commands.retain(|id, _| !items.contains(id));
         }
         ends.retain(|_, commands| !commands.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gitea_commands_belong_to_one_thread_and_instance() -> Result<(), serde_json::Error> {
+        let agents = Agents::default();
+        let url = "https://forge.example:3443/Team/T/Kit/pulls/9";
+        let mut item: OrchestrationV2TurnItemCommandExecution =
+            serde_json::from_value(serde_json::json!({
+                "id": "item:1", "threadId": "thread:1", "runId": "run:1", "nodeId": null,
+                "providerThreadId": null, "providerTurnId": null, "nativeItemRef": null,
+                "parentItemId": null, "ordinal": 1, "status": "completed", "title": null,
+                "startedAt": null, "completedAt": null, "updatedAt": "2026-01-01T00:00:00Z",
+                "type": "command_execution", "input": "gt pr create --title fix", "output": url,
+                "exitCode": 0,
+            }))?;
+        let pull = PullRef::new("https://forge.example:3443/Team", "t/kit", 9);
+        assert_eq!(
+            agents.command(&item, &[]),
+            [Did::Created(vec![(pull.clone(), url.to_owned())])]
+        );
+        item.input = format!("gt pr merge {url} --squash");
+        item.output = None;
+        item.status = Status::Running;
+        assert!(agents.command(&item, &[]).is_empty());
+        assert!(agents.ended_by_agent(&item.thread_id, &pull));
+        for host in [
+            "github.com",
+            "https://forge.example:3443/team",
+            "https://forge.example/Team",
+        ] {
+            assert!(!agents.ended_by_agent(&item.thread_id, &PullRef::new(host, "t/kit", 9)));
+        }
+        let other: ThreadId = serde_json::from_str(r#""thread:2""#)?;
+        assert!(!agents.ended_by_agent(&other, &pull));
+        item.status = Status::Completed;
+        item.exit_code = Some(1);
+        assert_eq!(agents.command(&item, &[]), [Did::Closed]);
+        assert!(!agents.ended_by_agent(&item.thread_id, &pull));
+        item.input = "gt pr close 9 --host https://forge.example:3443/Team --repo T/Kit".to_owned();
+        item.exit_code = Some(0);
+        assert_eq!(agents.command(&item, &[]), [Did::Closed]);
+        assert!(agents.ended_by_agent(&item.thread_id, &pull));
+        assert!(!agents.ended_by_agent(&item.thread_id, &PullRef::new(&pull.host, "t/other", 9)));
+        agents.forget(&agents.done());
+        assert!(!agents.ended_by_agent(&item.thread_id, &pull));
+        Ok(())
     }
 }

@@ -240,6 +240,9 @@ impl PullRequests {
     pub(super) async fn follow_branches(&self) -> Result<(), Error> {
         let mut published = self.env.store.subscribe();
         let mut looks = self.looks();
+        let mut views = self.live.view_changes();
+        let mut visible = HashSet::new();
+        views.mark_changed();
         let mut lookups = Lookups::default();
         let mut job: JoinSet<Vec<(ThreadId, Place)>> = JoinSet::new();
         let mut start_at: Option<Instant> = None;
@@ -254,6 +257,14 @@ impl PullRequests {
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Closed) => return Ok(()),
                 }
+            }
+            if views.has_changed().unwrap_or(false) {
+                views.mark_unchanged();
+                let open: HashSet<_> = self.live.open_threads().into_iter().collect();
+                for id in open.difference(&visible) {
+                    lookups.want(id, false);
+                }
+                visible = open;
             }
             if looks.has_changed().unwrap_or(false) {
                 looks.mark_unchanged();
@@ -291,6 +302,7 @@ impl PullRequests {
                     Err(error) => tracing::warn!(%error, "a branch lookup failed"),
                 },
                 Ok(()) = looks.changed() => looks.mark_changed(),
+                Ok(()) = views.changed() => views.mark_changed(),
                 () = self.branches_wake.notified() => {}
                 () = async {
                     match start {
@@ -333,8 +345,15 @@ impl PullRequests {
     /// Looks up the branches of these threads and stores what is new. Returns where it looked.
     async fn find(&self, wanted: HashMap<ThreadId, bool>) -> Vec<(ThreadId, Place)> {
         let candidates = self.candidates(wanted).await;
-        self.find_branches(&candidates).await;
-        self.find_in_folders(&candidates).await;
+        let mut reader = self.clone();
+        if !candidates.iter().any(|c| {
+            self.live.viewers(&c.thread.id) > 0
+                || links_of(&c.thread).iter().any(|link| link.watch.is_some())
+        }) {
+            reader.source = self.source.without_gitea();
+        }
+        reader.find_branches(&candidates).await;
+        reader.find_in_folders(&candidates).await;
         candidates
             .into_iter()
             .map(|candidate| (candidate.thread.id.clone(), place(&candidate.thread)))
@@ -515,7 +534,7 @@ impl PullRequests {
             return Ok(Some(ended.clone()));
         }
         let pull = pull_ref(&legacy_link(reference));
-        let pull = self.github.pull_request(&pull).await?;
+        let pull = self.providers.pull_request(&pull).await?;
         let now = self.env.clock.now();
         Ok((pull.state != State::Open).then(|| links::snapshot(&pull, known, now)))
     }
