@@ -314,9 +314,10 @@ pub fn subagent_work(
     thread_id: &ThreadId,
     limit: usize,
 ) -> Result<(Vec<SubagentWork>, usize), Error> {
-    let total: usize = conn
+    let total: i64 = conn
         .prepare_cached("SELECT COUNT(*) FROM subagents WHERE thread_id = ?1")?
         .query_row([thread_id.as_str()], |row| row.get(0))?;
+    let total = usize::try_from(total).map_err(invalid)?;
     if total == 0 || limit == 0 {
         return Ok((Vec::new(), total));
     }
@@ -364,8 +365,10 @@ pub fn subagent_work(
     )?;
     let mut found = statement.query([children])?;
     while let Some(row) = found.next()? {
-        let index: usize = row.get(0)?;
-        let work = &mut listed[index];
+        let index = usize::try_from(row.get::<_, i64>(0)?).map_err(invalid)?;
+        let work = listed
+            .get_mut(index)
+            .ok_or_else(|| invalid("invalid child task index"))?;
         work.chat = Some(rows::decode("thread", &row.get::<_, String>(1)?)?);
         if let Some(body) = row.get::<_, Option<String>>(2)? {
             let message: OrchestrationV2ConversationMessage = rows::decode("message", &body)?;
