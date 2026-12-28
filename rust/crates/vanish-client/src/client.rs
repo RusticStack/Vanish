@@ -47,6 +47,9 @@ pub struct Options {
     /// runs. `None` keeps nothing: after a restart open questions are told again, and what
     /// finished meanwhile is not.
     pub cache_dir: Option<PathBuf>,
+    /// Durable offline choices, outside the replaceable cache. With only a cache root configured,
+    /// older embedders get a separate pending folder there.
+    pub state_dir: Option<PathBuf>,
     /// Changes are published at most this often.
     pub frame: Duration,
     /// How messages say where they were written: `web` (desktop) or `mobile`.
@@ -62,6 +65,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             cache_dir: None,
+            state_dir: None,
             frame: Duration::from_millis(16),
             creation_source: "web",
             saves_power: || None,
@@ -173,6 +177,9 @@ impl Client {
     pub fn start(options: Options) -> Result<Self, StartError> {
         let shared = Arc::new(Shared::new(options.on_changes));
         let settings = Settings {
+            state_dir: options
+                .state_dir
+                .or_else(|| options.cache_dir.as_ref().map(|dir| dir.join("pending"))),
             cache_dir: options.cache_dir,
             frame: options.frame,
             creation_source: options.creation_source,
@@ -615,6 +622,8 @@ fn add_server(core: &Rc<Core>, target: ServerTarget) {
                 pending: Default::default(),
                 launching: Default::default(),
                 later: Vec::new(),
+                later_dirty: false,
+                later_error: None,
                 lanes: Default::default(),
                 folders: Default::default(),
                 resubscribe: Default::default(),
@@ -774,6 +783,11 @@ async fn save_all(core: &Rc<Core>) {
             .collect();
         (state.servers.keys().cloned().collect::<Vec<_>>(), chats)
     });
+    for server in &servers {
+        if let Err(error) = crate::later::save(core, server).await {
+            eprintln!("vanish-client: {error}");
+        }
+    }
     for chat in &chats {
         cache::save_chat(core, chat).await;
     }

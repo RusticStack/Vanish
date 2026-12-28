@@ -454,6 +454,8 @@ export interface Composing extends Files {
   setRuntimeMode(mode: RuntimeMode): Promise<void>;
   setInteractionMode(mode: InteractionMode): Promise<void>;
 
+  /** Persist before dispatch. A retry gets the id already known to the server. */
+  stage(message: Outgoing, models: readonly ModelSelection[]): Promise<string>;
   /** Resolves to the chat: a new one when the target was a new chat. */
   send(message: Outgoing): Promise<ChatRef>;
   /** The first message to several models at once, each in a chat of its own. Resolves to why it

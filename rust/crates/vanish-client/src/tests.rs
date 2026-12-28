@@ -56,6 +56,7 @@ struct Fake {
     since: Vec<Value>,
     projection: Value,
     requests: Mutex<Vec<(String, Value)>>,
+    dispatched: Option<std::sync::mpsc::Sender<()>>,
     active: Mutex<Vec<String>>,
     push: broadcast::Sender<Push>,
     /// Socket reads that carried data, which is what a phone's radio would have sent.
@@ -84,6 +85,7 @@ impl Fake {
             since: Vec::new(),
             projection,
             requests: Mutex::default(),
+            dispatched: None,
             active: Mutex::default(),
             push: broadcast::Sender::new(1024),
             received: AtomicUsize::new(0),
@@ -149,6 +151,9 @@ impl Service for Fake {
             return exit;
         }
         if request.tag == DISPATCH {
+            if let Some(sent) = &self.dispatched {
+                let _ = sent.send(());
+            }
             return Exit::success(&json!({ "sequence": 102 }));
         }
         if request.tag == skills::REFRESH {

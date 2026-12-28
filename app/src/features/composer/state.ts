@@ -56,6 +56,7 @@ export interface ComposerState {
   /** A long conversation goes out whole although summarizing it first is offered. */
   keepHistory: Signal<boolean>;
   sending: Signal<boolean>;
+  retry?: { id: string; contents: string };
 }
 
 /** The composers of each window, the one used last at the end. */

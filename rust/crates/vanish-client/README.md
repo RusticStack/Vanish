@@ -12,7 +12,12 @@ Vanish servers and every piece of their state, kept once. Plain Rust, no UI.
   of a folder are asked for by the composer that shows it (`composer/folder`).
 - Thread commands with optimistic list changes and rollbacks, sending messages (new chat,
   attachments, delivery modes), any request (`call`) and subscription (`watch`). Settling and
-  snoozing wait on disk for a server that is away (`later.rs`).
+  snoozing wait on disk for a server that is away (`later.rs`). The app gives `state_dir`
+  a home outside the cache. An offline command keeps its id through a restart, even if the
+  list has been evicted. Older lists give up these commands only after the new file is safe.
+- Before dispatch the composer saves the destination, message id, text, context and local file
+  references to `unsent.json`. A retry reuses each unresolved chat and message id
+  (`composer/kept.rs`).
 - Uploads of attachments over HTTP, three at a time for each server, with their progress
   (`composer/upload`).
 - The sidebar's logic (`src/sidebar`): rows, sections, order, groups, projects with their workspaces, menus,

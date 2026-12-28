@@ -23,8 +23,10 @@ fn sent(fake: &Fake) -> Vec<Value> {
 #[test]
 fn a_chat_settled_while_away_is_settled_later_unless_it_went_on() {
     let cache = tempfile::tempdir().unwrap();
+    let durable = tempfile::tempdir().unwrap();
     let options = || Options {
         cache_dir: Some(cache.path().to_path_buf()),
+        state_dir: Some(durable.path().to_path_buf()),
         ..Options::default()
     };
     let fake = Arc::new(Fake::small());
@@ -54,12 +56,13 @@ fn a_chat_settled_while_away_is_settled_later_unless_it_went_on() {
     assert!(is_settled(&client, "thread-1"));
 
     // The app is closed and started again before the server is back, and one of them went on.
-    client.set_mode(quiet(Duration::from_secs(60)));
-    until("the wish on disk", || {
-        let list = std::fs::read_to_string(cache.path().join("s-fake/shell.json"));
-        list.is_ok_and(|list| list.contains("\"wish\":\"settle\""))
-    });
+    let pending = durable.path().join("s-fake.json");
+    let wishes: Value = serde_json::from_slice(&std::fs::read(&pending).unwrap()).unwrap();
+    assert_eq!(wishes[0]["wish"], "settle");
+    assert_eq!(wishes.as_array().unwrap().len(), 2);
     drop(client);
+    let list = std::fs::read_to_string(cache.path().join("s-fake/shell.json")).unwrap();
+    assert!(!list.contains("\"wish\""));
     let client = Client::start(options()).unwrap();
     client.add_server(ServerTarget::new(server_key(), "Fake PC", ""));
     until("the list of the last run", || {
@@ -81,6 +84,7 @@ fn a_chat_settled_while_away_is_settled_later_unless_it_went_on() {
     let sent = sent(&fake);
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0]["type"], "thread.settle");
+    assert_eq!(sent[0]["commandId"], wishes[0]["command"]);
     assert_eq!(sent[0]["threadId"], "thread-1");
     assert!(is_settled(&client, "thread-1") && !is_settled(&client, "thread-2"));
 }
@@ -113,4 +117,64 @@ fn a_wish_in_the_files_of_version_0_1_0_is_not_lost() {
         is_settled(&client, "thread-1")
     });
     assert!(client.server(&server_key()).unwrap().config.is_some());
+    drop(client);
+    let saved = std::fs::read(cache.path().join("pending/s-fake.json")).unwrap();
+    let saved: Value = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(saved[0]["command"], "command:settle");
+}
+
+#[test]
+fn replacing_the_entire_cache_preserves_the_original_snooze_id() {
+    let old = tempfile::tempdir().unwrap();
+    let durable = tempfile::tempdir().unwrap();
+    let (wake, received) = std::sync::mpsc::channel();
+    let mut fake = Fake::small();
+    fake.dispatched = Some(wake);
+    let fake = Arc::new(fake);
+    let saved = old.path().join("s-fake");
+    std::fs::create_dir_all(&saved).unwrap();
+    let list = json!({
+        "savedAt": 0, "serverVersion": "old", "sequence": 100,
+        "threads": fake.rows, "projects": fake.projects
+    });
+    std::fs::write(saved.join("shell.json"), list.to_string()).unwrap();
+    let (wake, changes) = std::sync::mpsc::channel();
+    let client = Client::start(Options {
+        cache_dir: Some(old.path().to_path_buf()),
+        state_dir: Some(durable.path().to_path_buf()),
+        on_changes: Box::new(move || {
+            let _ = wake.send(());
+        }),
+        ..Options::default()
+    })
+    .unwrap();
+    client.add_server(ServerTarget::new(server_key(), "Fake PC", ""));
+    while !client
+        .server(&server_key())
+        .is_some_and(|s| s.chats.threads.contains_key("thread-1"))
+    {
+        changes.recv_timeout(Duration::from_secs(30)).unwrap();
+    }
+    let until = vanish_contracts::DateTimeUtc::parse("2099-12-30T12:00:00.000Z").unwrap();
+    client
+        .thread_command(chat("thread-1"), ThreadCommand::Snooze { until })
+        .wait()
+        .unwrap();
+    let journal = durable.path().join("s-fake.json");
+    let wish: Value = serde_json::from_slice(&std::fs::read(&journal).unwrap()).unwrap();
+    drop(client);
+    old.close().unwrap();
+
+    let host = host(&fake);
+    let client = Client::start(Options {
+        state_dir: Some(durable.path().to_path_buf()),
+        ..Options::default()
+    })
+    .unwrap();
+    client.add_server(target(host.address));
+    received.recv_timeout(Duration::from_secs(30)).unwrap();
+    drop(client);
+    let commands = sent(&fake);
+    assert_eq!(commands.len(), 1);
+    assert_eq!(commands[0]["commandId"], wish[0]["command"]);
 }

@@ -1,9 +1,10 @@
 // What a composer's draft carries beside its text: comments on code, excerpts of a terminal,
 // files. Added by the files, diff and terminal panels, shown and sent by the composer. The
 // fields are those of `composer_context.rs` in vanish-contracts.
-import { signal, Storage, untracked, type Signal } from "nsh";
+import { signal, untracked, type Signal } from "nsh";
 import { chatKey, type ChatRef } from "./client";
 import { draftCarries } from "./drafts";
+import { loadPart, readPart, writePart } from "./draft-storage";
 
 interface Base {
   id: string;
@@ -76,26 +77,25 @@ export const draftKey = (target: { chat: ChatRef | null; server: string; project
 const PREFIX = "vanish.contexts.";
 const NONE: readonly DraftContext[] = [];
 const all = new Map<string, Signal<readonly DraftContext[]>>();
-// An addition before the stored ones were read must not hide them.
-const reads = new Map<string, Promise<void>>();
+
+function merged(before: readonly DraftContext[], added: readonly DraftContext[]) {
+  const known = new Set(added.map((context) => context.id));
+  return [...before.filter((item) => !known.has(item.id)), ...added];
+}
 
 function entry(key: string) {
   let list = all.get(key);
   if (list) return list;
   const made = signal(NONE);
   all.set(key, (list = made));
-  reads.set(
-    key,
-    Storage.getItem(PREFIX + key)
-      .then((stored) => {
-        if (!stored) return;
-        const parsed: unknown = JSON.parse(stored);
-        if (!Array.isArray(parsed)) return;
-        const known = new Set(untracked(made).map((context) => context.id));
-        made.set([...(parsed as DraftContext[]).filter((context) => !known.has(context.id)), ...untracked(made)]);
-      })
-      .catch((error) => console.warn("the contexts of a draft could not be read", error)),
-  );
+  loadPart(PREFIX + key, (stored) => {
+    if (!stored) return;
+    const parsed: unknown = JSON.parse(stored);
+    if (!Array.isArray(parsed)) throw new Error("Unreadable saved contexts");
+    const contexts = merged(parsed as DraftContext[], untracked(made));
+    made.set(contexts);
+    draftCarries(key, "contexts", contexts.length);
+  });
   return list;
 }
 
@@ -106,13 +106,10 @@ function change(key: string, next: (list: readonly DraftContext[]) => readonly D
   if (after === before) return;
   list.set(after);
   draftCarries(key, "contexts", after.length);
-  void reads
-    .get(key)!
-    .then(() => {
-      const now = untracked(list);
-      return now.length > 0 ? Storage.setItem(PREFIX + key, JSON.stringify(now)) : Storage.removeItem(PREFIX + key);
-    })
-    .catch((error) => console.warn("the contexts of a draft could not be saved", error));
+  writePart(PREFIX + key, () => {
+    const now = untracked(list);
+    return now.length > 0 ? JSON.stringify(now) : null;
+  });
 }
 
 /** What the draft carries, in the order it was added. Reactive. */
@@ -121,7 +118,7 @@ export const draftContexts = (key: string) => entry(key)();
 /** The same, also for a draft that nothing has shown since the start. */
 export async function readContexts(key: string) {
   const list = entry(key);
-  await reads.get(key);
+  await readPart(PREFIX + key);
   return untracked(list);
 }
 
@@ -138,16 +135,22 @@ export const putContext = (key: string, context: DraftContext) => {
 export const removeContext = (key: string, id: string) =>
   change(key, (list) => (list.some((item) => item.id === id) ? list.filter((item) => item.id !== id) : list));
 
-/** They go to another draft with its text. */
-export function moveContexts(from: string, to: string) {
-  if (from === to) return;
-  const move = () => {
-    for (const context of untracked(entry(from))) putContext(to, context);
-    clearContexts(from);
+/** Keep newer edits to a comment that was also on its way. */
+export function restoreContexts(key: string, older: readonly DraftContext[]) {
+  if (older.length) change(key, (list) => merged(older, list));
+}
+
+export function copyContexts(from: string, to: string) {
+  const list = untracked(entry(from));
+  if (list.length) change(to, (current) => merged(current, list));
+  return () => {
+    if (list.length) change(from, (current) => current.filter((item) => !list.includes(item)));
   };
-  move();
-  // What was kept before the app was started may not be read yet.
-  void reads.get(from)!.then(move);
+}
+
+/** Both slots have been read before the transfer, including when restoring a stash. */
+export function moveContexts(from: string, to: string) {
+  if (from !== to) copyContexts(from, to)();
 }
 
 /** The window of another program that a picture shows. The agent is told it. */

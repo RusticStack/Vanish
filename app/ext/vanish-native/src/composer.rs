@@ -2,6 +2,7 @@
 //! The rules are in `vanish_client::composer`; here they meet the connection and TSX.
 
 mod attachments;
+mod journal;
 mod next_prompt;
 mod part;
 mod state;
@@ -25,15 +26,15 @@ pub use self::types::ComposerHandoffPlace;
 
 use self::attachments::folder;
 use self::part::Part;
-use self::state::{Shared, Stale, Target, Unsure, keep_running, now};
+use self::state::{Shared, Stale, Target, keep_running, now};
 use self::types::{
     ComposerAnswerFiles, ComposerApprovalDecision, ComposerAttachment, ComposerChat,
     ComposerChoice, ComposerContextPart, ComposerContextUse, ComposerDelivery, ComposerFile,
     ComposerFileText, ComposerGoal, ComposerGoalAction, ComposerGroup, ComposerInteractionMode,
     ComposerMachine, ComposerMessage, ComposerModeLimit, ComposerModelSelection, ComposerNotice,
     ComposerPastedKey, ComposerPlace, ComposerProvider, ComposerQueuedEdit, ComposerQueuedMessage,
-    ComposerRequest, ComposerRuntimeMode, ComposerStashed, ComposerStatus, ComposerSuggestion,
-    ComposerSuggestionMarker, ComposerTurn, ComposerWorkspaceMode,
+    ComposerRecovery, ComposerRequest, ComposerRuntimeMode, ComposerStashed, ComposerStatus,
+    ComposerSuggestion, ComposerSuggestionMarker, ComposerTurn, ComposerWorkspaceMode,
 };
 use crate::{live, machines};
 
@@ -217,15 +218,24 @@ fn start(client: &Client) {
     if STARTED.with(|started| started.replace(true)) {
         return;
     }
+    attachments::loading();
     let (Ok(folder), Ok(files)) = (folder(), files_folder()) else {
+        attachments::loaded(Err("The folder for drafts is unavailable.".to_owned()));
+        STARTED.set(false);
         return;
     };
     let stash = logic::read_stash(client, folder.clone());
     let kept = logic::read_kept(client, folder, files);
     keep_running(async move {
         match kept.await {
-            Ok(kept) => attachments::restore(kept),
-            Err(error) => eprintln!("vanish: {error}"),
+            Ok(kept) => {
+                attachments::restore(kept);
+                attachments::loaded(Ok(()));
+            }
+            Err(error) => {
+                attachments::loaded(Err(logic::error_text(&error)));
+                STARTED.set(false);
+            }
         }
     });
     keep_running(async move {
@@ -336,14 +346,14 @@ impl Composer {
 
     fn compose(&self, mut message: ComposerMessage) -> Result<Leaving, String> {
         let (client, server) = self.server()?;
-        if let Some(last) = self.shared.local.borrow_mut().unsure.take()
-            && last.text == message.text
-            && last.attachments == message.attachments
-        {
-            message.id = last.id.to_string();
-        }
+        let mut destinations = self.shared.destinations(&message)?;
+        let destination = destinations
+            .pop()
+            .filter(|to| to.model.is_none() && destinations.is_empty())
+            .ok_or("The message has no single destination.")?;
+        message.id = destination.message;
         let files = self.shared.take_for_sending(&message.attachments)?;
-        let outgoing = match self.outgoing(message, &files, self.shared.chat_to_be().thread) {
+        let outgoing = match self.outgoing(message, &files, destination.thread.into()) {
             Ok(outgoing) => outgoing,
             Err(problem) => {
                 self.shared.give_back(files);
@@ -461,8 +471,31 @@ impl Composer {
     }
 
     /// What was attached at one place goes to another, with what was chosen for a new chat.
-    pub fn hand_over(from: ComposerPlace, to: ComposerPlace) {
-        shared_at(from).hand_over(&shared_at(to));
+    pub async fn hand_over(from: ComposerPlace, to: ComposerPlace) -> Result<u32, String> {
+        attachments::ready().await?;
+        let to = shared_at(to);
+        shared_at(from).hand_over(&to)?;
+        told(to.persist()?.await)?;
+        Ok(u32::try_from(to.local.borrow().items.len()).unwrap_or(u32::MAX))
+    }
+
+    pub async fn recover(place: ComposerPlace) -> Result<Option<ComposerRecovery>, String> {
+        attachments::ready().await?;
+        shared_at(place).recover()
+    }
+
+    pub fn restored(place: ComposerPlace, id: String) {
+        shared_at(place).restored(&id);
+    }
+
+    pub async fn stage(
+        this: Instance<Self>,
+        message: ComposerMessage,
+        models: Vec<ComposerModelSelection>,
+    ) -> Result<String, String> {
+        attachments::ready().await?;
+        let shared = this.with(|composer| Rc::clone(&composer.shared));
+        shared.stage(message, models).await
     }
 
     /// Throws away what was attached at a place.
@@ -985,7 +1018,6 @@ impl Composer {
         message: ComposerMessage,
     ) -> Result<ComposerChat, String> {
         let work = this.with(|composer| {
-            let written = (message.text.clone(), message.attachments.clone());
             let Leaving { files, sending } = composer.compose(message)?;
             let made = composer.made(&sending.chat);
             let shared = Rc::clone(&composer.shared);
@@ -993,13 +1025,8 @@ impl Composer {
                 let outcome = sending.reply.await;
                 let mut local = shared.local.borrow_mut();
                 local.sent.retain(|message| *message != sending.message);
-                if let Err(CommandError::Unconfirmed(_) | CommandError::ConnectionLost) = outcome {
-                    let (text, attachments) = written;
-                    local.unsure = Some(Unsure {
-                        id: sending.message,
-                        text,
-                        attachments,
-                    });
+                if outcome.is_ok() {
+                    local.pending = None;
                 }
                 drop(local);
                 if outcome.is_ok() {
@@ -1026,15 +1053,25 @@ impl Composer {
     ) -> Result<Vec<Option<String>>, String> {
         let work = this.with(|composer| {
             let (client, server) = composer.server()?;
+            let destinations = composer.shared.destinations(&message)?;
+            if destinations.len() != models.len() || models.is_empty() {
+                return Err("The selected models changed. Try again.".to_owned());
+            }
             let files = composer.shared.take_for_sending(&message.attachments)?;
-            let each = models.into_iter().map(|model| {
-                let message = ComposerMessage {
-                    id: vanish_client::new_id().to_string(),
-                    selection: Some(model),
-                    ..message.clone()
-                };
-                composer.outgoing(message, &files, vanish_client::new_id())
-            });
+            let each = destinations
+                .into_iter()
+                .zip(models)
+                .map(|(destination, model)| {
+                    if destination.model != Some(model.clone().into()) {
+                        return Err("The selected models changed. Try again.".to_owned());
+                    }
+                    let message = ComposerMessage {
+                        id: destination.message,
+                        selection: Some(model),
+                        ..message.clone()
+                    };
+                    composer.outgoing(message, &files, destination.thread.into())
+                });
             let all = match each.collect::<Result<Vec<_>, String>>() {
                 Ok(all) => all,
                 Err(problem) => {
@@ -1044,15 +1081,25 @@ impl Composer {
             };
             let replies: Vec<_> = all
                 .into_iter()
-                .map(|outgoing| logic::send(&client, &server.key, outgoing).reply)
+                .map(|outgoing| logic::send(&client, &server.key, outgoing))
                 .collect();
             let shared = Rc::clone(&composer.shared);
             Ok::<_, String>(keep_running(async move {
                 let mut problems = Vec::with_capacity(replies.len());
-                for reply in replies {
-                    problems.push(told(reply.await).err());
+                for sending in replies {
+                    let problem = told(sending.reply.await).err();
+                    if problem.is_none() {
+                        if let Some(pending) = &mut shared.local.borrow_mut().pending {
+                            pending
+                                .destinations
+                                .retain(|to| to.message != &*sending.message);
+                        }
+                        shared.keep();
+                    }
+                    problems.push(problem);
                 }
                 if problems.iter().all(Option::is_none) {
+                    shared.local.borrow_mut().pending = None;
                     shared.release(files, true);
                     shared.forget_choices();
                 } else {

@@ -319,6 +319,7 @@ interface ComposerGroup {
 }
 
 export interface ComposerMessage {
+  id: string;
   text: string;
   attachments: (string)[];
   selection?: ComposerModelSelection | null;
@@ -331,6 +332,16 @@ export interface ComposerMessage {
   contexts: unknown;
   workspace?: ComposerWorkspace | null;
   group?: ComposerGroup | null;
+}
+
+interface ComposerRecovery {
+  id: string;
+  text: string;
+  contexts: unknown;
+  models: ComposerModelSelection[];
+  restored: boolean;
+  arrived: boolean;
+  missingFiles: boolean;
 }
 
 interface ComposerStashed {
@@ -404,7 +415,9 @@ interface ComposerPlace {
 export class Composer {
   constructor(_server: string, _thread: string | null, _project: string | null) {}
   static chatLink = (thread: string, title: string) => `[${title}](vanish-context://v1/thread/thread_${thread})`;
-  static handOver = (_from: ComposerPlace, _to: ComposerPlace) => {};
+  static handOver = async (_from: ComposerPlace, _to: ComposerPlace) => 0;
+  static recover = async (_at: ComposerPlace): Promise<ComposerRecovery | null> => null;
+  static restored = (_at: ComposerPlace, _id: string) => {};
   static dropFiles = (_place: ComposerPlace) => {};
   close: () => void = () => {};
   status: () => ComposerStatus = () => ({ connected: false, server: "", givenUp: false, blocked: null, started: false });
@@ -460,6 +473,7 @@ export class Composer {
   onSkills: (listener: (value: string | null) => void) => () => void = none;
   suggest: (marker: ComposerSuggestionMarker, query: string, atStart: boolean, skills: boolean) => Promise<(ComposerSuggestion)[]> = idle;
   send: (message: ComposerMessage) => Promise<ComposerChat> = idle;
+  stage = async (message: ComposerMessage, _models: ComposerModelSelection[]) => message.id;
   startLike: (thread: string) => void = () => {};
   sendToModels: (message: ComposerMessage, models: ComposerModelSelection[]) => Promise<(string | null)[]> = idle;
   stop: () => Promise<void> = idle;

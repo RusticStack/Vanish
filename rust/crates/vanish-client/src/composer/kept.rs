@@ -13,7 +13,7 @@ use vanish_contracts::{ProviderInteractionMode, RuntimeMode};
 use super::files::{Prepared, blocking, write_file};
 use super::models::Selection;
 use super::wire::{Reply, run};
-use crate::{Client, CommandError};
+use crate::{ChatKey, Client, CommandError, ServerKey};
 
 /// Copies that belong to no message are removed after this long.
 const KEEP_COPIES: Duration = Duration::from_secs(7 * 24 * 60 * 60);
@@ -23,10 +23,83 @@ const KEEP_COPIES: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 #[serde(default)]
 pub struct Unsent {
     pub files: Vec<Prepared>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pending: Option<PendingSend>,
     /// What the user chose for a chat that is not there yet. A chat keeps its own.
     pub selection: Option<Selection>,
     pub runtime_mode: Option<RuntimeMode>,
     pub interaction_mode: Option<ProviderInteractionMode>,
+}
+
+/// A durable send attempt. UI file handles expire on restart, so use Prepared::id here.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PendingSend {
+    pub id: String,
+    pub text: String,
+    pub contexts: serde_json::Value,
+    pub files: Vec<String>,
+    pub destinations: Vec<Destination>,
+    /// Once the field is saved again, a later edit or discard must win on restart.
+    pub restored: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Destination {
+    pub thread: String,
+    pub message: String,
+    /// Only for a first message sent to several models.
+    pub model: Option<Selection>,
+}
+
+impl PendingSend {
+    /// A retry uses the original message and chat ids even after a partial multi-model send.
+    pub fn plan(&mut self, previous: Option<&Self>, thread: &str, models: Vec<Selection>) {
+        let retry = previous.filter(|last| {
+            last.text == self.text && last.contexts == self.contexts && last.files == self.files
+        });
+        if let Some(last) = retry {
+            self.id.clone_from(&last.id);
+        }
+        let mut available = retry.map_or_else(Vec::new, |last| last.destinations.clone());
+        let mut choose = |model: Option<Selection>| {
+            if let Some(index) = available.iter().position(|old| old.model == model) {
+                return available.remove(index);
+            }
+            if model.is_some() {
+                Destination {
+                    thread: crate::new_id().to_string(),
+                    message: crate::new_id().to_string(),
+                    model,
+                }
+            } else {
+                Destination {
+                    thread: thread.to_owned(),
+                    message: self.id.clone(),
+                    model,
+                }
+            }
+        };
+        self.destinations = if models.is_empty() {
+            vec![choose(None)]
+        } else {
+            models.into_iter().map(Some).map(choose).collect()
+        };
+    }
+
+    /// Only server projections count. An optimistic message and a missing page prove nothing.
+    pub fn reconcile(&mut self, client: &Client, server: &ServerKey, new_chat: bool) {
+        let list = new_chat.then(|| client.server(server)).flatten();
+        self.destinations.retain(|destination| {
+            let key = ChatKey::new(server.clone(), destination.thread.as_str());
+            !list
+                .as_ref()
+                .is_some_and(|server| server.chats.threads.contains_key(&key.thread))
+                && !client
+                    .chat(&key)
+                    .and_then(|chat| chat.data.clone())
+                    .is_some_and(|data| data.messages.contains_key(destination.message.as_str()))
+        });
+    }
 }
 
 /// By the name of the composer.
@@ -117,6 +190,60 @@ mod tests {
     use super::*;
     use crate::composer::files::FileKind;
 
+    fn example(id: &str) -> PendingSend {
+        PendingSend {
+            id: id.into(),
+            text: "My draft".into(),
+            contexts: serde_json::json!([{"id":"c1","kind":"mention","path":"src/main.rs"}]),
+            files: vec!["a.txt".into()],
+            destinations: Vec::new(),
+            restored: false,
+        }
+    }
+
+    #[test]
+    fn only_a_retry_of_the_same_message_keeps_its_id_and_destination() {
+        let mut original = example("first");
+        original.plan(None, "original", vec![]);
+        let mut retry = example("next");
+        retry.plan(Some(&original), "another", vec![]);
+        assert_eq!(retry, original);
+        let mut changed = example("new");
+        changed.contexts[0]["path"] = serde_json::json!("another.rs");
+        changed.plan(Some(&original), "another", vec![]);
+        assert_eq!(changed.destinations[0].message, "new");
+        let mut changed = example("other-file");
+        changed.files = vec!["b.txt".into()];
+        changed.plan(Some(&original), "another", vec![]);
+        assert_eq!(changed.destinations[0].message, "other-file");
+    }
+
+    #[test]
+    fn each_model_keeps_its_own_chat_and_message_after_a_partial_send_and_restart() {
+        let model = |name: &str| Selection {
+            instance: "codex".to_owned(),
+            model: name.to_owned(),
+            options: Vec::new(),
+        };
+        let mut original = example("first");
+        original.plan(None, "project", vec![model("a"), model("b"), model("c")]);
+        assert_ne!(
+            original.destinations[0].thread,
+            original.destinations[1].thread
+        );
+        assert_ne!(
+            original.destinations[0].message,
+            original.destinations[1].message
+        );
+        original.destinations.remove(1);
+        let bytes = serde_json::to_vec(&original).unwrap();
+        let previous = serde_json::from_slice(&bytes).unwrap();
+        let mut retry = example("retry");
+        retry.plan(Some(&previous), "another", vec![model("c"), model("a")]);
+        original.destinations.reverse();
+        assert_eq!(retry, original);
+    }
+
     #[test]
     fn what_was_not_sent_is_back_after_a_restart_and_a_late_write_changes_nothing() {
         let folder = tempfile::tempdir().unwrap();
@@ -147,6 +274,11 @@ mod tests {
             ..Unsent::default()
         };
         let files = |files: Vec<Prepared>| Unsent {
+            pending: files.iter().any(|file| file.id == "a.txt").then(|| {
+                let mut pending = example("original");
+                pending.plan(None, "chat", vec![]);
+                pending
+            }),
             files,
             ..Unsent::default()
         };

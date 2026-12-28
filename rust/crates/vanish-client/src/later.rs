@@ -1,6 +1,7 @@
 //! What the user settled or snoozed while a computer was away. The list shows it at once; the
 //! server hears of it when the list is live again, unless the thread went on without the user.
 
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
@@ -44,8 +45,8 @@ impl Wish {
     }
 }
 
-/// One wish for one thread. It is written to disk with the list.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// One wish for one thread. The id survives disposal of every cached list and chat.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Later {
     /// Sent with the wish: the server takes each id once.
@@ -60,6 +61,82 @@ pub(crate) struct Later {
     /// Shows it in the list.
     #[serde(skip)]
     token: u64,
+}
+
+fn path(core: &Core, key: &ServerKey) -> Option<PathBuf> {
+    let dir = core.settings.state_dir.as_ref()?;
+    Some(dir.join(format!("s-{}.json", crate::http::encode(key.as_str()))))
+}
+
+/// Even an empty list supersedes an old cache. On a read error leave the file for recovery.
+pub(crate) async fn load(core: &Core, key: &ServerKey) -> Result<Option<Vec<Later>>, String> {
+    let Some(path) = path(core, key) else {
+        return Ok(None);
+    };
+    let guard = core.pending_writer.clone().lock_owned().await;
+    tokio::task::spawn_blocking(move || {
+        let _guard = guard;
+        match std::fs::read_to_string(path) {
+            Ok(text) => vanish_contracts::json::from_str(&text)
+                .map(Some)
+                .map_err(|error| error.to_string()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.to_string()),
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// A command is acknowledged as kept only after this revision is on disk. A cancelled
+/// waiter cannot release the guard while its blocking write can still replace the file.
+pub(crate) async fn save(core: &Core, key: &ServerKey) -> Result<(), CommandError> {
+    let Some(path) = path(core, key) else {
+        return Ok(());
+    };
+    if !core.with(|state| {
+        state
+            .servers
+            .get(key)
+            .is_some_and(|server| server.later_dirty)
+    }) {
+        return Ok(());
+    }
+    let guard = core.pending_writer.clone().lock_owned().await;
+    let pending = core.with(|state| {
+        let server = state.servers.get(key)?;
+        server
+            .later_dirty
+            .then(|| (server.later.clone(), server.later_error.clone()))
+    });
+    let Some((pending, error)) = pending else {
+        return Ok(());
+    };
+    let unsaved = |why: String| {
+        CommandError::Unreadable(format!(
+            "Could not save your offline changes. Keep Vanish open and try again. {why}"
+        ))
+    };
+    if let Some(error) = error {
+        return Err(unsaved(error));
+    }
+    let written = tokio::task::spawn_blocking(move || {
+        let _guard = guard;
+        let bytes = serde_json::to_vec(&pending).map_err(std::io::Error::other)?;
+        crate::cache::replace(&path, &bytes, true)?;
+        Ok::<_, std::io::Error>(pending)
+    })
+    .await
+    .map_err(|error| unsaved(error.to_string()))?
+    .map_err(|error| unsaved(error.to_string()))?;
+    core.with(|state| {
+        if let Some(server) = state.servers.get_mut(key)
+            && server.later == written
+        {
+            server.later_dirty = false;
+        }
+    });
+    Ok(())
 }
 
 /// The thread's work and every decision about its place. A new title or a visit changes neither.
@@ -92,7 +169,7 @@ const fn unheard(error: &CommandError) -> bool {
 
 impl Server {
     fn drop_later(&mut self, at: usize) -> Later {
-        self.list_unsaved.notify_one();
+        self.later_dirty = true;
         self.later.remove(at)
     }
 
@@ -164,7 +241,7 @@ pub(crate) fn outcome(
     kept.ok_or(error)
 }
 
-const fn decides(command: &ThreadCommand) -> bool {
+pub(crate) const fn decides(command: &ThreadCommand) -> bool {
     matches!(
         command,
         ThreadCommand::Settle
@@ -236,7 +313,7 @@ fn keep(
         tried: tried || before.is_some_and(|before| before.tried),
         token,
     });
-    server.list_unsaved.notify_one();
+    server.later_dirty = true;
     Some(kept)
 }
 
@@ -254,7 +331,13 @@ pub(crate) async fn send(core: Rc<Core>, key: ServerKey) {
         };
         let _turn = lane.lock().await;
         // Looked up in the lane: the user may have taken it back by now.
-        let Some((session, command)) = core.with(|state| next(state, &chat, &id)) else {
+        let next = core.with(|state| next(state, &chat, &id));
+        // Record that the server might see this id before putting it on the wire.
+        if let Err(error) = save(&core, &key).await {
+            eprintln!("vanish-client: {error}");
+            return;
+        }
+        let Some((session, command)) = next else {
             continue;
         };
         let wire = command.wire(&chat.thread, &id);
@@ -266,7 +349,7 @@ pub(crate) async fn send(core: Rc<Core>, key: ServerKey) {
         }
         core.with(|state| {
             let (server, changes) = state.server(&key)?;
-            let at = position(server, &chat.thread)?;
+            let at = position(server, &chat.thread).filter(|at| server.later[*at].command == id)?;
             let later = server.drop_later(at);
             match sent {
                 Ok(receipt) => server.shell.accept(later.token, receipt.sequence, changes),
@@ -274,6 +357,10 @@ pub(crate) async fn send(core: Rc<Core>, key: ServerKey) {
             }
             Some(())
         });
+        if let Err(error) = save(&core, &key).await {
+            eprintln!("vanish-client: {error}");
+            return;
+        }
     }
 }
 
@@ -294,6 +381,6 @@ fn next(state: &mut State, chat: &ChatKey, id: &str) -> Option<(Rc<Session>, Thr
     }
     let session = server.session.borrow().clone()?;
     server.later[at].tried = true;
-    server.list_unsaved.notify_one();
+    server.later_dirty = true;
     Some((session, server.later[at].wish.command()))
 }

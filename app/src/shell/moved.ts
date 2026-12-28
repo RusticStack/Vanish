@@ -1,15 +1,16 @@
 // A chat that goes on on another computer: asking where to, and following it there.
 import { effect, signal, untracked } from "nsh";
-import { chatKey, client, findThread, type ChatRef } from "./client";
-import { draftKey, moveContexts } from "./contexts";
-import { moveDraft } from "./drafts";
+import { toast } from "../ui";
+import { chatKey, client, findThread, sameChat, type ChatRef } from "./client";
 import { currentChat, navigate, replace } from "./navigation";
+import { moveMessage } from "./unsent";
 
 /** The chat whose next computer is being chosen. */
 export const movingAway = signal<ChatRef | null>(null);
 export const askPlace = (chat: ChatRef) => movingAway.set(chat);
 
-const keyOf = (chat: ChatRef) => draftKey({ chat, server: chat.server, projectId: null });
+const place = (chat: ChatRef) => ({ chat, server: chat.server, projectId: null });
+const moving = new Map<string, Promise<void>>();
 
 function follow(chat: ChatRef): ChatRef | null {
   const key = findThread(chat)?.movedTo;
@@ -19,14 +20,20 @@ function follow(chat: ChatRef): ChatRef | null {
 
 /** What was typed here and not sent goes along. */
 function takeAlong(from: ChatRef, to: ChatRef) {
-  moveContexts(keyOf(from), keyOf(to));
-  moveDraft(keyOf(from), keyOf(to));
+  const key = chatKey(from);
+  const active = moving.get(key);
+  if (active) return active;
+  const transfer = moveMessage(place(from), place(to), "message").finally(() => moving.delete(key));
+  moving.set(key, transfer);
+  return transfer;
 }
 
 export async function openMoved(chat: ChatRef) {
   const there = untracked(() => follow(chat));
   if (!there) throw new Error("The other computer is not connected here.");
-  takeAlong(chat, there);
+  const previous = untracked(currentChat);
+  await takeAlong(chat, there);
+  if (untracked(currentChat) !== previous && !sameChat(untracked(currentChat), previous)) return;
   navigate({ name: "chat", chat: there });
 }
 
@@ -37,8 +44,12 @@ export function useMovedChat() {
     const there = chat && follow(chat);
     if (!there || chatKey(there) === chatKey(chat)) return;
     untracked(() => {
-      takeAlong(chat, there);
-      replace({ name: "chat", chat: there });
+      if (moving.has(chatKey(chat))) return;
+      void takeAlong(chat, there).then(() => {
+        if (sameChat(currentChat(), chat) && sameChat(follow(chat), there)) replace({ name: "chat", chat: there });
+      }).catch((error) => {
+        toast({ type: "error", title: "Could not move the draft", description: error instanceof Error ? error.message : String(error) });
+      });
     });
   });
 }

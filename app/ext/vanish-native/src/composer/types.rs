@@ -1088,6 +1088,18 @@ impl ComposerGroup {
     }
 }
 
+/// What a crashed or interrupted send needs to restore in the field.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ComposerRecovery {
+    pub id: String,
+    pub text: String,
+    pub contexts: JsonValue,
+    pub models: Vec<ComposerModelSelection>,
+    pub restored: bool,
+    pub arrived: bool,
+    pub missing_files: bool,
+}
+
 /// A message as it stands in the composer.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ComposerMessage {

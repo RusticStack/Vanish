@@ -504,7 +504,11 @@ pub(crate) async fn thread_command_as(
             receipt(&answer)
         }
         .await;
-        later::outcome(&core, &chat, &command, id, taken_back, sent)
+        let outcome = later::outcome(&core, &chat, &command, id, taken_back, sent);
+        if later::decides(&command) {
+            later::save(&core, &chat.server).await?;
+        }
+        outcome
     }
     .await;
     if let Some(token) = shown {

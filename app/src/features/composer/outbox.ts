@@ -1,15 +1,18 @@
 // Sending: every way a message leaves the field, and what happens when it does not arrive.
 import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
 import { onPhone, toast } from "../../ui";
-import { attempt, clearContexts, currentChat, draft, draftContexts, draftKey, findProject, navigate, openSurface, putContext, runCommand, sameChat, setDraft } from "../../shell/api";
+import {
+  attempt, clearContexts, currentChat, draft, draftContexts, draftKey, findProject, flushDrafts, holdMessage, navigate, openSurface,
+  readMessage, restoreContexts, restoreDraft, runCommand, sameChat, savedMessage, setDraft,
+} from "../../shell/api";
 import { draftGroup, setDraftGroup } from "../../shell/draft-group";
 import { approveWorktreeCommands, clearWorkspaceChoice, keepRepositories, workspaceChoice } from "../../shell/git";
 import { nextNewChat } from "../../shell/new-chat";
 import type { AgentRequest, Attachment, Composing, ModelSelection, Outgoing, Target } from "./data";
-import { forgetLater, sendLater, waitingAt } from "./later";
+import { contentsOf, forgetLater, readLater, sendLater, waitingAt } from "./later";
 import { deliveryFor, tooLong } from "./logic";
 import type { QuestionFlow } from "./question";
-import { answerOnce, appendDraft, setSeveralModels, severalModels, type ComposerState, type Editing } from "./state";
+import { answerOnce, setSeveralModels, severalModels, type ComposerState, type Editing } from "./state";
 
 /**
  * How it is sent: `alternate` steers where Enter queues and the reverse, `background` starts
@@ -18,8 +21,6 @@ import { answerOnce, appendDraft, setSeveralModels, severalModels, type Composer
 export type Intent = "send" | "alternate" | "background" | "new" | "next";
 
 export const editKey = (runId: string) => `edit/${runId}`;
-/** The text on its way. It is back in the field after a crash before the server had it. */
-const copyKey = (key: string) => `sending/${key}`;
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -51,16 +52,27 @@ export function outbox(options: {
   const held = computed(() => (waiting()?.text === options.textKey() ? waiting()!.intent : null));
   const release = () => untracked(held) !== null && waiting.set(null);
 
-  if (!untracked(state.sending)) {
-    const left = untracked(() => draft(copyKey(key)));
-    if (left) {
-      if (!untracked(() => draft(key))) setDraft(key, left);
-      setDraft(copyKey(key), "");
-    }
-  }
-
   let shown = true;
   cleanup(() => (shown = false));
+  const ready = signal(false);
+  let reading = false;
+  const restore = async () => {
+    if (reading) return;
+    reading = true;
+    try {
+      const [pending] = await Promise.all([readMessage(target), readLater()]);
+      if (pending) {
+        if (pending.arrived || pending.missingFiles) forgetLater(key);
+        if (pending.models.length && !pending.arrived && !untracked(() => severalModels(target)).length) setSeveralModels(target, pending.models);
+      }
+      ready.set(true);
+    } catch (error) {
+      toast({ type: "error", title: "Could not load the saved draft", description: errorText(error), actions: [{ label: "Retry", onPress: () => void restore() }] });
+    } finally {
+      reading = false;
+    }
+  };
+  void restore();
   const compacts = () => data.compaction() !== null && !state.keepHistory() && !state.fresh();
   // Asked by every shortcut: it may change only when its answer does, not with every key.
   const hasContent = computed(() => /\S/.test(draft(key)) || data.attachments().length > 0 || draftContexts(key).some((context) => context.kind !== "response"));
@@ -74,23 +86,18 @@ export function outbox(options: {
     return true;
   };
 
-  const giveBack = ({ id, text, contexts, runtimeMode, interactionMode }: Outgoing, error: unknown) => {
-    for (const context of contexts) putContext(key, context);
-    if (!untracked(() => draft(key))) {
-      setDraft(key, text);
-      // The computer went away under it: a phone sends it once it is back.
-      if (onPhone() && !untracked(data.connected)) return sendLater({ key, target, id, modes: { runtimeMode, interactionMode } });
-      forgetLater(key);
-      toast({ type: "error", title: "Message not sent", description: errorText(error) });
-      return;
+  const giveBack = async ({ id, text, contexts, runtimeMode, interactionMode }: Outgoing, error: unknown, contents: string) => {
+    state.retry = { id, contents };
+    batch(() => {
+      restoreDraft(key, text);
+      restoreContexts(key, contexts);
+    });
+    await savedMessage(target, id);
+    if (onPhone() && !untracked(data.connected) && contentsOf(key, data.attachments()) === contents) {
+      return sendLater({ key, target, id, contents, modes: { runtimeMode, interactionMode } });
     }
     forgetLater(key);
-    toast({
-      type: "error",
-      title: "Message not sent",
-      description: `${errorText(error)} What you typed since then was kept.`,
-      actions: [{ label: "Put it back", onPress: () => appendDraft(key, text) }],
-    });
+    toast({ type: "error", title: "Message not sent", description: errorText(error) });
   };
 
   const goOn = (intent: Intent, chat: { server: string; thread: string }) => {
@@ -152,8 +159,10 @@ export function outbox(options: {
     }
     const contexts = untracked(() => draftContexts(key));
     const waited = waitingAt(key);
+    const revision = untracked(() => draft(key));
+    const contents = contentsOf(key, data.attachments());
     const message: Outgoing = {
-      id: waited?.id ?? crypto.randomUUID(),
+      id: waited?.id ?? (state.retry && state.retry.contents === contents ? state.retry.id : crypto.randomUUID()),
       text,
       attachments: data.attachments().map((file) => file.id),
       selection: data.selection(),
@@ -167,21 +176,32 @@ export function outbox(options: {
       workspace: target.chat ? null : workspaceChoice(target.server, target.projectId),
       group: target.chat ? null : draftGroup(key),
     };
-    batch(() => {
-      state.sending.set(true);
-      asking.set(false);
-      setDraft(copyKey(key), text);
-      setDraft(key, "");
-      clearContexts(key);
-      state.fresh.set(false);
-    });
+    let done: (() => void) | undefined;
+    let retired = false;
+    state.sending.set(true);
+    asking.set(false);
     try {
+      done = holdMessage(key);
+      message.id = await data.stage(message, models);
+      if (revision !== untracked(() => draft(key)) || contentsOf(key, data.attachments()) !== contents || waited !== waitingAt(key)) {
+        await savedMessage(target, message.id);
+        throw new Error("Your draft changed while it was being saved. Check it and send again.");
+      }
+      batch(() => {
+        setDraft(key, "");
+        clearContexts(key);
+        state.fresh.set(false);
+      });
+      retired = true;
+      if (!(await flushDrafts())) throw new Error("The changes to your draft could not be saved.");
       if (models.length > 0) {
         await deliverToModels(message, models);
+        delete state.retry;
         forgetLater(key);
         return;
       }
       const chat = await data.send(message);
+      delete state.retry;
       // At once: the panels beside the unsent chat are those of the sent one.
       batch(() => {
         forgetLater(key);
@@ -195,9 +215,14 @@ export function outbox(options: {
       });
     } catch (error) {
       if (message.freshContext) state.fresh.set(true);
-      giveBack(message, error);
+      if (retired) await giveBack(message, error, contents);
+      else {
+        forgetLater(key);
+        await flushDrafts();
+        toast({ type: "error", title: "Message not sent", description: errorText(error) });
+      }
     } finally {
-      setDraft(copyKey(key), "");
+      done?.();
       state.sending.set(false);
     }
   };
@@ -206,7 +231,7 @@ export function outbox(options: {
   const refuse = async (approvals: readonly AgentRequest[], text: string): Promise<boolean> => {
     const first = approvals[0]!;
     if (first.approval!.supportsFeedback) {
-      if (await answerOnce(state, first, () => data.decide(first, "decline", text))) setDraft(key, "");
+      if (await answerOnce(state, first, () => data.decide(first, "decline", text)) && untracked(() => draft(key)).trim() === text) setDraft(key, "");
       return true;
     }
     for (const approval of approvals) if (!(await answerOnce(state, approval, () => data.decide(approval, "decline", null)))) return true;
@@ -271,12 +296,17 @@ export function outbox(options: {
         return;
       }
       const text = draft(key).trim();
+      if (!ready()) {
+        void restore();
+        toast({ type: "info", title: "Still reading this draft", description: "Check the draft once it loads, then send again." });
+        return;
+      }
       if (!data.connected()) {
         // A phone is away often, and is put back into the pocket after sending.
         if (onPhone() && hasContent() && tooLong(text.length) === null) {
           // Before the chat is read, what it shows as its modes is a guess.
           const modes = data.blocked() === null ? { runtimeMode: data.runtimeMode(), interactionMode: data.interactionMode() } : undefined;
-          return sendLater({ key, target, id: waitingAt(key)?.id ?? crypto.randomUUID(), modes });
+          return sendLater({ key, target, id: waitingAt(key)?.id ?? crypto.randomUUID(), contents: contentsOf(key, data.attachments()), modes });
         }
         toast({ type: "warning", title: "Not connected: message not sent", description: "Your text is kept. Send it again once the server is back." });
         return;
@@ -301,7 +331,7 @@ export function outbox(options: {
           case "btw":
             setDraft(key, "");
             void sideChat(rest.trim()).then((started) => {
-              if (!started && !untracked(() => draft(key))) setDraft(key, text);
+              if (!started) restoreDraft(key, text);
             });
             return;
           case "fork":
@@ -337,5 +367,5 @@ export function outbox(options: {
   /** A message is on its way, or the user is asked about it. */
   const busy = () => asking() || state.sending();
 
-  return { send, held, busy, release, hasContent, fork, sideChat, compacts };
+  return { send, held, busy, ready, release, hasContent, fork, sideChat, compacts };
 }

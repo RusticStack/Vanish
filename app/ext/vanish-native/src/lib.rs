@@ -151,6 +151,7 @@ impl Live {
         }
         let client = live::start(Options {
             cache_dir: folder(nsh_core::cache_dir()).map(|dir| dir.join("client")),
+            state_dir: folder(nsh_core::data_dir()).map(|dir| dir.join("pending")),
             saves_power: vanish_launch::saves_power,
             ..Options::default()
         })?;

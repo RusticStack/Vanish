@@ -201,6 +201,7 @@ impl Host {
         std::thread::spawn(move || drain(woken));
         let client = Client::start(Options {
             cache_dir: jni::dir().map(|dir| dir.join("client")),
+            state_dir: jni::dir().map(|dir| dir.join("pending")),
             creation_source: "mobile",
             saves_power: jni::saves_power,
             on_changes: Box::new(move || {

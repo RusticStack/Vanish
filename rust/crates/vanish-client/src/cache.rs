@@ -28,7 +28,7 @@ struct ListFile {
     sequence: u64,
     threads: Vec<ThreadShell>,
     projects: Vec<ProjectShell>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     later: Vec<Later>,
 }
 
@@ -62,32 +62,60 @@ async fn read<T: serde::de::DeserializeOwned + Send + 'static>(path: PathBuf) ->
     .flatten()
 }
 
-/// Writes beside the file and renames over it, so a crash leaves the old or the new one.
+/// Use a fresh name even if a cancelled writer outlives its caller. The user's offline
+/// commands are synced before acknowledgement. Display caches only need atomic replacement.
+pub(crate) fn replace(path: &Path, bytes: &[u8], durable: bool) -> std::io::Result<()> {
+    use std::io::Write as _;
+
+    let parent = path
+        .parent()
+        .ok_or_else(|| std::io::Error::other("missing parent"))?;
+    std::fs::create_dir_all(parent)?;
+    let partial = parent.join(format!(".{}.partial", crate::new_id()));
+    let mut file = std::fs::File::create_new(&partial)?;
+    let result = (|| {
+        file.write_all(bytes)?;
+        if durable {
+            file.sync_all()?;
+        }
+        drop(file);
+        std::fs::rename(&partial, path)?;
+        #[cfg(unix)]
+        if durable {
+            std::fs::File::open(parent)?.sync_all()?;
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(partial);
+    }
+    result
+}
+
 async fn write(path: PathBuf, bytes: Vec<u8>) {
-    let written = tokio::task::spawn_blocking(move || {
-        let Some(parent) = path.parent() else {
-            return Ok(());
-        };
-        std::fs::create_dir_all(parent)?;
-        let partial = path.with_extension("partial");
-        std::fs::write(&partial, bytes)?;
-        std::fs::rename(&partial, &path)
-    })
-    .await;
-    // The cache only speeds up the next start; a failed write is reported, not acted on.
+    let written = tokio::task::spawn_blocking(move || replace(&path, &bytes, false)).await;
     if let Ok(Err(error)) = written {
         eprintln!("vanish-client: could not write the cache: {error}");
     }
 }
 
 pub(crate) async fn restore_server(core: &Rc<Core>, key: &ServerKey) {
-    let Some(root) = core.settings.cache_dir.clone() else {
-        return;
-    };
-    let dir = server_dir(&root, key);
-    let config: Option<ServerConfig> = read(dir.join("config.json")).await;
-    let list: Option<ListFile> = read(dir.join("shell.json")).await;
-    let cursor: Option<CursorFile> = read(dir.join("attention.json")).await;
+    let (config, mut list, cursor): (Option<ServerConfig>, Option<ListFile>, Option<CursorFile>) =
+        if let Some(root) = &core.settings.cache_dir {
+            let dir = server_dir(root, key);
+            (
+                read(dir.join("config.json")).await,
+                read(dir.join("shell.json")).await,
+                read(dir.join("attention.json")).await,
+            )
+        } else {
+            (None, None, None)
+        };
+    let saved = crate::later::load(core, key).await;
+    let legacy = list
+        .as_mut()
+        .map(|list| std::mem::take(&mut list.later))
+        .unwrap_or_default();
     core.with(|state| {
         let Some((server, changes)) = state.server(key) else {
             return;
@@ -114,9 +142,27 @@ pub(crate) async fn restore_server(core: &Rc<Core>, key: &ServerKey) {
             // Too old to resume: the rows stay on screen until the whole list arrives.
             server.shell.held = fresh;
             server.shell.current_at = list.saved_at;
-            server.restore_later(list.later, changes);
+        }
+        if !server.later_dirty {
+            match saved {
+                Ok(Some(later)) => server.restore_later(later, changes),
+                Ok(None) => {
+                    server.later_dirty = !legacy.is_empty();
+                    server.restore_later(legacy, changes);
+                }
+                Err(error) => {
+                    server.shell.set_error(
+                        Some(format!("Could not restore offline changes. {error}")),
+                        changes,
+                    );
+                    server.later_error = Some(error);
+                }
+            }
         }
     });
+    if let Err(error) = crate::later::save(core, key).await {
+        eprintln!("vanish-client: {error}");
+    }
 }
 
 pub(crate) async fn save_server(core: &Rc<Core>, key: &ServerKey) {
@@ -126,7 +172,8 @@ pub(crate) async fn save_server(core: &Rc<Core>, key: &ServerKey) {
     let files = core.with(|state| {
         let server = state.servers.get(key)?;
         let config = server.config.as_deref()?;
-        if !server.shell.held {
+        // Leave an older list intact until its pending choices have safely migrated.
+        if !server.shell.held || server.later_dirty || server.later_error.is_some() {
             return None;
         }
         let mut kept = config.clone();
@@ -149,7 +196,7 @@ pub(crate) async fn save_server(core: &Rc<Core>, key: &ServerKey) {
                 .values()
                 .map(|project| ProjectShell::clone(project))
                 .collect(),
-            later: server.later.clone(),
+            later: Vec::new(),
         };
         Some((
             serde_json::to_vec(&kept).ok()?,

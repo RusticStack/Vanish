@@ -15,6 +15,8 @@ import {
   navigate,
   provideKeyContext,
   putContext,
+  readContexts,
+  readDraft,
   registerCommands,
   registerRegion,
   removeContext,
@@ -58,7 +60,13 @@ import { SuggestionList, suggestions } from "./suggestions";
 import { TextFileDialog } from "./text-file";
 
 provideComposing(Live.fixtures() ? fixtureComposing : nativeComposing);
-if (Live.fixtures()) provideDraftFiles({ move: (from, to) => fixtureComposing(from).moveTo(to), drop: (at) => fixtureComposing(at).set.attachments.set([]) });
+if (Live.fixtures()) provideDraftFiles({
+  move: (from, to) => {
+    fixtureComposing(from).moveTo(to);
+    return fixtureComposing(to).attachments().length;
+  },
+  drop: (at) => fixtureComposing(at).set.attachments.set([]),
+});
 
 /** A lost connection is mentioned after this long: most come back sooner. */
 const OFFLINE_AFTER = 2_000;
@@ -354,11 +362,14 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
   const stash = async () => {
     const from = untracked(textKey);
     const editing = untracked(state.editing);
-    const text = untracked(() => draft(from));
     const leaving = `stash/${from}`;
-    setDraft(from, "");
-    moveContexts(from, leaving);
+    let text = "";
     try {
+      await Promise.all([readDraft(from), readContexts(from), readContexts(leaving)]);
+      if (from !== untracked(textKey)) return;
+      text = untracked(() => draft(from));
+      setDraft(from, "");
+      moveContexts(from, leaving);
       moveContexts(leaving, stashKey((await data.stash(text, editing && from)) ?? ""));
       if (editing) {
         leaveEdit();
@@ -374,6 +385,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
   };
   const unstash = async (entry: Stashed) => {
     const back = async () => {
+      await Promise.all([readDraft(key), readContexts(key), readContexts(stashKey(entry.id))]);
       const text = await data.unstash(entry.id);
       moveContexts(stashKey(entry.id), key);
       if (text) appendDraft(key, text);

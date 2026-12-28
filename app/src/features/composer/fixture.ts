@@ -580,6 +580,7 @@ function create(target: Target): FixtureComposing {
       interactionMode.set(value);
       await command("setInteractionMode", value);
     },
+    stage: async (message) => message.id,
     send: async (message: Outgoing) => {
       await command("send", message);
       set.attachments.set([]);

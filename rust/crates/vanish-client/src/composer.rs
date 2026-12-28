@@ -51,7 +51,7 @@ pub use folder::{ShownFolder, folder_read_at};
 pub(crate) use goal::token_text;
 pub use goal::{Goal, goal};
 pub use history::written_before;
-pub use kept::{Kept, Unsent, read_kept, write_kept};
+pub use kept::{Destination, Kept, PendingSend, Unsent, read_kept, write_kept};
 pub(crate) use links::without_context_links;
 pub use machines::{Machine, least_busy, machines};
 pub use models::{

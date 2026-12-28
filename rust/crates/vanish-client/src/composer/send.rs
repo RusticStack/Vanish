@@ -206,6 +206,8 @@ async fn deliver(core: &Rc<Core>, chat: ChatKey, message: Outgoing) -> Result<()
             }
             if message.compact_first {
                 let mut compact = base(core, &chat.thread);
+                compact["commandId"] = json!(format!("compact:{}", message.id));
+                compact["messageId"] = json!(format!("compact-{}", message.id));
                 compact["text"] = json!("/compact");
                 compact["idleCompaction"] = json!("onReturn");
                 compact["modes"] = json!(modes);
@@ -695,6 +697,7 @@ mod tests {
             std::sync::Arc::new(crate::core::Shared::new(Box::new(|| {}))),
             crate::core::Settings {
                 cache_dir: None,
+                state_dir: None,
                 frame: std::time::Duration::ZERO,
                 creation_source: "web",
                 saves_power: || None,

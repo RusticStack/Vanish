@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use tokio::sync::watch;
 use vanish_client::composer::{
     self as logic, FileKind, Intake, NewFile, Prepared, ServerPlace, Unsent,
 };
@@ -19,6 +20,30 @@ use crate::live::{self, Kept};
 thread_local! {
     /// What all composers hold unsent, as it is on disk. None until it was read.
     static KEPT: RefCell<Option<logic::Kept>> = const { RefCell::new(None) };
+    static READY: watch::Sender<Option<Result<(), String>>> = watch::Sender::new(None);
+}
+
+/// A cold composer must not move or send a draft before its files have been read.
+pub async fn ready() -> Result<(), String> {
+    let client = super::client()?;
+    super::start(&client);
+    drop(client);
+    let mut loading = READY.with(watch::Sender::subscribe);
+    let result = loading
+        .wait_for(Option::is_some)
+        .await
+        .map_err(|_| "Draft loading stopped.")?;
+    result
+        .clone()
+        .unwrap_or_else(|| Err("Draft loading stopped.".to_owned()))
+}
+
+pub fn loaded(result: Result<(), String>) {
+    let _ = READY.with(|ready| ready.send_replace(Some(result)));
+}
+
+pub fn loading() {
+    let _ = READY.with(|ready| ready.send_replace(None));
 }
 
 /// The server deletes an upload that no message used after a day.
@@ -189,9 +214,13 @@ pub fn give_back(chat: &ChatKey, files: Vec<Prepared>) {
 
 impl Shared {
     fn show_attachments(&self) {
+        self.publish_attachments();
+        self.keep();
+    }
+
+    fn publish_attachments(&self) {
         let items = self.local.borrow().items.iter().map(Item::view).collect();
         self.parts.attachments.set(items);
-        self.keep();
     }
 
     /// Its name on disk.
@@ -219,9 +248,8 @@ impl Shared {
         }
     }
 
-    /// Writes down what this composer holds unsent, when that changed. A message on its way
-    /// still has its files.
-    pub fn keep(&self) {
+    /// A message on its way still has its files.
+    fn snapshot(&self) -> bool {
         let unsent = {
             let local = self.local.borrow();
             let items = local.items.iter().filter_map(|item| item.prepared.clone());
@@ -231,27 +259,48 @@ impl Shared {
             } else {
                 Unsent {
                     files,
+                    pending: local.pending.clone(),
                     ..Unsent::default()
                 }
             }
         };
         let name = self.name();
-        let changed = KEPT.with_borrow_mut(|kept| {
-            let all = kept.as_mut()?;
+        KEPT.with_borrow_mut(|kept| {
+            let Some(all) = kept.as_mut() else {
+                return false;
+            };
             if all.get(&name).unwrap_or(&Unsent::default()) == &unsent {
-                return None;
+                return false;
             }
             if unsent == Unsent::default() {
                 all.remove(&name);
             } else {
                 all.insert(name, unsent);
             }
-            Some(all.clone())
-        });
-        let (Some(all), Some(client), Ok(folder)) = (changed, live::client(), folder()) else {
+            true
+        })
+    }
+
+    pub fn persist(&self) -> Result<logic::Reply<()>, String> {
+        self.snapshot();
+        Self::write_snapshot()
+    }
+
+    fn write_snapshot() -> Result<logic::Reply<()>, String> {
+        let all = KEPT
+            .with_borrow(Clone::clone)
+            .ok_or("Drafts have not loaded yet.")?;
+        let client = super::client()?;
+        Ok(logic::write_kept(&client, folder()?, all))
+    }
+
+    pub fn keep(&self) {
+        if !self.snapshot() {
+            return;
+        }
+        let Ok(written) = Self::write_snapshot() else {
             return;
         };
-        let written = logic::write_kept(&client, folder, all);
         keep_running(async move {
             if let Err(error) = written.await {
                 eprintln!("vanish: {error}");
@@ -280,6 +329,7 @@ impl Shared {
         files: Vec<NewFile>,
         resize: bool,
     ) -> Result<String, String> {
+        ready().await?;
         let folder = files_folder()?;
         let client = live::client().ok_or("Not connected to a server.")?;
         let room = logic::MAX_ATTACHMENTS.saturating_sub(self.local.borrow().items.len());
@@ -346,6 +396,7 @@ impl Shared {
             self.set_stage(&id, Stage::Failed(problem));
         }
         self.show_attachments();
+        super::told(self.persist()?.await)?;
         Ok(links.join(" "))
     }
 
@@ -429,7 +480,7 @@ impl Shared {
                 while progress.changed().await.is_ok() {
                     let percent = *progress.borrow_and_update();
                     told.set_stage(&shown, Stage::Uploading(percent));
-                    told.show_attachments();
+                    told.publish_attachments();
                 }
             });
             // The reply is dropped, and the upload ended, with this task.
@@ -446,7 +497,7 @@ impl Shared {
             };
             shared.set_stage(&own, stage);
             shared.finished(&own);
-            shared.show_attachments();
+            shared.publish_attachments();
         });
         let mut local = self.local.borrow_mut();
         if let Some(item) = local.items.iter_mut().find(|item| item.id == *id) {
@@ -481,6 +532,7 @@ impl Shared {
 
     /// Forgets all files.
     pub fn drop_files(&self) {
+        self.local.borrow_mut().pending = None;
         let items = std::mem::take(&mut self.local.borrow_mut().items);
         for item in items {
             self.let_go(item, Keep::Nothing);
@@ -569,6 +621,9 @@ impl Shared {
                 .items
                 .iter()
                 .filter(|item| ids.iter().any(|id| **id == *item.id));
+            if mine.clone().count() != ids.len() {
+                return Err("The attachments changed. Check them and send again.".to_owned());
+            }
             let mut late = Vec::new();
             for item in mine {
                 match &item.stage {
@@ -647,6 +702,37 @@ impl Shared {
     }
 
     /// Moves the files to the composer of another machine.
+    pub fn can_move_files(&self, to: &Self) -> Result<(), String> {
+        let from = self.local.borrow();
+        let there = to.local.borrow();
+        if !from.leaving.is_empty() || !there.leaving.is_empty() {
+            return Err("A message is still being sent. Try again when it finishes.".to_owned());
+        }
+        if from.items.iter().any(|item| item.prepared.is_none()) {
+            return Err(
+                "Some files are still local. Wait for them to finish preparing and try again."
+                    .to_owned(),
+            );
+        }
+        let pictures: u64 = from
+            .items
+            .iter()
+            .chain(&there.items)
+            .filter_map(|item| item.prepared.as_ref())
+            .filter(|file| file.kind == FileKind::Image)
+            .map(|file| file.size)
+            .sum();
+        if from.items.len() + there.items.len() > logic::MAX_ATTACHMENTS
+            || pictures > logic::MAX_PICTURES
+        {
+            return Err(
+                "The two drafts have too many attachments together. The files are still here."
+                    .to_owned(),
+            );
+        }
+        Ok(())
+    }
+
     pub fn move_files(self: &Rc<Self>, to: &Rc<Self>) {
         let items = std::mem::take(&mut self.local.borrow_mut().items);
         let mut files = Vec::with_capacity(items.len());
@@ -654,21 +740,60 @@ impl Shared {
             files.extend(item.prepared.clone());
             self.let_go(item, Keep::Files);
         }
-        self.show_attachments();
+        // The next snapshot must contain both sides of the move.
+        self.snapshot();
         to.add(files);
+        self.show_attachments();
+    }
+
+    /// A confirmed delivery owns the server uploads. Retire only its local prepared copies.
+    pub fn confirmed(&self, files: &[String]) {
+        let mut delivered = Vec::new();
+        let mut local = self.local.borrow_mut();
+        local.items.retain_mut(|item| {
+            if !item
+                .prepared
+                .as_ref()
+                .is_some_and(|file| files.contains(&file.id))
+            {
+                return true;
+            }
+            item.stop();
+            delivered.extend(item.prepared.take());
+            false
+        });
+        drop(local);
+        self.publish_attachments();
+        self.retire(delivered);
     }
 
     /// Forgets the files of a message that went out, or was put aside.
     pub fn release(&self, taken: Taken, sent: bool) {
         self.has_left(&taken);
+        if sent {
+            self.retire(taken.files());
+            return;
+        }
         self.keep();
         for item in taken.0 {
-            if sent {
-                discard_all(&item);
-            } else {
-                self.let_go(item, Keep::Nothing);
-            }
+            self.let_go(item, Keep::Nothing);
         }
+    }
+
+    /// A crash before the receipt reaches disk must leave the journal's file copies usable.
+    fn retire(&self, files: Vec<Prepared>) {
+        if files.is_empty() {
+            self.keep();
+            return;
+        }
+        let Ok(written) = self.persist() else { return };
+        keep_running(async move {
+            if written.await.is_ok() {
+                for file in files {
+                    discard(&file);
+                }
+            }
+        });
     }
 }
 
@@ -710,12 +835,6 @@ impl Taken {
 fn discard(prepared: &Prepared) {
     if let Some(client) = live::client() {
         logic::discard(&client, prepared);
-    }
-}
-
-fn discard_all(item: &Item) {
-    if let Some(prepared) = &item.prepared {
-        discard(prepared);
     }
 }
 

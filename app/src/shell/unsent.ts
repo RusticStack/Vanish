@@ -3,10 +3,11 @@
 // it from the list swaps the two, so the composer and the panels know only one new chat per project.
 import { batch, effect, untracked } from "nsh";
 import { Composer } from "vanish-native";
+import { toast } from "../ui";
 import type { ChatRef } from "./client";
-import { clearContexts, contextId, draftKey, moveContexts, offerFiles, readContexts, takeOfferedFiles } from "./contexts";
+import { clearContexts, contextId, copyContexts, draftContexts, draftKey, offerFiles, readContexts, restoreContexts, takeOfferedFiles, type DraftContext } from "./contexts";
 import { draftGroup, setDraftGroup } from "./draft-group";
-import { discardedDrafts, draftCarries, moveDraft, readDraft, setDraft, unsentChats } from "./drafts";
+import { copyDraft, discardedDrafts, draft, draftCarries, flushDrafts, readDraft, readUnsent, restoreDraft, setDraft, unsentChats } from "./drafts";
 import { clearWorkspaceChoice, setWorkspaceChoice, workspaceChoice, type WorkspaceChoice } from "./git";
 import { navigate, replace } from "./navigation";
 import { moveNewChatId } from "./new-chat";
@@ -21,16 +22,78 @@ interface Place {
 type NewChat = Omit<Place, "chat">;
 
 interface Files {
+  recover?(at: Place): ReturnType<typeof Composer.recover>;
+  restored?(at: Place, id: string): void;
   /** They go to another place, with what was chosen for a new chat. */
-  move(from: Place, to: Place): void;
+  move(from: Place, to: Place): number | Promise<number>;
   drop(at: Place): void;
 }
 const inRust = ({ chat, server, projectId }: Place) => (chat ? { server: chat.server, thread: chat.thread } : { server, project: projectId ?? undefined });
-let files: Files = { move: (from, to) => Composer.handOver(inRust(from), inRust(to)), drop: (at) => Composer.dropFiles(inRust(at)) };
+let files: Files = {
+  recover: (at) => Composer.recover(inRust(at)),
+  restored: (at, id) => Composer.restored(inRust(at), id),
+  move: (from, to) => Composer.handOver(inRust(from), inRust(to)),
+  drop: (at) => Composer.dropFiles(inRust(at)),
+};
 /** For invented data, which has no files in Rust. */
 export const provideDraftFiles = (own: Files) => {
   files = own;
 };
+
+/** A second window and a reconnecting phone may open the same message at the same time. */
+const reading = new Map<string, ReturnType<typeof recover>>();
+const opened = new Set<string>();
+const inUse = new Set<string>();
+
+export function holdMessage(key: string) {
+  if (inUse.has(key)) throw new Error("This draft is already being sent or moved. Try again when it finishes.");
+  inUse.add(key);
+  return () => inUse.delete(key);
+}
+
+export async function savedMessage(at: Place, id: string) {
+  if (await flushDrafts()) files.restored?.(at, id);
+}
+
+async function recover(at: Place) {
+  const key = draftKey(at);
+  // Older versions saved only the text of a departing message.
+  const legacy = `sending/${key}`;
+  const [pending] = await Promise.all([files.recover?.(at), readDraft(key), readContexts(key), readDraft(legacy), readUnsent()]);
+  const left = untracked(() => draft(legacy));
+  batch(() => {
+    if (left) restoreDraft(key, left);
+    if (!pending) return;
+    if (pending.arrived) {
+      // The field was already cleared before dispatch. Only a restored, unchanged copy is ours.
+      if (pending.restored && untracked(() => draft(key)).trim() === pending.text && JSON.stringify(untracked(() => draftContexts(key))) === JSON.stringify(pending.contexts)) {
+        setDraft(key, "");
+        clearContexts(key);
+      }
+    } else if (!pending.restored) {
+      restoreDraft(key, pending.text);
+      restoreContexts(key, pending.contexts as unknown as DraftContext[]);
+    }
+  });
+  if (left && await flushDrafts()) setDraft(legacy, "");
+  if (pending && !pending.arrived) {
+    if (!pending.restored) await savedMessage(at, pending.id);
+    if (pending.missingFiles) toast({ type: "error", title: "Some attachments are missing", description: "Check the restored draft and attach the files again before sending." });
+    else if (!pending.restored) toast({ type: "warning", title: "Recovered a message without a receipt", description: "Check it before sending again. A retry uses the same message ID." });
+  }
+  opened.add(key);
+  return pending;
+}
+
+export async function readMessage(at: Place) {
+  const key = draftKey(at);
+  if (opened.has(key)) return;
+  const current = reading.get(key);
+  if (current) return current;
+  const loading = recover(at).finally(() => reading.delete(key));
+  reading.set(key, loading);
+  return loading;
+}
 
 /** The place with this draft key. */
 function placeOf(key: string): Place {
@@ -48,21 +111,45 @@ export function projectOfDraft(key: string): NewChat {
 
 /** All of a message goes to another place, under what is there already. With a new chat go the terminals and panels
  *  that are open beside it. */
-async function moveMessage(from: Place, to: Place, what: "message" | "chat") {
+export async function moveMessage(from: Place, to: Place, what: "message" | "chat") {
   const [a, b] = [draftKey(from), draftKey(to)];
   if (a === b) return;
-  await Promise.all([a, b].flatMap((key): Promise<unknown>[] => [readDraft(key), readContexts(key)]));
-  batch(() => {
-    files.move(from, to);
-    if (what === "chat" && from.server === to.server) moveNewChatId(from.server, from.projectId, to.projectId);
-    moveContexts(a, b);
-    moveDraft(a, b);
-    const offered = untracked(() => takeOfferedFiles(a));
-    if (offered) offerFiles(b, offered.files, offered.send);
-    const group = untracked(() => draftGroup(a));
-    if (group) setDraftGroup(b, group);
-    setDraftGroup(a, null);
-  });
+  await Promise.all([readMessage(from), readMessage(to)]);
+  const release = holdMessage(a);
+  let releaseTo: (() => void) | undefined;
+  try {
+    releaseTo = holdMessage(b);
+    const total = await files.move(from, to);
+    const text = untracked(() => draft(a));
+    const contexts = untracked(() => draftContexts(a));
+    let retire!: () => void;
+    batch(() => {
+      if (what === "chat" && from.server === to.server) moveNewChatId(from.server, from.projectId, to.projectId);
+      const retireText = copyDraft(a, b, total);
+      const retireContexts = copyContexts(a, b);
+      const offered = untracked(() => takeOfferedFiles(a));
+      if (offered) offerFiles(b, offered.files, offered.send && from.server === to.server);
+      const group = untracked(() => draftGroup(a));
+      if (group) setDraftGroup(b, group);
+      retire = () => {
+        retireText();
+        retireContexts();
+        setDraftGroup(a, null);
+      };
+    });
+    if (from.server !== to.server && (contexts.some((item) => item.kind === "mention") || /\]\((?:\/|[a-z](:|%3a)|file:)/i.test(text))) {
+      toast({ type: "warning", title: "Check local file links", description: "Attachments upload to the other computer. Links and file mentions still point to the original paths.", timeout: 0 });
+    }
+    if (!(await flushDrafts())) throw new Error("The new draft could not be saved. The original text is still here.");
+    if (text !== untracked(() => draft(a)) || contexts !== untracked(() => draftContexts(a))) {
+      throw new Error("The original draft changed during the move. Both copies were kept.");
+    }
+    batch(retire);
+    await flushDrafts();
+  } finally {
+    releaseTo?.();
+    release();
+  }
 }
 
 const isUnsent = (key: string) => untracked(unsentChats).some((chat) => chat.key === key);
@@ -80,6 +167,7 @@ export function placeOfDraft(key: string): { worktree: string | null; newWorktre
 }
 
 async function setAside(at: NewChat) {
+  await readMessage(newIn(at));
   if (!isUnsent(draftKey(newIn(at)))) return;
   const beside = besideOf(at);
   workspaces.set(draftKey(beside), untracked(() => workspaceChoice(at.server, at.projectId)));
@@ -89,7 +177,9 @@ async function setAside(at: NewChat) {
 
 // One after the other: a second press must not take apart what the first one is putting together.
 let last: Promise<void> = Promise.resolve();
-const inTurn = (work: () => Promise<void>) => (last = last.then(work).catch((error) => console.warn("a new chat could not be shown", error)));
+const inTurn = (work: () => Promise<void>) => (last = last.then(work).catch((error) => {
+  toast({ type: "error", title: "Could not open the new chat", description: error instanceof Error ? error.message : String(error) });
+}));
 
 function show({ server, projectId }: NewChat) {
   navigate({ name: "draft", server, projectId });
@@ -133,7 +223,7 @@ const discardedNow = new Set<string>();
 
 async function forget(key: string) {
   discardedNow.add(key);
-  await Promise.all([readDraft(key), readContexts(key)]);
+  await readMessage(placeOf(key));
   files.drop(placeOf(key));
   draftCarries(key, "files", 0);
   clearContexts(key);
@@ -154,13 +244,13 @@ export async function discardMessage(key: string) {
       if (text.trim() || contexts.length > 0) throw new Error("The draft has new content.");
       await moveMessage(away, from, "message");
     },
-    forget: () => void forget(awayKey),
+    forget: () => void forget(awayKey).catch((error) => console.warn("A discarded draft could not be removed", error)),
   };
 }
 
 /** Forgets what was discarded shortly before the app ended, while the caller lives. */
 export function useDiscarded() {
   effect(() => {
-    for (const key of discardedDrafts()) if (!discardedNow.has(key)) void untracked(() => forget(key));
+    for (const key of discardedDrafts()) if (!discardedNow.has(key)) void untracked(() => forget(key)).catch((error) => console.warn("A discarded draft could not be removed", error));
   });
 }

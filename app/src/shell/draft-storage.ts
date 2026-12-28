@@ -1,0 +1,91 @@
+// NSH storage operations may finish out of order. Serialize each key independently.
+import { Storage } from "nsh";
+import { dismissToast, toast } from "../ui/toast";
+
+type Load = (stored: string | null) => void;
+type Write = () => string | null;
+const loading = new Map<string, Promise<void>>();
+const unread = new Map<string, Load>();
+const dirty = new Map<string, Write>();
+const saving = new Map<string, Promise<boolean>>();
+const problems = new Set<string>();
+const NOTICE = "draft-storage";
+
+function problem(key: string, error: unknown) {
+  problems.add(key);
+  console.warn("Local draft storage failed", error);
+  toast({
+    id: NOTICE,
+    type: "error",
+    title: "Could not read or save a draft",
+    description: "Keep Vanish open. Some changes are only in memory.",
+    actions: [{ label: "Retry", onPress: () => void flushParts() }],
+  });
+}
+
+function ok(key: string) {
+  if (problems.delete(key) && !problems.size) dismissToast(NOTICE);
+}
+
+export function loadPart(key: string, apply: Load) {
+  unread.set(key, apply);
+  loading.set(key, Storage.getItem(key).then((stored) => {
+    apply(stored);
+    unread.delete(key);
+    if (!dirty.has(key)) ok(key);
+  }).catch((error) => problem(key, error)).finally(() => loading.delete(key)));
+}
+
+export async function readPart(key: string) {
+  const retry = unread.get(key);
+  if (retry && !loading.has(key)) loadPart(key, retry);
+  await loading.get(key);
+  if (unread.has(key)) throw new Error("Retry reading the saved draft first.");
+}
+
+async function drain(key: string): Promise<boolean> {
+  await loading.get(key);
+  try {
+    if (unread.has(key)) return false;
+    for (;;) {
+      const revision = dirty.get(key);
+      if (!revision) return true;
+      try {
+        const value = revision();
+        if (value === null) await Storage.removeItem(key);
+        else await Storage.setItem(key, value);
+      } catch (error) {
+        problem(key, error);
+        if (revision === dirty.get(key)) return false;
+        continue;
+      }
+      if (revision === dirty.get(key)) {
+        dirty.delete(key);
+        ok(key);
+        return true;
+      }
+    }
+  } finally {
+    saving.delete(key);
+  }
+}
+
+function save(key: string): Promise<boolean> {
+  const active = saving.get(key);
+  if (active) return active;
+  const pending = drain(key);
+  saving.set(key, pending);
+  return pending;
+}
+
+/** Read the latest value after any pending load, including changes made during the load. */
+export function writePart(key: string, value: Write) {
+  dirty.set(key, value);
+  void save(key);
+}
+
+export async function flushParts() {
+  for (const [key, apply] of unread) if (!loading.has(key)) loadPart(key, apply);
+  const saved = await Promise.all([...dirty.keys()].map(save));
+  return saved.every(Boolean);
+}

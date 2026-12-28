@@ -106,6 +106,7 @@ export function nativeComposing(target: Target): Composing {
     setSelection: (selection) => rust.setSelection({ ...selection, options: [...selection.options] }),
     setRuntimeMode: (mode) => rust.setRuntimeMode(mode),
     setInteractionMode: (mode) => rust.setInteractionMode(mode),
+    stage: (message, models) => rust.stage(outgoing(message), models.map((model) => ({ ...model, options: [...model.options] }))),
     send: (message) => rust.send(outgoing(message)),
     sendToModels: (message, models) => rust.sendToModels(outgoing(message), models.map((model) => ({ ...model, options: [...model.options] }))) as Promise<(string | null)[]>,
     stop: () => rust.stop(),

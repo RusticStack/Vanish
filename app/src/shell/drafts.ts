@@ -1,5 +1,6 @@
 // What is being typed in each composer, saved as it is typed so it outlives a crash.
-import { computed, signal, Storage, untracked, type Signal } from "nsh";
+import { computed, signal, untracked, type Signal } from "nsh";
+import { flushParts, loadPart, readPart, writePart } from "./draft-storage";
 
 const PREFIX = "vanish.draft.";
 // Typing is saved this long after its first unsaved change, at the latest.
@@ -45,32 +46,30 @@ const typedIn = signal<ReadonlySet<string>>(new Set());
 /** Something unsent stands in the message field of a chat. It follows typing a little behind. */
 export const hasUnsent = (key: string) => typedIn().has(key);
 
-void Storage.getItem(TYPED)
-  .then((stored) => {
-    const keys: unknown = stored ? JSON.parse(stored) : [];
-    if (!Array.isArray(keys)) return;
-    const loaded = keys.filter((key): key is string => typeof key === "string");
-    if (loaded.length === 0) return;
-    typedIn.update((now) => {
-      if (loaded.every((key) => now.has(key))) return now;
-      return new Set([...loaded, ...now]);
-    });
-  })
-  .catch((error) => console.warn("the chats with unsent text could not be read", error));
+loadPart(TYPED, (stored) => {
+  const keys: unknown = stored ? JSON.parse(stored) : [];
+  if (!Array.isArray(keys)) throw new Error("Unreadable list of chats with drafts");
+  const loaded = keys.filter((key): key is string => typeof key === "string");
+  if (loaded.length === 0) return;
+  typedIn.update((now) => {
+    if (loaded.every((key) => now.has(key))) return now;
+    return new Set([...loaded, ...now]);
+  });
+});
 
-void Storage.getItem(LISTED)
-  .then((stored) => {
-    const list: unknown = stored ? JSON.parse(stored) : [];
-    if (!Array.isArray(list)) return;
-    // What was typed before the read finished wins.
-    const valid = list.filter(isUnsent);
-    if (valid.length === 0) return;
-    unsent.update((now) => {
-      const added = valid.filter((item) => !now.some((other) => other.key === item.key));
-      return added.length === 0 ? now : [...now, ...added];
-    });
-  })
-  .catch((error) => console.warn("the unsent chats could not be read", error));
+loadPart(LISTED, (stored) => {
+  const list: unknown = stored ? JSON.parse(stored) : [];
+  if (!Array.isArray(list)) throw new Error("Unreadable list of unsent chats");
+  // What was typed before the read finished wins.
+  const valid = list.filter(isUnsent);
+  if (valid.length === 0) return;
+  unsent.update((now) => {
+    const added = valid.filter((item) => !now.some((other) => other.key === item.key));
+    return added.length === 0 ? now : [...now, ...added];
+  });
+});
+
+export const readUnsent = () => Promise.all([readPart(TYPED), readPart(LISTED)]);
 
 const carried = new Map<string, { files: number; contexts: number }>();
 const carriedBy = (key: string) => {
@@ -84,7 +83,7 @@ export function draftCarries(key: string, what: "files" | "contexts", count: num
   if (now[what] === count) return;
   carried.set(key, { ...now, [what]: count });
   // Its text decides what the list shows of it.
-  void readDraft(key).then(() => list([key]));
+  void Promise.all([readDraft(key), readUnsent()]).then(() => list([key]), () => {});
 }
 
 function list(keys: readonly string[]) {
@@ -110,81 +109,76 @@ function list(keys: readonly string[]) {
   }
   if (typed !== typedBefore) {
     typedIn.set(typed);
-    void Storage.setItem(TYPED, JSON.stringify([...typed])).catch((error) => console.warn("the chats with unsent text could not be saved", error));
+    writePart(TYPED, () => JSON.stringify([...untracked(typedIn)]));
   }
   if (next !== before) keepListed(next);
 }
 
 function keepListed(next: readonly UnsentChat[]) {
   unsent.set(next);
-  void Storage.setItem(LISTED, JSON.stringify(next)).catch((error) => console.warn("the unsent chats could not be saved", error));
+  writePart(LISTED, () => JSON.stringify(untracked(unsent)));
 }
 
 const drafts = new Map<string, Signal<string>>();
-const reads = new Map<string, Promise<void>>();
 const unsaved = new Set<string>();
 let timer: number | null = null;
 
-async function save() {
+export async function flushDrafts() {
   if (timer !== null) clearTimeout(timer);
   timer = null;
   const keys = [...unsaved];
   unsaved.clear();
-  list(keys);
-  await Promise.all(
-    keys.map((key) => {
-      const text = untracked(drafts.get(key)!);
-      return text ? Storage.setItem(PREFIX + key, text) : Storage.removeItem(PREFIX + key);
-    }),
-  ).catch((error) => console.warn("a draft could not be saved", error));
+  for (const key of keys) writePart(PREFIX + key, () => untracked(drafts.get(key)!) || null);
+  if (keys.length) list(keys);
+  return flushParts();
 }
 
-/** Writes what is not yet written. */
-export const flushDrafts = save;
+/** Recover older text without replacing what was typed while it was being read. */
+export function restoreDraft(key: string, text: string) {
+  const now = untracked(entry(key));
+  if (text && text !== now.trim() && text !== now && !now.startsWith(text + "\n\n")) setDraft(key, now ? text + "\n\n" + now : text);
+}
 
 function entry(key: string) {
   let draft = drafts.get(key);
   if (draft) return draft;
   const made = signal("");
   drafts.set(key, (draft = made));
-  reads.set(
-    key,
-    Storage.getItem(PREFIX + key)
-      .then((stored) => {
-        // Typing that started before the read finished wins.
-        if (stored && !untracked(made) && !unsaved.has(key)) made.set(stored);
-      })
-      .catch((error) => console.warn("a draft could not be read", error)),
-  );
+  loadPart(PREFIX + key, (stored) => {
+    if (!stored) return;
+    if (untracked(made)) restoreDraft(key, stored);
+    else made.set(stored);
+  });
   return draft;
 }
 
 /** The draft under a key, also one that nothing has shown since the start. */
 export async function readDraft(key: string) {
   const draft = entry(key);
-  await reads.get(key);
+  await readPart(PREFIX + key);
   return untracked(draft);
 }
 
 /** The draft under a key (a chat, or a project's new chat). Reactive. */
 export const draft = (key: string) => entry(key)();
 
-/** What is typed goes to another key, under what is there already. */
-export function moveDraft(from: string, to: string) {
-  if (from === to) return;
+/** Copy first. Only the caller who has saved the destination may retire the source. */
+export function copyDraft(from: string, to: string, files: number) {
   const all = untracked(unsent);
   const listed = all.find((item) => item.key === from);
   // It keeps its place in the list.
-  if (listed && to.startsWith(NEW) && !all.some((item) => item.key === to)) keepListed(all.map((item) => (item === listed ? { ...item, key: to } : item)));
+  if (listed && to.startsWith(NEW) && !all.some((item) => item.key === to)) keepListed(all.flatMap((item) => item === listed ? [{ ...item, key: to }, item] : [item]));
   const [left, there] = [carriedBy(from), carriedBy(to)];
-  carried.set(to, { ...there, files: there.files + left.files });
+  carried.set(to, { ...there, files });
   carried.set(from, { ...left, files: 0 });
   const text = untracked(() => draft(from));
-  if (text) {
-    setDraft(to, [untracked(() => draft(to)).trimEnd(), text].filter(Boolean).join("\n\n"));
-    setDraft(from, "");
-  }
-  list([from, to]);
+  const previous = untracked(() => draft(to));
+  if (text && previous !== text && !previous.endsWith("\n\n" + text)) setDraft(to, previous ? previous + "\n\n" + text : text);
+  list([to]);
+  return () => {
+    if (text === untracked(() => draft(from))) setDraft(from, "");
+    list([from, to]);
+  };
 }
 
 const edits = signal(0);
@@ -200,5 +194,5 @@ export function setDraft(key: string, text: string) {
   // A chat enters and leaves the list at once.
   if (!before.trim() || !text.trim()) list([key]);
   unsaved.add(key);
-  timer ??= setTimeout(() => void save(), DELAY);
+  timer ??= setTimeout(() => void flushDrafts(), DELAY);
 }

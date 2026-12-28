@@ -89,13 +89,6 @@ impl<T: Clone + PartialEq> Choices<T> {
     }
 }
 
-/// A message as it stood in the composer, and the id it was sent with.
-pub struct Unsure {
-    pub id: Id,
-    pub text: String,
-    pub attachments: Vec<String>,
-}
-
 /// What only this app knows about a composer.
 #[derive(Default)]
 pub struct Local {
@@ -111,8 +104,7 @@ pub struct Local {
     interaction_mode: Choices<ProviderInteractionMode>,
     /// Messages on their way into the queue.
     pub sent: Vec<Id>,
-    /// The last message, when nobody knows whether it arrived.
-    pub unsure: Option<Unsure>,
+    pub pending: Option<logic::PendingSend>,
     /// Where the chat can go, by request.
     places: HashMap<Id, Vec<logic::HandoffPlace>>,
     asked_places: HashSet<Id>,
@@ -142,6 +134,7 @@ impl Local {
     pub fn unsent(&self, files: Vec<logic::Prepared>) -> logic::Unsent {
         logic::Unsent {
             files,
+            pending: self.pending.clone(),
             selection: self.selection.get(),
             runtime_mode: self.runtime_mode.get(),
             interaction_mode: self.interaction_mode.get(),
@@ -155,6 +148,7 @@ impl Local {
                 choices.choose(before.clone());
             }
         }
+        self.pending.clone_from(&unsent.pending);
         again(&mut self.selection, unsent.selection.as_ref());
         again(&mut self.runtime_mode, unsent.runtime_mode.as_ref());
         again(&mut self.interaction_mode, unsent.interaction_mode.as_ref());
@@ -898,9 +892,18 @@ impl Shared {
 
     /// What the user attached goes to another composer, and what they chose for a new chat too.
     /// What stands there by default is not a choice: the other one has its own.
-    pub fn hand_over(self: &Rc<Self>, to: &Rc<Self>) {
+    pub fn hand_over(self: &Rc<Self>, to: &Rc<Self>) -> Result<(), String> {
         if Rc::ptr_eq(self, to) {
-            return;
+            return Ok(());
+        }
+        self.can_move_files(to)?;
+        let pending = self.local.borrow_mut().pending.take();
+        if self.target.server == to.target.server
+            && self.target.thread.is_none()
+            && to.target.thread.is_none()
+            && to.local.borrow().pending.is_none()
+        {
+            to.local.borrow_mut().pending = pending;
         }
         if self.target.thread.is_none() && to.target.thread.is_none() {
             let (selection, runtime_mode, interaction_mode) = {
@@ -930,6 +933,7 @@ impl Shared {
             to.reread(Stale::CHAT);
         }
         self.move_files(to);
+        Ok(())
     }
 
     /// The next new chat starts with the defaults again.

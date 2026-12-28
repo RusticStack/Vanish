@@ -67,6 +67,8 @@ pub(crate) struct Server {
     pub launching: HashSet<Id>,
     /// Settled or snoozed while the server was away.
     pub later: Vec<Later>,
+    pub later_dirty: bool,
+    pub later_error: Option<String>,
     /// Commands of one thread go to the server one after another.
     pub lanes: HashMap<Id, Rc<tokio::sync::Mutex<()>>>,
     /// The folders whose commands and skills the config has.
@@ -142,6 +144,7 @@ impl Shared {
 #[derive(Debug, Clone)]
 pub(crate) struct Settings {
     pub cache_dir: Option<PathBuf>,
+    pub state_dir: Option<PathBuf>,
     pub frame: Duration,
     pub creation_source: &'static str,
     pub saves_power: fn() -> Option<bool>,
@@ -152,6 +155,8 @@ pub(crate) struct Core {
     pub shared: Arc<Shared>,
     dirty: Notify,
     pub settings: Settings,
+    /// Independent of the potentially much larger display cache.
+    pub pending_writer: Arc<tokio::sync::Mutex<()>>,
     pub mode: watch::Sender<Mode>,
     /// Whether the app shows alerts in front too.
     pub alerts: Cell<bool>,
@@ -169,6 +174,7 @@ impl Core {
             state: RefCell::default(),
             shared,
             dirty: Notify::new(),
+            pending_writer: Arc::default(),
             settings,
             mode: watch::Sender::new(Mode::default()),
             alerts: Cell::new(false),

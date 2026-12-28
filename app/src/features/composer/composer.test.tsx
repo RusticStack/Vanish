@@ -34,7 +34,15 @@ test("what is typed stays with its chat and outlives the app", async () => {
   await again.waitUntil(() => text(again) === "half a thought");
 });
 
-test("Enter sends once, and a message that fails is back in the field", async () => {
+test("a message left on its way is back on first open, with what was typed after it", async () => {
+  const app = await start({ storage: { ...settled, "vanish.draft.sending/local/queue": "on its way", "vanish.draft.local/queue": "later" } });
+  await openChat(app, "Refactor the event queue");
+  await app.waitUntil(() => text(app) === "on its way\n\nlater");
+  await app.waitUntil(() => !app.storage()["vanish.draft.sending/local/queue"]);
+  expect(app.storage()["vanish.draft.local/queue"]).toBe("on its way\n\nlater");
+});
+
+test("Enter sends once, and a message that fails is back in the field with its original id", async () => {
   const app = await start();
   await openChat(app, "Refactor the event queue");
   await app.type(message, "first");
@@ -47,6 +55,9 @@ test("Enter sends once, and a message that fails is back in the field", async ()
   await app.keyboard.press("enter");
   await app.waitFor("The server is out of space.");
   expect(text(app)).toBe("second");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => sentOf(app, "send").length === 3);
+  expect(sentOf(app, "send")[2].id).toBe(sentOf(app, "send")[1].id);
 });
 
 test("Shift and Enter makes a line and goes on with a list", async () => {
