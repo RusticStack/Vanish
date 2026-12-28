@@ -54,13 +54,15 @@ async function memberHash(archive, member) {
 
 // Manual releases may reuse independently built packages. Check what will actually be downloaded.
 export async function checkDeployments(folder, version) {
-  const { compact, servers } = packages("Vanish", version);
+  const { compact, offline, servers } = packages("Vanish", version);
   const index = await deploymentIndex(version, servers, (arch, file) =>
     memberHash(join(folder, servers[arch]), `Vanish/server/${arch}/${file}`));
   const expected = createHash("sha256").update(index).digest("hex");
-  for (const archive of [compact.windows, compact.linux]) {
-    if (await memberHash(join(folder, archive), "Vanish/server/deployment") !== expected) {
-      throw new Error(`${archive} expects different Linux files. Rebuild the desktop packages with the servers of this release.`);
+  for (const [desktop, file] of [[compact, "deployment"], [offline, "checksums"]]) {
+    for (const archive of [desktop.windows, desktop.linux]) {
+      if (await memberHash(join(folder, archive), `Vanish/server/${file}`) !== expected) {
+        throw new Error(`${archive} expects different Linux files. Rebuild the desktop packages with the servers of this release.`);
+      }
     }
   }
 }

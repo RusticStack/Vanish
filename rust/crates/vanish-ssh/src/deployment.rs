@@ -1,5 +1,5 @@
-//! A compact desktop carries the exact hashes of the files it omits. Look at those first, so
-//! connecting to a machine that has them already takes neither a download nor a cache read.
+//! A packaged desktop carries the expected hashes. Read the actual server or worker only
+//! when the host needs it, and verify it before sending.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -15,13 +15,18 @@ use crate::process::{Guard, Tail};
 use crate::ssh::drain;
 use crate::{Platform, ServerBinaries, SshError, SshOptions};
 
-/// Where to find a compact package's index, the bundled local server and its download cache.
+/// The desktop's checksums and, for compact installs, how to get files it omits.
 #[derive(Debug, Clone)]
 pub struct Deployment {
     index: PathBuf,
+    download: Option<Arc<Download>>,
+}
+
+#[derive(Debug)]
+struct Download {
     program: PathBuf,
     cache: PathBuf,
-    downloading: Arc<Mutex<()>>,
+    downloading: Mutex<()>,
 }
 
 impl Deployment {
@@ -29,12 +34,24 @@ impl Deployment {
     pub fn new(index: PathBuf, program: PathBuf, cache: PathBuf) -> Self {
         Self {
             index,
-            program,
-            cache,
-            downloading: Arc::default(),
+            download: Some(Arc::new(Download {
+                program,
+                cache,
+                downloading: Mutex::default(),
+            })),
         }
     }
 
+    #[must_use]
+    pub fn offline(index: PathBuf) -> Self {
+        Self {
+            index,
+            download: None,
+        }
+    }
+}
+
+impl Download {
     async fn fetch(&self, version: &str, platform: &str) -> Result<(), SshError> {
         let mut command = Command::new(&self.program);
         command
@@ -76,8 +93,14 @@ pub(crate) enum Part {
 
 pub(crate) struct Payload<'a> {
     pub(crate) sha: String,
-    path: PathBuf,
-    download: Option<&'a Deployment>,
+    source: Source<'a>,
+}
+
+enum Source<'a> {
+    Unpinned(PathBuf),
+    Bundled(PathBuf),
+    Cache(PathBuf, &'a Download),
+    Missing,
 }
 
 impl Platform {
@@ -107,15 +130,14 @@ impl SshOptions {
                 Part::Claude => program.with_file_name("claude.tar.zst"),
             })
             .filter(|path| matches!(part, Part::Server) || path.is_file());
-        let Some(download) = &self.deployment else {
+        let Some(deployment) = &self.deployment else {
             let Some(path) = bundled else { return Ok(None) };
             return Ok(Some(Payload {
                 sha: hash(&path).await?,
-                path,
-                download: None,
+                source: Source::Unpinned(path),
             }));
         };
-        let index = tokio::fs::read_to_string(&download.index)
+        let index = tokio::fs::read_to_string(&deployment.index)
             .await
             .map_err(|error| SshError::local("Cannot read the server checksums", &error))?;
         let version = &binaries.version;
@@ -135,30 +157,23 @@ impl SshOptions {
             Part::Server => ("vanish", server),
             Part::Claude => ("claude.tar.zst", worker),
         };
-        if let Some(path) = bundled {
-            if hash(&path).await? != sha {
-                return Err(SshError::MissingServerBinary(format!(
-                    "The file {} does not match this app's checksum.",
-                    path.display()
-                )));
-            }
-            return Ok(Some(Payload {
-                sha: sha.to_owned(),
-                path,
-                download: None,
-            }));
-        }
-        let path = download
-            .cache
-            .join(version)
-            .join(platform)
-            .join("Vanish/server")
-            .join(platform)
-            .join(name);
+        let source = if let Some(path) = bundled {
+            Source::Bundled(path)
+        } else if let Some(download) = deployment.download.as_deref() {
+            let path = download
+                .cache
+                .join(version)
+                .join(platform)
+                .join("Vanish/server")
+                .join(platform)
+                .join(name);
+            Source::Cache(path, download)
+        } else {
+            Source::Missing
+        };
         Ok(Some(Payload {
             sha: sha.to_owned(),
-            path,
-            download: Some(download),
+            source,
         }))
     }
 }
@@ -169,20 +184,33 @@ impl Payload<'_> {
         version: &str,
         platform: Platform,
     ) -> Result<PathBuf, SshError> {
-        if let Some(download) = self.download {
-            // Two hosts may need the same server at once. Check again once the first is done.
-            let _alone = download.downloading.lock().await;
-            if !hash(&self.path).await.is_ok_and(|sha| sha == self.sha) {
-                download.fetch(version, platform.folder()).await?;
-                if hash(&self.path).await? != self.sha {
-                    return Err(SshError::MissingServerBinary(format!(
-                        "The downloaded file {} does not match this app's checksum.",
-                        self.path.display()
-                    )));
+        match &self.source {
+            Source::Unpinned(path) => Ok(path.clone()),
+            Source::Bundled(path) => self.verified(path).await,
+            Source::Cache(path, download) => {
+                // Two hosts may need the same server at once. Check again once the first is done.
+                let _alone = download.downloading.lock().await;
+                if hash(path).await.is_ok_and(|sha| sha == self.sha) {
+                    return Ok(path.clone());
                 }
+                download.fetch(version, platform.folder()).await?;
+                self.verified(path).await
             }
+            Source::Missing => Err(SshError::MissingServerBinary(format!(
+                "The offline bundle is missing files for Vanish {version} on {}.",
+                platform.folder()
+            ))),
         }
-        Ok(self.path.clone())
+    }
+
+    async fn verified(&self, path: &Path) -> Result<PathBuf, SshError> {
+        if hash(path).await? != self.sha {
+            return Err(SshError::MissingServerBinary(format!(
+                "The file {} does not match this app's checksum.",
+                path.display()
+            )));
+        }
+        Ok(path.to_owned())
     }
 }
 

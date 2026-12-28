@@ -227,15 +227,19 @@ function pack(files) {
   compress(files.setup, iscc, ["/Q", `/O${out}`, script]);
 }
 
-// An SSH probe can compare the installed files before asking for a download. These hashes are
-// covered by the desktop archive's signature. The download has its own signed manifest as well.
+// The signed desktop archive carries the expected hashes so a reconnect need not
+// read both Linux programs again. Only the compact package permits downloads.
+const pins = await deploymentIndex(version, names.servers, (arch, file) => checksum(join(linux, arch, file)));
 const index = join(folder, "server/deployment");
+const offline = join(folder, "server/checksums");
+rmSync(offline, { force: true });
 for (const arch of Object.keys(names.servers)) {
   if (windows || arch !== local) rmSync(join(folder, "server", arch), { recursive: true, force: true });
 }
-writeFileSync(index, await deploymentIndex(version, names.servers, (arch, file) => checksum(join(linux, arch, file))));
+writeFileSync(index, pins);
 pack(names.compact);
 rmSync(index);
+writeFileSync(offline, pins);
 for (const file of linuxFiles) {
   if (!server.has(file)) copyServer(file, join(linux, file));
   server.set(file, join(linux, file));

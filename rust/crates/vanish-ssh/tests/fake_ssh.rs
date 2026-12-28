@@ -72,6 +72,7 @@ fn main() -> ExitCode {
     }
     tests!(
         installs_starts_and_tunnels_with_one_process,
+        checks_bundled_files_only_when_the_host_needs_them,
         compact_deployments_are_pinned_cached_and_reusable_offline,
         updates_only_what_is_older_and_ours,
         reconnects_on_the_same_port,
@@ -92,6 +93,13 @@ fn main() -> ExitCode {
 
 fn read(path: PathBuf) -> Option<String> {
     std::fs::read_to_string(path).ok()
+}
+
+fn digest(bytes: impl AsRef<[u8]>) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn append(path: PathBuf, line: &str) {
@@ -171,10 +179,7 @@ fn fake(args: &[String]) -> ExitCode {
     {
         let mut program = Vec::new();
         std::io::stdin().read_to_end(&mut program).unwrap();
-        let sha: String = Sha256::digest(&program)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
+        let sha = digest(&program);
         if remote.last() != Some(&sha) {
             eprintln!("The uploaded server does not match its checksum.");
             return ExitCode::from(1);
@@ -411,13 +416,67 @@ async fn installs_starts_and_tunnels_with_one_process() {
     assert_eq!(resolved.to_string(), "julius@devbox.internal:2222");
 }
 
+async fn checks_bundled_files_only_when_the_host_needs_them() {
+    let server = digest("linux-x64 server");
+    let worker = digest("linux-x64 worker");
+    let probe = "@vanish os=Linux\n@vanish arch=x86_64";
+    let running = format!("{probe}\n@vanish running=77\n@vanish version=1.2.0\n@vanish glibc=yes");
+    for compact in [false, true] {
+        let index = if compact { "deployment" } else { "checksums" };
+        let setup = Setup::new(|options, _| {
+            let folder = options.config_file.as_ref().unwrap().parent().unwrap();
+            options.deployment = Some(if compact {
+                vanish_ssh::Deployment::new(
+                    folder.join(index),
+                    options.program.clone(),
+                    folder.to_owned(),
+                )
+            } else {
+                vanish_ssh::Deployment::offline(folder.join(index))
+            });
+        });
+        setup.put(index, &format!("1.2.0 linux-x64 {server} {worker}"));
+        setup.put("server-x64", "damaged program");
+        setup.put("claude.tar.zst", "damaged worker");
+        setup.put("probe", &format!("{probe}\n@vanish installed={server}"));
+        let connection = setup.servers.connect(&setup.target).await.unwrap();
+        setup.put("probe", &format!("{running}\n@vanish claude={worker}"));
+        let ensure = || setup.servers.ensure_claude(&setup.target, || {});
+        assert_eq!(ensure().await.unwrap(), ClaudeFiles::Present);
+
+        setup.put("probe", &running);
+        let prepare = || setup.servers.prepare_update(&setup.target);
+        assert!(matches!(
+            prepare().await,
+            Err(SshError::MissingServerBinary(_))
+        ));
+        assert!(matches!(
+            ensure().await,
+            Err(SshError::MissingServerBinary(_))
+        ));
+        if !compact {
+            setup.remove("claude.tar.zst");
+            assert!(matches!(
+                ensure().await,
+                Err(SshError::MissingServerBinary(_))
+            ));
+        }
+        assert!(setup.lines("uploads").is_empty());
+        assert!(setup.lines("claude").is_empty());
+        assert!(answers(&connection).await);
+
+        setup.put("server-x64", "linux-x64 server");
+        setup.put("claude.tar.zst", "linux-x64 worker");
+        prepare().await.unwrap();
+        assert_eq!(ensure().await.unwrap(), ClaudeFiles::Sent);
+        assert_eq!(setup.lines("uploads"), [format!("16 {server}")]);
+        assert_eq!(setup.lines("claude"), [format!("16 1.2.0 {worker}")]);
+        assert!(setup.lines("downloads").is_empty());
+        setup.servers.close_all().await;
+    }
+}
+
 async fn compact_deployments_are_pinned_cached_and_reusable_offline() {
-    let digest = |text: String| -> String {
-        Sha256::digest(text)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect()
-    };
     for (platform, arch) in [("linux-x64", "x86_64"), ("linux-arm64", "aarch64")] {
         let server = digest(format!("{platform} server"));
         let worker = digest(format!("{platform} worker"));
@@ -542,10 +601,7 @@ async fn updates_only_what_is_older_and_ours() {
 
     // A program that is already there is not sent again.
     let setup = Setup::new(|_, _| {});
-    let sha: String = Sha256::digest(vec![7_u8; 3_000_000])
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let sha = digest(vec![7_u8; 3_000_000]);
     setup.put(
         "probe",
         &format!(
@@ -958,10 +1014,7 @@ async fn sends_what_claude_needs_once_and_only_when_asked() {
     assert_eq!(ensure(&glibc).await, (ClaudeFiles::NotOurs, false));
 
     setup.put("claude.tar.zst", "node and the worker");
-    let sha: String = Sha256::digest("node and the worker")
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let sha = digest("node and the worker");
     let connection = setup.servers.connect(&setup.target).await.unwrap();
     assert!(setup.lines("claude").is_empty());
     assert_eq!(ensure(ours).await, (ClaudeFiles::Unsupported, false));

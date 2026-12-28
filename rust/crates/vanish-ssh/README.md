@@ -5,12 +5,14 @@ no key file and stores no SSH credentials.
 
 ## On the desktop
 
-The offline bundle has both Linux servers. A compact desktop has its own server and the file
-`server/deployment` with one line per Linux processor. Each line gives the release version,
-processor directory and SHA-256 digests of `vanish` and `claude.tar.zst`. A probe alone fetches
-nothing. A host whose installed program has the expected hash can start it offline.
+The offline bundle has both Linux servers and `server/checksums`. A compact desktop has its own
+server and `server/deployment`. Both files list the release version, processor directory and
+SHA-256 digests of `vanish` and `claude.tar.zst`, one line per Linux processor. The app compares
+these digests with the host's on reconnect. It reads and verifies a local program or worker only
+when the host needs a copy. Development builds without a checksum file hash the local files
+to find out what the host needs.
 
-When a file is needed, `SshOptions::deployment` lets the app use the bundled local program's
+An offline bundle never downloads a missing file. A compact desktop can use the local program's
 `deployment <cache> <version> <platform>` command. It verifies the signed `servers.json` and
 downloads that architecture's archive from the exact release tag. The extracted files live under
 `deployments/<version>/<platform>` in the app cache. The sender checks each one against the

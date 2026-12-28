@@ -217,14 +217,16 @@ pub fn start(folder: Option<PathBuf>) {
                 "vanish-ssh-askpass"
             }])
         });
-    let deployment = deployment_index().and_then(|index| {
-        let cache = crate::folder(nsh_core::cache_dir()).unwrap_or_else(|| folder.clone());
-        Some(machines::Deployment::new(
-            index,
-            crate::server::bundled_program()?,
-            cache.join("deployments"),
-        ))
-    });
+    let deployment = deployment_index()
+        .and_then(|index| {
+            let cache = crate::folder(nsh_core::cache_dir()).unwrap_or_else(|| folder.clone());
+            Some(machines::Deployment::new(
+                index,
+                crate::server::bundled_program()?,
+                cache.join("deployments"),
+            ))
+        })
+        .or_else(|| beside(&["checksums"]).map(machines::Deployment::offline));
     let tailscale = machines::tailscale_program();
     let started = machines::Machines::start(machines::Options {
         file: folder.join("computers.json"),
