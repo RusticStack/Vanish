@@ -137,7 +137,13 @@ impl Snapshot {
 }
 
 fn is_left_behind(name: &str) -> bool {
-    name == "node_modules" || name == ".env" || name.starts_with(".env.")
+    // A folder can travel in either direction between case-sensitive and Windows filesystems.
+    let name = name.trim_end_matches([' ', '.']);
+    name.eq_ignore_ascii_case("node_modules")
+        || name.eq_ignore_ascii_case(".env")
+        || name
+            .get(..5)
+            .is_some_and(|part| part.eq_ignore_ascii_case(".env."))
 }
 
 fn is_invalid(name: &str) -> bool {
@@ -326,7 +332,7 @@ mod tests {
         let folder = root.path().join("chat");
         fs::create_dir_all(folder.join("node_modules/x")).unwrap();
         fs::create_dir_all(folder.join("empty")).unwrap();
-        fs::create_dir_all(folder.join("notes")).unwrap();
+        fs::create_dir_all(folder.join("notes/Node_Modules")).unwrap();
         for (name, text) in [
             (".env", "secret"),
             (".env.local", "secret"),
@@ -334,6 +340,9 @@ mod tests {
             (".gitignore", "*.log\n"),
             ("run.log", "x"),
             ("notes/a.md", "a"),
+            ("notes/.ENV", "secret"),
+            ("notes/.Env.production", "secret"),
+            ("notes/Node_Modules/package.js", "x"),
             (".hidden", "h"),
         ] {
             fs::write(folder.join(name), text).unwrap();

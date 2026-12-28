@@ -69,8 +69,10 @@ Previously seen computers show **Checking…** while Vanish checks access and th
 Choose an available computer as soon as it answers. **Refresh** starts a new check and
 keeps your note. A disconnected machine cannot take the chat.
 
-Use **Review files** to see included paths and exclusions. The size estimate covers the
-working files being sent. Git history, messages, file downloads and attachments can add more.
+Use **Review files** to see a sample of included untracked paths and the exclusions.
+The estimate covers working files. Git history, messages, file downloads and attachments
+can add more. In a **No project** folder, `.env`, `.env.*` and `node_modules` stay behind
+regardless of letter case. In a Git project, tracked files go along even if ignored.
 Nonignored untracked files can include work from another editor. Give parallel chats their
 own worktrees and keep the checkout steady during the move. If files change, check the
 preview again. The destination uses a separate checkout. Vanish checks free space where

@@ -469,29 +469,9 @@ impl Departures {
             let sent = sent.ok_or_else(|| self.halted())?;
             match sent {
                 Ok(Status::Received) => {
-                    let mut checked = match snapshot {
-                        Snapshot::Git(capture) => self
-                            .git
-                            .revalidate(&capture, cancel)
-                            .await
-                            .map_err(|error| error.to_string()),
-                        Snapshot::Folder(folder) => {
-                            let cancel = cancel.clone();
-                            tokio::task::spawn_blocking(move || folder.verify(&cancel))
-                                .await
-                                .map_err(|error| error.to_string())
-                                .and_then(|result| result)
-                        }
-                    };
-                    if checked.is_ok()
-                        && let Some(files) = parcel.attachments.take()
-                    {
-                        let cancel = cancel.clone();
-                        checked = tokio::task::spawn_blocking(move || files.verify(&cancel))
-                            .await
-                            .map_err(|error| error.to_string())
-                            .and_then(|result| result);
-                    }
+                    let checked = self
+                        .revalidate(snapshot, parcel.attachments.take(), cancel)
+                        .await;
                     if cancel.is_cancelled() {
                         return Err(self.halted());
                     }
@@ -512,6 +492,35 @@ impl Departures {
             }
         };
         sent.await
+    }
+
+    async fn revalidate(
+        &self,
+        snapshot: Snapshot,
+        attachments: Option<Attachments>,
+        cancel: &CancellationToken,
+    ) -> Result<(), String> {
+        // Hashing attachments can take a while. Check the editable checkout last.
+        if let Some(files) = attachments {
+            let cancel = cancel.clone();
+            tokio::task::spawn_blocking(move || files.verify(&cancel))
+                .await
+                .map_err(|error| error.to_string())??;
+        }
+        match snapshot {
+            Snapshot::Git(capture) => self
+                .git
+                .revalidate(&capture, cancel)
+                .await
+                .map_err(|error| error.to_string()),
+            Snapshot::Folder(folder) => {
+                let cancel = cancel.clone();
+                tokio::task::spawn_blocking(move || folder.verify(&cancel))
+                    .await
+                    .map_err(|error| error.to_string())
+                    .and_then(|result| result)
+            }
+        }
     }
 
     pub(super) async fn repository(
