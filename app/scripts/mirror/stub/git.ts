@@ -321,8 +321,9 @@ export const Git = {
   },
   async leftWorktree(server: string, thread: string): Promise<LeftWorktree | null> {
     const chat = chats.get(server + "/" + thread); if (!chat?.worktree) return null;
-    return [...chats.values()].some((item) => item !== chat && samePath(item.worktree, chat.worktree)) ? null : { folder: nameOf(chat.worktree), path: chat.worktree, lost: statusError ? [`${nameOf(chat.worktree)}: could not be checked (${statusError})`] : lostIn(repositories.get(server + "/" + chat.worktree)) };
+    return [...chats.values()].some((item) => item !== chat && samePath(item.worktree, chat.worktree)) ? null : { folder: nameOf(chat.worktree), path: chat.worktree, lost: await Git.worktreeLosses(server, chat.worktree) };
   },
+  async worktreeLosses(server: string, path: string): Promise<string[]> { return statusError ? [`${nameOf(path)}: could not be checked (${statusError})`] : lostIn(repositories.get(server + "/" + path)); },
   async removeWorktree(server: string, project: string, path: string): Promise<void> { sent.push({ command: "removeWorktree", value: path }); const why = taken(); if (why) throw why; },
   sample(next: GitSample): void {
     for (const item of next.repositories ?? []) repositories.set(item.server + "/" + item.folder, item);

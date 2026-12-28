@@ -81,6 +81,9 @@ export async function askAboutWorktree(chat: ChatRef): Promise<(() => Promise<vo
   return () => deleteWorktree(chat.server, project, left.path, left.folder);
 }
 
+/** What goes for good with a worktree, a line for each repository. */
+export const worktreeLosses = (server: string, path: string): Promise<string[]> => Git.worktreeLosses(server, path);
+
 /** Deletes the folder of a worktree with everything that is not committed: ask first. Its branch stays. */
 export async function deleteWorktree(server: string, project: string, path: string, folder: string) {
   try {

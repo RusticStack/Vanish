@@ -1130,6 +1130,11 @@ impl Git {
         commands::left_worktree(ServerKey::new(server), thread).await
     }
 
+    /// What goes for good with a worktree, a line for each repository.
+    pub async fn worktree_losses(server: String, path: String) -> Vec<String> {
+        commands::worktree_losses(ServerKey::new(server), path).await
+    }
+
     /// Deletes a worktree with what is in it.
     pub async fn remove_worktree(
         server: String,

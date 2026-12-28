@@ -75,7 +75,7 @@ const inside: InventedProject[] = [
       line("ask", "Add rate limits to the public routes", { status: "approval", recedes: false }),
       line("old1", "Tidy up the configuration of the test server", { providers: ["codex"] }),
     ] },
-    { server: "local", projectId: "harbor", path: "C:/work/worktrees/event-queue", name: "refactor/queue", branch: "refactor/queue", threads: [
+    { server: "local", projectId: "harbor", path: "C:/work/worktrees/harbor-api/refactor-queue", name: "refactor/queue", branch: "refactor/queue", threads: [
       line("pin", "Refactor the event queue", { section: "pinned", pinned: true, inWorktree: true, pullRequest: pull(42, "open", "passing"), pullRequests: 3 }),
     ], children: [
       { server: "local", projectId: "harbor", path: "C:/work/worktrees/retry", name: "port-the-retry-logic", branch: "vanish/port-the-retry-logic", threads: [

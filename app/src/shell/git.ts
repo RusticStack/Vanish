@@ -15,5 +15,6 @@ export {
   setWorkspaceChoice,
   workspaceChoice,
   WorkspacePicker,
+  worktreeLosses,
   type WorkspaceChoice,
 } from "../features/git";

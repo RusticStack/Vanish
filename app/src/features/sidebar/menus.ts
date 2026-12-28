@@ -3,7 +3,7 @@ import { Clipboard, untracked } from "nsh";
 import { attempt, chatKey, confirm, draftKey, findThread, prompt, runCommand, setting, shortcutFor, type ChatRef } from "../../shell/api";
 import { setDraftGroup } from "../../shell/draft-group";
 import { editorEntries, openInEditor, preferredEditor } from "../../shell/files";
-import { deleteWorktree } from "../../shell/git";
+import { deleteWorktree, worktreeLosses } from "../../shell/git";
 import { commandEntry } from "../../shell/menu";
 import { askPlace } from "../../shell/moved";
 import { popOut } from "../../shell/popout";
@@ -261,9 +261,10 @@ export function startInWorkspace(row: WorkspaceRow): (() => void) | null {
 async function removeWorktree(row: WorkspaceRow) {
   const { length } = row.threads;
   const threads = length === 0 ? "" : ` ${length === 1 ? "Its thread is" : `Its ${length} threads are`} archived.`;
+  const lost = await worktreeLosses(row.server, row.path);
   const agreed = await confirm({
     title: `Delete the worktree “${row.name}”?`,
-    description: `${row.path} is deleted, with every change that is not committed. Its branch stays.${threads}`,
+    description: [`${row.path} is deleted. Its branch stays.${threads}`, ...(lost.length > 0 ? ["Lost for good if you delete it:\n" + lost.join("\n")] : [])].join("\n\n"),
     confirmLabel: "Delete worktree",
     destructive: true,
   });

@@ -533,7 +533,7 @@ test("a workspace's menu copies its path, and deletes its worktree only after a 
   await app.keyboard.press("escape");
   await app.rightClick("role:button[refactor/queue]");
   await app.press("role:menuitem[Delete worktree…]");
-  await app.waitUntil(() => app.texts().some((text) => text.includes("Its thread is archived.")));
+  await app.waitUntil(() => app.texts().some((text) => text.includes("Its thread is archived.") && text.includes("Lost for good if you delete it:\nrefactor-queue: has uncommitted changes")));
   await app.press("role:button[Cancel]");
 });
 

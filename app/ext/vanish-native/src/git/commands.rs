@@ -456,16 +456,20 @@ pub async fn approve(
 
 pub async fn left_worktree(server: ServerKey, thread: String) -> Option<LeftWorktree> {
     let path = world::left(&server, &thread)?;
-    let folder = folder_name(&path).to_owned();
-    let input = WorkspaceTaskFolderInput {
-        worktree_path: path.clone(),
-    };
-    let answer = ask::<methods::WorkspaceWorktreeLosses>(&server, input).await;
     Some(LeftWorktree {
-        lost: wire::losses(&folder, answer),
-        folder,
+        lost: worktree_losses(server, path.clone()).await,
+        folder: folder_name(&path).to_owned(),
         path,
     })
+}
+
+pub async fn worktree_losses(server: ServerKey, path: String) -> Vec<String> {
+    let folder = folder_name(&path).to_owned();
+    let input = WorkspaceTaskFolderInput {
+        worktree_path: path,
+    };
+    let answer = ask::<methods::WorkspaceWorktreeLosses>(&server, input).await;
+    wire::losses(&folder, answer)
 }
 
 pub async fn remove_worktree(server: ServerKey, id: String, path: String) -> Result<(), String> {
