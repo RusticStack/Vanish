@@ -180,7 +180,9 @@ impl ScheduledTasks {
                 }
             }
             // Reserved here, so the next look does not start it again before the run does.
-            self.memory().starting.insert(id.clone());
+            if !self.memory().starting.insert(id.clone()) {
+                continue;
+            }
             let tasks = self.clone();
             tokio::spawn(async move {
                 let held = Starting(&tasks, id.clone());

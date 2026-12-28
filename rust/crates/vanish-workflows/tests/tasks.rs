@@ -18,6 +18,7 @@ struct Home {
     dir: tempfile::TempDir,
     clock: FakeClock,
     host: Arc<StandIn>,
+    wake: Arc<Notify>,
 }
 
 impl Home {
@@ -28,6 +29,7 @@ impl Home {
             dir,
             clock: FakeClock::at("2026-07-01T10:00:00Z"),
             host,
+            wake: Arc::new(Notify::new()),
         }
     }
 
@@ -37,7 +39,7 @@ impl Home {
             db,
             self.host.clone(),
             Arc::new(self.clock.clone()),
-            Arc::new(Notify::new()),
+            self.wake.clone(),
         )
         .await
         .unwrap()
@@ -228,11 +230,17 @@ async fn a_gate_script_decides_whether_a_timed_run_starts() {
         .await
         .unwrap();
     home.clock.set("2026-07-01T12:00:00Z");
-    tasks.run_due().await;
-    until(&tasks, "the run", |t| {
-        t[0].last_run_status == Ran::Succeeded
-    })
-    .await;
+    // The skip is durable before the starter releases the task. Listen for
+    // its wake as the real timer does, even when noon arrives immediately.
+    tokio::select! {
+        () = async {
+            loop {
+                tasks.run_due().await;
+                home.wake.notified().await;
+            }
+        } => unreachable!(),
+        () = until(&tasks, "the run", |t| t[0].last_run_status == Ran::Succeeded) => {}
+    }
     assert_eq!(home.launches(), 1);
 }
 
