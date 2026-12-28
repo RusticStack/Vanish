@@ -11,7 +11,7 @@ fn the_budget_keeps_complete_groups_on_one_or_many_lines() {
     for pair in ["`x` ", "`x`\n", "**x** ", "~~x~~ ", "_x_ "] {
         let spans = draft(&pair.repeat(5_000)).markdown(0, 5_000);
         assert_eq!(spans.len(), 498);
-        for group in spans.chunks_exact(3) {
+        for group in spans.as_chunks::<3>().0 {
             assert_eq!(group[0].kind, Kind::Mark);
             assert_ne!(group[1].kind, Kind::Mark);
             assert_eq!(group[2].kind, Kind::Mark);

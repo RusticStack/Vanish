@@ -22,7 +22,9 @@ export function draftValues<T>(prefix: string, initial: T, restore: (key: string
   };
   function read(key: string) {
     const cell = entry(key);
-    cleanup(() => void cell);
+    // A redraw releases its listener before subscribing again. Keep the same cell across
+    // that gap, even if an unrelated batch just evicted its key.
+    cleanup(() => values.set(key, cell));
     return cell();
   }
   async function loaded(key: string) {

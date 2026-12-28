@@ -66,6 +66,36 @@ impl Readers {
     }
 }
 
+#[derive(Default)]
+pub(crate) struct Subscription(Option<(u64, OwnedPermit<Job>)>);
+
+impl Subscription {
+    pub(crate) fn start<F: Future<Output = ()> + 'static>(
+        jobs: &Sender<Job>,
+        server: ServerKey,
+        id: u64,
+        work: impl FnOnce(Rc<Core>) -> F + Send + 'static,
+    ) -> Result<Self, CommandError> {
+        let start = reserve(jobs, Work::Command)?;
+        let end = reserve(jobs, Work::Command)?;
+        start.send(Box::new(move |core| {
+            let task = Task::spawn(work(core.clone()));
+            core.with(|state| state.feeds.insert(id, (server, task)));
+        }));
+        Ok(Self(Some((id, end))))
+    }
+}
+
+impl Drop for Subscription {
+    fn drop(&mut self) {
+        if let Some((id, end)) = self.0.take() {
+            end.send(Box::new(move |core| {
+                core.with(|state| state.feeds.remove(&id));
+            }));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc;
@@ -190,35 +220,5 @@ mod tests {
             reserve(&jobs, Work::Command),
             Err(CommandError::Stopped)
         ));
-    }
-}
-
-#[derive(Default)]
-pub(crate) struct Subscription(Option<(u64, OwnedPermit<Job>)>);
-
-impl Subscription {
-    pub(crate) fn start<F: Future<Output = ()> + 'static>(
-        jobs: &Sender<Job>,
-        server: ServerKey,
-        id: u64,
-        work: impl FnOnce(Rc<Core>) -> F + Send + 'static,
-    ) -> Result<Self, CommandError> {
-        let start = reserve(jobs, Work::Command)?;
-        let end = reserve(jobs, Work::Command)?;
-        start.send(Box::new(move |core| {
-            let task = Task::spawn(work(core.clone()));
-            core.with(|state| state.feeds.insert(id, (server, task)));
-        }));
-        Ok(Self(Some((id, end))))
-    }
-}
-
-impl Drop for Subscription {
-    fn drop(&mut self) {
-        if let Some((id, end)) = self.0.take() {
-            end.send(Box::new(move |core| {
-                core.with(|state| state.feeds.remove(&id));
-            }));
-        }
     }
 }
