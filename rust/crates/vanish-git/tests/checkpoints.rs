@@ -764,7 +764,12 @@ fn edit_lfs(root: &Path) {
 }
 
 fn lfs_available() -> bool {
-    try_run(&std::env::temp_dir(), &["lfs", "version"]).0
+    let available = try_run(&std::env::temp_dir(), &["lfs", "version"]).0;
+    assert!(
+        available || std::env::var_os("CI").is_none(),
+        "CI needs git-lfs"
+    );
+    available
 }
 
 fn local_lfs(root: &Path) -> PathBuf {
