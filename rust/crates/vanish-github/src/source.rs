@@ -321,13 +321,13 @@ impl SourceControl {
         input: &ChangeRequestLookup<'_>,
     ) -> Option<PullRequest> {
         // Held across the request, so that one branch is asked for once.
-        let primary = homes::explicit_primary(&self.git, cwd, &CancellationToken::new())
+        let selection = homes::branch_selection(&self.git, cwd, &CancellationToken::new())
             .await
             .ok()?;
-        let slot = self.slot(cwd, input, primary.as_deref());
+        let slot = self.slot(cwd, input, selection.revision);
         let mut lookup = slot.lock().await;
         if !lookup.is_fresh(input) {
-            let answer = self.look(cwd, input, primary.as_deref()).await;
+            let answer = self.look(cwd, input, selection.primary.as_deref()).await;
             lookup.take_in(answer, input.branch);
         }
         lookup.found(input)
@@ -371,16 +371,12 @@ impl SourceControl {
     }
 
     /// Where the answer for a branch is kept.
-    pub(crate) fn slot(
-        &self,
-        cwd: &Path,
-        input: &ChangeRequestLookup<'_>,
-        primary: Option<&str>,
-    ) -> Slot {
+    pub(crate) fn slot(&self, cwd: &Path, input: &ChangeRequestLookup<'_>, revision: u64) -> Slot {
+        // A lookup for a closed chat cannot answer for a newly opened one.
         let key = format!(
-            "{}\0{}\0{}\0{}\0{}",
+            "{}\0{revision:x}\0{}\0{}\0{}\0{}",
             cwd.display(),
-            primary.unwrap_or_default(),
+            self.providers.gitea.enabled(),
             input.branch,
             input.upstream_ref.unwrap_or_default(),
             input.default_branch.unwrap_or_default()

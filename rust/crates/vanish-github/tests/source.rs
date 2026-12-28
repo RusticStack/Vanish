@@ -211,11 +211,33 @@ async fn gitea_origin_beats_a_github_mirror_and_a_primary_change_invalidates_the
     let account = source.lookup_repository(&format!("{host}/o/r")).await?;
     assert_eq!(account.provider, "gitea");
     assert_eq!(account.ssh_url, "git@ssh.example:o/r.git");
+    assert!(
+        source
+            .without_gitea()
+            .branch_pull_request(&world.work, &lookup("feature"))
+            .await
+            .is_none()
+    );
     let pull = source
         .branch_pull_request(&world.work, &lookup("feature"))
         .await
         .ok_or("no pull")?;
     assert_eq!(pull.url, format!("{host}/o/r/pulls/1"));
+    // The branch and remote names have not changed. The previous PR still
+    // must not follow the checkout to an unrelated server.
+    run(&[
+        "remote",
+        "set-url",
+        "origin",
+        "git@elsewhere.example:o/r.git",
+    ])?;
+    assert!(
+        source
+            .branch_pull_request(&world.work, &lookup("feature"))
+            .await
+            .is_none()
+    );
+    run(&["remote", "set-url", "origin", "git@ssh.example:o/r.git"])?;
     assert_eq!(world.fake.count("graphql"), 0);
     run(&["config", "vanish.primaryRemote", "origin"])?;
     run(&["config", "vanish.mirrorRemote", "mirror"])?;
@@ -443,6 +465,76 @@ fn counting(done: &Arc<AtomicUsize>) -> OnCloned {
             done.fetch_add(1, Ordering::SeqCst);
         })
     })
+}
+
+#[tokio::test]
+async fn only_signed_in_gitea_clones_look_up_the_entered_remote() -> Test {
+    let fake = Fake::new()?;
+    let root = fake.dir.path();
+    let git = Git::new(GitOptions::default());
+    let source = SourceControl::new(
+        vanish_github::Providers::new(fake.github.clone(), fake.gitea()),
+        git.clone(),
+        GitDriver::new(
+            git,
+            DriverPaths {
+                home_dir: root.to_owned(),
+                worktrees_dir: root.join("worktrees"),
+            },
+        ),
+    );
+    let input = |address: &str| CloneInput {
+        remote_url: Some(address.to_owned()),
+        destination_path: root.join("my clone").to_string_lossy().into_owned(),
+        ..CloneInput::default()
+    };
+    for raw in [
+        "/local/owner/repo",
+        "https://github.com/o/r.git",
+        "git@github.com:o/r.git",
+        "https://user:secret@git.example:3080/Code/o/r.git",
+        "https://git.example:3080/Code/o/r?token=secret",
+        "https://git.example:3080/other/../Code/o/r",
+        "ssh://git:secret@ssh.example/o/r.git",
+        "ssh://git@ssh.example/x/../o/r.git",
+    ] {
+        assert!(
+            source
+                .prepare_clone(&input(raw))
+                .await?
+                .repository
+                .is_none()
+        );
+    }
+    assert!(fake.calls().is_empty());
+    for raw in [
+        "https://unknown.example/o/r",
+        "https://git.example:3080/CODE/o/r",
+        "http://git.example:3080/Code/o/r",
+        "https://git.example:3081/Code/o/r",
+        "https://revoked.example/o/r",
+        "git@unknown.example:o/r.git",
+    ] {
+        let prepared = source.prepare_clone(&input(raw)).await?;
+        assert!(prepared.repository.is_none());
+        assert_eq!(prepared.remote_url, raw);
+    }
+    assert_eq!(fake.count("gt repo view "), 0);
+    for (raw, base) in [
+        ("https://git.example:3080/Code/o/r", "Code"),
+        ("https://git.example:3080/code/o/r.git", "code"),
+        ("git@ssh.example:o/r.git", "Code"),
+        ("ssh://git@ssh.example:2202/o/r.git", "code"),
+    ] {
+        let prepared = source.prepare_clone(&input(raw)).await?;
+        let repo = prepared.repository.ok_or("no Gitea metadata")?;
+        assert_eq!(repo.provider, "gitea");
+        assert_eq!(repo.url, format!("https://git.example:3080/{base}/o/r"));
+        assert_eq!(prepared.remote_url, raw.replace("ssh://git@", "ssh://"));
+    }
+    assert_eq!(fake.count("gt repo view "), 4);
+    assert!(fake.calls().iter().all(|line| !line.contains("secret")));
+    Ok(())
 }
 
 #[tokio::test]

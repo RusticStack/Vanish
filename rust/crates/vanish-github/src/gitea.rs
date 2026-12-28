@@ -214,6 +214,10 @@ impl Shared {
 }
 
 impl Gitea {
+    pub(crate) fn enabled(&self) -> bool {
+        self.0.is_some()
+    }
+
     #[must_use]
     pub fn new(program: GhProgram) -> Self {
         Self(Some(Arc::new(Shared {

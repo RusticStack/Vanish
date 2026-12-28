@@ -19,7 +19,7 @@ use crate::value::list;
 const BATCH: usize = 10;
 
 /// A branch and the checkout that knows where it was pushed to.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BranchOf {
     pub cwd: PathBuf,
     pub branch: String,
@@ -92,20 +92,24 @@ impl SourceControl {
         wanted: &[BranchOf],
         refresh: bool,
     ) -> Vec<Result<Option<PullRequest>>> {
-        let mut inputs = Vec::new();
+        let mut first = BTreeMap::new();
+        for (i, of) in wanted.iter().enumerate() {
+            first.entry(of).or_insert(i);
+        }
+        let mut inputs: Vec<_> = wanted.iter().map(|_| Tracking::default()).collect();
         let mut selections = BTreeMap::new();
-        for of in wanted {
+        for (&of, &i) in &first {
             if !selections.contains_key(&of.cwd) {
-                let primary =
-                    homes::explicit_primary(&self.git, &of.cwd, &CancellationToken::new())
+                let selection =
+                    homes::branch_selection(&self.git, &of.cwd, &CancellationToken::new())
                         .await
                         .map_err(|error| crate::Error::failed(error.to_string()));
-                selections.insert(of.cwd.clone(), primary);
+                selections.insert(of.cwd.clone(), selection);
             }
             let primary = selections[&of.cwd]
                 .as_ref()
                 .ok()
-                .and_then(Option::as_deref)
+                .and_then(|selection| selection.primary.as_deref())
                 .unwrap_or("origin");
             let printed = self
                 .read_git(
@@ -118,7 +122,7 @@ impl SourceControl {
                     ],
                 )
                 .await;
-            inputs.push(tracking(&printed, primary));
+            inputs[i] = tracking(&printed, primary);
         }
         let lookup_of = |i: usize| ChangeRequestLookup {
             branch: &wanted[i].branch,
@@ -127,29 +131,32 @@ impl SourceControl {
             is_default_branch: inputs[i].default_branch.as_deref() == Some(&wanted[i].branch),
             refresh_missing: refresh,
         };
-        // Held across the requests, so that one branch is asked for once.
-        let mut slots: Vec<Option<OwnedMutexGuard<Lookup>>> = Vec::new();
+        // Two overlapping batches can ask for the same branches in opposite order.
+        // Lock each once, always in (checkout, branch) order, through the request.
+        let mut slots: Vec<Option<OwnedMutexGuard<Lookup>>> = wanted.iter().map(|_| None).collect();
+        for (&of, &i) in &first {
+            if let Ok(selection) = &selections[&of.cwd] {
+                slots[i] = Some(
+                    self.slot(&of.cwd, &lookup_of(i), selection.revision)
+                        .lock_owned()
+                        .await,
+                );
+            }
+        }
         let mut heads: Vec<Option<Head>> = Vec::new();
         let mut asked = Vec::new();
         for (i, of) in wanted.iter().enumerate() {
-            if wanted[..i].contains(of) {
-                slots.push(None);
-                heads.push(None);
-                continue;
-            }
-            let input = lookup_of(i);
-            let Ok(primary) = &selections[&of.cwd] else {
-                slots.push(None);
+            let (Some(slot), Ok(selection)) = (&mut slots[i], &selections[&of.cwd]) else {
                 heads.push(None);
                 continue;
             };
-            let mut slot = self
-                .slot(&of.cwd, &input, primary.as_deref())
-                .lock_owned()
-                .await;
+            let input = lookup_of(i);
             let mut head = None;
             if !slot.is_fresh(&input) {
-                match self.asked_head(&of.cwd, &input, primary.as_deref()).await {
+                match self
+                    .asked_head(&of.cwd, &input, selection.primary.as_deref())
+                    .await
+                {
                     None => slot.take_in(Ok(None), &of.branch),
                     Some((found, repository)) => {
                         asked.extend(found.names.iter().map(|name| Asked {
@@ -161,7 +168,6 @@ impl SourceControl {
                     }
                 }
             }
-            slots.push(Some(slot));
             heads.push(head);
         }
         let mut answers: Vec<Result<Vec<PullRequest>>> =
@@ -225,7 +231,7 @@ impl SourceControl {
         }
         (0..wanted.len())
             .map(|i| {
-                let first = wanted.iter().position(|of| *of == wanted[i]).unwrap_or(i);
+                let first = first[&wanted[i]];
                 if let Err(error) = &selections[&wanted[i].cwd] {
                     return Err(error.clone());
                 }

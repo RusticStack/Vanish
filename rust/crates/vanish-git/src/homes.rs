@@ -2,6 +2,7 @@
 //! Read it on demand. A missing selected remote must never mean "try origin".
 #![expect(clippy::result_large_err, reason = "Git's wire error")]
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -160,6 +161,16 @@ async fn choices(
     strict: bool,
     cancel: &CancellationToken,
 ) -> Result<Homes, GitCommandError> {
+    let config = choice_config(git, cwd, common, cancel).await?;
+    choices_from_config(cwd, &config, strict)
+}
+
+async fn choice_config(
+    git: &Git,
+    cwd: &Path,
+    common: Option<&Path>,
+    cancel: &CancellationToken,
+) -> Result<String, GitCommandError> {
     let mut call = Call::new(READ, cwd, EXPLICIT_CONFIG_ARGS);
     if let Some(common) = common {
         call.prefix = vec!["--git-dir".into(), common.as_os_str().to_owned()];
@@ -170,12 +181,36 @@ async fn choices(
         .run(git, cancel)
         .await?;
     if out.exit_code == 1 && out.stdout.is_empty() {
-        return Ok(Homes::default());
+        return Ok(String::new());
     }
     if out.exit_code != 0 {
         return Err(invalid(cwd));
     }
-    choices_from_config(cwd, &out.stdout, strict)
+    Ok(out.stdout)
+}
+
+/// An in-memory cache key for branch lookups. A remote can change URL without
+/// changing its name. Reuse the config we already read and retain no raw URLs.
+pub struct BranchSelection {
+    pub primary: Option<String>,
+    pub revision: u64,
+}
+
+/// # Errors
+/// If either selected remote is invalid, missing, or Git cannot read its config.
+pub async fn branch_selection(
+    git: &Git,
+    cwd: &Path,
+    cancel: &CancellationToken,
+) -> Result<BranchSelection, GitCommandError> {
+    let config = choice_config(git, cwd, None, cancel).await?;
+    let primary = explicit_primary_from_config(cwd, &config)?;
+    let mut revision = DefaultHasher::new();
+    config.hash(&mut revision);
+    Ok(BranchSelection {
+        primary,
+        revision: revision.finish(),
+    })
 }
 
 fn choices_from_config(cwd: &Path, config: &str, strict: bool) -> Result<Homes, GitCommandError> {
