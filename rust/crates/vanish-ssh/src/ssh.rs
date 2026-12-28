@@ -339,7 +339,8 @@ pub(crate) fn apply_resolved(target: &mut SshTarget, printed: &str) {
 /// Reads a pipe to its end, keeping the last part.
 pub(crate) async fn drain(pipe: Option<impl AsyncRead + Unpin>, into: &mut Tail) {
     let Some(mut pipe) = pipe else { return };
-    let mut buffer = [0_u8; 4 * 1024];
+    // Both pipes are drained together. Inline arrays would enlarge every enclosing SSH future.
+    let mut buffer = vec![0_u8; 4 * 1024];
     loop {
         match pipe.read(&mut buffer).await {
             Ok(0) | Err(_) => return,

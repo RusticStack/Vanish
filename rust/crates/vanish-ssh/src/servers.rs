@@ -92,7 +92,9 @@ impl SshServers {
             target: target.clone(),
             secrets: slot.secrets.clone(),
         };
-        let connection = Connection::open(link, slot.port).await?;
+        // Opening can deploy a server and answer password prompts. Keep that state out of
+        // callers' stacks, and allocate it only when the tunnel cannot be reused.
+        let connection = Box::pin(Connection::open(link, slot.port)).await?;
         slot.port = Some(connection.local_port());
         slot.connection = Some(connection.clone());
         Ok(connection)

@@ -756,10 +756,14 @@ async fn asks_for_the_password_once_and_again_when_wrong() {
     let servers = std::mem::replace(&mut setup.servers, Setup::new(|_, _| {}).servers);
     let target = setup.target.clone();
 
+    // The password loop holds this future inline. Large deployment futures overflowed the
+    // Windows main thread in debug builds.
+    let connecting = servers.connect(&target);
+    let bytes = std::mem::size_of_val(&connecting);
+    assert!(bytes <= 4096, "SSH connect holds {bytes} bytes inline");
+
     // Probe, upload, start and tunnel are four sign-ins and one question.
-    let (connection, asked) = setup
-        .answering(&[Some("right secret")], servers.connect(&target))
-        .await;
+    let (connection, asked) = setup.answering(&[Some("right secret")], connecting).await;
     let connection = connection.unwrap();
     assert_eq!(asked, [("julius@devbox's password: ".to_owned(), 1)]);
 
