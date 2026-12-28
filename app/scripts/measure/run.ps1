@@ -106,8 +106,10 @@ function Wait-Line($text, $app, $limit = 40, $step = 25) {
   $clock = [Diagnostics.Stopwatch]::StartNew()
   while ($clock.Elapsed.TotalSeconds -lt $limit) {
     $contents = Get-Content -LiteralPath $log -Raw -ErrorAction SilentlyContinue
-    if ($contents -cmatch $entry) {
-      $at = [DateTimeOffset]::Parse($Matches[1], $culture)
+    # A growing file can yield more than one chunk. Match the complete text once.
+    $row = [regex]::Match(($contents -join ''), $entry)
+    if ($row.Success) {
+      $at = [DateTimeOffset]::Parse($row.Groups[1].Value, $culture)
       return [math]::Round(($at - [DateTimeOffset]$app.StartTime).TotalMilliseconds)
     }
     if ($app.HasExited) { throw "the app ended ($($app.ExitCode)) before: $text" }
@@ -230,7 +232,10 @@ try {
     $result.memory = $after
   }
 }
-catch { $result.error = "$_" }
+catch {
+  $result.error = "$_"
+  $result.errorLine = $_.InvocationInfo.ScriptLineNumber
+}
 finally {
   if ($app -and -not $app.HasExited) { Stop-Process -Id $app.Id -Force; $app.WaitForExit() }
   if ($pm -and -not $pm.WaitForExit(15000)) { Stop-Process -Id $pm.Id -Force }
