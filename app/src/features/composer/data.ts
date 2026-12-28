@@ -293,6 +293,8 @@ export interface Files {
 
 /** The files of an answer, or of a waiting message that is edited. */
 export interface SlotFiles extends Files {
+  /** Synchronous snapshot for a queued edit. Null while new files are still being read. */
+  editFileIds(): readonly string[] | null;
   clear(): void;
   /** The text went into the chat's next message: its files do too. */
   moveToMessage(): void;

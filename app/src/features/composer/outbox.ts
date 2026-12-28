@@ -266,17 +266,22 @@ export function outbox(options: {
     const revision = untracked(() => draft(slot));
     const text = revision.trim();
     const files = data.filesOf(slot);
-    const submitted = new Set(untracked(files.attachments).map((file) => file.id));
+    const submitted = files.editFileIds();
+    if (!submitted) {
+      toast({ type: "info", title: "Wait for the attachments to finish loading, then save again" });
+      return;
+    }
     const contexts = untracked(() => draftContexts(slot));
-    if (tooLong(text.length) !== null || (!text && contexts.length === 0 && options.files().length === 0)) return;
+    if (tooLong(text.length) !== null || (!text && contexts.length === 0 && submitted.length === 0)) return;
     state.sending.set(true);
     try {
       await data.editQueued(runId, slot, { text, contexts, selection: selection === before.selection ? null : selection, modes: modes === before.modes ? null : modes });
       const editing = untracked(state.editing);
       if (editing?.before !== before || editing.runId !== runId) return;
+      const current = files.editFileIds();
       if (revision !== untracked(() => draft(slot)) || contexts !== untracked(() => draftContexts(slot)) ||
           editing.selection !== selection || editing.modes !== modes ||
-          untracked(files.attachments).some((file) => !submitted.has(file.id))) {
+          !current || current.length !== submitted.length || current.some((id, i) => id !== submitted[i])) {
         state.editing.set({ ...editing, before: { text, contexts, selection, modes } });
         toast({ type: "info", title: "Your newer edits are still in the field", description: "Save again to include them." });
         return;

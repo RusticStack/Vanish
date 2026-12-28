@@ -74,7 +74,7 @@ interface FieldProps {
   onScrollChat: (to: ChatScroll) => boolean;
   onFocus: () => void;
   onBlur: () => void;
-  ref: (field: FieldHandle | null) => void;
+  ref: (field: FieldHandle) => () => void;
 }
 
 const nothing = () => {};
@@ -103,6 +103,14 @@ export function Field(props: FieldProps) {
   let revision = 0;
   let request = 0;
   let closed = false;
+  let placed = false;
+  let wantsFocus = false;
+  const focus = () => {
+    if (closed) return;
+    // Windows ignores focus on a newly mounted editor until it has a size.
+    wantsFocus = !placed || !editor;
+    if (!wantsFocus) editor?.focus();
+  };
 
   const replace = (value: string) => {
     request++;
@@ -168,7 +176,6 @@ export function Field(props: FieldProps) {
     request++;
     if (timer !== null) clearTimeout(timer);
     index?.dispose();
-    props.ref(null);
   });
 
   // Text set from outside: a restored draft, a taken back message, an emptied field.
@@ -180,7 +187,7 @@ export function Field(props: FieldProps) {
     editor?.setValue(value);
     editor?.run("moveDocumentEnd");
     // A quote of an answer, a message taken back: it is there to be gone on with.
-    if (value && !untracked(editableFocus)) editor?.focus();
+    if (value && !untracked(editableFocus)) focus();
     read();
   });
 
@@ -323,8 +330,8 @@ export function Field(props: FieldProps) {
     });
   });
 
-  props.ref({
-    focus: () => editor?.focus(),
+  cleanup(props.ref({
+    focus,
     insert: (value) => editor?.insert(value),
     paste: () => editor?.run("paste"),
     insertWord: (value) => {
@@ -339,13 +346,17 @@ export function Field(props: FieldProps) {
       editor!.edit([{ range: { start: { line: trigger.line, column: trigger.start }, end }, text: suggestion.insert && `${suggestion.insert} ` }]);
       queueMicrotask(read);
     },
-  });
+  }));
 
   return (
-    <View class="px-4 pt-3.5">
+    <View class="px-4 pt-3.5" onLayout={({ bounds }) => {
+      placed = bounds.size.height > 0;
+      if (placed && wantsFocus) focus();
+    }}>
       <Editor
         ref={(made: EditorRef) => {
           editor = made;
+          if (wantsFocus) focus();
           if (text) queueMicrotask(() => made.run("moveDocumentEnd"));
         }}
         defaultValue={text}

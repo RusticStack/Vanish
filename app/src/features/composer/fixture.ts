@@ -477,6 +477,7 @@ function create(target: Target): FixtureComposing {
   };
   const filesOf = (slot: string): SlotFiles => ({
     ...filesIn(slotOf(slot)),
+    editFileIds: () => untracked(slotOf(slot)).map((file) => file.id),
     clear: () => slotOf(slot).set([]),
     moveToMessage: () => {
       const files = untracked(slotOf(slot));

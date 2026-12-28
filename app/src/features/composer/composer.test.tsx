@@ -238,8 +238,10 @@ test("saving a queued edit leaves newer typing and its attachments in the field"
   await app.dropFiles("id:composer", ["file:///C:/work/queue.log"]);
   await app.waitFor("queue.log");
   await change(app, { thread: "flaky", holdEdit: true });
-  await app.keyboard.press("enter");
+  await app.press("label:Save the waiting message");
   await app.waitUntil(() => sentOf(app, "editQueued").length === 1);
+  expect(sentOf(app, "editQueued")[0].text).toBe("Then run the whole suite twice");
+  expect(sentOf(app, "editQueued")[0].files).toEqual(["queue.log"]);
   await app.type(message, " after lunch");
   await change(app, { thread: "flaky", holdEdit: false });
   await app.waitFor("Your newer edits are still in the field");
@@ -249,6 +251,25 @@ test("saving a queued edit leaves newer typing and its attachments in the field"
   await app.waitUntil(() => sentOf(app, "closeQueued").length === 1);
   expect(sentOf(app, "editQueued")[1].text).toBe("Then run the whole suite twice after lunch");
   expect(sentOf(app, "editQueued")[1].files).toEqual(["queue.log"]);
+});
+
+test("removing a file while a queued edit saves keeps the removal for the next save", async () => {
+  const app = await start();
+  await openChat(app, "Fix the flaky upload test");
+  await app.press("id:queue >> label:Edit >> nth=0");
+  await app.waitFor("Editing a waiting message");
+  await app.dropFiles("id:composer", ["file:///C:/work/queue.log"]);
+  await app.waitFor("label:Remove queue.log");
+  await change(app, { thread: "flaky", holdEdit: true });
+  await app.press("label:Save the waiting message");
+  await app.waitUntil(() => sentOf(app, "editQueued").length === 1);
+  await app.press("label:Remove queue.log");
+  await change(app, { thread: "flaky", holdEdit: false });
+  await app.waitFor("Your newer edits are still in the field");
+  expect(sentOf(app, "closeQueued")).toEqual([]);
+  await app.press("label:Save the waiting message");
+  await app.waitUntil(() => sentOf(app, "closeQueued").length === 1);
+  expect(sentOf(app, "editQueued").map((edit) => edit.files)).toEqual([["queue.log"], []]);
 });
 
 test("a waiting message tells its own mode and permissions, and is edited with them", async () => {

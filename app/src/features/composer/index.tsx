@@ -592,9 +592,11 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
                 textKey={value()}
                 ref={(made) => {
                   // The text of another key takes over with the focus.
-                  const focused = untracked(fieldFocused);
                   field = made;
-                  if (made && focused) queueMicrotask(made.focus);
+                  if (untracked(fieldFocused)) queueMicrotask(made.focus);
+                  return () => {
+                    if (field === made) field = null;
+                  };
                 }}
                 placeholder={question()?.placeholder() ?? hint()}
                 accessibilityLabel={question() ? "Your answer" : "Message"}

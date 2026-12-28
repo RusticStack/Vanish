@@ -40,9 +40,19 @@ export function nativeComposing(target: Target): Composing {
     const known = slots.get(slot);
     if (known) return known.files;
     const own = new ComposerFiles(chat!.server, chat!.thread, slot);
+    let reading = 0;
     const files: SlotFiles = {
       attachments: live(() => own.attachments(), (listener) => own.onAttachments(listener)),
-      attach: async (added) => own.attach(...(await readAll(added))),
+      // The listener may still show the empty slot from when the save took the files.
+      editFileIds: () => reading ? null : own.attachments().map((file) => file.id),
+      attach: async (added) => {
+        reading++;
+        try {
+          return await own.attach(...(await readAll(added)));
+        } finally {
+          reading--;
+        }
+      },
       detach: (id) => own.detach(id),
       retryAttachment: (id) => own.retryAttachment(id),
       fileText: (id) => own.fileText(id),

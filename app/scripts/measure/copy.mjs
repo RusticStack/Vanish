@@ -63,6 +63,6 @@ instrument("src/features/sidebar/thread-row.tsx", 'import { measuredRow } from "
 ]);
 instrument("src/features/composer/field.tsx", 'import { measuredInput } from "../../../measure";', [
   ['let text = "";', 'let text = ""; const measure = measuredInput(() => editor, () => text, () => !props.readOnly && props.accessibilityLabel === "Message");'],
-  ['<View class="px-4 pt-3.5">', '<View class="px-4 pt-3.5" onLayout={({ bounds }) => measure.placed(bounds.size.height > 0 && bounds.size.width > 0)}>'],
+  ["placed = bounds.size.height > 0;", "placed = bounds.size.height > 0; measure.placed(placed && bounds.size.width > 0);"],
   ["props.onTyped(value);", "props.onTyped(value); measure.accepted();"],
 ]);
