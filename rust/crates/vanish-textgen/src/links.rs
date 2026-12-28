@@ -60,7 +60,10 @@ fn subject_of(link: &str) -> Option<(Url, PullRef)> {
 }
 
 /// Only authorized links count towards the two previews. gt looks up local accounts.
-async fn links(message: &str, signed_in: impl AsyncFn(&str) -> bool) -> Vec<(Url, PullRef)> {
+async fn links<F: Future<Output = bool>>(
+    message: &str,
+    signed_in: impl Fn(String) -> F,
+) -> Vec<(Url, PullRef)> {
     static LINK: LazyLock<Option<Regex>> =
         LazyLock::new(|| Regex::new(r#"(?i)https?://[^\s<>|"')`]+"#).ok());
     let mut found: Vec<(Url, PullRef)> = Vec::new();
@@ -82,7 +85,7 @@ async fn links(message: &str, signed_in: impl AsyncFn(&str) -> bool) -> Vec<(Url
         let link = link.trim_end_matches(['.', ',', ':', ';', '!', '?', '*', ']']);
         if let Some((url, reference)) = subject_of(link)
             && !found.iter().any(|(_, at)| at == &reference)
-            && (!reference.is_gitea() || signed_in(&reference.host).await)
+            && (!reference.is_gitea() || signed_in(reference.host.clone()).await)
         {
             found.push((url, reference));
             if found.len() == MAX_LINKS {
@@ -96,11 +99,11 @@ async fn links(message: &str, signed_in: impl AsyncFn(&str) -> bool) -> Vec<(Url
 /// Only github.com and signed-in Gitea instances may answer.
 pub(crate) async fn context(providers: &Providers, message: &str) -> Option<String> {
     let deadline = tokio::time::Instant::now() + TIMEOUT;
-    let mut links = links(message, async |host| {
+    let mut links = links(message, |host| async move {
         if tokio::time::Instant::now() >= deadline {
             return false;
         }
-        tokio::time::timeout_at(deadline, providers.gitea_signed_in(host))
+        tokio::time::timeout_at(deadline, providers.gitea_signed_in(&host))
             .await
             .unwrap_or(false)
     })
@@ -108,7 +111,7 @@ pub(crate) async fn context(providers: &Providers, message: &str) -> Option<Stri
     .into_iter();
     let read = async |link: Option<(Url, PullRef)>| {
         let (url, reference) = link?;
-        let read = tokio::time::timeout(TIMEOUT, providers.subject(&reference)).await;
+        let read = tokio::time::timeout_at(deadline, providers.subject(&reference)).await;
         Some(match read {
             Ok(Ok((title, body))) => format!(
                 "{url}\n{}",
@@ -130,11 +133,13 @@ mod tests {
     use super::*;
 
     async fn found(message: &str) -> Vec<String> {
-        links(message, async |host| host == "https://git.lan:3080/Code")
-            .await
-            .iter()
-            .map(|(url, at)| format!("{url} {}#{}", at.repository, at.number))
-            .collect()
+        links(message, |host| {
+            std::future::ready(host == "https://git.lan:3080/Code")
+        })
+        .await
+        .iter()
+        .map(|(url, at)| format!("{url} {}#{}", at.repository, at.number))
+        .collect()
     }
 
     #[tokio::test]
@@ -177,9 +182,9 @@ mod tests {
             "https://git.lan:3080/Code/../Code/o/r/pulls/3 https://git.lan:3080/Code/o/r//issues/4 \
              https://user@git.lan:3080/Code/o/r/issues/1 https://example.test/https://github.com/o/r/pull/3 \
              http://github.com/o/r/issues/1 https://github.com/o/r/pulls/2 https://github.com/o/r/issues/3",
-            async |_| {
+            |_| {
                 checks.set(checks.get() + 1);
-                true
+                std::future::ready(true)
             },
         ).await;
         assert_eq!(checks.get(), 0);
