@@ -4,7 +4,7 @@ import { cleanup, effect, signal, type ListRef, type ViewRef } from "nsh";
 import type { EditorRef } from "nsh/base";
 import { Diagnostics } from "vanish-native";
 
-const revision = process.env.VANISH_MEASURE_REVISION;
+const revision = Diagnostics.measureRevision();
 const liveTitle = revision ? `Launch ${revision}` : "Fix the login redirect 0";
 export const uncovered = signal(false);
 export const viewport = signal<ListRef | null>(null);
@@ -23,6 +23,7 @@ function drawn(check: (current: () => boolean) => Promise<void>) {
 }
 
 let listed = false;
+let matched = false;
 let live = false;
 export function measuredRow<T extends { ref(view: ViewRef): void }>(title: () => string, placed: T) {
   const cell = signal<ViewRef | null>(null);
@@ -32,6 +33,10 @@ export function measuredRow<T extends { ref(view: ViewRef): void }>(title: () =>
     const row = cell();
     const list = viewport();
     if (!row || !list || (text !== liveTitle && text !== "Launch 0")) return;
+    if (!matched) {
+      matched = true;
+      Diagnostics.note(`showing ${text}, expecting ${liveTitle}`);
+    }
     drawn(async (current) => {
       const [place, box] = await Promise.all([row.measure(), list.measure()]);
       if (!current() || !place || !box || place.bounds.size.width <= 0 || place.bounds.size.height <= 0) return;
@@ -58,7 +63,10 @@ export function measuredInput(field: () => EditorRef | undefined, text: () => st
     const editor = field();
     if (!editor) return;
     if (!accepted()) {
-      if (text() === "") editor.insert("v");
+      if (text() === "") {
+        Diagnostics.note("insert in the visible editor");
+        editor.insert("v");
+      }
       return;
     }
     drawn(async (current) => {

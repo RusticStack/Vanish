@@ -14,7 +14,7 @@ const files = execFileSync("git", ["ls-files", "-z"], { cwd: app, encoding: "utf
 mkdirSync(target, { recursive: true });
 if (readdirSync(target).length !== 0) throw new Error("choose an empty folder for the instrumented copy");
 for (const file of files) {
-  if (file && !file.startsWith("ext/") && !file.startsWith("scripts/") && !/\.test\.tsx?$/.test(file)) cpSync(join(app, file), join(target, file));
+  if (file && !file.startsWith("scripts/") && !/\.test\.tsx?$/.test(file)) cpSync(join(app, file), join(target, file));
 }
 
 // Outside the repository the pinned toolchain would not be found.
@@ -27,7 +27,7 @@ config.singleInstance = false;
 delete config.schemes;
 config.window.activate = false;
 for (const found of Object.values(config.dependencies)) {
-  if (found.path) found.path = relative(target, resolve(app, found.path)).replaceAll("\\", "/");
+  if (found.path && !found.path.startsWith("ext/")) found.path = relative(target, resolve(app, found.path)).replaceAll("\\", "/");
 }
 writeFileSync(join(target, "nsh.json"), JSON.stringify(config, null, 2));
 
@@ -40,10 +40,28 @@ function instrument(file, imports, replacements) {
   writeFileSync(join(target, file), imports + "\n" + source);
 }
 
+// A packaged NSH script cannot see these launch-time values in process.env.
+// Read just the two fixture values, and only in this copy of the native module.
+const native = "ext/vanish-native";
+const rust = relative(join(target, native), resolve(app, "../rust")).replaceAll("\\", "/") || ".";
+const manifest = join(target, native, "Cargo.toml");
+writeFileSync(manifest, readFileSync(manifest, "utf8").replaceAll("../../../rust/", () => rust + "/"));
+instrument(native + "/src/lib.rs", "", [
+  ["impl Diagnostics {", `impl Diagnostics {
+    pub fn measure_revision() -> String {
+        std::env::var("VANISH_MEASURE_REVISION").unwrap_or_default()
+    }
+
+    pub fn measure_chat() -> String {
+        std::env::var("VANISH_MEASURE_CHAT").unwrap_or_default()
+    }
+`],
+]);
 cpSync(join(app, "scripts/measure/events.ts"), join(target, "measure.ts"));
 instrument("App.tsx", "", [
   ["mount(onPhone() ? Phone : Shell);", `import { navigate } from "./src/shell/navigation";
-const chat = process.env.VANISH_MEASURE_CHAT;
+import { Diagnostics } from "vanish-native";
+const chat = Diagnostics.measureChat();
 if (chat) navigate({ name: "chat", chat: { server: "local", thread: chat } });
 mount(Shell);`],
 ]);
