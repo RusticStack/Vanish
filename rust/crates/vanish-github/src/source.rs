@@ -1,4 +1,4 @@
-//! The checkout's side of GitHub: which repository it belongs to and which pull request belongs
+//! The checkout's remotes: which repository it belongs to and which pull request belongs
 //! to a branch. The core's `vanish_git::status::StatusHost` answers with these.
 
 use std::collections::HashMap;
@@ -13,13 +13,14 @@ use vanish_git::status::{
 };
 use vanish_git::{Git, GitCommand, GitDriver};
 
-use crate::GitHub;
+use crate::Providers;
 use crate::error::{Error, Result};
 use crate::limits::lock;
 use crate::model::State;
 use crate::pull::{self, PullRequest};
 use crate::repo::{self, Locator};
 use crate::value::list;
+use vanish_git::homes;
 
 const OPEN_TTL: Duration = Duration::from_secs(60);
 const NO_OPEN_TTL: Duration = Duration::from_secs(5 * 60);
@@ -84,10 +85,10 @@ impl Lookup {
     }
 }
 
-/// GitHub for one checkout or another. Clones share the branch answers.
+/// Source control for one checkout or another. Clones share the branch answers.
 #[derive(Clone)]
 pub struct SourceControl {
-    pub(crate) github: GitHub,
+    pub(crate) providers: Providers,
     pub(crate) git: Git,
     pub(crate) driver: GitDriver,
     lookups: Arc<Mutex<Lookups>>,
@@ -148,13 +149,21 @@ fn pull_request_worktree_branch(branch: &str) -> bool {
 
 impl SourceControl {
     #[must_use]
-    pub fn new(github: GitHub, git: Git, driver: GitDriver) -> Self {
+    pub fn new(providers: impl Into<Providers>, git: Git, driver: GitDriver) -> Self {
         Self {
-            github,
+            providers: providers.into(),
             git,
             driver,
             lookups: Arc::default(),
         }
+    }
+
+    /// A closed chat does not start gt just to discover a branch.
+    #[must_use]
+    pub fn without_gitea(&self) -> Self {
+        let mut source = self.clone();
+        source.providers.gitea = crate::Gitea::default();
+        source
     }
 
     /// What `git` prints, or nothing when it fails.
@@ -168,12 +177,58 @@ impl SourceControl {
         }
     }
 
-    /// The repository this checkout's pull requests belong to, as `gh` would pick it.
+    /// The repository this checkout's pull requests belong to.
     pub async fn repository(&self, cwd: &Path, host_hint: Option<&str>) -> Option<Locator> {
         self.locate(cwd, host_hint).await
     }
 
     pub(crate) async fn locate(&self, cwd: &Path, host_hint: Option<&str>) -> Option<Locator> {
+        let primary = homes::explicit_primary(&self.git, cwd, &CancellationToken::new())
+            .await
+            .ok()?;
+        self.repository_for(cwd, primary.as_deref(), host_hint)
+            .await
+    }
+
+    /// The chosen primary always wins. Otherwise leave gh's choice among GitHub
+    /// remotes alone, and recognize a Gitea origin before considering a mirror.
+    async fn repository_for(
+        &self,
+        cwd: &Path,
+        primary: Option<&str>,
+        host_hint: Option<&str>,
+    ) -> Option<Locator> {
+        let list = self.read_git(cwd, &["remote", "-v"]).await;
+        let remotes = repo::parse_fetch_remotes(&list);
+        let selected = match primary {
+            Some(name) => Some(remotes.iter().find(|(remote, _)| *remote == name)?),
+            None => remotes
+                .iter()
+                .find(|(name, _)| *name == "origin")
+                .or_else(|| remotes.first()),
+        };
+        if let Some((name, url)) = selected {
+            if repo::api_host_for_remote(url).is_none() {
+                if let Some(found) = self.providers.gitea.locate(url).await {
+                    return Some(found);
+                }
+                // Do not mistake a second remote for the primary when gt is
+                // missing or signed out. A gh enterprise hint is still valid.
+                if primary.is_some()
+                    || (host_hint.is_none() && *name == "origin" && homes::host(url).is_some())
+                {
+                    return None;
+                }
+            } else if primary.is_some() {
+                return repo::resolve_repository(
+                    &format!("{name}\t{url} (fetch)"),
+                    "",
+                    None,
+                    "github.com",
+                )
+                .1;
+            }
+        }
         let env = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
         let default_host = host_hint
             .map(str::to_owned)
@@ -185,7 +240,6 @@ impl SourceControl {
         {
             return Some(found);
         }
-        let list = self.read_git(cwd, &["remote", "-v"]).await;
         let marks = self
             .read_git(
                 cwd,
@@ -195,9 +249,29 @@ impl SourceControl {
         repo::resolve_repository(&list, &marks, host_hint, &default_host).1
     }
 
-    /// `StatusHost::source_control_provider`; `None` when the checkout is not one of GitHub.
+    pub async fn gitea_discovery(&self) -> crate::GiteaDiscovery {
+        self.providers.gitea.discover().await
+    }
+
+    pub async fn mirror_error(&self, homes: &homes::Homes) -> Option<String> {
+        let primary = homes.remote(homes.primary.as_deref()?)?.url.as_deref()?;
+        if repo::api_host_for_remote(primary).is_some() {
+            return None;
+        }
+        let mirror = homes.remote(homes.mirror.as_deref()?)?.url.as_deref()?;
+        let locator = self.providers.gitea.locate(primary).await?;
+        self.providers.gitea.mirror_error(&locator, mirror).await
+    }
+
     pub async fn provider(&self, cwd: &Path) -> Option<SourceControlProviderInfo> {
         let host = self.locate(cwd, None).await?.host;
+        if repo::is_gitea(&host) {
+            return Some(SourceControlProviderInfo {
+                kind: "gitea".to_owned(),
+                name: "Gitea".to_owned(),
+                base_url: host,
+            });
+        }
         Some(SourceControlProviderInfo {
             kind: "github".to_owned(),
             name: if host == "github.com" {
@@ -243,13 +317,32 @@ impl SourceControl {
         input: &ChangeRequestLookup<'_>,
     ) -> Option<PullRequest> {
         // Held across the request, so that one branch is asked for once.
-        let slot = self.slot(cwd, input);
+        let primary = homes::explicit_primary(&self.git, cwd, &CancellationToken::new())
+            .await
+            .ok()?;
+        let slot = self.slot(cwd, input, primary.as_deref());
         let mut lookup = slot.lock().await;
         if !lookup.is_fresh(input) {
-            let answer = self.look(cwd, input).await;
+            let answer = self.look(cwd, input, primary.as_deref()).await;
             lookup.take_in(answer, input.branch);
         }
         lookup.found(input)
+    }
+
+    /// A cleanup decision must never use an old answer after a failed lookup.
+    pub async fn verified_branch_pull_request(
+        &self,
+        cwd: &Path,
+        input: &ChangeRequestLookup<'_>,
+    ) -> Option<PullRequest> {
+        let primary = homes::explicit_primary(&self.git, cwd, &CancellationToken::new())
+            .await
+            .ok()?;
+        let pull = self.look(cwd, input, primary.as_deref()).await.ok()??;
+        if pull.head_branch != input.branch || pull.is_cross_repository {
+            return None;
+        }
+        Some(pull)
     }
 
     /// The branch checked out in `cwd`, unless it is the repository's default one.
@@ -258,13 +351,15 @@ impl SourceControl {
             .read_git(cwd, &["symbolic-ref", "--quiet", "HEAD"])
             .await;
         let branch = head.trim().strip_prefix("refs/heads/")?.to_owned();
+        let remote = homes::explicit_primary(&self.git, cwd, &CancellationToken::new())
+            .await
+            .ok()?
+            .unwrap_or_else(|| "origin".to_owned());
+        let prefix = format!("refs/remotes/{remote}/");
         let default = self
-            .read_git(
-                cwd,
-                &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
-            )
+            .read_git(cwd, &["symbolic-ref", "--quiet", &format!("{prefix}HEAD")])
             .await;
-        let is_default = match default.trim().strip_prefix("refs/remotes/origin/") {
+        let is_default = match default.trim().strip_prefix(&prefix) {
             Some(default) => branch == default,
             None => matches!(branch.as_str(), "main" | "master"),
         };
@@ -272,10 +367,16 @@ impl SourceControl {
     }
 
     /// Where the answer for a branch is kept.
-    pub(crate) fn slot(&self, cwd: &Path, input: &ChangeRequestLookup<'_>) -> Slot {
+    pub(crate) fn slot(
+        &self,
+        cwd: &Path,
+        input: &ChangeRequestLookup<'_>,
+        primary: Option<&str>,
+    ) -> Slot {
         let key = format!(
-            "{}\0{}\0{}\0{}",
+            "{}\0{}\0{}\0{}\0{}",
             cwd.display(),
+            primary.unwrap_or_default(),
             input.branch,
             input.upstream_ref.unwrap_or_default(),
             input.default_branch.unwrap_or_default()
@@ -301,6 +402,13 @@ impl SourceControl {
 
     /// The pull requests with `head` as their head branch name, newest first.
     pub(crate) async fn heads(&self, repository: &Locator, head: &str) -> Result<Vec<PullRequest>> {
+        if repo::is_gitea(&repository.host) {
+            return self
+                .providers
+                .gitea
+                .list(&repository.host, &repository.name_with_owner(), Some(head))
+                .await;
+        }
         let query = format!(
             "query($owner:String!$name:String!$head:String!){{repository(owner:$owner name:$name){{pullRequests(headRefName:$head first:100 orderBy:{{field:CREATED_AT direction:DESC}}){{nodes{{...Pull}}}}}}}}{}",
             pull::FIELDS
@@ -309,6 +417,7 @@ impl SourceControl {
             "owner": repository.owner, "name": repository.name, "head": head,
         });
         let (data, errors) = self
+            .providers
             .github
             .graphql(&repository.host, &query, variables)
             .await?;
@@ -333,15 +442,31 @@ impl SourceControl {
         &self,
         cwd: &Path,
         input: &ChangeRequestLookup<'_>,
+        primary: Option<&str>,
     ) -> Option<(Head, Locator)> {
-        let (head, lookup) = self.lookup_head(cwd, input).await;
+        let (mut head, lookup) = self.lookup_head(cwd, input).await;
         if !lookup
             || ((input.upstream_ref.is_none() || head.remote.is_none())
                 && self.unpublished(cwd, input.branch, &head).await)
         {
             return None;
         }
-        let repository = self.locate(cwd, None).await?;
+        let repository = self.repository_for(cwd, primary, None).await?;
+        if primary.is_some() || repo::is_gitea(&repository.host) {
+            // A mirror or a base path is not a fork. A named pull-request
+            // worktree still follows the fork's actual head.
+            if !pull_request_worktree_branch(input.branch) {
+                if let Some(name) = primary
+                    && head.remote.as_deref() != Some(name)
+                {
+                    head.branch = input.branch.to_owned();
+                    head.names = vec![head.branch.clone()];
+                }
+                head.cross = false;
+                head.repository = Some(repository.name_with_owner());
+                head.owner = Some(repository.owner.clone());
+            }
+        }
         Some((head, repository))
     }
 
@@ -349,8 +474,9 @@ impl SourceControl {
         &self,
         cwd: &Path,
         input: &ChangeRequestLookup<'_>,
+        primary: Option<&str>,
     ) -> Result<Option<PullRequest>> {
-        let Some((head, repository)) = self.asked_head(cwd, input).await else {
+        let Some((head, repository)) = self.asked_head(cwd, input, primary).await else {
             return Ok(None);
         };
         let mut found: Vec<PullRequest> = Vec::new();

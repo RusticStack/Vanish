@@ -140,7 +140,7 @@ fn pull_requests(links: Option<&Vec<ThreadPullRequestLink>>) -> PullRequests {
             .into_iter()
             .take(PULL_REQUESTS)
             .map(|link| OrchestratorMcpThreadPullRequest {
-                host: link.host.to_lowercase(),
+                host: vanish_github::repo::host_key(link.host.trim()),
                 repository: link.repository.clone(),
                 number: link.number,
                 url: link.url.clone(),

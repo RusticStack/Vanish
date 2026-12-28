@@ -1,5 +1,7 @@
 //! Large files in the current checkout. Looking at the panel never downloads anything.
 
+#![expect(clippy::result_large_err, reason = "Git's shared wire error")]
+
 mod endpoints;
 
 use std::io::Read;

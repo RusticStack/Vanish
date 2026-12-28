@@ -3,7 +3,22 @@
 use serde::{Deserialize, Serialize};
 use vanish_git::remote_url::normalize_git_remote_url;
 
-/// One repository on one GitHub host.
+/// Gitea instance names include their scheme and case-sensitive installation path.
+#[must_use]
+pub fn is_gitea(host: &str) -> bool {
+    host.starts_with("https://") || host.starts_with("http://")
+}
+
+#[must_use]
+pub fn host_key(host: &str) -> String {
+    if is_gitea(host) {
+        host.trim_end_matches('/').to_owned()
+    } else {
+        host.to_ascii_lowercase()
+    }
+}
+
+/// One repository on one instance.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Locator {
     pub host: String,
@@ -71,13 +86,7 @@ pub fn is_ssh_url(url: &str) -> bool {
         })
 }
 
-/// A GitHub host by its name alone.
-#[must_use]
-pub fn is_github_host(host: &str) -> bool {
-    let host = host.to_ascii_lowercase();
-    let name = host.split(':').next().unwrap_or_default();
-    name == "github.com" || name.ends_with(".ghe.com") || name.split('.').any(|l| l == "github")
-}
+pub use vanish_git::homes::is_github_host;
 
 /// `Some(None)` is an alias that is not GitHub; `None` is not an alias.
 fn ssh_alias(host: &str) -> Option<Option<&'static str>> {
@@ -329,15 +338,10 @@ pub fn parse_reference(reference: &str) -> Reference {
     if let Some(number) = number(trimmed.strip_prefix('#').unwrap_or(trimmed)) {
         return Reference::Number(number);
     }
-    if let Some((host, path)) = web_url(trimmed) {
-        let parts: Vec<&str> = path.split('/').collect();
-        if let ["", owner, name, "pull", digits, ..] = parts.as_slice()
-            && !owner.is_empty()
-            && !name.is_empty()
-            && let Some(number) = number(digits)
-        {
-            return Reference::Url(locator(&host, owner, name), number);
-        }
+    if let Some(page) = vanish_contracts::pull::PullPage::parse(trimmed)
+        && let Some((owner, name)) = page.repository.split_once('/')
+    {
+        return Reference::Url(locator(&page.host, owner, name), page.number);
     }
     Reference::Branch(trimmed.to_owned())
 }

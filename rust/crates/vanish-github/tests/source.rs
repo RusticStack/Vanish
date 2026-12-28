@@ -177,6 +177,108 @@ fn lookup(branch: &str) -> ChangeRequestLookup<'_> {
 }
 
 #[tokio::test]
+async fn gitea_origin_beats_a_github_mirror_and_a_primary_change_invalidates_the_branch() -> Test {
+    let world = world()?;
+    let gt = world.fake.gitea();
+    std::fs::write(world.fake.dir.path().join("feature"), &world.feature)?;
+    let git = Git::new(GitOptions {
+        env: world.env.clone(),
+        ..GitOptions::default()
+    });
+    let source = SourceControl::new(
+        vanish_github::Providers::new(world.fake.github.clone(), gt),
+        git.clone(),
+        GitDriver::new(
+            git.clone(),
+            DriverPaths {
+                home_dir: world.fake.dir.path().to_owned(),
+                worktrees_dir: world.fake.dir.path().join("gitea worktrees"),
+            },
+        ),
+    );
+    let run = |args: &[&str]| world.git(&world.work, args);
+    run(&["remote", "set-url", "origin", "git@ssh.example:o/r.git"])?;
+    run(&["remote", "add", "mirror", "https://github.com/o/r.git"])?;
+    let host = "https://git.example:3080/Code";
+    assert_eq!(
+        source
+            .provider(&world.work)
+            .await
+            .ok_or("no provider")?
+            .base_url,
+        host
+    );
+    let account = source.lookup_repository(&format!("{host}/o/r")).await?;
+    assert_eq!(account.provider, "gitea");
+    assert_eq!(account.ssh_url, "git@ssh.example:o/r.git");
+    let pull = source
+        .branch_pull_request(&world.work, &lookup("feature"))
+        .await
+        .ok_or("no pull")?;
+    assert_eq!(pull.url, format!("{host}/o/r/pulls/1"));
+    assert_eq!(world.fake.count("graphql"), 0);
+    run(&["config", "vanish.primaryRemote", "origin"])?;
+    run(&["config", "vanish.mirrorRemote", "mirror"])?;
+    let homes = vanish_git::homes::read(&git, &world.work, &CancellationToken::new()).await?;
+    let reported = source.mirror_error(&homes).await.ok_or("no mirror error")?;
+    assert!(reported.contains("sign-in"));
+    assert!(!reported.contains("hidden-test-secret"));
+    std::fs::write(world.fake.dir.path().join("no-admin"), "")?;
+    assert!(source.mirror_error(&homes).await.is_none());
+    assert_eq!(world.fake.count("push_mirrors"), 1);
+    let options = CreateWorktreeOptions::default();
+    let prepared = source
+        .prepare_pull_request_thread(
+            &world.work,
+            &pull.url,
+            CheckoutMode::Worktree,
+            &options,
+            &CancellationToken::new(),
+        )
+        .await?;
+    assert_eq!(
+        prepared.pull_request.head_sha.as_ref(),
+        Some(&world.feature)
+    );
+    assert_eq!(prepared.branch, "feature");
+    assert!(
+        source
+            .verified_branch_pull_request(&world.work, &lookup("feature"))
+            .await
+            .is_some()
+    );
+    std::fs::write(world.fake.dir.path().join("offline"), "")?;
+    assert!(
+        source
+            .verified_branch_pull_request(&world.work, &lookup("feature"))
+            .await
+            .is_none()
+    );
+    let failure = source.pull_request_named(&world.work, "#1").await;
+    assert!(failure.is_err());
+    assert!(!format!("{failure:?}").contains("hidden-test-secret"));
+    run(&["config", "--unset", "vanish.mirrorRemote"])?;
+    run(&["config", "vanish.primaryRemote", "mirror"])?;
+    assert_eq!(
+        source
+            .repository(&world.work, None)
+            .await
+            .ok_or("no primary")?
+            .host,
+        "github.com"
+    );
+    run(&["config", "vanish.primaryRemote", "gone"])?;
+    assert!(source.repository(&world.work, None).await.is_none());
+    assert!(
+        source
+            .branch_pull_request(&world.work, &lookup("feature"))
+            .await
+            .is_none()
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn the_pull_request_of_a_branch_is_asked_for_once() -> Test {
     let world = world()?;
     let found = pull(1, "feature", &world.feature);

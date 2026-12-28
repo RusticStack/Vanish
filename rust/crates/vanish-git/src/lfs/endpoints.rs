@@ -290,7 +290,6 @@ impl Plan {
         })
     }
 
-    #[expect(clippy::result_large_err, reason = "Git's wire error")]
     pub(super) fn environment(
         &self,
         git: &Git,

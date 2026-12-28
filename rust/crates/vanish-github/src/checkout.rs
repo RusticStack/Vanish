@@ -107,7 +107,7 @@ impl SourceControl {
                         .ok_or_else(|| Error::failed("No pull request has this head branch."));
                 }
             };
-            self.github
+            self.providers
                 .pull_request(&PullRef {
                     host: locator.host.clone(),
                     repository: locator.name_with_owner(),
@@ -120,7 +120,9 @@ impl SourceControl {
 
     async fn own_repository(&self, cwd: &Path) -> Result<Locator> {
         self.locate(cwd, None).await.ok_or_else(|| {
-            Error::failed("No GitHub repository was found among this checkout's git remotes.")
+            Error::failed(
+                "No signed-in source control provider matches this checkout's primary remote.",
+            )
         })
     }
 
@@ -172,6 +174,17 @@ impl SourceControl {
     /// The remote that names `repository` on `host`.
     async fn remote_for(&self, cwd: &Path, host: &str, repository: &str) -> Option<String> {
         let list = self.read_git(cwd, &["remote", "-v"]).await;
+        if repo::is_gitea(host) {
+            for (name, url) in repo::parse_fetch_remotes(&list) {
+                if let Some(found) = self.providers.gitea.locate(url).await
+                    && found.host == host
+                    && found.name_with_owner().eq_ignore_ascii_case(repository)
+                {
+                    return Some(name.to_owned());
+                }
+            }
+            return None;
+        }
         repo::parse_fetch_remotes(&list)
             .into_iter()
             .find(|(_, url)| {
@@ -192,6 +205,9 @@ impl SourceControl {
     ) -> Result<String> {
         match self.remote_for(cwd, &pull.host, &pull.repository).await {
             Some(name) => Ok(name),
+            None if repo::is_gitea(&pull.host) => Err(Error::failed(
+                "The pull request's repository has no matching remote.",
+            )),
             None => said(self.driver.resolve_primary_remote_name(cwd, cancel).await),
         }
     }
@@ -208,10 +224,13 @@ impl SourceControl {
         if let Some(known) = self.remote_for(cwd, &pull.host, name).await {
             return Ok(known);
         }
-        let path = format!("repos/{}", repo::encode_path(name));
-        let found = self.github.get(&pull.host, &path).await?;
+        let found = self.providers.repository(&pull.host, name).await?;
+        let primary = said(self.driver.resolve_primary_remote_name(cwd, cancel).await)?;
         let origin = self
-            .read_git(cwd, &["config", "--get-all", "remote.origin.url"])
+            .read_git(
+                cwd,
+                &["config", "--get-all", &format!("remote.{primary}.url")],
+            )
             .await;
         let ssh = origin.lines().next().is_some_and(repo::is_ssh_url);
         let url = text(&found, if ssh { "ssh_url" } else { "html_url" });
@@ -290,8 +309,10 @@ impl SourceControl {
         if pull.is_cross_repository
             && let Some(owner) = &pull.head_repository_owner
         {
-            let path = format!("repos/{}", repo::encode_path(&pull.repository));
-            let base = self.github.get(&pull.host, &path).await?;
+            let base = self
+                .providers
+                .repository(&pull.host, &pull.repository)
+                .await?;
             if trimmed(&base, "default_branch").as_ref() == Some(&pull.head_branch) {
                 local = format!("{owner}/{local}");
             }

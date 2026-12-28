@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const APP = "live-test";
 /** What would lead the server, the app or a shell in it to a person's own accounts. */
-const PERSONAL = /^((claude|anthropic|openai|codex|gemini|google|aws|gh|github|orca)(_.*|code)?|vanish_(home|real_accounts|tailnet)|git_config_global)$/i;
+const PERSONAL = /^((claude|anthropic|openai|codex|gemini|google|aws|gh|github|gt|gitea|orca)(_.*|code)?|vanish_(home|real_accounts|tailnet)|git_config_global)$/i;
 
 /** An empty folder with a home, data and room for repositories. */
 export function world(folder) {
@@ -20,7 +20,7 @@ export function world(folder) {
   writeFileSync(at("home", ".gitconfig"), "[user]\n  name = Test\n  email = test@example.invalid\n[init]\n  defaultBranch = main\n[core]\n  autocrlf = false\n");
 
   // Only the system's own programs and Git are found, so no vendor's program is ever started.
-  const vendors = ["claude", "codex", "agy", "gh", "orca", "orca-ide", "tailscale"].flatMap((name) => ["", ".exe", ".cmd"].map((end) => name + end));
+  const vendors = ["claude", "codex", "agy", "gh", "gt", "orca", "orca-ide", "tailscale"].flatMap((name) => ["", ".exe", ".cmd"].map((end) => name + end));
   const PATH = process.env.PATH.split(delimiter).filter((dir) => !vendors.some((name) => existsSync(join(dir, name)))).join(delimiter);
   const home = at("home");
   // Windows reads these names in any case, and Git Bash writes some of them its own way.

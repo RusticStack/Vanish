@@ -263,7 +263,8 @@ async fn effective_url(
     Ok(url.to_owned())
 }
 
-async fn same_destination(cwd: &Path, a: &str, b: &str) -> bool {
+/// Whether two effective Git addresses resolve to the same repository.
+pub async fn same_destination(cwd: &Path, a: &str, b: &str) -> bool {
     if a == b {
         return true;
     }

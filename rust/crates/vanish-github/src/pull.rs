@@ -42,30 +42,25 @@ impl PullRef {
 
     #[must_use]
     pub fn url(&self) -> String {
-        format!(
-            "https://{}/{}/pull/{}",
-            self.host, self.repository, self.number
-        )
+        vanish_contracts::pull::page_url(&self.host, &self.repository, self.number)
+    }
+
+    #[must_use]
+    pub fn is_gitea(&self) -> bool {
+        repo::is_gitea(&self.host)
     }
 
     fn owner_name(&self) -> (&str, &str) {
         self.repository.split_once('/').unwrap_or_default()
     }
 
-    /// The pull request a `/owner/repo/pull/12` page URL names. GitHub Enterprise Server runs on
-    /// any host name, so the path alone decides.
     #[must_use]
     pub fn from_url(raw: &str) -> Option<Self> {
-        let (host, path) = repo::web_url(raw.trim())?;
-        let mut path = path.split('/').skip(1);
-        let (owner, name, pull, number) = (path.next()?, path.next()?, path.next()?, path.next()?);
-        if pull != "pull" || owner.is_empty() || name.is_empty() {
-            return None;
-        }
+        let page = vanish_contracts::pull::PullPage::parse(raw)?;
         Some(Self {
-            host,
-            repository: format!("{owner}/{name}").to_ascii_lowercase(),
-            number: number.parse().ok().filter(|number| *number > 0)?,
+            host: page.host,
+            repository: page.repository.to_ascii_lowercase(),
+            number: page.number,
         })
     }
 }
@@ -101,7 +96,7 @@ pub fn resolve_target(
     input: TargetInput<'_>,
     project: Option<&repo::Locator>,
 ) -> Result<PullRef, TargetError> {
-    let project_host = project.map(|project| project.host.to_ascii_lowercase());
+    let project_host = project.map(|project| repo::host_key(&project.host));
     if let Some(raw) = input.url {
         if let Some(found) = PullRef::from_url(raw) {
             return Ok(found);
@@ -123,7 +118,7 @@ pub fn resolve_target(
         .filter(|_| {
             input
                 .host
-                .is_none_or(|host| Some(host.to_ascii_lowercase()) == project_host)
+                .is_none_or(|host| Some(repo::host_key(host)) == project_host)
         })
         .map(repo::Locator::name_with_owner);
     let (Some(repository), Some(number)) =
@@ -133,7 +128,7 @@ pub fn resolve_target(
     };
     let host = input
         .host
-        .map(str::to_ascii_lowercase)
+        .map(repo::host_key)
         .or(project_host)
         .ok_or(TargetError::HostRequired)?;
     let repository = repository.trim().to_ascii_lowercase();

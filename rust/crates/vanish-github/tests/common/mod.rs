@@ -66,6 +66,21 @@ impl Fake {
         Ok(Self { dir, github })
     }
 
+    pub fn gitea(&self) -> vanish_github::Gitea {
+        let program = fake_gh().with_file_name(format!("fake_gt{}", std::env::consts::EXE_SUFFIX));
+        vanish_github::Gitea::new(GhProgram {
+            program,
+            env: vec![
+                (
+                    "FAKE_GT_DIR",
+                    self.dir.path().to_string_lossy().into_owned(),
+                ),
+                ("GITEA_TOKEN", "must-be-removed".to_owned()),
+                ("GITEA_CLI_USER", "must-be-removed".to_owned()),
+            ],
+        })
+    }
+
     /// The same GitHub seen by a server that has just started.
     pub fn restarted(&self) -> GitHub {
         GitHub::new(program(self.dir.path()))

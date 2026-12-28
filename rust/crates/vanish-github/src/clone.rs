@@ -47,7 +47,7 @@ pub struct RepositoryInfo {
     pub ssh_url: String,
 }
 
-/// Either `repository` (looked up on GitHub) or `remote_url` (cloned as it is).
+/// Either `repository` (looked up by its CLI) or `remote_url` (cloned as it is).
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct CloneInput {
@@ -297,22 +297,55 @@ impl SourceControl {
     /// Where to clone a repository from, by `owner/name`, `host/owner/name` or its URL.
     ///
     /// # Errors
-    /// When it is not a repository name, or GitHub cannot show it.
+    /// When it is not a repository name, or the provider cannot show it.
     pub async fn lookup_repository(&self, repository: &str) -> Result<RepositoryInfo> {
-        let locator = repo::parse_selector(repository, "github.com")
-            .ok_or_else(|| Error::failed("Repositories are named owner/name."))?;
-        let path = format!("repos/{}", repo::encode_path(&locator.name_with_owner()));
-        let found = interactive(self.github.get(&locator.host, &path)).await?;
+        let parsed = repo::parse_selector(repository, "github.com");
+        let locator = match parsed {
+            Some(known) if repo::is_github_host(&known.host) => known,
+            _ => self
+                .providers
+                .gitea
+                .locate(repository.trim())
+                .await
+                .ok_or_else(|| {
+                    Error::failed(
+                        "Use owner/name on GitHub or the repository URL of a signed-in instance.",
+                    )
+                })?,
+        };
+        let found = interactive(
+            self.providers
+                .repository(&locator.host, &locator.name_with_owner()),
+        )
+        .await?;
         let read = |key| {
             trimmed(&found, key).ok_or(Error::Read {
                 operation: "repository",
             })
         };
+        let gitea = repo::is_gitea(&locator.host);
+        let ssh_url = if gitea {
+            // An instance can have SSH disabled or advertise an address that
+            // this CLI account doesn't own. Leave those clones on HTTP(S).
+            let ssh = trimmed(&found, "ssh_url").unwrap_or_default();
+            if (ssh.starts_with("git@") || ssh.starts_with("ssh://git@"))
+                && !ssh.contains(['?', '#', '%', '\\'])
+                && !ssh.chars().any(|c| c.is_control() || c.is_whitespace())
+                && ssh.matches('@').count() == 1
+                && self.providers.gitea.locate(&ssh).await.as_ref() == Some(&locator)
+            {
+                ssh
+            } else {
+                String::new()
+            }
+        } else {
+            read("ssh_url")?
+        };
         Ok(RepositoryInfo {
-            provider: "github",
+            provider: if gitea { "gitea" } else { "github" },
             name_with_owner: read("full_name")?,
             url: read("html_url")?,
-            ssh_url: read("ssh_url")?,
+            ssh_url,
         })
     }
 
@@ -349,6 +382,14 @@ impl SourceControl {
             let found = self.lookup_repository(name).await?;
             remote_url = Some(match input.protocol {
                 Protocol::Https => found.url.clone(),
+                Protocol::Auto if found.provider == "gitea" && found.ssh_url.is_empty() => {
+                    found.url.clone()
+                }
+                Protocol::Ssh if found.ssh_url.is_empty() => {
+                    return Err(Error::failed(
+                        "The signed-in instance has no matching SSH address. Use HTTPS or check gt config get ssh_host.",
+                    ));
+                }
                 Protocol::Ssh | Protocol::Auto => found.ssh_url.clone(),
             });
             repository = Some(found);

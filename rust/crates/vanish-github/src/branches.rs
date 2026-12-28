@@ -1,6 +1,9 @@
 //! The pull requests of several branches, asked for together.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
+use tokio_util::sync::CancellationToken;
+use vanish_git::homes;
 
 use serde_json::{Map, Value};
 use tokio::sync::OwnedMutexGuard;
@@ -29,7 +32,9 @@ struct Tracking {
     default_branch: Option<String>,
 }
 
-fn tracking(printed: &str) -> Tracking {
+fn tracking(printed: &str, primary: &str) -> Tracking {
+    let prefix = format!("refs/remotes/{primary}/");
+    let head = format!("{prefix}HEAD");
     let short = |name: &str| {
         let short = name
             .strip_prefix("refs/remotes/")
@@ -41,9 +46,9 @@ fn tracking(printed: &str) -> Tracking {
     for line in printed.lines() {
         let mut parts = line.split(' ');
         let (name, upstream, symref) = (parts.next(), parts.next(), parts.next());
-        if name == Some("refs/remotes/origin/HEAD") {
+        if name == Some(head.as_str()) {
             tracking.default_branch = symref
-                .and_then(|name| name.strip_prefix("refs/remotes/origin/"))
+                .and_then(|name| name.strip_prefix(&prefix))
                 .map(str::to_owned);
         } else {
             tracking.upstream = upstream.and_then(short);
@@ -88,7 +93,20 @@ impl SourceControl {
         refresh: bool,
     ) -> Vec<Result<Option<PullRequest>>> {
         let mut inputs = Vec::new();
+        let mut selections = BTreeMap::new();
         for of in wanted {
+            if !selections.contains_key(&of.cwd) {
+                let primary =
+                    homes::explicit_primary(&self.git, &of.cwd, &CancellationToken::new())
+                        .await
+                        .map_err(|error| crate::Error::failed(error.to_string()));
+                selections.insert(of.cwd.clone(), primary);
+            }
+            let primary = selections[&of.cwd]
+                .as_ref()
+                .ok()
+                .and_then(Option::as_deref)
+                .unwrap_or("origin");
             let printed = self
                 .read_git(
                     &of.cwd,
@@ -96,11 +114,11 @@ impl SourceControl {
                         "for-each-ref",
                         "--format=%(refname) %(upstream) %(symref)",
                         &format!("refs/heads/{}", of.branch),
-                        "refs/remotes/origin/HEAD",
+                        &format!("refs/remotes/{primary}/HEAD"),
                     ],
                 )
                 .await;
-            inputs.push(tracking(&printed));
+            inputs.push(tracking(&printed, primary));
         }
         let lookup_of = |i: usize| ChangeRequestLookup {
             branch: &wanted[i].branch,
@@ -120,10 +138,18 @@ impl SourceControl {
                 continue;
             }
             let input = lookup_of(i);
-            let mut slot = self.slot(&of.cwd, &input).lock_owned().await;
+            let Ok(primary) = &selections[&of.cwd] else {
+                slots.push(None);
+                heads.push(None);
+                continue;
+            };
+            let mut slot = self
+                .slot(&of.cwd, &input, primary.as_deref())
+                .lock_owned()
+                .await;
             let mut head = None;
             if !slot.is_fresh(&input) {
-                match self.asked_head(&of.cwd, &input).await {
+                match self.asked_head(&of.cwd, &input, primary.as_deref()).await {
                     None => slot.take_in(Ok(None), &of.branch),
                     Some((found, repository)) => {
                         asked.extend(found.names.iter().map(|name| Asked {
@@ -148,6 +174,46 @@ impl SourceControl {
                 .iter()
                 .filter(|asked| asked.repository.host == host)
                 .collect();
+            if crate::repo::is_gitea(host) {
+                let mut repos = BTreeMap::<String, Vec<&Asked>>::new();
+                for item in of_host {
+                    repos
+                        .entry(item.repository.name_with_owner())
+                        .or_default()
+                        .push(item);
+                }
+                for (slug, group) in repos {
+                    let result = self.providers.gitea.list(host, &slug, None).await;
+                    for item in group {
+                        let answer = &mut answers[item.of];
+                        match (&result, answer.as_mut()) {
+                            (Err(error), _) => *answer = Err(error.clone()),
+                            (Ok(rows), Ok(found)) => {
+                                // An old open pull request may fall off the recent page.
+                                if rows.len() == 50
+                                    && !rows.iter().any(|pull| {
+                                        pull.head_branch == item.name
+                                            && pull.state == crate::model::State::Open
+                                    })
+                                {
+                                    match self.heads(&item.repository, &item.name).await {
+                                        Ok(other) => found.extend(other),
+                                        Err(error) => *answer = Err(error),
+                                    }
+                                } else {
+                                    found.extend(
+                                        rows.iter()
+                                            .filter(|pull| pull.head_branch == item.name)
+                                            .cloned(),
+                                    );
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                continue;
+            }
             for batch in of_host.chunks(BATCH) {
                 self.ask(host, batch, &mut answers).await;
             }
@@ -160,6 +226,9 @@ impl SourceControl {
         (0..wanted.len())
             .map(|i| {
                 let first = wanted.iter().position(|of| *of == wanted[i]).unwrap_or(i);
+                if let Err(error) = &selections[&wanted[i].cwd] {
+                    return Err(error.clone());
+                }
                 match &slots[first] {
                     Some(slot) => slot.answer(&lookup_of(first)),
                     None => Ok(None),
@@ -170,7 +239,7 @@ impl SourceControl {
 
     async fn ask(&self, host: &str, batch: &[&Asked], answers: &mut [Result<Vec<PullRequest>>]) {
         let (text, variables) = query(batch);
-        let result = self.github.graphql(host, &text, variables).await;
+        let result = self.providers.github.graphql(host, &text, variables).await;
         for (i, asked) in batch.iter().enumerate() {
             let alias = format!("b{i}");
             let answer = &mut answers[asked.of];
@@ -215,10 +284,11 @@ mod tests {
     fn reads_the_upstream_and_the_default_branch() {
         let found = tracking(
             "refs/heads/feature refs/remotes/origin/feature \nrefs/remotes/origin/HEAD  refs/remotes/origin/main\n",
+            "origin",
         );
         assert_eq!(found.upstream.as_deref(), Some("origin/feature"));
         assert_eq!(found.default_branch.as_deref(), Some("main"));
-        let bare = tracking("refs/heads/feature  \n");
+        let bare = tracking("refs/heads/feature  \n", "origin");
         assert!(bare.upstream.is_none() && bare.default_branch.is_none());
     }
 }

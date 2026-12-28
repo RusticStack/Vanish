@@ -8,7 +8,7 @@ use regex::Regex;
 use serde_json::json;
 use url::Url;
 use vanish_git::text::utf16_floor;
-use vanish_github::GitHub;
+use vanish_github::Providers;
 use vanish_github::pull::PullRef;
 
 const MAX_LINKS: usize = 2;
@@ -16,8 +16,8 @@ const TITLE_LIMIT: usize = 300;
 const BODY_LIMIT: usize = 1_200;
 const TIMEOUT: Duration = Duration::from_secs(3);
 
-/// The pull request or issue a link names, with the link as the prompt shows it. Only
-/// github.com: a message must not send the user's sign-in to a host it names.
+/// A message cannot authorize a host. Gitea links still need an exact match
+/// in gt's active instances before a read.
 fn subject_of(link: &str) -> Option<(Url, PullRef)> {
     static SUBJECT: LazyLock<Option<Regex>> = LazyLock::new(|| {
         Regex::new(r"^/([\w.-]+/[\w.-]+)/(?:pull|issues)/([1-9][0-9]*)(?:/.*)?$").ok()
@@ -25,7 +25,13 @@ fn subject_of(link: &str) -> Option<(Url, PullRef)> {
     let mut url = Url::parse(link).ok()?;
     url.set_fragment(None);
     url.set_query(None);
+    if let Some(reference) = PullRef::from_url(link)
+        && reference.is_gitea()
+    {
+        return Some((url, reference));
+    }
     let plain = url.host_str() == Some("github.com")
+        && url.scheme() == "https"
         && url.port().is_none()
         && url.username().is_empty()
         && url.password().is_none();
@@ -38,7 +44,7 @@ fn subject_of(link: &str) -> Option<(Url, PullRef)> {
 /// The links in a message to something with a title, each once.
 fn links(message: &str) -> Vec<(Url, PullRef)> {
     static LINK: LazyLock<Option<Regex>> =
-        LazyLock::new(|| Regex::new(r#"(?i)https://[^\s<>|"')\]`]+"#).ok());
+        LazyLock::new(|| Regex::new(r#"(?i)https?://[^\s<>|"')\]`]+"#).ok());
     let mut found: Vec<(Url, PullRef)> = Vec::new();
     for link in LINK
         .as_ref()
@@ -63,12 +69,12 @@ fn links(message: &str) -> Vec<(Url, PullRef)> {
     found
 }
 
-/// Asks GitHub, through the user's `gh`, what the links in `message` are about.
-pub(crate) async fn context(github: &GitHub, message: &str) -> Option<String> {
+/// Only github.com and signed-in Gitea instances may answer.
+pub(crate) async fn context(providers: &Providers, message: &str) -> Option<String> {
     let mut links = links(message).into_iter();
     let read = async |link: Option<(Url, PullRef)>| {
         let (url, reference) = link?;
-        let read = tokio::time::timeout(TIMEOUT, github.subject(&reference)).await;
+        let read = tokio::time::timeout(TIMEOUT, providers.subject(&reference)).await;
         Some(match read {
             Ok(Ok((title, body))) => format!(
                 "{url}\n{}",
@@ -90,7 +96,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_subjects_on_github_are_looked_up() {
+    fn links_cannot_choose_arbitrary_github_hosts() {
         let found = |message: &str| -> Vec<String> {
             links(message)
                 .iter()
@@ -111,6 +117,8 @@ mod tests {
             found("请看https://github.com/o/r/pull/12。谢谢"),
             ["https://github.com/o/r/pull/12 o/r#12"]
         );
+        let gitea = links("https://git.lan:3080/Code/o/r/pulls/42#comment-1");
+        assert_eq!(gitea[0].1.host, "https://git.lan:3080/Code");
         for other in [
             "https://github.com/o/r",
             "https://github.attacker.test/o/r/issues/42",

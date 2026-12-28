@@ -233,7 +233,7 @@ fn entry(link: &Link, chains: &[Chain<'_>]) -> Value {
         });
     let known = link.snapshot.as_ref();
     json!({
-        "host": link.host.trim().to_lowercase(),
+        "host": vanish_github::repo::host_key(link.host.trim()),
         "repository": link.repository,
         "number": link.number,
         "url": link.url,
@@ -427,7 +427,7 @@ impl Call<'_> {
             .iter()
             .filter_map(|link| {
                 let state = state_of(link).filter(|state| input.states.contains(state))?;
-                let host = link.host.trim().to_lowercase();
+                let host = vanish_github::repo::host_key(link.host.trim());
                 let repository = link.repository.trim().to_lowercase();
                 Some((PullRef::new(host, repository, link.number), state))
             })

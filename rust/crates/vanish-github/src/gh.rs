@@ -1,4 +1,4 @@
-//! Runs the user's `gh`, which holds the login and sends the request.
+//! Runs the user's own CLI with bounded output and no terminal.
 
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -59,8 +59,8 @@ async fn collect<R: AsyncRead + Unpin>(
     }
 }
 
-/// Starts `gh`; dropping the child kills it.
-fn start(gh: &GhProgram, args: Vec<String>, stdin: Stdio) -> Result<Child, RunError> {
+/// Dropping the child kills it.
+fn start(gh: &GhProgram, args: Vec<String>, stdin: Stdio, gt: bool) -> Result<Child, RunError> {
     let mut command = Command::new(&gh.program);
     #[cfg(windows)]
     {
@@ -81,6 +81,26 @@ fn start(gh: &GhProgram, args: Vec<String>, stdin: Stdio) -> Result<Child, RunEr
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    if gt {
+        // A server or a build may itself run under a CI account. Only gt's
+        // locally configured instances and their active users are eligible.
+        for key in [
+            "GITEA_TOKEN",
+            "GITEA_INSTANCE_URL",
+            "GITEA_INSTANCE_SSH_HOST",
+            "GITEA_CLI_USER",
+            "GITEA_CLI_HOST",
+            "GITEA_CLI_REPO",
+            "GITEA_CLI_DEBUG",
+            "GITEA_CLI_PAGER",
+        ] {
+            command.env_remove(key);
+        }
+        command
+            .env("GITEA_CLI_NO_UPDATE_NOTIFIER", "1")
+            .env("GITEA_CLI_ERROR_FORMAT", "json")
+            .arg("--no-input");
+    }
     command.spawn().map_err(|error| {
         if error.kind() == std::io::ErrorKind::NotFound {
             RunError::Missing
@@ -98,12 +118,32 @@ pub(crate) async fn run(
     timeout: Duration,
     max_output_bytes: usize,
 ) -> Result<Output, RunError> {
+    invoke(gh, args, input, timeout, max_output_bytes, false).await
+}
+
+pub(crate) async fn run_gt(
+    gt: &GhProgram,
+    args: Vec<String>,
+    timeout: Duration,
+    max: usize,
+) -> Result<Output, RunError> {
+    invoke(gt, args, None, timeout, max, true).await
+}
+
+async fn invoke(
+    gh: &GhProgram,
+    args: Vec<String>,
+    input: Option<Vec<u8>>,
+    timeout: Duration,
+    max_output_bytes: usize,
+    gt: bool,
+) -> Result<Output, RunError> {
     let stdin = if input.is_some() {
         Stdio::piped()
     } else {
         Stdio::null()
     };
-    let mut child = start(gh, args, stdin)?;
+    let mut child = start(gh, args, stdin, gt)?;
     let stdin = child.stdin.take();
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();

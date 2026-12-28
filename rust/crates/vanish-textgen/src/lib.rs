@@ -33,7 +33,7 @@ use vanish_contracts::{
 use vanish_git::Git;
 use vanish_git::branch_name::{Naming, feature_branch_name, generated_branch_name};
 use vanish_git::text::js_trim;
-use vanish_github::GitHub;
+use vanish_github::Providers as SourceProviders;
 
 pub use accounts::ServerAccounts;
 use choose::Chooser;
@@ -225,7 +225,7 @@ impl Scene {
 pub struct TextGenerator<A> {
     accounts: A,
     git: Git,
-    github: GitHub,
+    sources: SourceProviders,
     title_folder: PathBuf,
     text_only: Arc<claude::TextOnly>,
 }
@@ -233,11 +233,16 @@ pub struct TextGenerator<A> {
 impl<A: Accounts> TextGenerator<A> {
     /// `title_folder` is a folder of our own that stays empty. Claude Code keeps an entry for
     /// every folder it runs in, so all titles share this one.
-    pub fn new(accounts: A, git: Git, github: GitHub, title_folder: PathBuf) -> Self {
+    pub fn new(
+        accounts: A,
+        git: Git,
+        sources: impl Into<SourceProviders>,
+        title_folder: PathBuf,
+    ) -> Self {
         Self {
             accounts,
             git,
-            github,
+            sources: sources.into(),
             title_folder,
             text_only: Arc::default(),
         }
@@ -262,7 +267,7 @@ impl<A: Accounts> TextGenerator<A> {
         let scene = self.scene(operation)?;
         let chooser = scene.chooser(origin);
         let selection = choose(&chooser, operation, chooser.text_model(), origin)?;
-        let linked = links::context(&self.github, subject.message).await;
+        let linked = links::context(&self.sources, subject.message).await;
         let prompt = prompt::title(subject, linked.as_deref(), chooser.title_instructions());
         let cwd = if chooser.is_claude(&selection.instance_id) {
             tokio::fs::create_dir_all(&self.title_folder)
