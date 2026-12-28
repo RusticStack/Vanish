@@ -4,7 +4,8 @@ import { cleanup, effect, signal, type ListRef, type ViewRef } from "nsh";
 import type { EditorRef } from "nsh/base";
 import { Diagnostics } from "vanish-native";
 
-const revision = Diagnostics.measureRevision();
+// copy.mjs replaces this with the revision from the measurement-only native binding.
+const revision: string = "";
 const liveTitle = revision ? `Launch ${revision}` : "Fix the login redirect 0";
 export const uncovered = signal(false);
 export const viewport = signal<ListRef | null>(null);

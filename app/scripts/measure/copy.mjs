@@ -31,13 +31,13 @@ for (const found of Object.values(config.dependencies)) {
 }
 writeFileSync(join(target, "nsh.json"), JSON.stringify(config, null, 2));
 
-function instrument(file, imports, replacements) {
+function instrument(file, imports, replacements, output = file) {
   let source = readFileSync(join(app, file), "utf8");
   for (const [before, after] of replacements) {
     if (source.split(before).length !== 2) throw new Error(`expected one ${before} in ${file}`);
     source = source.replace(before, () => after);
   }
-  writeFileSync(join(target, file), imports + "\n" + source);
+  writeFileSync(join(target, output), imports + "\n" + source);
 }
 
 // A packaged NSH script cannot see these launch-time values in process.env.
@@ -57,7 +57,9 @@ instrument(native + "/src/lib.rs", "", [
     }
 `],
 ]);
-cpSync(join(app, "scripts/measure/events.ts"), join(target, "measure.ts"));
+instrument("scripts/measure/events.ts", "", [
+  ['const revision: string = "";', 'const revision: string = Diagnostics.measureRevision();'],
+], "measure.ts");
 instrument("App.tsx", "", [
   ["mount(onPhone() ? Phone : Shell);", `import { navigate } from "./src/shell/navigation";
 import { Diagnostics } from "vanish-native";
