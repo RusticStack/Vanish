@@ -1,6 +1,6 @@
 import { expect, open, test, type App } from "nsh/test";
 
-const row = "label:Git remotes and large files";
+const row = "id:git-remote-summary";
 const keep = "role:button[Keep feature/billing locally]";
 const download = "role:button[Download large files]";
 const once = "role:button[Download once]";
@@ -62,10 +62,11 @@ test("a mirror tip is kept on the named branch without changing the checked out 
   await app.host.send("git", { sent: true });
   await close(app);
   await app.waitFor("role:button[Branch: refactor/queue]");
-  const commands = JSON.parse(app.storage()["fixture.git.sent"] ?? "[]") as { command: string; value: unknown }[];
-  expect(commands.filter((step) => step.command === "compareMirror").length).toBe(1);
+  const commands = JSON.parse(app.storage()["fixture.git.sent"] ?? "[]") as { command: string; value: { cwd?: string } | null }[];
+  const cwd = "C:/work/worktrees/harbor-api/refactor-queue";
+  expect(commands.filter((step) => step.command === "compareMirror" && step.value?.cwd === cwd).length).toBe(1);
   expect(commands.find((step) => step.command === "rescueMirror")?.value).toMatchObject({
-    cwd: "C:/work/worktrees/harbor-api/refactor-queue", mirror: "origin",
+    cwd, mirror: "origin",
     branch: "feature/billing", oid: "a".repeat(40), local: "billing-backup",
   });
 }, 180_000);
@@ -78,7 +79,7 @@ test("unknown history still offers recovery and a third host requires a separate
   await app.waitFor("Local history is incomplete.");
   await app.waitFor("2 large files missing · 12.5 MB");
   await app.press(download);
-  await app.waitFor("text:/Git LFS will request the missing files from https:\\/\\/assets\\.harbor\\.test/");
+  await app.waitFor("text:Git LFS will request the missing files from https://assets.harbor.test/harbor-api/info/lfs. Allow this address for this download only?");
   await app.press("role:button[Cancel]");
   await app.waitFor(once, { state: "gone" });
   await app.press(download);

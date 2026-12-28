@@ -61,7 +61,7 @@ export function GitActions(props: { place: GitPlace; state: CheckoutState; quiet
       <If when={!props.quiet}>
         <Actions place={props.place} state={props.state} />
       </If>
-      <If when={props.state.gitHomes && (props.state.ready || props.state.error) && props.state.folder}>
+      <If when={props.state.gitHomes && (props.state.ready || props.state.error) ? props.state.folder : null}>
         {(folder) => <RemoteSummary place={{ server: props.place.server, folder: folder() }} />}
       </If>
     </>

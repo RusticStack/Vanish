@@ -28,7 +28,7 @@ function shown(pullRequest: Shown): { variant: BadgeVariant; words: string } {
 
 export async function openPullRequest(pullRequest: Pick<PullRequestState, "url">) {
   // The address comes from the server: only a web page is opened.
-  const opened = /^https:\/\/[^\s]+$/.test(pullRequest.url) && (await openUrl(pullRequest.url).catch(() => ({ opened: false }))).opened;
+  const opened = /^https?:\/\/[^\s]+$/.test(pullRequest.url) && (await openUrl(pullRequest.url).catch(() => ({ opened: false }))).opened;
   if (!opened) toast({ type: "error", title: "Could not open the pull request" });
 }
 

@@ -29,7 +29,7 @@ export function RemoteSummary(props: { place: GitPlace }) {
   return (
     <If when={info()?.show || state().error}>
       <View>
-        <PanelRow icon="cloud-cog" label="Remotes" accessibilityLabel={remotesTitle} onPress={() => openRemotes(props.place)} />
+        <PanelRow testID="git-remote-summary" icon="cloud-cog" label="Remotes" accessibilityLabel={remotesTitle} onPress={() => openRemotes(props.place)} />
         <View class="gap-0.5 px-2 pb-1">
           <If when={info()?.primary}>{(name) => <Text class="truncate text-xs text-muted-foreground">{`Primary · ${name()}`}</Text>}</If>
           <If when={info()?.mirror}>{(name) => <Text class="truncate text-xs text-muted-foreground">{`Mirror · ${name()}`}</Text>}</If>
@@ -147,7 +147,7 @@ function Comparison(props: Details & { report: GitMirrorReport }) {
           keyboardShouldPersistTaps="handled"
         >
           {(index) => (
-            <If when={report().branches > index() && props.source.branch(index())}>
+            <If when={report().branches > index() ? props.source.branch(index()) : null}>
               {(row) => (
                 <View class="flex-row items-center gap-2" style={{ height: rowHeight }}>
                   <View class="min-w-0 flex-1">

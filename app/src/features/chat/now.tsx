@@ -99,7 +99,7 @@ function Task(props: { view: ChatView; task: ChatTask }) {
       <View
         class={cx("min-h-6 select-none flex-row items-center gap-1.5 rounded-md px-1.5", leads() && cx("hover:bg-accent/60", focusRing))}
         role={leads() ? "button" : undefined}
-        accessibilityLabel={props.task.link ? `${props.task.title}, open on GitHub` : props.task.title}
+        accessibilityLabel={props.task.link ? `${props.task.title}, open in browser` : props.task.title}
         onPress={leads() ? (event) => open(event.modifiers.control) : undefined}
       >
         <Icon name={icons[props.task.kind]} size="sm" />
@@ -183,7 +183,7 @@ function PullTask(props: { view: ChatView; task: ChatTask; pull: ChatWatched }) 
             <View
               class={cx("min-h-6 w-full select-none flex-row items-center gap-1.5 rounded-md px-1.5 hover:bg-accent/60", focusRing)}
               role="button"
-              accessibilityLabel={`${props.pull.title}, open on GitHub`}
+              accessibilityLabel={`${props.pull.title}, open pull request`}
               accessibilityHint={look().word}
               onPress={() => void openWeb(props.view, props.task.link!)}
             >

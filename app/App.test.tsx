@@ -142,11 +142,11 @@ test("deleting a thread asks first", async () => {
 
 test("a thread's pull request shows its state and opens GitHub", async () => {
   const app = await start();
-  await app.press("role:button[Pull request #41, draft, checks failing: open on GitHub]");
+  await app.press("role:button[Pull request #41, draft, checks failing, open pull request]");
   await app.waitUntil(() => app.openedUrls().includes("https://github.com/example/harbor-api/pull/41"));
   await app.press("role:button[Refactor the event queue]");
   await app.waitFor("role:header[Refactor the event queue]");
-  expect(app.count("role:button[Pull request #42, open, checks passed: open on GitHub]")).toBe(2);
+  expect(app.count("role:button[Pull request #42, open, checks passed, open pull request]")).toBe(2);
 });
 
 test("the shell fills the window, and an open panel stays inside it", async () => {
