@@ -34,9 +34,9 @@ test("the Git menu reaches a plain checkout and saving a pair waits for an expli
   await app.waitFor(row);
   await app.press(row);
   await app.press("label:Primary");
-  await app.press("text:gitea · git.harbor.test:3000");
+  await app.press("role:option[gitea · git.harbor.test:3000]");
   await app.press("label:Mirror");
-  await app.press("text:origin · github.com");
+  await app.press("role:option[origin · github.com]");
   await app.press("role:button[Save remotes]");
   await app.waitFor("Refresh to compare these remotes.");
   await app.waitFor("Vanish pushes to gitea. Git would push to origin.");
