@@ -13,10 +13,6 @@ const FORCE_KILL_AFTER: Duration = Duration::from_secs(1);
 /// A child in uninterruptible sleep survives SIGKILL; stop waiting for it.
 const RELEASE_AFTER: Duration = Duration::from_secs(3);
 
-/// How often to look whether the processes of an ended tree are gone.
-#[cfg(windows)]
-const GONE_EVERY: Duration = Duration::from_millis(5);
-
 /// The handle to a started tree. Dropping it leaves the processes running. On Windows they end
 /// when this process dies without dropping it, so that work a restart repeats does not run twice.
 #[derive(Debug)]
@@ -120,14 +116,21 @@ impl ProcessTree {
         }
         #[cfg(windows)]
         let _ = FORCE_KILL_AFTER;
+        #[cfg(windows)]
+        let members = self.job.retain_others(child.id());
         self.kill();
         #[cfg(windows)]
         let early = end_early(child);
+        #[cfg(windows)]
+        let deadline = std::time::Instant::now() + RELEASE_AFTER;
         let gone = async {
             let _ = child.wait().await;
             #[cfg(windows)]
-            while !(self.job.pids().is_empty() && early.iter().all(crate::sys::Known::is_gone)) {
-                tokio::time::sleep(GONE_EVERY).await;
+            if !members.is_empty() || !early.is_empty() {
+                let _ = tokio::task::spawn_blocking(move || {
+                    crate::sys::wait_for_exit(members, early, deadline);
+                })
+                .await;
             }
         };
         let _ = tokio::time::timeout(RELEASE_AFTER, gone).await;

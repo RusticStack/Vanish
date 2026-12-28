@@ -192,13 +192,15 @@ mod writers {
     const ARGS: [&str; 3] = ["--ignored", "--exact", "writers::stand_in"];
 
     fn lock(name: impl AsRef<Path>) -> File {
+        let name = name.as_ref();
         let file = File::options()
             .create(true)
             .read(true)
             .append(true)
             .open(name)
             .unwrap();
-        file.try_lock().unwrap();
+        file.try_lock()
+            .unwrap_or_else(|error| panic!("could not lock {}: {error}", name.display()));
         file
     }
 

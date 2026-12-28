@@ -13,6 +13,7 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
 use std::ptr::{null, null_mut};
 use std::sync::{Mutex, Once, PoisonError};
+use std::time::Instant;
 
 use windows_sys::Win32::Foundation::{FILETIME, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
 use windows_sys::Win32::System::Console::{
@@ -96,9 +97,8 @@ impl Job {
         check(unsafe { TerminateJobObject(raw(&self.0), 1) })
     }
 
-    /// A job inside this one, for a process of this one and what it starts from now on.
-    pub(crate) fn part(&self, pid: u32) -> io::Result<Self> {
-        let access = PROCESS_SET_QUOTA | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION;
+    fn member(&self, pid: u32, access: u32) -> io::Result<OwnedHandle> {
+        let access = access | PROCESS_QUERY_LIMITED_INFORMATION;
         // SAFETY: plain call.
         let process = owned(unsafe { OpenProcess(access, 0, pid) })?;
         let mut inside = 0;
@@ -108,6 +108,21 @@ impl Job {
         if inside == 0 {
             return Err(io::Error::other("the process is not in the job"));
         }
+        Ok(process)
+    }
+
+    /// Tokio already holds the program's handle. Keep the others before terminating the job.
+    pub(crate) fn retain_others(&self, program: Option<u32>) -> Vec<OwnedHandle> {
+        self.pids()
+            .into_iter()
+            .filter(|pid| Some(*pid) != program)
+            .filter_map(|pid| self.member(pid, PROCESS_SYNCHRONIZE).ok())
+            .collect()
+    }
+
+    /// A job inside this one, for a process of this one and what it starts from now on.
+    pub(crate) fn part(&self, pid: u32) -> io::Result<Self> {
+        let process = self.member(pid, PROCESS_SET_QUOTA | PROCESS_TERMINATE)?;
         let part = Self::new()?;
         part.kill_on_close(true)?;
         part.assign(process.as_raw_handle())?;
@@ -212,9 +227,25 @@ impl Known {
         })
     }
 
-    pub(crate) fn is_gone(&self) -> bool {
+    fn is_gone(&self) -> bool {
         // SAFETY: see the module comment.
         unsafe { WaitForSingleObject(raw(&self.process), 0) == WAIT_OBJECT_0 }
+    }
+}
+
+/// TerminateJobObject requests termination. Only the individual process handles signal exit.
+pub(crate) fn wait_for_exit(members: Vec<OwnedHandle>, early: Vec<Known>, deadline: Instant) {
+    let processes = members
+        .into_iter()
+        .chain(early.into_iter().map(|p| p.process));
+    for process in processes {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let ms = u32::try_from(left.as_millis()).unwrap_or(INFINITE - 1);
+        // SAFETY: see the module comment.
+        let status = unsafe { WaitForSingleObject(raw(&process), ms) };
+        if status != WAIT_OBJECT_0 {
+            tracing::debug!(status, "could not wait for a process to exit");
+        }
     }
 }
 
