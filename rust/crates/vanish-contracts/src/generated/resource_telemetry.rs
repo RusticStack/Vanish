@@ -44,11 +44,7 @@ Stopped = "stopped",
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct HostResourcesInput {
-    #[serde(
-        default,
-        skip_serializing_if = "std::ops::Not::not",
-        deserialize_with = "de_null_default_bool"
-    )]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub placement_only: bool,
 }
 

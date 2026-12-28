@@ -135,11 +135,7 @@ pub struct ThreadHandoffPreview {
 #[serde(rename_all = "camelCase")]
 pub struct ThreadHandoffOptionsOutput {
     /// A partial list, with unavailable rows for machines that have not yet answered.
-    #[serde(
-        default,
-        skip_serializing_if = "std::ops::Not::not",
-        deserialize_with = "de_null_default_bool"
-    )]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub checking: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview: Option<ThreadHandoffPreview>,
