@@ -12,13 +12,13 @@ use vanish_peers::{Host, Worktrees};
 use vanish_projects::Workspaces;
 use vanish_providers::registry::Providers;
 use vanish_workspace::folders;
-use vanish_workspace::identity::RepositoryIdentities;
 use vanish_workspace::lease::Lease;
 use vanish_workspace::taskfolders::TaskFolders;
 
 use super::records::{Records, project_settings, submodule_mode};
 use super::source::GitHost;
 use crate::environment::Environment;
+use crate::repositories::Repositories;
 use crate::rpc::blocking;
 
 pub(crate) struct PeerHost {
@@ -29,7 +29,7 @@ pub(crate) struct PeerHost {
     pub(crate) git: Git,
     pub(crate) moves_dir: PathBuf,
     pub(crate) providers: Providers,
-    pub(crate) identities: Arc<RepositoryIdentities>,
+    pub(crate) repositories: Arc<Repositories>,
     pub(crate) resources: vanish_machine::HostResources,
     pub(crate) task_folders: Arc<TaskFolders>,
     pub(crate) workspaces: Workspaces,
@@ -70,18 +70,11 @@ impl Host for PeerHost {
     }
 
     fn repository(&self, folder: String) -> BoxFuture<'_, Option<String>> {
-        let identities = Arc::clone(&self.identities);
-        Box::pin(blocking(move || {
-            let identity = identities.resolve(&folder, true).ok().flatten()?;
-            Some(identity.canonical_key)
-        }))
+        Box::pin(self.repositories.move_key(folder, true))
     }
 
     fn candidate_repository(&self, folder: String) -> BoxFuture<'_, Option<String>> {
-        let identities = Arc::clone(&self.identities);
-        Box::pin(blocking(move || {
-            Some(identities.for_picker(&folder).ok().flatten()?.canonical_key)
-        }))
+        Box::pin(self.repositories.move_key(folder, false))
     }
 
     fn free_bytes(&self, folder: PathBuf) -> BoxFuture<'_, Option<u64>> {

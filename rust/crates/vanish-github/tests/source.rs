@@ -182,7 +182,18 @@ async fn gitea_origin_beats_a_github_mirror_and_a_primary_change_invalidates_the
     let gt = world.fake.gitea();
     let mut hosts = gt.known_hosts();
     assert!(hosts.borrow().web_url("git@ssh.example:o/r.git").is_none());
+    assert!(gt.ssh_page("git@github.com:o/r.git").await.is_none());
+    assert!(
+        gt.ssh_page("https://git.example:3080/Code/o/r.git")
+            .await
+            .is_none()
+    );
     assert_eq!(world.fake.count("gt "), 0);
+    assert_eq!(
+        gt.ssh_page("git@ssh.example:o/r.git").await.as_deref(),
+        Some("https://git.example:3080/Code/o/r")
+    );
+    assert!(gt.ssh_page("git@unrelated.example:o/r.git").await.is_none());
     std::fs::write(world.fake.dir.path().join("feature"), &world.feature)?;
     let git = Git::new(GitOptions {
         env: world.env.clone(),

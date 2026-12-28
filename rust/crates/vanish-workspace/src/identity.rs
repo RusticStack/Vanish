@@ -277,6 +277,12 @@ fn primary_remote<'a>(
     Some(preferred)
 }
 
+/// Key a verified web address in exactly the same way as a clone of that address.
+#[must_use]
+pub fn web_key(address: &str) -> String {
+    repository_key(address, &normalize_git_remote_url(address))
+}
+
 /// Separate instances can share a host and an owner/repository. Only the latter
 /// pair is case-insensitive on a forge served under a path prefix.
 fn repository_key(url: &str, normalized: &str) -> String {

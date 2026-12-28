@@ -318,6 +318,19 @@ impl Gitea {
         self.account(host).await.is_ok()
     }
 
+    /// An explicit move may need to match an SSH primary to an HTTPS checkout.
+    /// Only read local CLI settings. A public GitHub address never needs gt.
+    pub async fn ssh_page(&self, remote: &str) -> Option<String> {
+        let address = homes::display_url(remote)?;
+        if !address.starts_with("ssh://")
+            || homes::host(&address)?.eq_ignore_ascii_case("github.com")
+        {
+            return None;
+        }
+        let found = self.locate(&address).await?;
+        Some(format!("{}/{}", found.host, found.name_with_owner()))
+    }
+
     /// The spelling of an SSH remote can differ entirely from its web address.
     /// Read only the CLI's public SSH setting for already known instances.
     pub(crate) async fn locate(&self, remote: &str) -> Option<Locator> {

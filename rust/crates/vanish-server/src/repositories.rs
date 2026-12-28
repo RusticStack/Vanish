@@ -8,26 +8,25 @@ use tokio::task::JoinSet;
 use vanish_contracts::{RepositoryIdentity, SourceControlProviderKind};
 use vanish_core::store::reads;
 use vanish_core::streams::CoreStreams;
-use vanish_github::GiteaHosts;
+use vanish_github::{Gitea, GiteaHosts};
 use vanish_projects::Projects;
-use vanish_workspace::identity::RepositoryIdentities;
+use vanish_workspace::identity::{RepositoryIdentities, web_key};
 
 use crate::host::records::Records;
 
 pub(crate) struct Repositories {
     identities: Arc<RepositoryIdentities>,
     hosts: watch::Receiver<GiteaHosts>,
+    gitea: Gitea,
     wanted: Notify,
 }
 
 impl Repositories {
-    pub(crate) fn new(
-        identities: Arc<RepositoryIdentities>,
-        hosts: watch::Receiver<GiteaHosts>,
-    ) -> Self {
+    pub(crate) fn new(identities: Arc<RepositoryIdentities>, gitea: Gitea) -> Self {
         Self {
             identities,
-            hosts,
+            hosts: gitea.known_hosts(),
+            gitea,
             wanted: Notify::new(),
         }
     }
@@ -39,10 +38,30 @@ impl Repositories {
         }
         let mut identity = self.identities.known(folder).flatten()?;
         if let Some(page) = self.hosts.borrow().web_url(&identity.locator.remote_url) {
+            identity.canonical_key = web_key(&page);
             identity.provider = SourceControlProviderKind::new("gitea").ok();
             identity.web_url = Some(page);
         }
         Some(identity)
+    }
+
+    /// Resolve the selected remote on demand. A matching mirror never identifies
+    /// the destination. Confirmation always re-reads Git, even after a picker hit.
+    pub(crate) async fn move_key(&self, folder: String, confirm: bool) -> Option<String> {
+        let identities = Arc::clone(&self.identities);
+        let identity = crate::rpc::blocking(move || {
+            if confirm {
+                identities.resolve(&folder, true)
+            } else {
+                identities.for_picker(&folder)
+            }
+        })
+        .await
+        .ok()??;
+        if let Some(page) = self.gitea.ssh_page(&identity.locator.remote_url).await {
+            return Some(web_key(&page));
+        }
+        Some(identity.canonical_key)
     }
 
     /// Looks at the projects' folders again, for a client that opens the project list.

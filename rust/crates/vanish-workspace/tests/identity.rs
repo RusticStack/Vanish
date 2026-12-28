@@ -138,6 +138,9 @@ fn a_github_mirror_does_not_replace_the_original_forge() {
     let found = identity(&project.path).unwrap();
     assert_eq!(found["locator"]["remoteName"], "origin");
     assert_eq!(found["canonicalKey"], "forge.example:3000/Forge/team/repo");
+    // On the other computer gt resolved this web page from its SSH host.
+    let key = vanish_workspace::identity::web_key("https://forge.example:3000/Forge/team/repo");
+    assert_eq!(found["canonicalKey"], key);
     assert_eq!(found["displayName"], "Forge/Team/Repo");
     assert_eq!(found["owner"], "Team");
     assert!(!found.to_string().contains("secret"));
@@ -157,6 +160,7 @@ fn a_github_mirror_does_not_replace_the_original_forge() {
     ] {
         run_git(&project.path, &["remote", "set-url", "origin", url]);
         assert_eq!(identity(&project.path).unwrap()["canonicalKey"], key);
+        assert_ne!(found["canonicalKey"], key);
     }
 }
 

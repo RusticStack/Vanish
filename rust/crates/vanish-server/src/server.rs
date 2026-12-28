@@ -525,8 +525,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     } else {
         Gitea::new(cli("gt"))
     };
-    let known_hosts = gitea.known_hosts();
-    let services = SourceProviders::new(GitHub::new(cli("gh")), gitea);
+    let services = SourceProviders::new(GitHub::new(cli("gh")), gitea.clone());
     let source = Source::new(
         services.clone(),
         &disk,
@@ -543,7 +542,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         &paths,
     ));
     let identities = Arc::new(RepositoryIdentities::new(Arc::clone(&disk.runner)));
-    let repositories = Arc::new(Repositories::new(Arc::clone(&identities), known_hosts));
+    let repositories = Arc::new(Repositories::new(Arc::clone(&identities), gitea));
     let core = Core::new(
         &records,
         &disk,
@@ -765,7 +764,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         commands: Arc::clone(&core.dispatcher) as _,
         settings: Arc::new(Overrides(Arc::clone(&settings))),
         host: Arc::new(ProjectsHost {
-            identities: Arc::clone(&identities),
+            identities,
             favicons: Arc::clone(assets.favicons()),
             setups: setups.clone(),
             scheduled: scheduled.clone(),
@@ -815,7 +814,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             git: disk.git.clone(),
             moves_dir: paths.state_dir.join("moves"),
             providers: providers.clone(),
-            identities,
+            repositories: Arc::clone(&repositories),
             task_folders: Arc::clone(&disk.task_folders),
             workspaces: workspaces.clone(),
             launch: Arc::clone(&launch_host),
