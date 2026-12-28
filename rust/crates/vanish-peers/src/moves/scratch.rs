@@ -368,7 +368,7 @@ mod tests {
             .unwrap();
         assert_eq!(snapshot.verify(&cancel).unwrap_err(), CHANGED);
         assert_eq!(fs::read_to_string(out.path().join("0")).unwrap(), "first");
-        assert_eq!(fs::read_to_string(source).unwrap(), "later");
+        assert_eq!(fs::read_to_string(&source).unwrap(), "later");
         fs::remove_file(source).unwrap();
         assert_eq!(snapshot.verify(&cancel).unwrap_err(), CHANGED);
     }
