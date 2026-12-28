@@ -55,6 +55,9 @@ pub(crate) struct ChatEntry {
     pub lengths: Lengths,
     pub delta_resyncs: u32,
     pub unsaved: bool,
+    /// Last encoded size. Used only for budgeting closed, recoverable snapshots.
+    pub cached_bytes: usize,
+    pub closed_at: Option<tokio::time::Instant>,
     /// Tells the saver there is something to save.
     pub changed: Rc<Notify>,
     pub wake: Rc<Notify>,
@@ -452,6 +455,7 @@ fn apply_item(entry: &mut ChatEntry, item: Item, changes: &mut ChatChanges) -> F
         entry.sequence = sequence;
     }
     entry.unsaved = true;
+    entry.cached_bytes = 0;
     entry.changed.notify_one();
     match item {
         Item::Snapshot(snapshot) => {

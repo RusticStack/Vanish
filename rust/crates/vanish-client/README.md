@@ -28,7 +28,11 @@ Vanish servers and every piece of their state, kept once. Plain Rust, no UI.
 - Browser tabs and Android screens (`src/preview`, `src/device`): pictures over a connection of their
   own while they are shown (`src/viewing.rs`), decoded, and the user's input on its way back.
 - A disk cache of list, config, opened chats and the notification position, so they show before
-  the connection is up.
+  the connection is up. One writer takes current references once it is free and encodes them
+  off the client thread. Local timeline items are stored once. The cache keeps up to 128
+  recently saved chat files across servers (192 MiB total, 16 MiB per chat). The app keeps
+  up to 12 recently closed chats for a quick return, using 48 MiB of estimated encoded data
+  as a second limit. These limits apply only to reconstructible views.
 - Modes: `Foreground`, `Minimized` (lists and notifications only) and `Background` (one quiet
   connection per server for notifications; its keep-alive and retry pauses come from the app, and
   going offline stops everything).

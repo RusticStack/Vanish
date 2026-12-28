@@ -80,12 +80,14 @@ impl Keyed for TurnItem {
 }
 
 /// One visible row of the timeline.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Row {
     pub visibility: Visibility,
     pub source_thread: Id,
     pub item_id: Id,
     /// Set for a row inherited from another thread; a local row's item is in `turn_items`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     inherited: Option<Arc<TurnItem>>,
 }
 
@@ -226,6 +228,18 @@ impl ChatData {
         }
     }
 
+    /// A broken reference would change the timeline while keeping its resume cursor.
+    pub(crate) fn restore_rows(&mut self, rows: Arc<Vec<Row>>) -> Option<()> {
+        for row in rows.iter() {
+            let local = row.source_thread.as_ref() == self.thread.id.as_str();
+            if local == row.inherited.is_some() || self.row_item(row)?.id() != &*row.item_id {
+                return None;
+            }
+        }
+        self.rows = rows;
+        Some(())
+    }
+
     /// The same chat in the shape the server and `vanish-contracts` use. Copies every record.
     #[must_use]
     pub fn to_projection(&self) -> Projection {
@@ -242,6 +256,14 @@ impl ChatData {
                 })
             })
             .collect();
+        Projection {
+            visible_turn_items,
+            ..self.records_for_cache()
+        }
+    }
+
+    /// The cache stores the ordered rows separately so a local item's body occurs only once.
+    pub(crate) fn records_for_cache(&self) -> Projection {
         Projection {
             thread: Thread::clone(&self.thread),
             runs: values(&self.runs),
@@ -263,7 +285,7 @@ impl ChatData {
             checkpoints: values(&self.checkpoints),
             context_handoffs: values(&self.context_handoffs),
             context_transfers: values(&self.context_transfers),
-            visible_turn_items,
+            visible_turn_items: Vec::new(),
             updated_at: self.updated_at,
         }
     }

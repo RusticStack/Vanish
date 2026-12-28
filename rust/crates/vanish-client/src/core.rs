@@ -157,6 +157,8 @@ pub(crate) struct Core {
     pub settings: Settings,
     /// Independent of the potentially much larger display cache.
     pub pending_writer: Arc<tokio::sync::Mutex<()>>,
+    pub cache: Arc<tokio::sync::Mutex<crate::cache::DiskCache>>,
+    pub cache_reads: Arc<tokio::sync::Semaphore>,
     pub mode: watch::Sender<Mode>,
     /// Whether the app shows alerts in front too.
     pub alerts: Cell<bool>,
@@ -175,6 +177,8 @@ impl Core {
             shared,
             dirty: Notify::new(),
             pending_writer: Arc::default(),
+            cache: Arc::default(),
+            cache_reads: Arc::new(tokio::sync::Semaphore::new(2)),
             settings,
             mode: watch::Sender::new(Mode::default()),
             alerts: Cell::new(false),

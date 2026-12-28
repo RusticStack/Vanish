@@ -41,7 +41,7 @@ pub(crate) enum Applied {
 pub(crate) struct ShellStore {
     /// `view.threads` is the server's rows with `pending` applied on top.
     pub view: ChatList,
-    base: Threads,
+    base: Arc<Threads>,
     /// False until a snapshot (or the cache) gave the rows a sequence to resume from.
     pub held: bool,
     /// When the server last said something about the rows, in milliseconds.
@@ -80,7 +80,7 @@ impl ShellStore {
     }
 
     /// The rows the server last sent, without unconfirmed changes.
-    pub fn base(&self) -> &Threads {
+    pub fn base(&self) -> &Arc<Threads> {
         &self.base
     }
 
@@ -106,7 +106,7 @@ impl ShellStore {
             retain_identity(self.view.projects.get(&*id).map(Arc::as_ref), &mut project);
             next.insert(id, Arc::new(project));
         }
-        self.base = base;
+        self.base = Arc::new(base);
         self.view.projects = Arc::new(next);
         self.view.sequence = sequence;
         self.held = true;
@@ -118,7 +118,11 @@ impl ShellStore {
     }
 
     fn rebuild(&mut self) {
-        let mut threads = self.base.clone();
+        if self.pending.is_empty() {
+            self.view.threads = self.base.clone();
+            return;
+        }
+        let mut threads = Threads::clone(&self.base);
         for update in &self.pending {
             if let Some(row) = threads.get_mut(&*update.thread) {
                 update.apply(row);
@@ -291,10 +295,10 @@ impl ShellStore {
                             .get(&*id)
                             .is_some_and(|held| **held == item.thread)
                         {
-                            self.base.insert(id.clone(), Arc::new(item.thread));
+                            Arc::make_mut(&mut self.base).insert(id.clone(), Arc::new(item.thread));
                         }
                     } else {
-                        self.base.shift_remove(&*id);
+                        Arc::make_mut(&mut self.base).shift_remove(&*id);
                     }
                     self.advance(item.sequence, changes);
                     self.refresh(&id, changes);
@@ -309,10 +313,10 @@ impl ShellStore {
                             return Applied::NeedSnapshot;
                         };
                         if let Some(patched) = patch_thread(row, item.patch) {
-                            self.base.insert(id.clone(), Arc::new(patched));
+                            Arc::make_mut(&mut self.base).insert(id.clone(), Arc::new(patched));
                         }
                     } else {
-                        self.base.shift_remove(&*id);
+                        Arc::make_mut(&mut self.base).shift_remove(&*id);
                     }
                     self.advance(item.sequence, changes);
                     self.refresh(&id, changes);
@@ -321,7 +325,7 @@ impl ShellStore {
             Item::ThreadRemoved(item) => {
                 if item.sequence > self.view.sequence {
                     let id: Id = item.thread_id.as_str().into();
-                    self.base.shift_remove(&*id);
+                    Arc::make_mut(&mut self.base).shift_remove(&*id);
                     self.advance(item.sequence, changes);
                     self.refresh(&id, changes);
                 }

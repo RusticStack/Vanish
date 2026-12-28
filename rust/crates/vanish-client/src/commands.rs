@@ -562,6 +562,13 @@ fn settle_pending(core: &Core, chat: &ChatKey, message_id: &str, failed: bool) {
         state.changes.chat(chat).status = true;
         crate::chat_sync::prune_pending(state, chat);
     });
+    if core.with(|state| {
+        state
+            .chat(chat)
+            .is_some_and(|(entry, _)| entry.readers == 0)
+    }) {
+        crate::cache::trim(core, !core.mode.borrow().is_foreground());
+    }
 }
 
 fn dispatch_wire(

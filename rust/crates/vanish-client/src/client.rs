@@ -641,7 +641,9 @@ fn add_server(core: &Rc<Core>, target: ServerTarget) {
         let core = core.clone();
         async move {
             // The cache shows first; it must not overwrite what a fast connection brings.
-            cache::restore_server(&core, &key).await;
+            if !cache::restore_server(&core, &key).await {
+                return;
+            }
             let tasks = vec![
                 Task::spawn(connection::supervise(
                     core.clone(),
@@ -673,6 +675,7 @@ fn open_chat(core: &Rc<Core>, key: ChatKey) {
             .entry(key.thread.clone())
             .or_insert_with(ChatEntry::default);
         entry.readers += 1;
+        entry.closed_at = None;
         entry.release = None;
         let start = entry.task.is_none();
         *state.changes.chat(&key) = crate::ChatChanges::reset();
@@ -695,7 +698,8 @@ fn close_chat(core: &Rc<Core>, key: ChatKey) {
         if entry.readers > 0 {
             return None;
         }
-        // The subscription ends now; the records stay for a quick return.
+        // Keep a small window for a quick return after the subscription ends.
+        entry.closed_at = Some(tokio::time::Instant::now());
         entry.task = None;
         entry.history = None;
         entry.loading_history = false;
@@ -713,6 +717,7 @@ fn close_chat(core: &Rc<Core>, key: ChatKey) {
         let key = key.clone();
         async move {
             cache::save_chat(&core, &key).await;
+            cache::trim(&core, false);
             // Out of the foreground there is no timer to wait with: released at once.
             let mut mode = core.mode.subscribe();
             tokio::select! {
@@ -720,7 +725,14 @@ fn close_chat(core: &Rc<Core>, key: ChatKey) {
                 _ = mode.wait_for(|mode| !mode.is_foreground()) => {}
             }
             core.with(|state| {
-                if let Some(server) = state.servers.get_mut(&key.server) {
+                if let Some(server) = state.servers.get_mut(&key.server)
+                    && server
+                        .chats
+                        .get(&key.thread)
+                        .is_some_and(|entry| entry.readers == 0)
+                    && !server.pending.contains_key(&key.thread)
+                    && !server.launching.contains(&key.thread)
+                {
                     server.chats.remove(&key.thread);
                     state.changes.chat(&key).reset = true;
                 }
@@ -733,6 +745,7 @@ fn close_chat(core: &Rc<Core>, key: ChatKey) {
             entry.release = Some(release);
         }
     });
+    cache::trim(core, false);
 }
 
 fn follow_attention(core: &Core) {
