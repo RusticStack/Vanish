@@ -37,9 +37,11 @@ if (process.argv[2] === "--native") {
     mkdirSync(interrupted);
     writeFileSync(join(interrupted, "session.lock"), "running");
     mkdirSync(join(app, ".nsh/test"), { recursive: true });
-    run(logs, "check");
-    run(interrupted, "test", "scripts/mirror/recovery.test.ts", "--target", "windows", "--headless");
-    run(logs, "test", "scripts/mirror/native.test.ts", "--target", "windows", "--headless");
+    if (!process.argv.includes("--host-only")) run(logs, "check");
+    if (!process.argv.includes("--check")) {
+      run(interrupted, "test", "scripts/mirror/recovery.test.ts", "--target", "windows", "--headless");
+      run(logs, "test", "scripts/mirror/native.test.ts", "--target", "windows", "--headless");
+    }
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
