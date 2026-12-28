@@ -351,12 +351,14 @@ fn a_question_of_a_task_reaches_the_chat_that_gave_it() {
     let child = answer["remoteChild"]["threadId"].as_str().unwrap();
     let told = wait("the chat here is not told", || {
         let chat = world.here.thread("thread-one");
+        // The agent repeats what it is told, and its answer can stand before the notification.
         let mut messages = chat["messages"].as_array()?.iter();
         let found = messages.find(|message| {
-            message["text"]
-                .as_str()
-                .unwrap()
-                .contains("blocked on a question")
+            message["role"] == "user"
+                && message["text"]
+                    .as_str()
+                    .unwrap()
+                    .contains("blocked on a question")
         });
         found.cloned()
     });

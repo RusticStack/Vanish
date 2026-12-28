@@ -2,9 +2,11 @@
 
 use std::io::{Read as _, Write as _};
 use std::net::TcpStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
+
+const VENDORS: [&str; 6] = ["claude", "codex", "agy", "gh", "orca", "orca-ide"];
 
 pub struct Program {
     pub child: Child,
@@ -30,18 +32,44 @@ impl Folders {
     }
 
     /// Only the system's own programs and Git are found, so no vendor's program is ever started.
-    pub fn search_path() -> std::ffi::OsString {
+    pub fn search_path(&self) -> std::ffi::OsString {
         let path = std::env::var_os("PATH").unwrap_or_default();
-        let kept = std::env::split_paths(&path).filter(|folder| {
-            !["claude", "codex", "agy", "gh", "orca", "orca-ide"]
-                .iter()
-                .any(|name| {
-                    [".exe", ".cmd", ""]
-                        .iter()
-                        .any(|end| folder.join(format!("{name}{end}")).exists())
-                })
+        let kept = std::env::split_paths(&path).filter_map(|folder| {
+            let has_vendors = VENDORS.iter().any(|name| {
+                [".exe", ".cmd", ""]
+                    .iter()
+                    .any(|end| folder.join(format!("{name}{end}")).exists())
+            });
+            if has_vendors {
+                self.without_vendors(&folder)
+            } else {
+                Some(folder)
+            }
         });
         std::env::join_paths(kept).unwrap()
+    }
+
+    /// Links to everything else in a folder: a Linux system may keep `gh` beside its own programs.
+    #[cfg(unix)]
+    fn without_vendors(&self, folder: &Path) -> Option<PathBuf> {
+        let links = self.path(&folder.to_str()?.replace('/', "-"));
+        if !links.exists() {
+            std::fs::create_dir(&links).unwrap();
+            for program in std::fs::read_dir(folder).unwrap() {
+                let (program, name) = program
+                    .map(|entry| (entry.path(), entry.file_name()))
+                    .unwrap();
+                if !VENDORS.iter().any(|vendor| name == *vendor) {
+                    std::os::unix::fs::symlink(program, links.join(name)).unwrap();
+                }
+            }
+        }
+        Some(links)
+    }
+
+    #[cfg(not(unix))]
+    fn without_vendors(&self, _folder: &Path) -> Option<PathBuf> {
+        None
     }
 
     pub fn command(&self, arguments: &[&str]) -> Command {
@@ -49,7 +77,7 @@ impl Folders {
         command
             .args(arguments)
             .current_dir(self.path("home"))
-            .env("PATH", Self::search_path())
+            .env("PATH", self.search_path())
             .env("VANISH_REPLAY", "1")
             // Whoever runs the tests has a profile of their own.
             .env("VANISH_LOGIN_ENVIRONMENT", "1")

@@ -237,7 +237,8 @@ result:
   each: ${{{{ to_json(steps.each.output) }}}}
   skipped: ${{{{ steps.not.outcome }}}}
 ",
-        note("left"),
+        // Windows lets only one of two commands at a time write to a file.
+        "'echo left>> left'",
         note("right"),
         note("after"),
         note("never")
@@ -252,7 +253,9 @@ result:
     let log = home.log();
     let at = |word: &str| log.iter().position(|l| l == word).unwrap();
     assert!(at("right") < at("after"));
-    assert_eq!(log.len(), 3, "{log:?}");
+    assert_eq!(log.len(), 2, "{log:?}");
+    let left = std::fs::read_to_string(home.file("left")).unwrap();
+    assert_eq!(left.trim(), "left");
     let children = detail.children.unwrap();
     assert_eq!(children.len(), 3);
     assert!(children.iter().any(|c| c.title == "child 2"));

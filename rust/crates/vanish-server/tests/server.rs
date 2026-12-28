@@ -144,7 +144,7 @@ fn a_development_build_starts_no_vendor_program_and_no_tailscale_without_being_t
     }
     let program = folders.start_with(|command| {
         let path = std::env::join_paths(
-            std::iter::once(programs.clone()).chain(std::env::split_paths(&Folders::search_path())),
+            std::iter::once(programs.clone()).chain(std::env::split_paths(&folders.search_path())),
         );
         command
             .env("PATH", path.unwrap())

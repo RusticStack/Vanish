@@ -48,6 +48,13 @@ fn main() -> ExitCode {
     }
     macro_rules! tests {
         ($($name:ident),* $(,)?) => {{
+            // How cargo-nextest asks for the tests, and once more for the ignored ones.
+            if args.iter().any(|arg| arg == "--list") {
+                if !args.iter().any(|arg| arg == "--ignored") {
+                    $(println!("{}: test", stringify!($name));)*
+                }
+                return ExitCode::SUCCESS;
+            }
             let wanted = args.iter().find(|arg| !arg.starts_with('-'));
             $(if wanted.is_none_or(|wanted| stringify!($name).contains(wanted.as_str())) {
                 let started = Instant::now();

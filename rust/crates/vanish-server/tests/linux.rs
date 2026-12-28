@@ -59,14 +59,15 @@ fn forward(socket: PathBuf) -> u16 {
     port
 }
 
-/// Every process whose command line names this folder.
+/// Every process whose command line names this folder. A question to systemd ends by itself, and is
+/// here only because `without_vendors` links to its program from the folder.
 fn processes_of(folder: &Path) -> Vec<String> {
     let folder = folder.to_str().unwrap();
     std::fs::read_dir("/proc")
         .unwrap()
         .filter_map(|entry| std::fs::read(entry.ok()?.path().join("cmdline")).ok())
         .map(|line| String::from_utf8_lossy(&line).replace('\0', " "))
-        .filter(|line| line.contains(folder))
+        .filter(|line| line.contains(folder) && !line.contains("systemctl --user show"))
         .collect()
 }
 

@@ -255,7 +255,7 @@ impl Pc {
     fn start(&self) -> Program {
         self.folders.start_with(|command| {
             let (own, home) = (self.owner.path(), self.owner.path().join("home"));
-            let found = Folders::search_path();
+            let found = self.folders.search_path();
             let path = std::iter::once(own.to_owned()).chain(std::env::split_paths(&found));
             command
                 .env_remove("VANISH_REPLAY")

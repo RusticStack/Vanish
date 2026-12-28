@@ -57,6 +57,8 @@ pub fn git_env() -> Vec<(OsString, OsString)> {
         ("XDG_CONFIG_HOME", empty.clone()),
         ("HOME", empty),
         ("GIT_TERMINAL_PROMPT", OsString::from("0")),
+        // Git words an error differently where the temporary folder is a disk of its own.
+        ("GIT_DISCOVERY_ACROSS_FILESYSTEM", OsString::from("1")),
     ]
     .into_iter()
     .map(|(name, value)| (OsString::from(name), value))

@@ -34,12 +34,23 @@ fn main() {
         fake_agent(Path::new(&script));
         return;
     }
+    let args: Vec<String> = std::env::args().skip(1).collect();
     let runtime = tokio::runtime::Runtime::new().unwrap();
     macro_rules! run {
-        ($($test:ident),*) => {$(
-            runtime.block_on($test());
-            println!("test {} ... ok", stringify!($test));
-        )*};
+        ($($test:ident),*) => {
+            // How cargo-nextest asks for the tests, and once more for the ignored ones.
+            if args.iter().any(|arg| arg == "--list") {
+                if !args.iter().any(|arg| arg == "--ignored") {
+                    $(println!("{}: test", stringify!($test));)*
+                }
+                return;
+            }
+            let wanted = args.iter().find(|arg| !arg.starts_with('-'));
+            $(if wanted.is_none_or(|wanted| stringify!($test).contains(wanted.as_str())) {
+                runtime.block_on($test());
+                println!("test {} ... ok", stringify!($test));
+            })*
+        };
     }
     run!(
         recorded_forms,
