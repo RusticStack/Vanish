@@ -211,6 +211,22 @@ fn handoff(data: &ChatData) -> Option<Notice> {
             )],
             false,
         ),
+        Handoff::Departing(departing) if departing.cancel_requested.is_some() => notice(
+            &departing.handoff_id,
+            Tone::Warning,
+            format!("Cancellation pending on {}", departing.label),
+            Detail::Text(format!(
+                "This chat stays read-only until {} confirms where it can continue. Reconnect that computer and update Vanish there if needed.",
+                departing.label
+            )),
+            vec![(
+                Action::CancelHandoff {
+                    handoff: departing.handoff_id.clone(),
+                },
+                "Check again",
+            )],
+            false,
+        ),
         Handoff::Departing(departing) => notice(
             &departing.handoff_id,
             Tone::Info,
@@ -222,7 +238,10 @@ fn handoff(data: &ChatData) -> Option<Notice> {
                     MoveStep::Sending => "Sending its files and changes.".to_owned(),
                     MoveStep::Arriving => format!("Setting it up on {}.", departing.label),
                     MoveStep::Waiting => {
-                        format!("{} does not answer. Trying again.", departing.label)
+                        format!(
+                            "Waiting for {} to confirm. This copy stays read-only.",
+                            departing.label
+                        )
                     }
                 }),
             },
@@ -355,6 +374,9 @@ pub fn blocked(status: SyncStatus, data: Option<&ChatData>) -> Option<String> {
         return Some("Messages loading".to_owned());
     };
     match data.thread.handoff.as_ref() {
+        Some(Handoff::Departing(departing)) if departing.cancel_requested.is_some() => Some(
+            format!("Waiting for {} to confirm cancellation", departing.label),
+        ),
         Some(Handoff::Departing(departing)) => Some(format!("Moving to {}", departing.label)),
         Some(Handoff::Departed(departed)) => {
             Some(format!("This chat continues on {}", departed.label))

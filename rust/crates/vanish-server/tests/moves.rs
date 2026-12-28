@@ -9,6 +9,8 @@ mod computers;
 #[allow(dead_code, reason = "shared with the other tests")]
 #[path = "common/fakes.rs"]
 mod fakes;
+#[path = "moves/ownership.rs"]
+mod ownership;
 #[allow(dead_code, reason = "shared with the other tests")]
 #[path = "common/peer.rs"]
 mod peer;

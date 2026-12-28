@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use http::{Request, Response, StatusCode};
 use hyper::body::Incoming;
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -64,14 +64,16 @@ pub struct Proposal {
 #[derive(Clone)]
 struct Job {
     cancel: CancellationToken,
-    done: watch::Receiver<bool>,
+    check_again: Arc<Notify>,
+    /// Either settled, or a cancellation was recorded and is waiting for the other computer.
+    acknowledged: watch::Receiver<bool>,
 }
 
 struct Inner {
     threads: Threads,
     departures: Departures,
     arrivals: Arrivals,
-    jobs: Mutex<HashMap<ThreadId, Job>>,
+    jobs: Mutex<HashMap<String, Job>>,
     /// Chats that arrive now look the same as ones that a stop cut off.
     recovered: AtomicBool,
     tasks: TaskTracker,
@@ -154,6 +156,8 @@ struct Recorder {
     threads: Threads,
     thread_id: ThreadId,
     now: tokio::sync::Mutex<Departing>,
+    acknowledged: watch::Sender<bool>,
+    check_again: Arc<Notify>,
 }
 
 impl Recorder {
@@ -195,6 +199,21 @@ impl Log for Recorder {
         next.step = Some(Step::Arriving);
         self.write(next, "confirming-import").await
     }
+
+    async fn cancelling(&self) -> Result<(), Error> {
+        let mut next = self.now.lock().await.clone();
+        next.cancel_requested = Some(lit::True);
+        next.step = Some(Step::Waiting);
+        self.write(next, "cancel-requested").await
+    }
+
+    fn pending(&self) {
+        let _ = self.acknowledged.send(true);
+    }
+
+    async fn check_again(&self) {
+        self.check_again.notified().await;
+    }
 }
 
 impl Moves {
@@ -215,6 +234,7 @@ impl Moves {
             stop: stop.clone(),
         };
         let arrivals = Arrivals::new(
+            parts.here.clone(),
             Arc::clone(host),
             threads.clone(),
             assets.clone(),
@@ -601,6 +621,7 @@ impl Moves {
                 project_id,
                 continuation_prompt,
                 confirming_import: None,
+                cancel_requested: None,
                 step: Some(Step::Packing),
             }));
             change(threads, first(departing))
@@ -614,7 +635,7 @@ impl Moves {
                     "an open request to move a chat stays open"
                 );
             }
-            self.job(thread_id);
+            self.job(thread_id, &handoff_id);
         }
         self.thread(thread_id)
             .await?
@@ -641,7 +662,7 @@ impl Moves {
             Some(Handoff::Pending(pending)) => (&pending.handoff_id, "pending", "cancel"),
             Some(Handoff::Failed(failed)) => (&failed.handoff_id, "failed", "dismiss"),
             Some(Handoff::Departing(departing)) if is_asked(&departing.handoff_id) => {
-                return self.stop_job(thread_id).await;
+                return self.stop_job(thread_id, &departing.handoff_id).await;
             }
             Some(Handoff::Departed(departed)) if is_asked(&departed.handoff_id) => {
                 return Err(arrived(&departed.label));
@@ -662,44 +683,63 @@ impl Moves {
         change(&self.0.threads, clear).await.map_err(turned_down)
     }
 
-    async fn stop_job(&self, thread_id: &ThreadId) -> Result<(), ThreadHandoffError> {
-        let mut job = self.job(thread_id);
-        job.cancel.cancel();
-        let _ = job.done.wait_for(|done| *done).await;
+    async fn stop_job(
+        &self,
+        thread_id: &ThreadId,
+        move_id: &str,
+    ) -> Result<(), ThreadHandoffError> {
+        let mut job = self.job(thread_id, move_id);
+        if job.cancel.is_cancelled() {
+            job.check_again.notify_one();
+        } else {
+            job.cancel.cancel();
+        }
+        let _ = job.acknowledged.wait_for(|done| *done).await;
         match self.thread(thread_id).await?.handoff {
             Some(Handoff::Departed(departed)) => Err(arrived(&departed.label)),
+            Some(Handoff::Departing(handoff)) if handoff.cancel_requested.is_none() => {
+                Err(refused("Could not save the cancellation. Try again."))
+            }
             _ => Ok(()),
         }
     }
 
     /// The work that brings a chat over, begun if it does not run.
-    fn job(&self, thread_id: &ThreadId) -> Job {
+    fn job(&self, thread_id: &ThreadId, move_id: &str) -> Job {
         let mut jobs = self.0.jobs.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(job) = jobs.get(thread_id) {
+        if let Some(job) = jobs.get(move_id) {
             return job.clone();
         }
-        let (told, done) = watch::channel(false);
+        let (told, acknowledged) = watch::channel(false);
         let job = Job {
             cancel: self.0.stop.child_token(),
-            done,
+            check_again: Arc::new(Notify::new()),
+            acknowledged,
         };
-        jobs.insert(thread_id.clone(), job.clone());
-        let (this, id, cancel) = (self.clone(), thread_id.clone(), job.cancel.clone());
+        jobs.insert(move_id.to_owned(), job.clone());
+        let (this, id, move_id) = (self.clone(), thread_id.clone(), move_id.to_owned());
+        let worker = job.clone();
         self.0.tasks.spawn(async move {
-            if let Err(error) = this.depart(&id, &cancel).await {
+            if let Err(error) = this.depart(&id, &move_id, &worker, told.clone()).await {
                 tracing::error!(%error, "the state of a move could not be written down");
             }
             this.0
                 .jobs
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .remove(&id);
+                .remove(&move_id);
             let _ = told.send(true);
         });
         job
     }
 
-    async fn depart(&self, id: &ThreadId, cancel: &CancellationToken) -> Result<(), Error> {
+    async fn depart(
+        &self,
+        id: &ThreadId,
+        move_id: &str,
+        job: &Job,
+        acknowledged: watch::Sender<bool>,
+    ) -> Result<(), Error> {
         let read = id.clone();
         let store = &self.0.threads.env().store;
         let Some(thread) = store.read(move |conn| reads::thread(conn, &read)).await? else {
@@ -708,15 +748,23 @@ impl Moves {
         let Some(Handoff::Departing(handoff)) = thread.handoff.clone() else {
             return Ok(());
         };
+        if handoff.handoff_id != move_id {
+            return Ok(());
+        }
+        if handoff.cancel_requested.is_some() {
+            job.cancel.cancel();
+        }
         let recorder = Recorder {
             threads: self.0.threads.clone(),
             thread_id: id.clone(),
             now: tokio::sync::Mutex::new((*handoff).clone()),
+            acknowledged,
+            check_again: job.check_again.clone(),
         };
         let outcome = self
             .0
             .departures
-            .run(&thread, &handoff, cancel, &recorder)
+            .run(&thread, &handoff, &job.cancel, &recorder)
             .await;
         let Departing {
             handoff_id,
@@ -828,8 +876,8 @@ impl Moves {
         let thread =
             thread.filter(|thread| thread.archived_at.is_none() && thread.deleted_at.is_none());
         let pending = match thread.and_then(|thread| thread.handoff) {
-            Some(Handoff::Departing(_)) => {
-                self.job(id);
+            Some(Handoff::Departing(departing)) => {
+                self.job(id, &departing.handoff_id);
                 return Ok(());
             }
             Some(Handoff::Pending(pending)) => pending,
@@ -873,6 +921,7 @@ impl Moves {
                 project_id,
                 continuation_prompt,
                 confirming_import: None,
+                cancel_requested: None,
                 step: Some(Step::Packing),
             }))
         });
@@ -886,7 +935,7 @@ impl Moves {
         };
         change(&self.0.threads, next).await?;
         if goes {
-            self.job(id);
+            self.job(id, &handoff_id);
         }
         Ok(())
     }

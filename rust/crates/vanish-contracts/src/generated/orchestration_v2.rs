@@ -522,6 +522,13 @@ pub struct OrchestrationV2ThreadHandoffDeparting {
         deserialize_with = "de::some"
     )]
     pub confirming_import: Option<lit::True>,
+    /// Once the user cancels, even a restarted server must never ask to land again.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub cancel_requested: Option<lit::True>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step: Option<OrchestrationV2ThreadHandoffStep>,
 }

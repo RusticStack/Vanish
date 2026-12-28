@@ -28,8 +28,13 @@ departed                                    landed
 - `confirmingImport` is written before landing is asked for. From then on only the other computer
   knows whether the chat is there, so a lost answer is asked again and never answered by a guess.
 - The id of the move is the id of everything it makes there, so asking twice makes one chat.
-- Until `departed` a cancel gives the chat back here. A cancel leaves a mark there, so that a late
-  upload does not bring the chat after all. If the chat was there first, the move is done.
+- A cancel before confirmation gives the chat back here. Afterwards the sender records
+  `cancelRequested` before asking `POST moves/<id>/status` and, if needed, `POST moves/<id>/withdraw`.
+  It asks again after a restart or reconnect. While the answer is uncertain, this copy stays read-only.
+  If the other computer already has the chat, it keeps it. Otherwise a withdrawal prevents late uploads.
+- A received upload expires after one day. Keep its failure receipt and the final receipts of all
+  moves. The other computer can be away for longer. For receipts forgotten by an older version,
+  the destination also checks the id the chat would have there.
 - Here nothing is deleted, not even afterwards. No login and no folder of an account goes along: the
   chat goes on with the account that is signed in there, and starts a new session of its agent with
   the conversation as context.

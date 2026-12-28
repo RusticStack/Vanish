@@ -18,10 +18,10 @@ use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 use vanish_assets::Assets;
 use vanish_contracts::{
-    ChatAttachment, CommandId, MessageId, OrchestrationV2Actor, OrchestrationV2Command,
-    OrchestrationV2CommandMessageDispatch, OrchestrationV2CommandThreadCreate,
-    OrchestrationV2CreationSource, OrchestrationV2LinkedSender, OrchestrationV2ThreadReference,
-    ProjectId, ThreadId,
+    ChatAttachment, CommandId, EnvironmentId, MessageId, OrchestrationV2Actor,
+    OrchestrationV2Command, OrchestrationV2CommandMessageDispatch,
+    OrchestrationV2CommandThreadCreate, OrchestrationV2CreationSource, OrchestrationV2LinkedSender,
+    OrchestrationV2ThreadReference, ProjectId, ThreadId,
 };
 use vanish_core::model::Error;
 use vanish_core::store::moved::MovedChat;
@@ -32,18 +32,16 @@ use vanish_git::moves::{Applied, AppliedBranch, ApplyInput, MAX_BUNDLE_BYTES, Mo
 use vanish_http::{Body, empty};
 
 use super::{
-    CHECK, Choice, GitWork, HOLD_SECONDS, MAX_ATTACHMENTS, MAX_FILES, MAX_MANIFEST, Manifest, PATH,
-    Prospect, Question, Status, What, is_move_id, moved_thread_id, scratch,
+    CHECK, Choice, GitWork, HOLD_SECONDS, MAX_ATTACHMENTS, MAX_FILES, MAX_MANIFEST, Manifest,
+    Ownership, PATH, Prospect, Question, Status, What, is_move_id, moved_thread_id, scratch,
 };
 use crate::Host;
 use crate::http::{answer_json, read_json, refuse};
 
 /// How long an upload may stand still.
 const STALLED: Duration = Duration::from_secs(60);
-/// Files nobody asked to land. The other computer sends them again when it still wants to.
+/// Files nobody asked to land. Only the receipt survives.
 const ABANDONED: i64 = 24 * 60 * 60 * 1000;
-/// How long the outcome of a move is remembered.
-const REMEMBERED: i64 = 30 * 24 * 60 * 60 * 1000;
 
 const CANCELLED: &str = "The move was cancelled.";
 
@@ -55,6 +53,7 @@ struct Landing {
 }
 
 struct Inner {
+    here: EnvironmentId,
     host: Arc<dyn Host>,
     threads: Threads,
     assets: Assets,
@@ -218,6 +217,7 @@ fn internal(error: &Error) -> Response<Body> {
 
 impl Arrivals {
     pub(super) fn new(
+        here: EnvironmentId,
         host: Arc<dyn Host>,
         threads: Threads,
         assets: Assets,
@@ -227,6 +227,7 @@ impl Arrivals {
         let git = MoveGit::new(host.git());
         let landings = Mutex::default();
         Self(Arc::new(Inner {
+            here,
             host,
             threads,
             assets,
@@ -267,10 +268,45 @@ impl Arrivals {
             (_, id, _) if !is_move_id(id) => return empty(StatusCode::NOT_FOUND),
             (&Method::PUT, id, "") => return self.receive(id, request.into_body()).await,
             (&Method::POST, id, "land") => self.land(id).await,
+            (&Method::POST, id, "status" | "withdraw") => {
+                let check: Ownership = match read_json(request.into_body()).await {
+                    Ok(check) => check,
+                    Err(response) => return response,
+                };
+                if check.destination != self.0.here {
+                    return refuse(StatusCode::CONFLICT, "That move is for another computer.");
+                }
+                let Some(thread) = moved_thread_id(&check.source, id) else {
+                    return empty(StatusCode::BAD_REQUEST);
+                };
+                self.ownership(id, thread, action == "withdraw").await
+            }
             (&Method::DELETE, id, "") => self.cancel(id).await,
             _ => return empty(StatusCode::NOT_FOUND),
         };
         answered.map_or_else(|error| internal(&error), |status| answer_json(&status))
+    }
+
+    async fn ownership(&self, id: &str, thread: ThreadId, withdraw: bool) -> Result<Status, Error> {
+        let move_id = id.to_owned();
+        let status = self
+            .0
+            .threads
+            .env()
+            .store
+            .read(move |conn| {
+                // Older versions forgot the receipt after 30 days, but the imported chat stays.
+                if reads::thread(conn, &thread)?.is_some() {
+                    return Ok(Status::Landed { thread_id: thread });
+                }
+                Ok(status_of(row(conn, &move_id)?))
+            })
+            .await?;
+        if withdraw && matches!(status, Status::Unknown | Status::Received | Status::Landing) {
+            self.cancel(id).await
+        } else {
+            Ok(status)
+        }
     }
 
     async fn check(&self, body: Incoming) -> Response<Body> {
@@ -337,7 +373,7 @@ impl Arrivals {
     /// Takes the files of a move. Sent again, they replace what came before.
     async fn receive(&self, id: &str, body: Incoming) -> Response<Body> {
         match self.status(id).await {
-            Ok(Status::Unknown | Status::Received | Status::Failed { .. }) => {}
+            Ok(Status::Unknown | Status::Received) => {}
             Ok(Status::Cancelled) => return refuse(StatusCode::CONFLICT, CANCELLED),
             Ok(status) => return answer_json(&status),
             Err(error) => return internal(&error),
@@ -348,7 +384,7 @@ impl Arrivals {
             .moves_dir()
             .join(format!("part-{}", Uuid::new_v4().simple()));
         let received = self.store(id, &part, body).await;
-        if !matches!(received, Ok(Ok(_)))
+        if !matches!(received, Ok(Ok(Status::Received)))
             && let Err(error) = tokio::fs::remove_dir_all(&part).await
             && error.kind() != io::ErrorKind::NotFound
         {
@@ -405,10 +441,7 @@ impl Arrivals {
             .transact(move |tx| {
                 let conn = tx.conn();
                 let before = status_of(row(conn, &id)?);
-                if !matches!(
-                    before,
-                    Status::Unknown | Status::Received | Status::Failed { .. }
-                ) {
+                if !matches!(before, Status::Unknown | Status::Received) {
                     return Ok(Ok(before));
                 }
                 if let Err(error) = replace(&part, &folder) {
@@ -1001,10 +1034,12 @@ impl Arrivals {
             .store
             .transact(move |tx| {
                 let conn = tx.conn();
+                // The sender may be offline indefinitely. Never erase proof of which side won.
                 conn.execute(
-                    "DELETE FROM peer_moves WHERE updated_at < ?1
-                       OR (state = 'received' AND updated_at < ?2)",
-                    params![now - REMEMBERED, now - ABANDONED],
+                    "UPDATE peer_moves SET state = 'failed', updated_at = ?1,
+                      message = 'The uploaded files expired before the move was confirmed.'
+                     WHERE state = 'received' AND updated_at < ?2",
+                    params![now, now - ABANDONED],
                 )?;
                 let mut statement =
                     conn.prepare("SELECT id FROM peer_moves WHERE state = 'received'")?;

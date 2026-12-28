@@ -54,6 +54,11 @@ Ask the agent to go on with the chat on another of your computers. A card asks y
 
 You can also ask an agent to have a part of its work done by an agent on another computer.
 
+To cancel a move, press **Stay here**. If the thread may already have arrived, this copy stays
+read-only until the other computer answers. Reconnect it and press **Check again** if needed.
+If it runs an older Vanish, update it first. You can reopen Vanish later and it remembers the
+cancellation. If the move finished first, open the thread on the other computer.
+
 ## When it does not connect
 
 Press **Details** at the computer. It says what went wrong and what to try. **Copy details** copies the text. The usual reasons are:

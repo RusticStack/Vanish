@@ -24,8 +24,8 @@ use super::history::{
     Conversation, MAX_SUBAGENTS, conversation_with, moved_branch, subagent_reports,
 };
 use super::{
-    Branch, CHECK, Entry, GitWork, HOLD_SECONDS, Manifest, PATH, Prospect, Question, Source,
-    Status, What, scratch,
+    Branch, CHECK, Entry, GitWork, HOLD_SECONDS, Manifest, Ownership, PATH, Prospect, Question,
+    Source, Status, What, moved_thread_id, scratch,
 };
 use crate::http::{Address, CallError, Piece, call, upload};
 use crate::{Computer, Directory, Host};
@@ -68,6 +68,9 @@ pub(super) trait Log: Send + Sync {
     fn step(&self, step: Step) -> impl Future<Output = ()> + Send;
     /// From here on the other computer may have the chat.
     fn confirming(&self) -> impl Future<Output = Result<(), Error>> + Send;
+    fn cancelling(&self) -> impl Future<Output = Result<(), Error>> + Send;
+    fn pending(&self);
+    fn check_again(&self) -> impl Future<Output = ()> + Send;
 }
 
 pub(super) struct Departures {
@@ -122,6 +125,40 @@ async fn take_back(address: &Address, move_id: &str) -> Result<Status, CallError
     call(address, Method::DELETE, &path(move_id), None::<&()>, within).await
 }
 
+/// After a landing request, only a durable outcome on the other computer can unlock a copy.
+#[derive(Debug)]
+enum Answer {
+    Settled(Result<ThreadId, Halt>),
+    Arriving,
+    Waiting,
+}
+
+fn resolve(
+    answer: Result<Status, CallError>,
+    expected: &ThreadId,
+    cancelling: bool,
+    label: &str,
+) -> Answer {
+    match answer {
+        Ok(Status::Landed { thread_id }) if thread_id == *expected => {
+            Answer::Settled(Ok(thread_id))
+        }
+        Ok(Status::Cancelled | Status::Failed { .. }) if cancelling => {
+            Answer::Settled(Err(Halt::Cancelled))
+        }
+        Ok(Status::Cancelled) => Answer::Settled(Err(Halt::Failed(format!(
+            "The move was stopped on {label}."
+        )))),
+        Ok(Status::Failed { message }) => Answer::Settled(Err(Halt::Failed(message))),
+        Ok(Status::Received | Status::Landing) if !cancelling => Answer::Arriving,
+        Ok(_) => Answer::Waiting,
+        Err(error) => {
+            tracing::info!(%error, "waiting for the other computer to confirm a move");
+            Answer::Waiting
+        }
+    }
+}
+
 impl Departures {
     /// Whether a cancel came, or else this server ends.
     fn halted(&self) -> Halt {
@@ -147,70 +184,84 @@ impl Departures {
         log: &impl Log,
     ) -> Result<ThreadId, Halt> {
         // Once the other computer was asked to land it, only its answer tells what became of it.
-        let mut asked = handoff.confirming_import.is_some();
-        if !asked {
+        if handoff.confirming_import.is_none() {
+            if cancel.is_cancelled() {
+                return Err(self.halted());
+            }
             let sent = self.hand_over(thread, handoff, cancel, log).await;
             if let Err(halt) = sent {
                 if !matches!(halt, Halt::Stopped) {
                     self.forget_there(handoff).await;
                 }
-                return Err(halt);
+                return Err(if cancel.is_cancelled() {
+                    self.halted()
+                } else {
+                    halt
+                });
             }
             log.confirming().await?;
         }
+        let check = Ownership {
+            destination: handoff.environment_id.clone(),
+            source: self.source(&thread.id),
+        };
+        let Some(expected) = moved_thread_id(&check.source, &handoff.handoff_id) else {
+            return Err(Halt::Stopped);
+        };
+        let mut cancelling = handoff.cancel_requested.is_some();
+        let mut offers = self.directory.offers_changed();
         let mut wait = FIRST_WAIT;
-        let mut sent_again = false;
         loop {
-            let landing = self.land(handoff);
             let answer = tokio::select! {
-                answer = landing => answer,
-                () = cancel.cancelled() => return self.withdraw(handoff).await,
+                biased;
+                () = self.stop.cancelled() => return Err(Halt::Stopped),
+                () = cancel.cancelled(), if !cancelling => {
+                    if let Err(error) = log.cancelling().await {
+                        tracing::error!(%error, "could not record the cancellation of a move");
+                        return Err(Halt::Stopped);
+                    }
+                    cancelling = true;
+                    wait = FIRST_WAIT;
+                    continue;
+                }
+                answer = self.confirm(handoff, &check, cancelling) => answer,
             };
-            match answer {
-                Ok(Status::Landed { thread_id }) => return Ok(thread_id),
-                Ok(Status::Received | Status::Landing) => {
+            match resolve(answer, &expected, cancelling, &handoff.label) {
+                Answer::Settled(outcome) => return outcome,
+                Answer::Arriving => {
                     wait = FIRST_WAIT;
                     log.step(Step::Arriving).await;
+                    continue;
                 }
-                Ok(Status::Failed { message }) => return Err(Halt::Failed(message)),
-                Ok(Status::Cancelled) => {
-                    return Err(Halt::Failed(format!(
-                        "The move was stopped on {}.",
-                        handoff.label
-                    )));
-                }
-                Ok(Status::Unknown) if asked && !sent_again => {
-                    // Its files are gone there, and so is every trace of a chat.
-                    sent_again = true;
-                    let sent = self.hand_over(thread, handoff, cancel, log).await;
-                    match sent {
-                        Ok(()) => {}
-                        Err(Halt::Stopped) => return Err(Halt::Stopped),
-                        Err(halt) => {
-                            self.forget_there(handoff).await;
-                            return Err(halt);
-                        }
-                    }
-                }
-                Ok(Status::Unknown) => {
-                    return Err(Halt::Failed(format!("{} lost the move.", handoff.label)));
-                }
-                Err(CallError::Refused { message, .. }) => return Err(Halt::Failed(message)),
-                Err(error) => {
-                    tracing::info!(%error, "waiting for the other computer to confirm a move");
-                    log.step(Step::Waiting).await;
-                    tokio::select! {
-                        () = tokio::time::sleep(wait) => {}
-                        () = cancel.cancelled() => return self.withdraw(handoff).await,
-                    }
-                    wait = (wait * 2).min(LONGEST_WAIT);
-                }
+                Answer::Waiting => log.step(Step::Waiting).await,
             }
-            asked = true;
+            if cancelling {
+                log.pending();
+            }
+            tokio::select! {
+                () = self.stop.cancelled() => return Err(Halt::Stopped),
+                () = cancel.cancelled(), if !cancelling => {}
+                () = log.check_again() => wait = FIRST_WAIT,
+                _ = offers.changed() => wait = FIRST_WAIT,
+                () = tokio::time::sleep(wait) => wait = (wait * 2).min(LONGEST_WAIT),
+            }
         }
     }
 
-    async fn land(&self, handoff: &Departing) -> Result<Status, CallError> {
+    fn source(&self, thread: &ThreadId) -> Source {
+        Source {
+            environment_id: self.here.clone(),
+            label: self.host.label(),
+            thread_id: thread.clone(),
+        }
+    }
+
+    async fn confirm(
+        &self,
+        handoff: &Departing,
+        check: &Ownership,
+        cancelling: bool,
+    ) -> Result<Status, CallError> {
         let unreachable = |error: Error| CallError::Unreachable(Box::new(error));
         let address = self
             .address(&handoff.environment_id)
@@ -220,29 +271,40 @@ impl Departures {
             return Err(CallError::Off("it is not online".into()));
         };
         let within = Duration::from_secs(HOLD_SECONDS + 20);
-        let path = format!("{}/land", path(&handoff.handoff_id));
-        call(&address, Method::POST, &path, None::<&()>, within).await
-    }
-
-    /// Cancels a move that may have landed.
-    async fn withdraw(&self, handoff: &Departing) -> Result<ThreadId, Halt> {
-        if self.stop.is_cancelled() {
-            return Err(Halt::Stopped);
-        }
-        let answer = match self.address(&handoff.environment_id).await {
-            Ok(Some(address)) => take_back(&address, &handoff.handoff_id).await.ok(),
-            _ => None,
-        };
-        match answer {
-            Some(Status::Landed { thread_id }) => Ok(thread_id),
-            Some(Status::Unknown | Status::Cancelled | Status::Failed { .. }) => {
-                Err(Halt::Cancelled)
+        let path = path(&handoff.handoff_id);
+        if !cancelling {
+            let status = call(
+                &address,
+                Method::POST,
+                &format!("{path}/land"),
+                None::<&()>,
+                within,
+            )
+            .await?;
+            if status != Status::Unknown {
+                return Ok(status);
             }
-            Some(Status::Received | Status::Landing) | None => Err(Halt::Failed(format!(
-                "{} did not say whether the thread has arrived there. It goes on here; delete the copy there if there is one.",
-                handoff.label
-            ))),
         }
+        // Never send another landing request after a cancellation, even on an older peer.
+        let status = call(
+            &address,
+            Method::POST,
+            &format!("{path}/status"),
+            Some(check),
+            within,
+        )
+        .await?;
+        if cancelling && matches!(status, Status::Unknown | Status::Received | Status::Landing) {
+            return call(
+                &address,
+                Method::POST,
+                &format!("{path}/withdraw"),
+                Some(check),
+                within,
+            )
+            .await;
+        }
+        Ok(status)
     }
 
     /// Best effort: files nobody asks to land are removed there after a day.
@@ -439,11 +501,7 @@ impl Departures {
         }
 
         let manifest = Manifest {
-            source: Source {
-                environment_id: self.here.clone(),
-                label: self.host.label(),
-                thread_id: thread.id.clone(),
-            },
+            source: self.source(&thread.id),
             project_id: handoff.project_id.clone(),
             title: thread.title.clone(),
             driver,
@@ -543,6 +601,66 @@ impl Drop for Parcel {
             && error.kind() != io::ErrorKind::NotFound
         {
             tracing::warn!(%error, "could not remove the files made for a move");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn only_a_definitive_receipt_ends_confirmation() {
+        let expected = ThreadId::new("thread-one").unwrap();
+        let wrong = ThreadId::new("thread-another").unwrap();
+        for cancelling in [false, true] {
+            for answer in [
+                Ok(Status::Unknown),
+                Ok(Status::Landed {
+                    thread_id: wrong.clone(),
+                }),
+                Err(CallError::Off("offline".into())),
+                Err(CallError::Unreachable("lost".into())),
+                // A server too old for the status question.
+                Err(CallError::Refused {
+                    status: http::StatusCode::NOT_FOUND,
+                    message: String::new(),
+                }),
+                Err(CallError::Refused {
+                    status: http::StatusCode::SERVICE_UNAVAILABLE,
+                    message: String::new(),
+                }),
+            ] {
+                assert!(matches!(
+                    resolve(answer, &expected, cancelling, "Laptop"),
+                    Answer::Waiting
+                ));
+            }
+            let arrived = Status::Landed {
+                thread_id: expected.clone(),
+            };
+            assert!(
+                matches!(resolve(Ok(arrived), &expected, cancelling, "Laptop"), Answer::Settled(Ok(id)) if id == expected)
+            );
+        }
+        for step in [Status::Received, Status::Landing] {
+            assert!(matches!(
+                resolve(Ok(step), &expected, true, "Laptop"),
+                Answer::Waiting
+            ));
+        }
+        for stopped in [
+            Status::Cancelled,
+            Status::Failed {
+                message: "no room".into(),
+            },
+        ] {
+            assert!(matches!(
+                resolve(Ok(stopped), &expected, true, "Laptop"),
+                Answer::Settled(Err(Halt::Cancelled))
+            ));
         }
     }
 }

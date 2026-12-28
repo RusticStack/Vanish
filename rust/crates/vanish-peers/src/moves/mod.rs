@@ -75,6 +75,13 @@ struct Source {
     thread_id: ThreadId,
 }
 
+/// A former tunnel address can have been reassigned. Only the intended computer can settle a move.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Ownership {
+    destination: EnvironmentId,
+    source: Source,
+}
+
 /// Everything about a moving chat but its files, which follow in the order of `files`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
