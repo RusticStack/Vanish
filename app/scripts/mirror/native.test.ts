@@ -141,6 +141,29 @@ test("the shortcut reviews a mirror and a third-party LFS destination in the act
   await app.waitFor("id:git-upload", { state: "gone" });
 });
 
+test("the phone layout keeps mirror recovery and one-use download approval reachable", async () => {
+  const app = await open("../../src/shell/phone/chat-app.tsx", {
+    width: 412, height: 840, host: {},
+    storage: { "vanish.settings": JSON.stringify({ introSeen: true }) },
+  });
+  const chat = "role:button[Refactor the event queue]";
+  await app.waitFor(chat);
+  await app.host.send("git", { homes: "own" });
+  await app.press(chat);
+  await app.waitFor("id:message");
+  await app.press("label:Refactor the event queue. Actions");
+  await app.press("role:menuitem[Git remotes and large files]");
+  await app.waitFor("role:button[Keep feature/billing locally]");
+  await app.screenshot(".nsh/test/native-phone-remotes.png");
+  await app.press("role:button[Download large files]");
+  await app.waitFor("role:button[Download once]");
+  await app.screenshot(".nsh/test/native-phone-download.png");
+  await app.press("role:button[Cancel]");
+  await app.press("role:button[Done]");
+  await app.waitFor("id:git-remotes", { state: "gone" });
+  await app.waitFor("id:message");
+});
+
 test("finding a match in a folded file opens the correct side", async () => {
   const app = await open("../../App.tsx", {
     width: 1280, height: 800, storage: { "vanish.settings": JSON.stringify({ introSeen: true, rightPanelWidth: 640 }) },

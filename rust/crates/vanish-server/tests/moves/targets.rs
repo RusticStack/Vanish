@@ -92,9 +92,32 @@ fn disabling_the_account_in_the_destination_project_invalidates_confirmation() {
 #[test]
 fn an_explicit_confirmation_is_kept_until_the_same_account_starts() {
     let world = World::new();
+    let source = world.here.folders.path("project");
+    let destination = world.there.folders.path("project");
+    let primary = "https://forge.invalid:3080/Team/acme/app.git";
+    git(&source, &["remote", "add", "forge", primary]);
+    git(&source, &["config", "vanish.primaryRemote", "forge"]);
+    git(&source, &["config", "vanish.mirrorRemote", "origin"]);
+
+    // Sharing only the mirror cannot authorize a move, even with identical Git history.
+    let target =
+        json!({"threadId": "thread-one", "environmentId": world.id, "projectId": "project-one"});
+    refused(&world, target);
+    git(&destination, &["remote", "set-url", "origin", primary]);
     let option = World::only_option(&world.here);
     let target = &option["targets"][0];
     let input = start(&world, target);
+    git(
+        &destination,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://forge.invalid:3080/team/acme/app.git",
+        ],
+    );
+    refused(&world, input.clone());
+    git(&destination, &["remote", "set-url", "origin", primary]);
     let moving = world
         .here
         .peer()
