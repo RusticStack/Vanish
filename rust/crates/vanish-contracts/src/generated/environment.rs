@@ -85,6 +85,13 @@ pub struct ExecutionEnvironmentCapabilities {
         deserialize_with = "de_null_default_bool"
     )]
     pub handoff_progress: bool,
+    /// The Git panel can compare two remotes and review LFS transfers.
+    #[serde(
+        default,
+        skip_serializing_if = "std::ops::Not::not",
+        deserialize_with = "de_null_default_bool"
+    )]
+    pub git_homes: bool,
     /// `server.updateItself` works there.
     #[serde(
         default,

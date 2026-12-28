@@ -904,12 +904,11 @@ impl GitDriver {
         ))
     }
 
-    /// As [`Self::read_common_dir`], for work that only makes sense inside a repository.
-    pub(crate) async fn common_dir(
-        &self,
-        cwd: &Path,
-        cancel: &CancellationToken,
-    ) -> Result<PathBuf> {
+    /// The shared Git directory of the clone and all its linked worktrees.
+    ///
+    /// # Errors
+    /// If this folder is outside a repository or Git cannot read its common directory.
+    pub async fn common_dir(&self, cwd: &Path, cancel: &CancellationToken) -> Result<PathBuf> {
         match self.repository_paths(cwd, false, cancel).await? {
             Some(paths) => Ok(paths.common_dir),
             None => {

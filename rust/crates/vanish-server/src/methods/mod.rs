@@ -109,6 +109,12 @@ pub(crate) fn call(
         Method::VcsCreateRef => one!(VcsCreateRef, git::create_ref),
         Method::VcsSwitchRef => one!(VcsSwitchRef, git::switch_ref),
         Method::VcsInit => one!(VcsInit, git::init),
+        Method::GitReadHomes => one!(GitReadHomes, git::homes::read),
+        Method::GitSetHomes => one!(GitSetHomes, git::homes::set),
+        Method::GitCompareMirror => one!(GitCompareMirror, git::homes::compare),
+        Method::GitRescueMirror => one!(GitRescueMirror, git::homes::rescue),
+        Method::GitDownloadLargeFiles => one!(GitDownloadLargeFiles, git::homes::download),
+        Method::GitReviewPush => one!(GitReviewPush, git::homes::review_push),
         Method::GitRunStackedAction => many!(GitRunStackedAction, git::run_stacked),
         Method::GitResolvePullRequest => one!(GitResolvePullRequest, git::resolve_pull_request),
         Method::GitPreparePullRequestThread => {

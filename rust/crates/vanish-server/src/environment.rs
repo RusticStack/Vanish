@@ -24,6 +24,7 @@ const CAPABILITIES: &[&str] = &[
     "pullRequestSnooze",
     "scheduledHandoff",
     "handoffProgress",
+    "gitHomes",
 ];
 
 pub(crate) struct Environment {

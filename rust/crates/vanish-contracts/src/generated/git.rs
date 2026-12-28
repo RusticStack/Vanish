@@ -34,6 +34,8 @@ HostKeyUnverified = "host_key_unverified",
 NotARepository = "not_a_repository",
 PathAlreadyExists = "path_already_exists",
 PushHookFailed = "push_hook_failed",
+PushLfsFailed = "push_lfs_failed",
+LfsConfirmationRequired = "lfs_confirmation_required",
 PushRejectedByRemote = "push_rejected_by_remote",
 PushRejectedNonFastForward = "push_rejected_non_fast_forward",
 RefNameConflict = "ref_name_conflict",
@@ -493,6 +495,8 @@ pub struct GitResolvePullRequestResult {
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct GitRunStackedActionInput {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lfs_confirmation: Option<String>,
     #[serde(deserialize_with = "de_string")]
     pub action_id: String,
     #[serde(deserialize_with = "de_string_2")]

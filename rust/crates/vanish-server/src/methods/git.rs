@@ -1,5 +1,7 @@
 //! `vcs.*`, `git.*` and `review.*`: the checkouts of the projects.
 
+pub(super) mod homes;
+
 use std::path::Path;
 use std::sync::Arc;
 
@@ -101,13 +103,23 @@ fn stacked_error(cwd: &str, error: StackedError) -> Failure {
     }
 }
 
-fn provider_error(
+async fn provider_error(
+    control: &vanish_github::source::SourceControl,
     operation: &str,
     cwd: &str,
     reference: &str,
     error: &vanish_github::Error,
 ) -> Failure {
-    let Ok(provider) = SourceControlProviderKind::new("github") else {
+    let gitea = if let Some(page) = wire::pull::PullPage::parse(reference) {
+        vanish_github::repo::is_gitea(&page.host)
+    } else {
+        control
+            .provider(Path::new(cwd))
+            .await
+            .is_some_and(|provider| provider.kind == "gitea")
+    };
+    let Ok(provider) = SourceControlProviderKind::new(if gitea { "gitea" } else { "github" })
+    else {
         return manager_error(operation, cwd.to_owned(), error.to_string());
     };
     Failure::Provider(Box::new(SourceControlProviderError {
@@ -525,13 +537,22 @@ pub(super) async fn resolve_pull_request(
     input: GitPullRequestRefInput,
 ) -> Result<GitResolvePullRequestResult, Failure> {
     let control = &server.source.control;
-    let found = control
+    let found = match control
         .pull_request_named(Path::new(&input.cwd), &input.reference)
         .await
-        .map_err(|error| {
-            let operation = "getChangeRequest";
-            provider_error(operation, &input.cwd, &input.reference, &error)
-        })?;
+    {
+        Ok(pull) => pull,
+        Err(error) => {
+            return Err(provider_error(
+                control,
+                "getChangeRequest",
+                &input.cwd,
+                &input.reference,
+                &error,
+            )
+            .await);
+        }
+    };
     Ok(GitResolvePullRequestResult {
         pull_request: pull_request(found),
     })
@@ -559,7 +580,7 @@ pub(super) async fn prepare_pull_request(
         } else {
             (CheckoutMode::Worktree, None)
         };
-        source
+        match source
             .control
             .prepare_pull_request_thread(
                 folder,
@@ -569,10 +590,17 @@ pub(super) async fn prepare_pull_request(
                 &cancel,
             )
             .await
-            .map_err(|error| {
-                let operation = "preparePullRequestThread";
-                provider_error(operation, &input.cwd, &input.reference, &error)
-            })
+        {
+            Ok(prepared) => Ok(prepared),
+            Err(error) => Err(provider_error(
+                &source.control,
+                "preparePullRequestThread",
+                &input.cwd,
+                &input.reference,
+                &error,
+            )
+            .await),
+        }
     })
     .await?;
     refresh(&server, cwd);

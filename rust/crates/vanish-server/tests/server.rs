@@ -491,6 +491,124 @@ fn run_git_action(
 }
 
 #[test]
+fn the_git_panel_pushes_to_the_primary_and_can_keep_a_mirror_only_tip() {
+    let folders = Folders::new();
+    let project = folders.path("project");
+    let run = |args: &[&str]| git(&project, args);
+    run(&["init", "-q", "-b", "main"]);
+    run(&["commit", "-q", "--allow-empty", "-m", "shared"]);
+    let first = run(&["rev-parse", "HEAD"]);
+    for remote in ["primary", "origin"] {
+        git(folders.root.path(), &["init", "-q", "--bare", remote]);
+        run(&["remote", "add", remote, &format!("../{remote}")]);
+        run(&["push", "-q", "-u", remote, "main"]);
+    }
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    peer.create_project(&project);
+    let config = peer.call::<m::ServerGetConfig>(json!({})).unwrap();
+    assert_eq!(config["environment"]["capabilities"]["gitHomes"], true);
+    let here = || json!({"cwd":project});
+    let read = || peer.call::<m::GitReadHomes>(here()).unwrap();
+    let compare = || peer.call::<m::GitCompareMirror>(here()).unwrap();
+    assert_eq!(read()["primary"], "origin");
+    let choose = |mirror: &str| {
+        peer.call::<m::GitSetHomes>(json!({
+            "cwd":project, "primary":"primary", "mirror":mirror,
+        }))
+    };
+    assert!(choose("primary").is_err());
+    choose("origin").unwrap();
+    let shown = read();
+    assert_eq!(shown["chosenPrimary"], "primary");
+    assert_eq!(shown["gitPushRemote"], "origin", "{shown}");
+    assert_eq!(shown["mirror"], "origin");
+    assert_eq!(compare()["state"], "in-sync");
+
+    run(&["commit", "-q", "--allow-empty", "-m", "new"]);
+    let second = run(&["rev-parse", "HEAD"]);
+    run_git_action(
+        &peer,
+        json!({"actionId":"push", "cwd":project, "action":"push", "expectedBranch":"main"}),
+    )
+    .unwrap();
+    let remote_main = |remote: &str| git(&folders.path(remote), &["rev-parse", "refs/heads/main"]);
+    assert_eq!(remote_main("primary"), second);
+    assert_eq!(remote_main("origin"), first);
+    let comparison = compare();
+    assert_eq!(comparison["state"], "behind", "{comparison}");
+    assert!(comparison["graceMs"].as_u64().unwrap() > 0);
+    run(&["push", "-q", "origin", "HEAD:refs/heads/only"]);
+    assert_eq!(compare()["state"], "own");
+    let keep = || {
+        peer.call::<m::GitRescueMirror>(json!({
+            "cwd":project, "mirror":"origin", "branch":"only", "oid":second, "local":"saved/only",
+        }))
+    };
+    keep().unwrap();
+    assert_eq!(run(&["rev-parse", "saved/only"]), second);
+    assert_eq!(run(&["branch", "--show-current"]), "main");
+    assert!(keep().is_err(), "never overwrite the first rescue");
+    peer.call::<m::GitSetHomes>(json!({"cwd":project, "primary":null, "mirror":null}))
+        .unwrap();
+    assert!(read()["chosenPrimary"].is_null());
+    assert!(peer.call::<m::GitCompareMirror>(here()).is_err());
+    program.end();
+}
+
+#[test]
+fn a_new_large_file_address_requires_consent_before_even_a_local_commit() {
+    let folders = Folders::new();
+    let project = folders.path("project");
+    let run = |args: &[&str]| git(&project, args);
+    run(&["init", "-q", "-b", "main"]);
+    git(folders.root.path(), &["init", "-q", "--bare", "origin"]);
+    run(&["remote", "add", "origin", "../origin"]);
+    std::fs::write(
+        project.join(".lfsconfig"),
+        "[lfs]\nurl = https://local:example-secret@assets.invalid/objects?token=example-secret\n",
+    )
+    .unwrap();
+    run(&["add", ".lfsconfig"]);
+    run(&["commit", "-q", "-m", "LFS address"]);
+    let before = run(&["rev-parse", "HEAD"]);
+    std::fs::write(project.join("work.txt"), "keep this").unwrap();
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    peer.create_project(&project);
+    let review = peer
+        .call::<m::GitReviewPush>(json!({"cwd":project}))
+        .unwrap();
+    assert_eq!(review["address"], "https://assets.invalid/objects");
+    assert!(review["confirmation"].is_string());
+    let panel = peer
+        .call::<m::GitReadHomes>(json!({"cwd":project}))
+        .unwrap();
+    assert!(!panel.to_string().contains("example-secret"));
+    assert_eq!(panel["largeFiles"]["upload"], review);
+    let upload = review["confirmation"].clone();
+    assert!(
+        peer.call::<m::GitDownloadLargeFiles>(json!({"cwd":project, "confirmation":upload}))
+            .is_err(),
+        "an upload is not a download"
+    );
+    let failed = run_git_action(
+        &peer,
+        json!({
+            "actionId":"not-approved", "cwd":project, "action":"commit_push", "commitMessage":"new",
+        }),
+    )
+    .unwrap_err();
+    assert!(
+        failed.message.contains("confirm the Git LFS address"),
+        "{failed:?}"
+    );
+    assert_eq!(run(&["rev-parse", "HEAD"]), before);
+    assert_eq!(run(&["status", "--porcelain"]), "?? work.txt");
+    program.end();
+}
+
+#[test]
 fn a_push_that_cannot_be_compared_with_its_upstream_fails() {
     let folders = Folders::new();
     let project = folders.path("project");

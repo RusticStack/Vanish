@@ -39,6 +39,17 @@ impl Repositories {
         self.wanted.notify_one();
     }
 
+    pub(crate) fn remotes_changed(&self, cwd: &str, common: &std::path::Path) {
+        self.identities.invalidate(cwd);
+        // The panel may have been opened in a linked worktree.
+        if common.ends_with(".git")
+            && let Some(root) = common.parent().and_then(std::path::Path::to_str)
+        {
+            self.identities.invalidate(root);
+        }
+        self.look();
+    }
+
     /// Runs until the server stops.
     pub(crate) async fn run(
         &self,

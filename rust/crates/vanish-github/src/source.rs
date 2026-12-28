@@ -388,7 +388,13 @@ impl SourceControl {
         lookups.entry(key).or_default().clone()
     }
 
-    /// Makes the next [`Self::branch_pull_request`] of this checkout ask GitHub again.
+    /// One edit can change the primary of every linked worktree. Discard
+    /// short-lived results without starting network work for inactive chats.
+    pub fn remotes_changed(&self) {
+        lock(&self.lookups).clear();
+    }
+
+    /// Makes the next [`Self::branch_pull_request`] of this checkout ask again.
     pub fn forget_branches(&self, cwd: &Path) {
         let prefix = format!("{}\0", cwd.display());
         lock(&self.lookups).retain(|key, slot| {

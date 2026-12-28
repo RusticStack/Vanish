@@ -24,7 +24,15 @@ pub(super) struct Target {
     value: String,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Check<'a> {
+    Panel(&'a Homes),
+    Files,
+    Push(Option<&'a str>),
+}
+
 pub(super) struct Plan {
+    pub(super) git_push_remote: Option<String>,
     pub(super) root: PathBuf,
     pub(super) primary: Option<String>,
     pub(super) download: Option<Target>,
@@ -235,7 +243,7 @@ impl Plan {
     pub(super) async fn read(
         git: &Git,
         cwd: &Path,
-        push_remote: Option<&str>,
+        check: Check<'_>,
         cancel: &CancellationToken,
     ) -> Result<Self, GitCommandError> {
         let top = Call::new(READ, cwd, ["rev-parse", "--show-toplevel"]);
@@ -245,10 +253,7 @@ impl Plan {
             return Err(invalid(cwd));
         }
         let root = PathBuf::from(chomp(&top.stdout));
-        let (mut project, homes) = tokio::try_join!(
-            project_config(git, &root, cancel),
-            homes::read(git, cwd, cancel),
-        )?;
+        let mut project = project_config(git, &root, cancel).await?;
         // Git settings take precedence for the same key. Global LFS addresses then take
         // precedence over remote-specific ones, even on a branch tracking another remote.
         project.push_str(&overrides);
@@ -262,22 +267,57 @@ impl Plan {
         {
             return Err(invalid(cwd));
         }
+        let overrides_lfs = settings.iter().any(|(key, _)| {
+            key.starts_with("lfs.") || key.ends_with("lfsurl") || key.ends_with("lfspushurl")
+        });
+        // Most pushes have no alternate endpoint. They need neither a second
+        // remote listing nor a scan of files in the checkout.
+        if matches!(check, Check::Push(_)) && !overrides_lfs {
+            return Ok(Self {
+                root,
+                git_push_remote: None,
+                primary: None,
+                download: None,
+                upload: None,
+            });
+        }
+        let loaded;
+        let homes = if let Check::Panel(current) = check {
+            current
+        } else {
+            loaded = homes::read(git, cwd, cancel).await?;
+            &loaded
+        };
         let primary = homes.primary_name();
-        let push_remote = if push_remote.is_none()
-            && homes.primary.is_none()
-            && homes.remotes.len() > 1
-            && settings.iter().any(|(key, _)| {
-                key.starts_with("lfs.") || key.ends_with("lfsurl") || key.ends_with("lfspushurl")
-            }) {
+        let push_remote = match check {
+            Check::Push(name) => name,
+            _ => None,
+        };
+        let show_choice = matches!(check, Check::Panel(_)) && homes.primary.is_some();
+        let configured = if show_choice
+            || (push_remote.is_none()
+                && homes.primary.is_none()
+                && homes.remotes.len() > 1
+                && overrides_lfs)
+        {
             configured_push(git, &root, &settings, cancel).await?
         } else {
-            push_remote
+            None
         };
-        let download = target(&settings, &homes, primary.unwrap_or("origin"), false)
+        let git_push_remote = if show_choice {
+            configured
+                .or_else(|| homes::default_remote(homes.remotes.iter().map(|r| r.name.as_str())))
+                .filter(|name| homes.remote(name).is_some())
+                .map(str::to_owned)
+        } else {
+            None
+        };
+        let push_remote = push_remote.or(homes.primary.as_deref()).or(configured);
+        let download = target(&settings, homes, primary.unwrap_or("origin"), false)
             .map_err(|()| invalid(cwd))?;
         let upload = target(
             &settings,
-            &homes,
+            homes,
             push_remote.or(primary).unwrap_or("origin"),
             true,
         )
@@ -285,6 +325,7 @@ impl Plan {
         Ok(Self {
             root,
             primary: primary.map(str::to_owned),
+            git_push_remote,
             download,
             upload,
         })

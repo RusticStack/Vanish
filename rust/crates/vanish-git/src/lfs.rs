@@ -15,7 +15,7 @@ use crate::status::exec::Call;
 use crate::{Git, GitCommand, GitCommandError, GitFailureReason};
 
 pub use endpoints::Endpoint;
-use endpoints::Plan;
+use endpoints::{Check, Plan};
 
 const READ: &str = "GitVcsDriver.lfsStatus";
 const DOWNLOAD: &str = "GitVcsDriver.downloadLargeFiles";
@@ -189,7 +189,46 @@ pub async fn status(
     cwd: &Path,
     cancel: &CancellationToken,
 ) -> Result<Status, GitCommandError> {
-    let plan = Plan::read(git, cwd, None, cancel).await?;
+    let plan = Plan::read(git, cwd, Check::Files, cancel).await?;
+    inspect(git, plan, cancel).await
+}
+
+/// Reuse the remotes shown in the panel. Report Git's own push choice
+/// alongside the primary, without reading the same config a second time.
+///
+/// # Errors
+/// If Git cannot inspect the checkout or resolve its LFS settings.
+pub async fn for_panel(
+    git: &Git,
+    cwd: &Path,
+    homes: &crate::homes::Homes,
+    cancel: &CancellationToken,
+) -> Result<(Status, Option<String>), GitCommandError> {
+    let mut plan = Plan::read(git, cwd, Check::Panel(homes), cancel).await?;
+    let configured = plan.git_push_remote.take();
+    Ok((inspect(git, plan, cancel).await?, configured))
+}
+
+/// Only resolve the endpoint. Reviewing a push does not need to count pointers.
+///
+/// # Errors
+/// If the effective upload address cannot be verified.
+pub async fn upload_endpoint(
+    git: &Git,
+    cwd: &Path,
+    cancel: &CancellationToken,
+) -> Result<Option<Endpoint>, GitCommandError> {
+    Ok(Plan::read(git, cwd, Check::Push(None), cancel)
+        .await?
+        .upload
+        .map(|t| t.endpoint))
+}
+
+async fn inspect(
+    git: &Git,
+    plan: Plan,
+    cancel: &CancellationToken,
+) -> Result<Status, GitCommandError> {
     let version = Call::new(READ, &plan.root, ["lfs", "version"])
         .env("GIT_NO_LAZY_FETCH", "1")
         .allow_failure();
@@ -225,7 +264,7 @@ pub async fn download(
     confirmed: Option<&str>,
     cancel: &CancellationToken,
 ) -> Result<Status, GitCommandError> {
-    let plan = Plan::read(git, cwd, None, cancel).await?;
+    let plan = Plan::read(git, cwd, Check::Files, cancel).await?;
     let primary = plan.primary.as_deref().ok_or_else(|| {
         GitCommandError::new(
             DOWNLOAD,
@@ -271,7 +310,7 @@ pub(crate) async fn guard_push(
     confirmed: Option<&str>,
     cancel: &CancellationToken,
 ) -> Result<EnvChanges, GitCommandError> {
-    Plan::read(git, cwd, remote, cancel)
+    Plan::read(git, cwd, Check::Push(remote), cancel)
         .await?
         .environment(git, true, confirmed)
 }

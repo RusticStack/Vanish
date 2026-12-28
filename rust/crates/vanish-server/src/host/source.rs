@@ -1,8 +1,9 @@
 //! What Git status, reviews and commits ask of the rest of the server.
 
-use std::collections::HashSet;
-use std::path::Path;
-use std::sync::Arc;
+use std::collections::{HashSet, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use tokio::runtime::Handle;
 use tokio_util::sync::CancellationToken;
@@ -36,7 +37,10 @@ use crate::background::Background;
 use crate::disk::Disk;
 use crate::rpc::blocking;
 
-/// Git and GitHub for the checkouts of the projects.
+/// Give a push mirror time to catch up. Read only on a user-initiated comparison.
+const MIRROR_GRACE: Duration = Duration::from_secs(90);
+
+/// Git and the source control providers for project checkouts.
 pub(crate) struct Source {
     pub(crate) broadcaster: Broadcaster<GitHost>,
     pub(crate) control: SourceControl,
@@ -64,6 +68,7 @@ impl Source {
             leases: disk.leases.clone(),
             git: disk.git.clone(),
             task_folders: Arc::clone(&disk.task_folders),
+            pushes: Mutex::default(),
         });
         let commits = CommitDriver::new(disk.git.clone());
         Self {
@@ -157,6 +162,7 @@ pub(crate) struct GitHost {
     leases: Leases,
     git: Git,
     task_folders: Arc<TaskFolders>,
+    pushes: Mutex<VecDeque<(PathBuf, Instant)>>,
 }
 
 /// A thread whose agent is at work.
@@ -638,6 +644,14 @@ impl StackedHost for Stacked<'_> {
 
     async fn after_push(&self, cwd: &Path) {
         self.host.control.forget_branches(cwd);
+        if let Ok(common) = self
+            .host
+            .driver
+            .common_dir(cwd, &CancellationToken::new())
+            .await
+        {
+            self.host.pushed(common);
+        }
     }
 
     async fn invalidate_status(&self, cwd: &Path) {
@@ -646,6 +660,31 @@ impl StackedHost for Stacked<'_> {
 }
 
 impl GitHost {
+    fn pushed(&self, common: PathBuf) {
+        let mut pushes = self.pushes.lock().unwrap_or_else(PoisonError::into_inner);
+        pushes.retain(|(path, at)| *path != common && at.elapsed() < MIRROR_GRACE);
+        pushes.truncate(63);
+        pushes.push_front((common, Instant::now()));
+    }
+
+    pub(crate) fn forget_push(&self, common: &Path) {
+        self.pushes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|(path, _)| path != common);
+    }
+
+    pub(crate) fn push_grace_ms(&self, common: &Path) -> u64 {
+        let pushes = self.pushes.lock().unwrap_or_else(PoisonError::into_inner);
+        pushes
+            .iter()
+            .find(|(path, _)| path == common)
+            .map_or(0, |(_, at)| {
+                u64::try_from(MIRROR_GRACE.saturating_sub(at.elapsed()).as_millis())
+                    .unwrap_or_default()
+            })
+    }
+
     /// For deletion decisions only a fresh answer from the primary is evidence.
     pub(crate) async fn verified_branch_pull_request(
         &self,

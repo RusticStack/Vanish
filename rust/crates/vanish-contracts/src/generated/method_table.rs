@@ -98,6 +98,12 @@ SubscribeWorktreeSetup = "subscribeWorktreeSetup", Stream, WorktreeSetupSubscrib
 WorktreeSetupCancel = "worktreeSetup.cancel", Unary, WorktreeSetupCancelInput => WorktreeSetupCancelResult, Never;
 VcsPull = "vcs.pull", Unary, VcsPullInput => VcsPullResult, GitCommandError;
 VcsRefreshStatus = "vcs.refreshStatus", Unary, VcsRefreshStatusInput => VcsRefreshStatusResponse, SubscribeVcsStatusError;
+GitReadHomes = "git.readHomes", Unary, GitHomeInput => GitHomes, GitCommandError;
+GitSetHomes = "git.setHomes", Unary, GitSetHomesInput => (), GitCommandError;
+GitCompareMirror = "git.compareMirror", Unary, GitHomeInput => GitMirrorComparison, GitCommandError;
+GitRescueMirror = "git.rescueMirror", Unary, GitRescueMirrorInput => (), GitCommandError;
+GitDownloadLargeFiles = "git.downloadLargeFiles", Unary, GitDownloadLargeFilesInput => (), GitCommandError;
+GitReviewPush = "git.reviewPush", Unary, GitHomeInput => Option<GitLfsEndpoint>, GitCommandError;
 GitRunStackedAction = "git.runStackedAction", Stream, GitRunStackedActionInput => GitActionProgressEvent, SubscribeVcsStatusError;
 GitResolvePullRequest = "git.resolvePullRequest", Unary, GitPullRequestRefInput => GitResolvePullRequestResult, SubscribeVcsStatusError;
 GitPreparePullRequestThread = "git.preparePullRequestThread", Unary, GitPreparePullRequestThreadInput => GitPreparePullRequestThreadResult, SubscribeVcsStatusError;

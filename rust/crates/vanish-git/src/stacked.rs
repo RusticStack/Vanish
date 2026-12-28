@@ -65,6 +65,8 @@ pub struct StackedInput {
     /// The branch the user confirmed; the action fails if the checkout has moved off it.
     #[serde(default)]
     pub expected_branch: Option<String>,
+    #[serde(default)]
+    pub lfs_confirmation: Option<String>,
     #[serde(default, deserialize_with = "file_paths")]
     pub file_paths: Option<Vec<String>>,
     #[serde(default)]
@@ -478,6 +480,20 @@ impl<H: StackedHost> Action<'_, H> {
             return Err(self.moved("runStackedAction", expected));
         }
 
+        // Refuse an unreviewed host before making a commit or switching
+        // branches. The final push checks its resolved remote again.
+        if wants_push && action.commits() {
+            crate::lfs::guard_push(
+                &self.driver.git,
+                self.cwd,
+                None,
+                input.lfs_confirmation.as_deref(),
+                self.cancel,
+            )
+            .await
+            .map_err(DriverError::from)?;
+        }
+
         let mut branch_step = BranchStep {
             status: BranchStatus::SkippedNotRequested,
             name: None,
@@ -709,7 +725,14 @@ impl<H: StackedHost> Action<'_, H> {
         let state = self.host.push_state(self.cwd, self.cancel).await?;
         let pushed = self
             .driver
-            .push_current_branch(self.cwd, &state, branch, expected_branch, self.cancel)
+            .push_current_branch_with_lfs(
+                self.cwd,
+                &state,
+                branch,
+                expected_branch,
+                self.input.lfs_confirmation.as_deref(),
+                self.cancel,
+            )
             .await?;
         let status = match pushed.status {
             PushStatus::Pushed => PushStepStatus::Pushed,
