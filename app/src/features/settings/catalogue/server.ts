@@ -46,7 +46,7 @@ export const threads = page("threads", [
         id: "default-permissions",
         title: "Permissions",
         description: "Choose what agents in new threads may do without asking.",
-        terms: "runtime mode supervised approvals auto accept full access",
+        terms: "runtime mode supervised approvals auto accept full access bypass skip yolo",
         kind: "choice",
         choices: permissions,
         server: "defaultRuntimeMode",

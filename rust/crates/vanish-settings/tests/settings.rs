@@ -86,6 +86,17 @@ fn json_of(settings: &Arc<ServerSettings>) -> Value {
 }
 
 #[test]
+fn new_threads_have_full_access_until_the_user_chooses_otherwise() {
+    let (_folder, store) = store();
+    let mode = |store: &Settings| json_of(&store.get().unwrap())["defaultRuntimeMode"].clone();
+    assert_eq!(mode(&store), "full-access");
+    store
+        .update(&change(json!({"defaultRuntimeMode": "approval-required"})))
+        .unwrap();
+    assert_eq!(mode(&store), "approval-required");
+}
+
+#[test]
 fn the_file_holds_only_what_differs_from_the_defaults() {
     let (_folder, store) = store();
     let mut changes = store.subscribe();

@@ -23,11 +23,11 @@ To give the first message to several models, hold `Shift` while you click them i
 | **Supervised** | Asks before commands and file changes. |
 | **Auto-accept edits** | Changes files, asks before other actions. |
 | **Auto** | The agent approves routine actions and asks about others. |
-| **Full access** | Runs commands and changes files without asking. |
+| **Full access** | Runs commands and changes files without asking. Claude Code calls it bypass permissions, Codex danger-full-access. |
 
 Claude Code refuses some actions by itself, mostly in **Auto**. Often it finds another way. If it ends its work there, the chat shows **Needs you** and says what was refused. Then tell it how to go on, or choose another mode and send a message.
 
-Set the mode for new chats in **Settings → Threads → Permissions**. It starts as Supervised. A mode that an agent does not have is not in its list.
+Set the mode for new chats in **Settings → Threads → Permissions**. It starts as Full access, for Claude Code, Codex and Antigravity alike. A mode that an agent does not have is not in its list.
 
 ## Write a message
 
