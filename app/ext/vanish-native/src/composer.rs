@@ -1092,7 +1092,7 @@ impl Composer {
                         if let Some(pending) = &mut shared.local.borrow_mut().pending {
                             pending
                                 .destinations
-                                .retain(|to| to.message != &*sending.message);
+                                .retain(|to| to.message != *sending.message);
                         }
                         shared.keep();
                     }

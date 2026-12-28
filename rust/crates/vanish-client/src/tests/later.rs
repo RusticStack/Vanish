@@ -154,6 +154,7 @@ fn replacing_the_entire_cache_preserves_the_original_snooze_id() {
         .is_some_and(|s| s.chats.threads.contains_key("thread-1"))
     {
         changes.recv_timeout(Duration::from_secs(30)).unwrap();
+        let _ = client.take_changes();
     }
     let until = vanish_contracts::DateTimeUtc::parse("2099-12-30T12:00:00.000Z").unwrap();
     client
