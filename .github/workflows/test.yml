@@ -13,7 +13,7 @@ on:
         type: boolean
         default: true
       measure:
-        description: Compare replay setup and profile shared chat snapshots and file edits
+        description: Measure replay setup, shared chat snapshots, file edits and interrupted uploads
         type: boolean
         default: false
   workflow_call:
@@ -133,15 +133,18 @@ jobs:
         run: cargo nextest run --profile ci --locked --no-tests pass ${{ matrix.arguments }}
         working-directory: rust
       # Reuse the compiled test targets. Opt in on a trial push without adding work to main.
-      - name: Compare decision databases and profile the client
+      - name: Measure replay setup, client work and interrupted uploads
         if: >-
           (inputs.measure || (github.ref == 'refs/heads/ci' && contains(github.event.head_commit.message, '[measure]'))) &&
           ((matrix.part == 'rest' && contains(matrix.arguments, '-p vanish-client')) ||
-           (matrix.name == 'core' && contains(matrix.arguments, '-p vanish-core')))
+           (matrix.name == 'core' && contains(matrix.arguments, '-p vanish-core')) ||
+           (matrix.part == 'agents' && contains(matrix.arguments, '-p vanish-peers')))
         working-directory: rust
         run: |
           if [ "${{ matrix.part }}" = core ]; then
             DECISIONS_COMPARE=1 cargo test --locked -p vanish-core --test decisions recorded_decisions -- --exact --nocapture
+          elif [ "${{ matrix.part }}" = agents ]; then
+            cargo test --locked -p vanish-peers --lib http::tests::interrupted_files_leave_at_most_four_chunks_in_flight -- --exact --nocapture
           else
             cargo test --locked -p vanish-client --lib tests::measure::profile_publications -- --ignored --exact --nocapture
           fi
