@@ -32,5 +32,7 @@ keeps its `Arc`; `Update` says what to remove, insert and draw again, in that or
   `TIMELINE_ROUNDS=60` with `--release` searches longer.
 - `tests/setup.rs`: where the card of a new worktree stands, case by case.
 - `examples/bench.rs`: speed and memory on 2,000 messages (`cargo run --release --example bench`).
+  Opening includes copying the projected items and context through to reading the first row.
+  The benchmark also reports the copy time alone and the mean allocations per open.
 
 The recordings have no pull request rows: this app's link to GitHub is checked on a few hand-written calls only.

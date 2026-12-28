@@ -216,7 +216,6 @@ struct Shared {
     /// Counts the images.
     images: Cell<u32>,
     document: RefCell<Document>,
-    lines: Cell<usize>,
     /// The text the rows were found in, and the rows.
     table: RefCell<Option<(String, Table)>>,
     notebook: RefCell<Option<Notebook>>,
@@ -225,7 +224,7 @@ struct Shared {
     /// A large file is here to its end.
     whole: Cell<bool>,
     loads: Cell<u64>,
-    edits: Cell<u64>,
+    save_at: Cell<Option<Instant>>,
     on_screen: Cell<bool>,
     stale: Cell<bool>,
     read_at: Cell<Option<Instant>>,
@@ -261,13 +260,12 @@ impl OpenFile {
             url: RefCell::default(),
             images: Cell::new(0),
             document: RefCell::default(),
-            lines: Cell::new(0),
             table: RefCell::default(),
             notebook: RefCell::default(),
             asked_for: Cell::new(false),
             whole: Cell::new(false),
             loads: Cell::new(0),
-            edits: Cell::new(0),
+            save_at: Cell::default(),
             on_screen: Cell::new(false),
             stale: Cell::new(false),
             read_at: Cell::new(None),
@@ -332,8 +330,7 @@ impl OpenFile {
     pub fn toggle_task(&self, index: u32, checked: bool) {
         let next = text::toggle_task(self.0.document.borrow().text(), index as usize, checked);
         if let Some(next) = next {
-            self.0.document.borrow_mut().replace(next);
-            self.0.edited();
+            self.0.edit(|document| document.replace(next));
         }
     }
 
@@ -361,10 +358,9 @@ impl OpenFile {
         })
     }
 
-    /// Takes the text of the editor.
-    pub fn edit(&self, text: String) {
-        self.0.document.borrow_mut().edit(text);
-        self.0.edited();
+    /// Takes the text of the editor and says whether the tab has unsaved text.
+    pub fn edit(&self, text: String) -> bool {
+        self.0.edit(|document| document.edit(text))
     }
 
     /// Writes what is not on disk yet.
@@ -422,7 +418,11 @@ impl Shared {
             },
             #[expect(clippy::cast_precision_loss, reason = "no file has that many bytes")]
             bytes: disk.bytes as f64,
-            lines: small(self.lines.get()),
+            lines: if shows_text {
+                small(document.lines())
+            } else {
+                0
+            },
             message: self.message.borrow().as_ref().map(shared),
             generation: document.generation() + self.images.get(),
             partial,
@@ -617,6 +617,7 @@ impl Shared {
                     text::decode(bytes).map(|text| (text, size))
                 })
                 .await
+                && self.loads.get() == load
             {
                 self.whole.set(true);
                 self.show(Read {
@@ -631,21 +632,31 @@ impl Shared {
     }
 
     async fn show(&self, read: Read) {
-        let text = read.text.clone();
+        let text =
+            matches!(self.viewer, Viewer::Table | Viewer::Notebook).then(|| read.text.clone());
         self.document.borrow_mut().read(read);
         self.phase.set(FilePhase::Text);
         self.message.take();
-        self.lines.set(text::count(&text));
-        if self.viewer == Viewer::Table {
-            let tabs = self.path.to_lowercase().ends_with(".tsv");
-            let table = blocking(move || {
-                let table = Table::read(&text, tabs);
-                (text, table)
-            });
-            self.table.replace(table.await.ok());
-        } else if self.viewer == Viewer::Notebook {
-            let notebook = blocking(move || notebook::parse(&text));
-            self.notebook.replace(notebook.await.ok().flatten());
+        if let Some(text) = text {
+            let load = self.loads.get();
+            if self.viewer == Viewer::Table {
+                let tabs = self.path.to_lowercase().ends_with(".tsv");
+                let table = blocking(move || {
+                    let table = Table::read(&text, tabs);
+                    (text, table)
+                })
+                .await;
+                if self.loads.get() != load {
+                    return;
+                }
+                self.table.replace(table.ok());
+            } else {
+                let notebook = blocking(move || notebook::parse(&text)).await;
+                if self.loads.get() != load {
+                    return;
+                }
+                self.notebook.replace(notebook.ok().flatten());
+            }
         }
         self.loaded();
     }
@@ -655,17 +666,43 @@ impl Shared {
         self.post();
     }
 
-    /// The text on screen changed: writes it when nothing more is typed.
-    fn edited(self: &Rc<Self>) {
-        let edit = self.edits.get() + 1;
-        self.edits.set(edit);
-        self.lines.set(text::count(self.document.borrow().text()));
-        self.post();
+    fn edit(self: &Rc<Self>, change: impl FnOnce(&mut Document)) -> bool {
+        let mut document = self.document.borrow_mut();
+        if self.phase.get() != FilePhase::Text || !document.editable() {
+            return false;
+        }
+        let visible = |doc: &Document| (doc.unsaved(), doc.lines(), doc.generation());
+        let before = visible(&document);
+        change(&mut document);
+        let changed = before != visible(&document);
+        let dirty = document.unsaved();
+        drop(document);
+        // A refresh started before this edit may arrive after its save.
+        self.loads.set(self.loads.get() + 1);
+        if changed {
+            self.post();
+        }
+        if dirty {
+            self.schedule_save();
+        }
+        dirty
+    }
+
+    fn schedule_save(self: &Rc<Self>) {
+        let deadline = Instant::now() + Duration::from_millis(SAVE_AFTER);
+        if self.save_at.replace(Some(deadline)).is_some() {
+            return;
+        }
         let me = self.clone();
         self.work.start(async move {
-            timer(Duration::from_millis(SAVE_AFTER)).await;
-            if me.edits.get() == edit {
-                me.save();
+            while let Some(at) = me.save_at.get() {
+                let remaining = at.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    me.save_at.set(None);
+                    me.save();
+                    break;
+                }
+                timer(remaining).await;
             }
         });
     }

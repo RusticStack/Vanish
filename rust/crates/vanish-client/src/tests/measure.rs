@@ -4,6 +4,16 @@
 use std::io::{BufRead as _, BufReader};
 use std::process::{Command, Stdio};
 
+use crate::ChatChanges;
+use crate::chat::{ChatData, TurnItem, apply};
+use crate::files::{
+    document::{Document, Read},
+    text,
+};
+use vanish_contracts::{
+    OrchestrationV2ThreadProjection as Projection, OrchestrationV2ThreadStreamItem as Delta,
+};
+
 use super::*;
 
 const SERVE: &str = "VANISH_MEASURE_SERVE";
@@ -58,6 +68,147 @@ fn long_projection() -> Value {
     projection["turnItems"] = items.into();
     projection["visibleTurnItems"] = visible.into();
     projection
+}
+
+fn p95(samples: &mut [Duration]) -> Duration {
+    samples.sort_unstable();
+    samples[(samples.len() * 95).div_ceil(100) - 1]
+}
+
+/// Replays the reducer with and without a reader retaining the last publication.
+/// The clock of the input is virtual. Timings cover just the local work of a frame.
+#[test]
+#[ignore = "a measurement, run by hand"]
+fn profile_publications() {
+    let input: Projection = serde_json::from_value(long_projection()).unwrap();
+    let last = MESSAGES - 1;
+    let message = input.messages[last].id.as_str();
+    let item = input.visible_turn_items[last].source_item_id.as_str();
+    let mut offset = input.messages[last].text.encode_utf16().count();
+    let chunk = "word ";
+    let deltas: Vec<Delta> = (0..PER_SECOND * STREAM_SECONDS)
+        .map(|index| {
+            let delta = serde_json::from_value(json!({
+                "kind": "text-delta", "sequence": 101 + index, "target": "message",
+                "id": message, "mirrorItemId": item, "offset": offset,
+                "chunk": chunk, "occurredAt": input.updated_at,
+            }))
+            .unwrap();
+            offset += chunk.len();
+            delta
+        })
+        .collect();
+    // Rebuild from the complete answer independently of the incremental reducer.
+    let mut expected = input.clone();
+    expected.messages[last]
+        .text
+        .push_str(&chunk.repeat(deltas.len()));
+    expected.messages[last].updated_at = input.updated_at;
+    let TurnItem::AssistantMessage(answer) = &mut expected.turn_items[last] else {
+        panic!("last item is an assistant answer")
+    };
+    answer.text.clone_from(&expected.messages[last].text);
+    answer.updated_at = input.updated_at;
+    expected.visible_turn_items[last].item = expected.turn_items[last].clone();
+
+    let frame_ms = usize::try_from(Options::default().frame.as_millis()).unwrap();
+    let rate = usize::try_from(PER_SECOND).unwrap();
+    for streams in [1, 3] {
+        for shared in [false, true] {
+            let mut chats: Vec<_> = (0..streams)
+                .map(|_| {
+                    (
+                        Arc::new(ChatData::from_projection(input.clone())),
+                        apply::Lengths::default(),
+                    )
+                })
+                .collect();
+            let mut samples = Vec::new();
+            let (mut entries, mut text_bytes, mut start) = (0, 0, 0);
+            while start < deltas.len() {
+                let end = ((samples.len() + 1) * frame_ms * rate)
+                    .div_ceil(1000)
+                    .min(deltas.len());
+                let now = Instant::now();
+                for (chat, lengths) in &mut chats {
+                    let published = shared.then(|| Arc::clone(chat));
+                    let mut changes = ChatChanges::default();
+                    for delta in &deltas[start..end] {
+                        apply::delta(
+                            Arc::make_mut(chat),
+                            delta,
+                            lengths,
+                            Default::default(),
+                            &mut changes,
+                        )
+                        .unwrap();
+                    }
+                    if let Some(old) = published {
+                        if !Arc::ptr_eq(&old.messages, &chat.messages) {
+                            entries += old.messages.len();
+                        }
+                        if !Arc::ptr_eq(&old.turn_items, &chat.turn_items) {
+                            entries += old.turn_items.len();
+                        }
+                        if !Arc::ptr_eq(&old.messages[message], &chat.messages[message]) {
+                            text_bytes += old.messages[message].text.len();
+                        }
+                        if !Arc::ptr_eq(&old.turn_items[item], &chat.turn_items[item])
+                            && let TurnItem::AssistantMessage(answer) = &*old.turn_items[item]
+                        {
+                            text_bytes += answer.text.len();
+                        }
+                    }
+                }
+                samples.push(now.elapsed());
+                start = end;
+            }
+            for (chat, _) in chats {
+                assert!(
+                    chat.to_projection() == expected,
+                    "replay differed from the full projection"
+                );
+            }
+            let publications = streams * samples.len();
+            println!(
+                "{streams} chats x {rate} deltas/s, held={shared}, {publications} publications: \
+                {} index entries and {} text bytes copied per publication, total reducer {:?}, p95 frame {:?}",
+                entries / publications,
+                text_bytes / publications,
+                samples.iter().sum::<Duration>(),
+                p95(&mut samples)
+            );
+        }
+    }
+
+    for bytes in [1_024, 1_000_000] {
+        let mut buffer = "0123456789abcde\n".repeat(bytes / 16);
+        let mut document = Document::default();
+        document.read(Read {
+            text: buffer.clone(),
+            ..Read::default()
+        });
+        let (mut full, mut edits, mut sent) = (Vec::new(), Vec::new(), 0);
+        for i in 0..60 {
+            let at = [0, buffer.len() / 2, buffer.len()][i % 3];
+            buffer.insert(at, if i % 7 == 0 { '\n' } else { 'x' });
+            let value = buffer.clone();
+            sent += value.len();
+            let now = Instant::now();
+            let lines = text::count(&buffer);
+            full.push(now.elapsed());
+            let now = Instant::now();
+            document.edit(value);
+            edits.push(now.elapsed());
+            assert_eq!(document.lines(), lines);
+        }
+        println!(
+            "{bytes} byte file, {} keys, {sent} UTF-8 input bytes: p95 full count {:?}, p95 document edit {:?}",
+            edits.len(),
+            p95(&mut full),
+            p95(&mut edits)
+        );
+    }
 }
 
 /// The server half: prints its address, then streams text into the last message when a chat is

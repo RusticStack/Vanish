@@ -7,6 +7,9 @@ Vanish servers and every piece of their state, kept once. Plain Rust, no UI.
 
 - Connection per server over `vanish-rpc`: the `x-vanish-app` header, liveness, backoff and
   status texts, resubscribing without loss or repeats, immediate retry on wake.
+- A visible machine card holds a `GaugeWatch`. Its server hears about it through the existing
+  activity report, even without keyboard focus. Hidden apps stop renewing activity and drop
+  the config stream. Attention and connection keep-alives follow their own rules.
 - Chat list and projects (snapshot, updates, patches, resume), opened chats (reducer, streamed text,
   older history, release after five minutes), server config and settings. The skills and commands
   of a folder are asked for by the composer that shows it (`composer/folder`).
@@ -62,3 +65,9 @@ compares the sidebar with recorded random servers. The client against the real s
 Measurements: `cargo test --release -- --ignored measure --nocapture`, for the sidebar with
 `--test sidebar`. Take the fast cores and nothing else running: on the slow ones a list takes three
 to seven times as long.
+
+`cargo test --release -p vanish-client --lib tests::measure::profile_publications -- --ignored --exact --nocapture`
+replays 200 deltas per second of virtual time in one and three long chats, with and without a
+reader holding the previous snapshot. It compares each result with the full projection and reports
+copy counts, reducer times, editor input bytes and line-count times. These timings exclude NSH,
+transport and rendering.

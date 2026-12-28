@@ -22,6 +22,7 @@ export type Bindings = [
   Assignable<Pick<Stub.ComposerText, DraftText>, Pick<Native.ComposerText, DraftText>>,
   Assignable<Pick<Native.Comparison, Matches>, Pick<Stub.Comparison, Matches>>,
   Assignable<Pick<Stub.Comparison, Matches>, Pick<Native.Comparison, Matches>>,
+  Check<Same<Native.OpenFile["edit"], Stub.OpenFile["edit"]>>,
   Check<Same<Native.ChatRow["body"]["kind"], Stub.ChatRow["body"]["kind"]>>,
 ];
 

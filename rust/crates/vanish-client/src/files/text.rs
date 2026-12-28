@@ -23,6 +23,33 @@ pub fn count(text: &str) -> usize {
     text.matches('\n').count() + usize::from(!text.ends_with('\n'))
 }
 
+/// The editor supplies the full buffer, even for one key. Compare unchanged blocks
+/// from both ends and recount only the middle. An LF byte cannot split a UTF-8 character.
+pub(super) fn edited_breaks(before: &str, after: &str, breaks: usize) -> usize {
+    const BLOCK: usize = 1024;
+    let a = before.as_bytes();
+    let b = after.as_bytes();
+    let head = a
+        .chunks_exact(BLOCK)
+        .zip(b.chunks_exact(BLOCK))
+        .take_while(|(a, b)| a == b)
+        .count()
+        * BLOCK;
+    let (a, b) = (&a[head..], &b[head..]);
+    let tail = a
+        .rchunks_exact(BLOCK)
+        .zip(b.rchunks_exact(BLOCK))
+        .take_while(|(a, b)| a == b)
+        .count()
+        * BLOCK;
+    let (removed, added) = (&a[..a.len() - tail], &b[..b.len() - tail]);
+    if removed.len() + added.len() >= after.len() {
+        return after.matches('\n').count();
+    }
+    let in_bytes = |part: &[u8]| part.iter().filter(|&&byte| byte == b'\n').count();
+    breaks - in_bytes(removed) + in_bytes(added)
+}
+
 fn start_of(text: &str, line: usize) -> usize {
     let Some(before) = line.checked_sub(1) else {
         return 0;

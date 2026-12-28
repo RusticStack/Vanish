@@ -266,9 +266,9 @@ export function TextEditor(props: {
         renderBlock={(block) => <Block id={block.id} />}
         classes={{ gutter: "pl-2 pr-3", lineNumber: "text-muted-foreground/70", activeLineNumber: "text-foreground", activeLine: "bg-foreground/4", selection: "bg-primary/30" }}
         onChange={(event) => {
-          rust.edit(event.value);
+          const unsaved = rust.edit(event.value);
           used();
-          if (rust.state().unsaved) props.onEdit();
+          if (unsaved) props.onEdit();
           if (changed === null && (untracked(comments).length > 0 || untracked(writing))) {
             changed = setTimeout(() => {
               changed = null;

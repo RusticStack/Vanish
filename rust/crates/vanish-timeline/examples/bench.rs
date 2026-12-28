@@ -17,15 +17,17 @@ use vanish_contracts::{
 };
 use vanish_timeline::{ChatContext, Settings, Timeline};
 
-/// Counts live heap bytes.
+/// Counts live heap bytes and allocations, including temporary ones.
 struct Counting;
 
 static LIVE: AtomicUsize = AtomicUsize::new(0);
+static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
 
 // SAFETY: every call goes to the system allocator unchanged.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         LIVE.fetch_add(layout.size(), Ordering::Relaxed);
+        ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
         // SAFETY: the caller's contract is passed on.
         unsafe { System.alloc(layout) }
     }
@@ -108,8 +110,9 @@ fn report(what: &str, mut samples: Vec<Duration>) {
     samples.sort_unstable();
     let at = |share: usize| samples[(samples.len() - 1) * share / 100];
     println!(
-        "{what}: median {:?}, 99th {:?}, worst {:?} ({} samples)",
+        "{what}: median {:?}, 95th {:?}, 99th {:?}, worst {:?} ({} samples)",
         at(50),
+        at(95),
         at(99),
         at(100),
         samples.len()
@@ -134,19 +137,25 @@ fn main() {
         ..Settings::default()
     };
 
-    let mut first = Vec::new();
+    let mut first = Vec::with_capacity(50);
+    let mut copies = Vec::with_capacity(50);
+    let mut allocations = 0;
     let mut kept = 0;
-    for _ in 0..20 {
+    for _ in 0..50 {
         let before = LIVE.load(Ordering::Relaxed);
-        let input = projection.visible_turn_items.clone();
-        let chat_context = context.clone();
+        let started = ALLOCATIONS.load(Ordering::Relaxed);
         let timeline = timed(&mut first, || {
+            let (input, chat_context) = timed(&mut copies, || {
+                (projection.visible_turn_items.clone(), context.clone())
+            });
             let mut timeline = Timeline::new(settings.clone()).unwrap();
             timeline.load(input, chat_context);
+            std::hint::black_box(timeline.rows().first().unwrap());
             timeline
         });
+        allocations += ALLOCATIONS.load(Ordering::Relaxed) - started;
         kept = LIVE.load(Ordering::Relaxed) - before;
-        std::hint::black_box(timeline.rows().len());
+        drop(std::hint::black_box(timeline));
     }
 
     let mut timeline = Timeline::new(settings.clone()).unwrap();
@@ -157,7 +166,9 @@ fn main() {
         timeline.rows().len(),
         kept as f64 / 1e6
     );
-    report("first computation", first);
+    println!("{} allocations per open", allocations / first.len());
+    report("copy projected items and context", copies);
+    report("open through first row, including copies", first);
 
     let mut appends = Vec::new();
     for _ in 0..10 {
@@ -225,11 +236,11 @@ fn main() {
 
     let mut reloads = Vec::new();
     for _ in 0..20 {
-        let input = projection.visible_turn_items.clone();
-        let chat_context = context.clone();
-        timed(&mut reloads, || timeline.load(input, chat_context));
+        timed(&mut reloads, || {
+            timeline.load(projection.visible_turn_items.clone(), context.clone())
+        });
     }
-    report("the same chat loaded again", reloads);
+    report("the same chat loaded again, including copies", reloads);
 
     // What the client sends when a call starts: the item, the runs around it, the state of the send.
     let mut starts = Vec::new();

@@ -95,6 +95,7 @@ function fuzzy(path: string, query: string): number[] | null {
 }
 const cellsOf = (line: string, by: string) => { const cells: string[] = []; let cell = "", quoted = false; for (let n = 0; n < line.length; n++) { const c = line[n]!; if (quoted) { if (c !== '"') cell += c; else if (line[n + 1] === '"') { cell += c; n++; } else quoted = false; } else if (c === '"') quoted = true; else if (c === by) { cells.push(cell); cell = ""; } else cell += c; } return [...cells, cell]; };
 const MB = 1_000_000;
+const lineCount = (text: string) => text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
 
 const attachment = "12:04:31 queue started, 3 workers\n12:04:33 job 118 failed: connection reset\n12:04:33 job 118 tried again in 2 s\n12:04:36 job 118 done\n";
 export class OpenFile {
@@ -113,14 +114,26 @@ export class OpenFile {
     const text = content.text, bytes = text.length;
     this.#text = this.#base = text;
     const table = this.#state.kind === "table" ? this.#table(text) : null, notebook = this.#state.kind === "notebook" ? this.#notebook(text) : null;
-    this.#post({ phase: "text", bytes, lines: text.split("\n").length - (text.endsWith("\n") ? 1 : 0), generation, partial: false, editable: !attached && bytes <= MB && this.path !== "docs/locked.md", readOnly: bytes > MB || this.path === "docs/locked.md", unsaved: false, conflict: false, table, notebook, message: null });
+    this.#post({ phase: "text", bytes, lines: lineCount(text), generation, partial: false, editable: !attached && bytes <= MB && this.path !== "docs/locked.md", readOnly: bytes > MB || this.path === "docs/locked.md", unsaved: false, conflict: false, table, notebook, message: null });
   }
   #cells: NotebookCell[] = [];
   #notebook(text: string): NotebookSize | null { try { const all = JSON.parse(text) as { metadata: { language_info: { name: string } }; cells: { cell_type: NotebookCellKind; source: string | string[]; outputs?: { text?: string[]; data?: Record<string, string> }[] }[] }; this.#cells = all.cells.map((cell) => ({ kind: cell.cell_type, source: [cell.source].flat().join(""), outputs: (cell.outputs ?? []).map((output) => (output.data?.["image/png"] ? { image: "data:image/png;base64," + output.data["image/png"] } : { text: (output.text ?? []).join("") })) })); return { language: all.metadata.language_info.name, cells: this.#cells.length }; } catch { return null; } }
   notebookCell(index: number): NotebookCell | null { return this.#cells[index] ?? null; }
   #table(text: string): TableSize { this.#rows = text.split("\n").filter(Boolean); const by = this.path.endsWith(".tsv") ? "\t" : ","; return { columns: cellsOf(this.#rows[0] ?? "", by), rows: Math.max(0, this.#rows.length - 1), cut: this.#rows.length > 5000 }; }
   cells(row: number) { return cellsOf(this.#rows[row + 1] ?? "", this.path.endsWith(".tsv") ? "\t" : ","); }
-  edit(text: string) { if (text === this.#text) return; this.#text = text; this.#post({ unsaved: text !== this.#base, problem: null }); if (this.#timer !== null) clearTimeout(this.#timer); this.#timer = setTimeout(() => this.save(), 500); }
+  edit(text: string): boolean {
+    if (!this.#state.editable) return false;
+    if (text === this.#text) return this.#state.unsaved;
+    this.#text = text;
+    const unsaved = text !== this.#base;
+    const lines = lineCount(text);
+    if (unsaved !== this.#state.unsaved || lines !== this.#state.lines) {
+      this.#post({ unsaved, lines, problem: unsaved ? this.#state.problem : null, conflict: unsaved && this.#state.conflict });
+    }
+    if (this.#timer !== null) clearTimeout(this.#timer);
+    this.#timer = unsaved ? setTimeout(() => this.save(), 500) : null;
+    return unsaved;
+  }
   save() { if (this.#timer !== null) clearTimeout(this.#timer); this.#timer = null; if (this.#text === this.#base || this.#state.conflict) return; if (this.#text.includes("CONFLICT")) return this.#post({ conflict: true }); if (this.#text.includes("DISK FULL")) return this.#post({ problem: "There is not enough space on the disk." }); this.#write(); }
   #write() { disk(this.folder)[this.path] = { text: this.#text }; this.#base = this.#text; const table = this.#state.kind === "table" ? this.#table(this.#text) : null, notebook = this.#state.kind === "notebook" ? this.#notebook(this.#text) : null; this.#post({ unsaved: false, conflict: false, problem: null, bytes: this.#text.length, table, notebook }); }
   markdown() { const front = /^---\r?\n[\s\S]*?\r?\n---\r?\n/.exec(this.#text); return front ? this.#text.slice(front[0].length) : this.#text; }
@@ -128,7 +141,7 @@ export class OpenFile {
   quote(first: number, last: number): TextQuote { return { text: this.#text.split("\n").slice(first, last + 1).join("\n"), language: /\.([a-z0-9]+)$/i.exec(this.path)?.[1]?.toLowerCase() ?? "text" }; }
   relocate(text: string, first: number, last: number): LineSpan | null { const lines = this.#text.split("\n"), want = text.split("\n"), same = (at: number) => at >= 0 && want.every((line, n) => lines[at + n] === line); for (let away = 0; away < lines.length; away++) for (const at of [first - away, first + away]) if (same(at)) return { first: at, last: at + want.length - 1 }; return first < lines.length ? { first, last: Math.min(last, lines.length - 1) } : null; }
   overwrite() { this.#write(); }
-  discard() { this.#text = this.#base; this.#post({ unsaved: false, conflict: false, generation: this.#state.generation + 1 }); }
+  discard() { this.#text = this.#base; this.#post({ unsaved: false, conflict: false, problem: null, lines: lineCount(this.#text), generation: this.#state.generation + 1 }); }
   loadAll() { this.#load(); }
   refresh() { if (!this.#state.unsaved) this.#load(); }
   watch(_on: boolean) {}

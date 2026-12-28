@@ -3,6 +3,8 @@
 
 use sha2::{Digest, Sha256};
 
+use super::text;
+
 /// How long typing rests before it is written, in milliseconds.
 pub const SAVE_AFTER: u64 = 500;
 
@@ -61,8 +63,9 @@ pub struct Document {
     disk: Read,
     /// The text on disk with `\n` line ends, as the editor holds it.
     base: String,
-    /// The text on screen when it differs from `base`.
+    /// What must be on disk, including an undo while a write may still arrive.
     edited: Option<String>,
+    breaks: usize,
     sent: Option<Sent>,
     /// Texts a write may have left on disk without telling.
     maybe: Vec<String>,
@@ -76,6 +79,11 @@ impl Document {
     #[must_use]
     pub fn text(&self) -> &str {
         self.edited.as_deref().unwrap_or(&self.base)
+    }
+
+    #[must_use]
+    pub fn lines(&self) -> usize {
+        self.breaks + usize::from(!self.text().ends_with('\n'))
     }
 
     #[must_use]
@@ -119,7 +127,12 @@ impl Document {
 
     /// Takes the text of the editor.
     pub fn edit(&mut self, text: String) {
-        self.edited = (text != self.base).then_some(text);
+        if !self.editable() {
+            return;
+        }
+        self.breaks = text::edited_breaks(self.text(), &text, self.breaks);
+        let dirty = self.saving() || !self.maybe.is_empty() || text != self.base;
+        self.edited = dirty.then_some(text);
         if self.edited.is_none() {
             self.conflict = false;
             self.failure = None;
@@ -152,6 +165,7 @@ impl Document {
         self.disk = read;
         self.base = base;
         if differs {
+            self.breaks = self.base.matches('\n').count();
             self.generation += 1;
         }
         differs
@@ -173,7 +187,7 @@ impl Document {
 
     /// Writes the text on screen over whatever is on disk: the user chose it.
     pub fn overwrite(&mut self) -> Option<Write> {
-        if self.sent.is_some() {
+        if self.sent.is_some() || !self.editable() {
             return None;
         }
         self.write()
@@ -214,6 +228,13 @@ impl Document {
         let Some(sent) = self.sent.take() else {
             return;
         };
+        if matches!(refusal, Refusal::Failed(_))
+            && self.maybe.is_empty()
+            && self.edited.as_ref() == Some(&self.base)
+        {
+            self.edited = None;
+            return;
+        }
         match refusal {
             Refusal::ChangedOnDisk => self.conflict = self.unsaved(),
             Refusal::Unknown(why) => {
@@ -226,7 +247,11 @@ impl Document {
 
     /// Drops the text on screen for the one on disk.
     pub fn discard(&mut self) {
+        if self.saving() {
+            return;
+        }
         if self.edited.take().is_some() {
+            self.breaks = self.base.matches('\n').count();
             self.generation += 1;
         }
         self.conflict = false;
@@ -323,6 +348,55 @@ mod tests {
     }
 
     #[test]
+    fn undo_while_a_write_is_under_way_survives_its_acknowledgement() {
+        let mut file = open("one\r\n");
+        file.edit("one\ntwo\n".to_owned());
+        file.save().unwrap();
+        file.edit("one\n".to_owned());
+        assert!(file.unsaved());
+        assert!(file.saved());
+        assert_eq!(file.text(), "one\n");
+        let undo = file.save().unwrap();
+        assert_eq!(undo.text, "one\r\n");
+        assert_eq!(undo.replaces, Some(vec![revision("one\r\ntwo\r\n")]));
+        assert!(!file.saved());
+        assert_eq!(file.disk().text, "one\r\n");
+    }
+
+    #[test]
+    fn undo_after_disconnect_can_reverse_only_our_own_write() {
+        let mut file = open("one");
+        file.edit("two".to_owned());
+        file.save().unwrap();
+        file.refused(Refusal::Unknown("offline".to_owned()));
+        file.edit("one".to_owned());
+        assert!(file.unsaved());
+        assert!(!file.read(Read {
+            text: "two".to_owned(),
+            ..Read::default()
+        }));
+        let undo = file.save().unwrap();
+        assert_eq!(undo.text, "one");
+        assert_eq!(undo.replaces, Some(vec![revision("one"), revision("two")]));
+        file.refused(Refusal::ChangedOnDisk);
+        assert!(file.conflict());
+        assert!(file.save().is_none());
+        assert_eq!(file.text(), "one");
+    }
+
+    #[test]
+    fn a_rejected_write_leaves_its_undo_clean() {
+        let mut file = open("one");
+        file.edit("two".to_owned());
+        file.save().unwrap();
+        file.edit("one".to_owned());
+        file.refused(Refusal::Failed("disk full".to_owned()));
+        assert!(!file.unsaved());
+        assert_eq!(file.failure(), None);
+        assert!(file.save().is_none());
+    }
+
+    #[test]
     fn a_change_on_disk_is_not_overwritten_until_the_user_says_so() {
         let mut file = open("one\n");
         file.edit("mine\n".to_owned());
@@ -379,6 +453,29 @@ mod tests {
     }
 
     #[test]
+    fn line_count_follows_paste_composition_undo_and_discard() {
+        let start = "界\n".repeat(900);
+        let end = "π\n".repeat(1000);
+        let original = format!("{start}{end}");
+        let mut file = open(&original);
+        for middle in ["k", "か", "漢字😀", "😀\n漢\n\n字", "", "\n"] {
+            let next = format!("{start}{middle}{end}");
+            file.edit(next.clone());
+            assert_eq!(file.text(), next);
+            assert_eq!(file.lines(), text::count(&next));
+            assert_eq!(file.unsaved(), !middle.is_empty());
+        }
+        for next in ["", "a", "a\n", "\n\n", "a\n\nb", &original] {
+            file.edit(next.to_owned());
+            assert_eq!(file.lines(), text::count(next));
+        }
+        file.replace("outside\n".to_owned());
+        assert_eq!(file.lines(), 1);
+        file.discard();
+        assert_eq!(file.lines(), text::count(&original));
+    }
+
+    #[test]
     fn lines_that_did_not_change_keep_their_ends() {
         let mixed = "a\r\nb\nc\r\nd\r\ne";
         assert_eq!(
@@ -407,6 +504,9 @@ mod tests {
             assert!(!file.editable());
             file.edit("b".to_owned());
             assert_eq!(file.save(), None);
+            assert_eq!(file.overwrite(), None);
+            assert_eq!(file.text(), "a");
+            assert!(!file.unsaved());
         }
     }
 }
