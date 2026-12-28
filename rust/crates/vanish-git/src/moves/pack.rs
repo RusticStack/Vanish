@@ -182,11 +182,17 @@ impl MoveGit {
             },
         )
         .await?;
-        // `origin` first, which the receiver most likely has too. The branch's own remote is for
-        // a clone without one.
-        let configured = run.configured_remote(&top_level, branch.as_deref()).await?;
-        let names = ["origin".to_owned()].into_iter().chain(configured);
-        let base = run.first_remote(&top_level, names).await?;
+        let base = if let Some(name) = primary_remote(run, &top_level).await? {
+            let url = run
+                .text(&top_level, ["remote", "get-url", "--", &name])
+                .await?;
+            Some((name, url))
+        } else {
+            // Without a choice, the receiver is most likely to have origin too.
+            let configured = run.configured_remote(&top_level, branch.as_deref()).await?;
+            let names = ["origin".to_owned()].into_iter().chain(configured);
+            run.first_remote(&top_level, names).await?
+        };
         let remote = base.as_ref().map(|(name, _)| name.as_str());
         let lfs = lfs::require_on_remote(
             run,
@@ -251,6 +257,18 @@ impl MoveGit {
             extras,
         })
     }
+}
+
+pub(super) async fn primary_remote(run: Run<'_>, root: &Path) -> Result<Option<String>, MoveError> {
+    crate::homes::explicit_primary(run.git, root, run.cancel)
+        .await
+        .map_err(|error| {
+            if run.cancel.is_cancelled() {
+                MoveError::Cancelled
+            } else {
+                MoveError::refused("config", error.detail)
+            }
+        })
 }
 
 async fn has_commit(run: Run<'_>, cwd: &Path) -> Result<bool, MoveError> {

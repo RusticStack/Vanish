@@ -9,6 +9,7 @@ use tokio_util::sync::CancellationToken;
 use super::error::MoveError;
 use super::exact::write_exact;
 use super::no_hooks::{HookSwitches, hookless};
+use super::pack::primary_remote;
 use super::run::{Run, command};
 use super::submodules::{self, Plan};
 use super::undo::{Applied, BranchChange, Undo};
@@ -311,27 +312,24 @@ async fn is_complete(run: Run<'_>, root: &Path, bundle: &Path) -> Result<bool, M
     Err(Run::failed(root, "bundle", &verified))
 }
 
-/// Fetches the commits the bundle builds on when they are missing. The sender's remote has them;
-/// the branch may not be known here yet, so every remote is tried, the likely ones first.
+/// The two clones may use different names for their primary. Only a receiver without
+/// a choice tries other remotes for missing commits.
 async fn fetch_base(run: Run<'_>, input: &ApplyInput, target: &Target) -> Result<(), MoveError> {
     let root = target.root.as_path();
     if is_complete(run, root, &input.bundle_path).await? {
         return Ok(());
     }
-    let remotes = parse_remote_names_in_git_order(&run.text(root, ["remote"]).await?);
-    let configured = run.configured_remote(root, input.branch.as_deref()).await?;
-    let mut tried = HashSet::new();
+    let candidates = if let Some(primary) = primary_remote(run, root).await? {
+        vec![primary]
+    } else {
+        let mut names = parse_remote_names_in_git_order(&run.text(root, ["remote"]).await?);
+        let configured = run.configured_remote(root, input.branch.as_deref()).await?;
+        names.sort_by_key(|name| (Some(name) != configured.as_ref(), name != "origin"));
+        names
+    };
     let mut failed = None;
-    let candidates = configured
-        .into_iter()
-        .chain(["origin".to_owned()])
-        .filter(|name| remotes.contains(name))
-        .chain(remotes.iter().cloned());
     for remote in candidates {
-        if !tried.insert(remote.clone()) {
-            continue;
-        }
-        let fetch = ["fetch", "--quiet", "--no-recurse-submodules", &remote];
+        let fetch = ["fetch", "--quiet", "--no-recurse-submodules", "--", &remote];
         let fetch = hookless(root, fetch).envs(&target.env).allow_failure();
         let reason = match run.run(fetch).await {
             Ok(fetched) if fetched.exit_code == 0 => None,

@@ -775,6 +775,49 @@ async fn fetches_the_commits_a_bundle_builds_on() {
     assert!(world.moves.can_pack(laptop, &world.cancel).await);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn each_clone_uses_its_own_primary_for_the_bundle_base_and_lfs() {
+    let world = World::new();
+    let (laptop, desk) = (&world.laptop, &world.desk);
+    let primary = slashed(&world.root.join("primary.git"));
+    run(&world.root, &["init", "-q", "--bare", &primary]);
+    run(laptop, &["config", "vanish.primaryRemote", "publish"]);
+    run(laptop, &["config", "vanish.mirrorRemote", "origin"]);
+    let choose = "Choose an existing primary Git remote";
+    assert_contains(&world.unpackable("stale").await, choose);
+
+    run(laptop, &["remote", "add", "publish", &primary]);
+    write(laptop, ".gitattributes", "*.bin filter=lfs\n");
+    write(laptop, "asset.bin", pointer('a'));
+    commit_all(laptop, "a large file");
+    run(laptop, &["push", "-q", "--no-verify", "origin", "main"]);
+    assert_contains(&world.unpackable("mirror").await, "not on the remote yet");
+    run(laptop, &["push", "-q", "--no-verify", "publish", "main"]);
+    write(laptop, "note.md", "draft\n");
+    let package = world.pack("primary").await;
+    assert!(package.lfs);
+    assert_eq!(package.base_remote_url.as_deref(), Some(primary.as_str()));
+
+    // The branch tracks origin, which has the missing commit. Only home may supply it.
+    let input = || world.apply_input("primary", &package);
+    let mirror = sh(desk, &["rev-parse", "origin/main"]);
+    run(desk, &["config", "vanish.primaryRemote", "home"]);
+    run(desk, &["config", "vanish.mirrorRemote", "origin"]);
+    assert_contains(&world.refused(input()).await.to_string(), choose);
+    let gone = slashed(&world.root.join("gone.git"));
+    run(desk, &["remote", "add", "home", &gone]);
+    assert!(matches!(
+        world.refused(input()).await,
+        MoveError::BaseNotFetched { remote, .. } if remote == "home"
+    ));
+
+    run(desk, &["remote", "set-url", "home", &primary]);
+    world.apply(input()).await;
+    assert_eq!(sh(desk, &["rev-parse", "origin/main"]), mirror);
+    assert_eq!(read(&world.worktree("primary"), "asset.bin"), pointer('a'));
+    assert_eq!(read(&world.worktree("primary"), "note.md"), "draft\n");
+}
+
 /// Bytes that do not compress.
 fn noise(length: u64) -> Vec<u8> {
     let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
