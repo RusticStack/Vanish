@@ -130,6 +130,7 @@ impl History {
 
 #[derive(Debug, Default)]
 pub(crate) struct Window {
+    skipped: bool,
     first_user: Option<(u64, Message)>,
     recent: VecDeque<(u64, Message)>,
     bytes: usize,
@@ -188,7 +189,7 @@ impl Window {
         }
         History {
             messages,
-            truncated: started_mid_file || dropped,
+            truncated: started_mid_file || dropped || self.skipped,
             model: self.model,
             reasoning: self.effort,
         }
@@ -219,7 +220,7 @@ fn parse(
     let mut window = Window::default();
     let mut records = records(provider);
     let mut reader = files::open(path, start, limit)?;
-    files::each_line(&mut reader, MAX_RECORD_BYTES, |line| {
+    window.skipped = files::each_line(&mut reader, MAX_RECORD_BYTES, |line| {
         records.line(line, &mut window);
         !done(&window)
     })?;
@@ -235,25 +236,26 @@ fn parse(
 pub fn read_history(provider: Provider, path: &Path) -> io::Result<History> {
     let base = match provider {
         Provider::Codex => codex::history_base(path)?,
-        Provider::Claude | Provider::Antigravity => Vec::new(),
+        Provider::Claude | Provider::Antigravity => codex::Prefixes::default(),
     };
-    if !base.is_empty() {
+    if !base.files.is_empty() {
         let mut window = Window::default();
         let mut records = records(provider);
         let own = (path.to_owned(), MAX_DECOMPRESSED_BYTES);
-        for (path, limit) in base.into_iter().chain([own]) {
+        for (path, limit) in base.files.into_iter().chain([own]) {
             let mut reader = files::open(&path, 0, limit)?;
-            files::each_line(&mut reader, MAX_RECORD_BYTES, |line| {
+            let skipped = files::each_line(&mut reader, MAX_RECORD_BYTES, |line| {
                 records.line(line, &mut window);
                 true
             })?;
+            window.skipped |= skipped;
         }
         records.finish(&mut window);
-        return Ok(window.history(false, None));
+        return Ok(window.history(base.incomplete, None));
     }
     if files::is_compressed(path) {
         let window = parse(provider, path, 0, MAX_DECOMPRESSED_BYTES, |_| false)?;
-        return Ok(window.history(false, None));
+        return Ok(window.history(base.incomplete, None));
     }
     let size = std::fs::metadata(path)?.len();
     let mut tail = 0;
@@ -274,7 +276,7 @@ pub fn read_history(provider: Provider, path: &Path) -> io::Result<History> {
     } else {
         None
     };
-    Ok(window.history(start > 0, first))
+    Ok(window.history(start > 0 || base.incomplete, first))
 }
 
 /// The text without the blank lines at its start and the white space at its end.

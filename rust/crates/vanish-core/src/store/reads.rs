@@ -918,19 +918,21 @@ pub fn imported_chat(
         .query_row([thread_id.as_str()], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?))
         })?;
-    let updated_at = imported
+    let imported = imported
         .map(|body| rows::decode::<OrchestrationV2AppThread>("thread", &body))
-        .transpose()?
-        .map(|thread| thread.updated_at);
+        .transpose()?;
     Ok(Some(ImportedChat {
+        history_only: imported
+            .as_ref()
+            .is_some_and(|thread| thread.active_provider_thread_id.is_none()),
         thread_id,
         project_id: ProjectId::new(project_id).map_err(|error| Error::StoredRecord {
             table: "thread",
             cause: error.to_string(),
         })?,
         // One that was not imported was started here.
-        ran_here: ran_here || updated_at.is_none(),
-        updated_at,
+        ran_here: ran_here || imported.is_none(),
+        updated_at: imported.map(|thread| thread.updated_at),
     }))
 }
 

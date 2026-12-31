@@ -48,6 +48,7 @@ export interface OrcaChat {
 }
 
 export interface OrcaScan {
+  recoverHistory?: boolean;
   /** "programs": Orca is not here, and these are chats Claude Code and Codex keep in their own folders. */
   from: "orca" | "programs";
   accounts: readonly OrcaAccount[];
@@ -64,7 +65,7 @@ export interface OrcaScan {
 }
 
 export interface OrcaChoices {
-  items: Readonly<Record<string, "take" | "copy" | "skip">>;
+  items: Readonly<Record<string, "take" | "copy" | "skip" | "history">>;
 }
 
 export type OrcaOutcome = { type: "added" | "refreshed" | "alreadyThere" } | { type: "skipped" | "failed"; detail: string };

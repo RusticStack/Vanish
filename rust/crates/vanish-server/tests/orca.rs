@@ -398,6 +398,42 @@ fn talk(peer: &Peer, thread: &str, text: &str, program: &str) -> Vec<String> {
 }
 
 #[test]
+fn a_missing_folder_can_be_recovered_as_history_without_a_project() {
+    let pc = Pc::new();
+    let home = pc.folders.path("home");
+    let key = "chat:claude:missing";
+    let source = home.join(".claude/projects/demo/missing.jsonl");
+    put(
+        &source,
+        &[
+            json!({"type": "user", "sessionId": "missing", "cwd": home.join("gone"),
+        "message": {"content": "Recovered history"}}),
+        ],
+    );
+    let before = std::fs::read(&source).unwrap();
+    let program = pc.start();
+    let peer = Peer::connect(&program);
+    let scan = || peer.call::<m::OrcaScan>(json!({})).unwrap()["scan"].clone();
+    let found = scan();
+    assert_eq!(found["recoverHistory"], true);
+    assert!(
+        found["chats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|chat| chat["key"] == key && chat["historyOnly"].is_number())
+    );
+    let choices = json!({"reviewed": [key], "items": { (key): "history" }});
+    let first = import(&peer, choices.clone());
+    assert_eq!(first.len(), 1);
+    assert_eq!(outcome(&first, key), "added", "{first:?}");
+    assert_eq!(outcome(&import(&peer, choices), key), "alreadyThere");
+    assert!(scan()["present"].as_array().unwrap().contains(&json!(key)));
+    assert_eq!(std::fs::read(&source).unwrap(), before);
+    assert!(pc.opened().iter().all(|entry| entry["session"].is_null()));
+}
+
+#[test]
 fn chats_from_orca_go_on_in_their_own_programs() {
     let pc = Pc::new();
     let untouched = all(pc.owner.path());

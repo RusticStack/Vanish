@@ -199,7 +199,8 @@ fn fixture() -> Fixture {
         .execute(
             "INSERT INTO agent_session_records VALUES ('orca-id', ?1)",
             [
-                json!({"providerHandleChain": [{"handle": {"sessionId": "plain"}}],
+                json!({"provider": "claude", "conversationName": "The owner's title",
+                "providerHandleChain": [{"handle": {"sessionId": "plain"}}],
                 "accountHome": {"variable": "CLAUDE_CONFIG_DIR", "path": account_home}})
                 .to_string(),
             ],
@@ -461,6 +462,10 @@ impl Host for Store {
             .map(KnownChat::Here))
     }
 
+    async fn history_project(&self) -> Result<String, HostError> {
+        Ok("scratch".to_owned())
+    }
+
     async fn add_chat(&self, new: NewChat<'_>) -> Result<(), HostError> {
         let key = chat_key(new.chat.provider, &new.chat.session_id);
         if !self.existing.lock().unwrap().contains_key(&key) {
@@ -469,6 +474,7 @@ impl Host for Store {
         self.existing.lock().unwrap().insert(
             key,
             Existing {
+                history_only: matches!(new.chat.continuation, Continuation::HistoryOnly { .. }),
                 project_id: new.project_id.to_owned(),
                 updated_at: Some(new.chat.updated_at.clone()),
                 ran_here: false,
@@ -510,6 +516,7 @@ fn outcome<'a>(report: &'a [ReportItem], key: &str) -> &'a Outcome {
 
 fn choose(items: &[(&str, Choice)]) -> Choices {
     Choices {
+        reviewed: None,
         items: items
             .iter()
             .map(|(key, choice)| ((*key).to_owned(), *choice))
@@ -605,6 +612,7 @@ async fn scans_without_writing_and_imports_resumably() {
     );
     assert_eq!(chat(&found, "loose").account, None);
     assert!(!chat(&found, "plain").open);
+    assert_eq!(chat(&found, "plain").title, "The owner's title");
     assert!(chat(&found, "open").open);
     assert!(chat(&found, ARCHIVED).open);
     assert_eq!(chat(&found, ARCHIVED).title, "Named thread");
@@ -740,6 +748,79 @@ async fn scans_without_writing_and_imports_resumably() {
     let found = scan(fixture.pc.options()).await.unwrap();
     let fifth = import(&found, &Choices::default(), &store).await;
     assert_eq!(outcome(&fifth, "chat:claude:plain"), &Outcome::AlreadyThere);
+}
+
+#[tokio::test]
+async fn a_missing_rollout_keeps_later_history_and_marks_it_incomplete() {
+    let pc = Pc::new();
+    let mut second = codex_records(REWOUND, &pc.home(), "Second request");
+    second[0]["payload"]["history_base"] = json!({"thread_id": THREAD, "end_byte_offset": 50});
+    let prefix = lines(&second);
+    pc.write(&rollout(".codex", REWOUND), &prefix);
+    let mut third = codex_records(ARCHIVED, &pc.home(), "Third request");
+    third[0]["payload"]["history_base"] =
+        json!({"thread_id": REWOUND, "end_byte_offset": prefix.len()});
+    let path = pc.write(&rollout(".codex", ARCHIVED), &lines(&third));
+    let history = read_history(Provider::Codex, &path).unwrap();
+    assert!(history.truncated);
+    let messages: Vec<_> = history
+        .messages
+        .iter()
+        .map(|message| message.text.as_str())
+        .collect();
+    assert_eq!(messages, ["Second request", "ok", "Third request", "ok"]);
+}
+
+#[tokio::test]
+async fn a_lone_surrogate_does_not_hide_the_request_or_its_reply() {
+    let pc = Pc::new();
+    pc.write(
+        ".claude/projects/demo/odd.jsonl",
+        concat!(
+            r#"{"type":"user","sessionId":"odd","message":{"content":"Keep \ud800 this"}}"#,
+            "\n",
+            r#"{"type":"assistant","sessionId":"odd","message":{"content":"done"}}"#,
+            "\n",
+        ),
+    );
+    let found = scan(pc.options()).await.unwrap();
+    assert_eq!(texts(chat(&found, "odd")), ["Keep � this", "done"]);
+}
+
+#[tokio::test]
+async fn recovery_keeps_only_the_reviewed_history_and_never_resumes_it() {
+    let fixture = fixture();
+    let mut found = scan(fixture.pc.options()).await.unwrap();
+    let store = Store::default();
+    let key = "chat:claude:gone";
+    assert!(found.clone().restrict_to(&["missing".into()]).is_err());
+    found.restrict_to(&[key.to_owned()]).unwrap();
+    assert_eq!(total(&found), 1);
+    let skipped = import(&found, &Choices::default(), &store).await;
+    assert!(matches!(outcome(&skipped, key), Outcome::Skipped(_)));
+    let mut stale = choose(&[(key, Choice::Take)]);
+    stale.reviewed = Some(vec![key.to_owned()]);
+    let changed = import(&found, &stale, &store).await;
+    assert!(matches!(outcome(&changed, key), Outcome::Skipped(_)));
+    let chosen = choose(&[(key, Choice::History)]);
+    let added = import(&found, &chosen, &store).await;
+    assert_eq!(outcome(&added, key), &Outcome::Added);
+    let known = store.find_chat(Provider::Claude, "gone").await.unwrap();
+    let Some(KnownChat::Here(held)) = known else {
+        panic!("missing history")
+    };
+    assert!(held.history_only && !held.fork);
+    assert_eq!(held.project_id, "scratch");
+    found.chats[0].updated_at = "2099-01-01T00:00:00.000Z".into();
+    std::fs::write(&found.chats[0].transcript, b"").unwrap();
+    let broken = import(&found, &chosen, &store).await;
+    assert!(matches!(outcome(&broken, key), Outcome::Failed(_)));
+    found.chats[0].continuation = Continuation::Claude {
+        only_config_dir: None,
+    };
+    let again = import(&found, &Choices::default(), &store).await;
+    assert_eq!(outcome(&again, key), &Outcome::AlreadyThere);
+    assert_eq!(store.chats.lock().unwrap().len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]

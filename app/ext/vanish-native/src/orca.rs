@@ -76,6 +76,7 @@ pub struct OrcaLeftOut {
 /// What was found.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct OrcaFinding {
+    pub recover_history: bool,
     pub accounts: Vec<OrcaAccount>,
     pub servers: Vec<OrcaServer>,
     pub projects: Vec<OrcaProject>,
@@ -100,6 +101,7 @@ fn provider(provider: OrcaProvider) -> Provider {
 impl From<contracts::OrcaScan> for OrcaFinding {
     fn from(scan: contracts::OrcaScan) -> Self {
         Self {
+            recover_history: scan.recover_history,
             accounts: scan
                 .accounts
                 .into_iter()
@@ -202,6 +204,7 @@ impl Orca {
 #[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
 pub enum OrcaChoice {
     Take,
+    History,
     /// A chat another program has open.
     Copy,
     Skip,
@@ -216,12 +219,14 @@ pub struct OrcaPick {
 /// What to take. An item that is not named follows the usual rules.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct OrcaPicks {
+    pub reviewed: Vec<String>,
     pub items: Vec<OrcaPick>,
 }
 
 impl From<OrcaPicks> for contracts::OrcaChoices {
     fn from(picks: OrcaPicks) -> Self {
         Self {
+            reviewed: Some(picks.reviewed),
             items: picks
                 .items
                 .into_iter()
@@ -229,6 +234,7 @@ impl From<OrcaPicks> for contracts::OrcaChoices {
                     let choice = match pick.choice {
                         OrcaChoice::Take => contracts::OrcaChoice::Take,
                         OrcaChoice::Copy => contracts::OrcaChoice::Copy,
+                        OrcaChoice::History => contracts::OrcaChoice::History,
                         OrcaChoice::Skip => contracts::OrcaChoice::Skip,
                     };
                     (pick.key, choice)

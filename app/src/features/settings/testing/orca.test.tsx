@@ -1,6 +1,26 @@
 import { expect, test } from "nsh/test";
 import { page } from "./scenario";
 
+test("histories without a usable folder are opt-in, including a missing project", async () => {
+  const app = await page("orca");
+  await app.waitFor("6 projects, 10 chats, 5 accounts and 2 servers");
+  const search = "label:Search projects and chats";
+  await app.type(search, "monad");
+  const histories = "role:checkbox[Take histories without a project]";
+  await app.waitFor("role:checkbox[Take the chat What is a monad?]");
+  expect(app.shows(histories)).toBe(false);
+  await app.clear(search);
+  await app.waitFor(histories);
+  expect(app.accessibility(histories)?.checked).toBe("false");
+  await app.press(histories);
+  await app.waitFor("6 projects, 11 chats, 5 accounts and 2 servers");
+  await app.type(search, "tide tables");
+  await app.press("role:checkbox[Take the chat Dashboard for the tide tables]");
+  await app.waitFor("6 projects, 12 chats, 5 accounts and 2 servers");
+  await app.press("role:button[Move over]");
+  await app.waitFor("6 projects, 11 chats, 5 accounts and 2 servers added");
+});
+
 test("what Orca has is moved, each item says what became of it, and a second time adds nothing twice", async () => {
   const app = await page("orca");
   await app.waitFor("6 projects, 10 chats, 5 accounts and 2 servers");

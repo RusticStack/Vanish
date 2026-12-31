@@ -19,9 +19,15 @@ Under **Not moved** you see what Vanish cannot use, with the reason. Among these
 
 1. Tick what you want. Search helps with a long list.
 2. Press **Move over**. **Stop** ends it early, and what was moved stays.
-3. Look at the result: **Added**, **Not taken** and **Failed**, with a reason for each.
+3. Check **Added**, **Not taken** and **Failed** for the result of each item.
 
 You can do it again at any time. It adds what is missing, and brings chats up to date that you have not continued in Vanish. What you removed in Vanish comes back only when you tick it.
+
+## Keeping chats that cannot be continued
+
+If a folder is gone or a chat has no project, you can still tick the chat to keep its history. To select the whole **Not in a project** group, clear the search and tick the box beside the group. Chats you deleted in Vanish stay out unless you select them individually.
+
+These histories appear with chats started without a project. They never reopen the old agent session. Vanish keeps up to 200 messages, including the first request when available, and marks shortened histories. Keep the originals if you need every message.
 
 ## A chat that is open in Orca
 

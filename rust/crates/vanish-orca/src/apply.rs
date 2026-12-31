@@ -48,6 +48,7 @@ pub enum KnownChat {
 
 #[derive(Debug, Clone)]
 pub struct Existing {
+    pub history_only: bool,
     pub project_id: String,
     /// The time the vendor's transcript had when it was imported, as [`Chat::updated_at`] writes it.
     pub updated_at: Option<String>,
@@ -87,6 +88,8 @@ pub trait Host: Sync {
         &self,
         project: &Project,
     ) -> impl Future<Output = Result<String, HostError>> + Send;
+    /// The same place as a new chat started without a project.
+    fn history_project(&self) -> impl Future<Output = Result<String, HostError>> + Send;
     fn find_chat(
         &self,
         provider: Provider,
@@ -133,7 +136,10 @@ const NOT_CHOSEN: &str = "Not chosen.";
 const REMOVED: &str = "You removed it in Vanish.";
 
 fn by_name(choices: &Choices, key: &str) -> bool {
-    matches!(choices.items.get(key), Some(Choice::Take | Choice::Copy))
+    matches!(
+        choices.items.get(key),
+        Some(Choice::Take | Choice::Copy | Choice::History)
+    )
 }
 
 /// Why a chat is not taken, or whether it is taken as a fork.
@@ -143,11 +149,16 @@ fn decide(chat: &Chat, choices: &Choices) -> Result<bool, String> {
         return Err(NOT_CHOSEN.to_owned());
     }
     if let Continuation::HistoryOnly { reason } = &chat.continuation {
-        return if choice.is_some() {
+        return if choice == Some(Choice::History)
+            || (choice.is_some() && choices.reviewed.is_none())
+        {
             Ok(false)
         } else {
             Err(reason.clone())
         };
+    }
+    if choice == Some(Choice::History) {
+        return Err("The session can now be continued. Look again before importing it.".to_owned());
     }
     let copy = choice == Some(Choice::Copy);
     if chat.open && !copy {
@@ -265,9 +276,13 @@ pub async fn apply<H: Host>(
         report(Kind::Project, key, outcome);
     }
 
-    let taken = Taken { accounts, projects };
+    let mut taken = Taken {
+        accounts,
+        projects,
+        history: None,
+    };
     for chat in &scan.chats {
-        let outcome = import_chat(scan, chat, choices, host, &taken).await;
+        let outcome = import_chat(scan, chat, choices, host, &mut taken).await;
         report(
             Kind::Chat,
             &chat.key,
@@ -278,6 +293,7 @@ pub async fn apply<H: Host>(
 
 /// Vanish's ids by item key. A project the user removed has the reason its chats stay out.
 struct Taken<'a> {
+    history: Option<String>,
     accounts: HashMap<&'a str, String>,
     projects: HashMap<&'a str, Result<String, &'static str>>,
 }
@@ -312,7 +328,7 @@ async fn import_chat<H: Host>(
     chat: &Chat,
     choices: &Choices,
     host: &H,
-    taken: &Taken<'_>,
+    taken: &mut Taken<'_>,
 ) -> Result<Outcome, HostError> {
     // Before anything else, so a chat imported earlier is never reported as skipped.
     let existing = match host.find_chat(chat.provider, &chat.session_id).await? {
@@ -328,7 +344,12 @@ async fn import_chat<H: Host>(
             .updated_at
             .as_deref()
             .is_none_or(|imported| chat.updated_at.as_str() > imported);
-        let fork = existing.fork || chat.open || choice == Some(Choice::Copy);
+        // Refreshing a transcript cannot grant a resume, or drop one when a folder disappears.
+        if existing.history_only != matches!(chat.continuation, Continuation::HistoryOnly { .. }) {
+            return Ok(Outcome::AlreadyThere);
+        }
+        let fork =
+            !existing.history_only && (existing.fork || chat.open || choice == Some(Choice::Copy));
         // One that is open now is written again even when unchanged, to be continued as a copy.
         let changed = newer || fork != existing.fork;
         if existing.ran_here || choice == Some(Choice::Skip) || !changed {
@@ -347,6 +368,18 @@ async fn import_chat<H: Host>(
         {
             Some(Ok(project_id)) => (project_id.as_str(), fork),
             Some(Err(reason)) => return Ok(Outcome::Skipped((*reason).to_owned())),
+            None if choices.items.get(&chat.key) == Some(&Choice::History)
+                && matches!(chat.continuation, Continuation::HistoryOnly { .. })
+                && !scan.projects.iter().any(|project| {
+                    Some(&project.key) == chat.project.as_ref() && !project.missing
+                }) =>
+            {
+                let id = match &mut taken.history {
+                    Some(id) => id,
+                    slot @ None => slot.insert(host.history_project().await?),
+                };
+                (id.as_str(), false)
+            }
             // Its folder, and so its project, may be gone.
             None => {
                 return Ok(Outcome::Skipped(match &chat.continuation {
@@ -369,6 +402,11 @@ async fn import_chat<H: Host>(
         .await
         .map_err(|error| HostError(error.to_string()))?
         .map_err(|error| HostError(format!("Its transcript: {error}.")))?;
+    if history.messages.is_empty() {
+        return Err(HostError(
+            "Its transcript no longer has a readable message. Look again.".to_owned(),
+        ));
+    }
     host.add_chat(NewChat {
         chat,
         project_id,

@@ -9,6 +9,24 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use crate::types::{Account, Chat, Continuation, LeftOut, Project, Provider, Scan};
 use crate::{Error, antigravity, claude, codex, files, folders, orca};
 
+impl Scan {
+    /// Keep a fresh view of the reviewed items, including whether their writers are still open.
+    ///
+    /// # Errors
+    /// If an item disappeared, so the results cannot silently omit it.
+    pub fn restrict_to(&mut self, keys: &[String]) -> Result<(), &'static str> {
+        let mut pending: HashSet<_> = keys.iter().map(String::as_str).collect();
+        self.accounts.retain(|a| pending.remove(a.key.as_str()));
+        self.projects.retain(|p| pending.remove(p.key.as_str()));
+        self.chats.retain(|c| pending.remove(c.key.as_str()));
+        if pending.is_empty() {
+            Ok(())
+        } else {
+            Err("The list changed since you reviewed it. Look again before moving over.")
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ScanOptions {
     /// The user's home folder.
@@ -114,7 +132,9 @@ fn open_claude_sessions(config_dirs: &[PathBuf]) -> HashSet<String> {
         .flat_map(|dir| files::entries(&dir.join("sessions")))
         .map(|entry| entry.path())
         .filter(|path| path.extension().is_some_and(|e| e == "json"))
-        .filter_map(|path| serde_json::from_slice(&std::fs::read(path).ok()?).ok())
+        .filter_map(|path| {
+            vanish_contracts::json::from_str(&std::fs::read_to_string(path).ok()?).ok()
+        })
         .collect();
     let pids: Vec<u32> = sessions.iter().map(|session| session.pid).collect();
     let running = running(&pids);
@@ -192,7 +212,7 @@ fn account_of(accounts: &[Account], provider: Provider, folder: &Path) -> Option
 /// them to the default account's; one that does not reach a session cannot continue it.
 fn session_folders<'a>(orca: &'a orca::Found, name: &str) -> HashMap<&'a Path, PathBuf> {
     let mut found = HashMap::new();
-    for folder in orca.chat_accounts.values() {
+    for folder in orca.sessions.values().filter_map(|s| s.folder.as_ref()) {
         found
             .entry(folder.as_path())
             .or_insert_with(|| files::real(&folder.join(name)));
@@ -241,10 +261,6 @@ fn claude_chats(options: &ScanOptions, orca: &orca::Found, found: &mut Found) {
             if !ids.insert(summary.session_id.clone()) {
                 continue;
             }
-            let record = orca
-                .chat_accounts
-                .get(&summary.session_id)
-                .filter(|folder| held_in.get(folder.as_path()) == Some(&projects));
             let mut one = chat(
                 Provider::Claude,
                 summary.session_id,
@@ -256,7 +272,11 @@ fn claude_chats(options: &ScanOptions, orca: &orca::Found, found: &mut Found) {
                     only_config_dir: own.clone(),
                 },
             );
-            one.account = record
+            one.account = orca
+                .sessions
+                .get(&one.key)
+                .and_then(|s| s.folder.as_ref())
+                .filter(|folder| held_in.get(folder.as_path()) == Some(&projects))
                 .or(own.as_ref())
                 .and_then(|folder| account_of(&orca.accounts, Provider::Claude, folder));
             one.open = open.contains(&one.session_id);
@@ -340,10 +360,6 @@ fn codex_chats(options: &ScanOptions, orca: &orca::Found, others: Vec<PathBuf>, 
             .or(summary.title)
             .unwrap_or_else(|| "Imported thread".to_owned());
         let sessions = files::real(&home.join("sessions"));
-        let record = orca
-            .chat_accounts
-            .get(&summary.session_id)
-            .filter(|folder| held_in.get(folder.as_path()) == Some(&sessions));
         let mut one = chat(
             Provider::Codex,
             summary.session_id,
@@ -353,7 +369,11 @@ fn codex_chats(options: &ScanOptions, orca: &orca::Found, others: Vec<PathBuf>, 
             path,
             continuation,
         );
-        one.account = record
+        one.account = orca
+            .sessions
+            .get(&one.key)
+            .and_then(|s| s.folder.as_ref())
+            .filter(|folder| held_in.get(folder.as_path()) == Some(&sessions))
             .or((rank > 0).then_some(home))
             .and_then(|folder| account_of(&orca.accounts, Provider::Codex, folder));
         // Codex removes a thread's lock when its writer lets go.
@@ -553,6 +573,15 @@ fn assemble(options: &ScanOptions, lists: Option<&orca::Lists>) -> Scan {
     codex_chats(options, &orca, codex_homes, &mut found);
     if lists.is_some() {
         antigravity_chats(options, &mut found, &mut orca.warnings);
+        for chat in &mut found.chats {
+            if let Some(title) = orca
+                .sessions
+                .get_mut(&chat.key)
+                .and_then(|session| session.title.take())
+            {
+                chat.title = title;
+            }
+        }
     }
     place(
         options,

@@ -14,7 +14,7 @@ use tokio::process::Command;
 use crate::files;
 use crate::types::{Access, Account, LeftOut, Project, Provider, Server, Worktree};
 
-const TESTED_ORCA_VERSION: &str = "1.4.320";
+const TESTED_ORCA_VERSION: &str = "1.4.329";
 
 const LIST_TIMEOUT: Duration = Duration::from_secs(60);
 const LIST_LIMIT: u64 = 32 * 1024 * 1024;
@@ -177,7 +177,8 @@ pub(crate) async fn lists(program: Option<&Path>) -> Lists {
     };
     async fn result(program: &Path, args: &[&str]) -> Result<Value, String> {
         let out = run(program, args).await?;
-        let mut answer: Value = serde_json::from_slice(&out).map_err(|error| error.to_string())?;
+        let mut answer: Value = vanish_contracts::json::from_line(&out, &mut String::new())
+            .map_err(|error| error.to_string())?;
         if answer["ok"] != true {
             return Err("it reported an error".to_owned());
         }
@@ -214,8 +215,9 @@ pub(crate) async fn lists(program: Option<&Path>) -> Lists {
 
 /// Documents of the active profile's `profile-state.db`, those a scan needs.
 fn profile_documents(orca_data: &Path) -> Result<Map<String, Value>, ReadError> {
-    let index: Value =
-        serde_json::from_slice(&std::fs::read(orca_data.join("orca-profile-index.json"))?)?;
+    let index: Value = vanish_contracts::json::from_str(&std::fs::read_to_string(
+        orca_data.join("orca-profile-index.json"),
+    )?)?;
     let profile = index["activeProfileId"].as_str().unwrap_or("local-default");
     let copy = copy_database(
         &orca_data
@@ -236,7 +238,7 @@ fn profile_documents(orca_data: &Path) -> Result<Map<String, Value>, ReadError> 
             Err(rusqlite::Error::QueryReturnedNoRows) => continue,
             Err(error) => return Err(error.into()),
         };
-        let mut value = serde_json::from_str(&payload)?;
+        let mut value = vanish_contracts::json::from_str(&payload)?;
         // A large map is kept one row per entry while the parts match the document's revision.
         if domain == "worktreeMeta"
             && let Ok(true) = connection.query_row(
@@ -253,9 +255,13 @@ fn profile_documents(orca_data: &Path) -> Result<Map<String, Value>, ReadError> 
             let mut rows = statement.query([])?;
             let mut map = Map::new();
             while let Some(row) = rows.next()? {
-                let path: Vec<String> = serde_json::from_str(&row.get::<_, String>(0)?)?;
+                let path: Vec<String> =
+                    vanish_contracts::json::from_str(&row.get::<_, String>(0)?)?;
                 if let Some(key) = path.into_iter().next() {
-                    map.insert(key, serde_json::from_str(&row.get::<_, String>(1)?)?);
+                    map.insert(
+                        key,
+                        vanish_contracts::json::from_str(&row.get::<_, String>(1)?)?,
+                    );
                 }
             }
             value = Value::Object(map);
@@ -265,8 +271,13 @@ fn profile_documents(orca_data: &Path) -> Result<Map<String, Value>, ReadError> 
     Ok(documents)
 }
 
-/// Orca's own chats record the account folder they were started under: session id to folder.
-fn chat_account_folders(orca_data: &Path) -> Result<HashMap<String, PathBuf>, ReadError> {
+#[derive(Debug)]
+pub(crate) struct Session {
+    pub(crate) folder: Option<PathBuf>,
+    pub(crate) title: Option<String>,
+}
+
+fn sessions(orca_data: &Path) -> Result<HashMap<String, Session>, ReadError> {
     let path = orca_data.join("agent-session-domain.db");
     if !path.is_file() {
         return Ok(HashMap::new());
@@ -277,8 +288,20 @@ fn chat_account_folders(orca_data: &Path) -> Result<HashMap<String, PathBuf>, Re
     let mut rows = statement.query([])?;
     let mut out = HashMap::new();
     while let Some(row) = rows.next()? {
-        let Ok(record) = serde_json::from_str::<Value>(&row.get::<_, String>(0)?) else {
+        let Ok(record) = vanish_contracts::json::from_str::<Value>(&row.get::<_, String>(0)?)
+        else {
             continue;
+        };
+        if !is_local(&record, "executionHostId") || !is_local(&record, "hostId") {
+            continue;
+        }
+        let provider = match record["provider"].as_str() {
+            Some("claude" | "claude-code") => Provider::Claude,
+            Some("codex") => Provider::Codex,
+            Some("antigravity" | "agy") => Provider::Antigravity,
+            None if record["accountHome"]["variable"] == "CLAUDE_CONFIG_DIR" => Provider::Claude,
+            None if record["accountHome"]["variable"] == "CODEX_HOME" => Provider::Codex,
+            _ => continue,
         };
         let handle = record["providerHandleChain"]
             .as_array()
@@ -289,8 +312,16 @@ fn chat_account_folders(orca_data: &Path) -> Result<HashMap<String, PathBuf>, Re
                 .iter()
                 .find_map(|k| h[*k].as_str())
         });
-        if let (Some(id), Some(folder)) = (id, record["accountHome"]["path"].as_str()) {
-            out.insert(id.to_owned(), PathBuf::from(folder));
+        if let Some(id) = id {
+            out.insert(
+                format!("chat:{}:{id}", provider.as_str()),
+                Session {
+                    folder: text(&record["accountHome"]["path"]).map(PathBuf::from),
+                    title: record["conversationName"]
+                        .as_str()
+                        .and_then(crate::transcript::title_line),
+                },
+            );
         }
     }
     Ok(out)
@@ -303,7 +334,7 @@ pub(crate) struct Found {
     pub(crate) projects: Vec<Project>,
     /// Folders Orca once had a worktree in, with their project's key.
     pub(crate) past_worktrees: Vec<(PathBuf, String)>,
-    pub(crate) chat_accounts: HashMap<String, PathBuf>,
+    pub(crate) sessions: HashMap<String, Session>,
     pub(crate) left_out: Vec<LeftOut>,
     pub(crate) warnings: Vec<String>,
 }
@@ -353,7 +384,9 @@ fn accounts(
     home: &Path,
 ) {
     // Claude: one folder per account, used where it is.
-    let claude = list.map(|l| &l["claude"]);
+    let claude = list
+        .map(|l| &l["claude"])
+        .filter(|c| c["accounts"].is_array());
     let managed = claude.map_or_else(
         || array(&settings["claudeManagedAccounts"]),
         |c| array(&c["accounts"]),
@@ -407,7 +440,9 @@ fn accounts(
     }
 
     // Codex: `~/.codex` and the homes of Orca's managed accounts.
-    let codex = list.map(|l| &l["codex"]);
+    let codex = list
+        .map(|l| &l["codex"])
+        .filter(|c| c["accounts"].is_array());
     let stored = array(&settings["codexManagedAccounts"]);
     let managed = codex.map_or(stored, |c| array(&c["accounts"]));
     let active = codex
@@ -416,10 +451,9 @@ fn accounts(
             |c| &c["activeAccountId"],
         )
         .as_str();
-    let signed_in = codex.map_or_else(
-        || home.join(".codex").is_dir(),
-        |c| c["systemDefault"]["hasAuth"] == true,
-    );
+    let signed_in = codex
+        .and_then(|c| c["systemDefault"]["hasAuth"].as_bool())
+        .unwrap_or_else(|| home.join(".codex").is_dir());
     if signed_in {
         let label = codex.and_then(|c| text(&c["systemDefault"]["email"]));
         let mut default = account(Provider::Codex, "default", label, None, Access::InPlace);
@@ -508,54 +542,65 @@ fn projects(
 ) {
     let null = Value::Null;
     let stored = documents.get("repos").unwrap_or(&null);
-    let entries = repos.map_or_else(|| array(stored), |r| array(&r["repos"]));
+    let listed_repos = repos
+        .and_then(|r| r["repos"].as_array())
+        .map_or(&[][..], Vec::as_slice);
+    let partial = repos.is_none_or(|r| !r["repos"].is_array() || r["truncated"] == true);
+    let entries = listed_repos.iter().chain(
+        array(stored)
+            .iter()
+            .filter(|repo| partial && !listed_repos.iter().any(|entry| entry["id"] == repo["id"])),
+    );
     // (repo id, path, name, branch)
-    let listed: Vec<(String, String, Option<String>, Option<String>)> = match worktrees {
-        Some(answer) => {
-            if answer["truncated"] == true
-                || !array(&answer["hostScope"]["omittedHostIds"]).is_empty()
-            {
-                found
-                    .warnings
-                    .push("Orca's worktree list is not complete.".to_owned());
-            }
-            array(&answer["worktrees"])
-                .iter()
-                .filter(|w| is_local(w, "hostId"))
-                .filter_map(|w| {
-                    Some((
-                        text(&w["repoId"])?,
-                        text(&w["path"])?,
-                        text(&w["displayName"]),
-                        text(&w["branch"]),
-                    ))
-                })
-                .collect()
+    let answer = worktrees.unwrap_or(&null);
+    let mut listed: Vec<_> = array(&answer["worktrees"])
+        .iter()
+        .filter(|w| is_local(w, "hostId"))
+        .filter_map(|w| {
+            Some((
+                text(&w["repoId"])?,
+                text(&w["path"])?,
+                text(&w["displayName"]),
+                text(&w["branch"]),
+            ))
+        })
+        .collect();
+    let saved = documents
+        .get("worktreeMeta")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter(|(_, meta)| is_local(meta, "hostId"))
+        .filter_map(|(key, meta)| Some((key.split_once("::")?, meta)));
+    if !answer["worktrees"].is_array()
+        || answer["truncated"] == true
+        || !array(&answer["hostScope"]["omittedHostIds"]).is_empty()
+    {
+        if worktrees.is_some() {
+            found
+                .warnings
+                .push("Orca's worktree list is not complete.".to_owned());
         }
-        // Without the program: the worktrees Orca has notes about, if they are still there.
-        None => documents
-            .get("worktreeMeta")
-            .and_then(Value::as_object)
-            .into_iter()
-            .flatten()
-            .filter_map(|(key, meta)| {
-                let (repo, path) = key.split_once("::")?;
-                Path::new(path).is_dir().then(|| {
-                    (
-                        repo.to_owned(),
-                        path.to_owned(),
-                        text(&meta["displayName"]),
-                        None,
-                    )
-                })
-            })
-            .collect(),
-    };
+        for ((repo, path), meta) in saved.clone() {
+            if !listed
+                .iter()
+                .any(|(id, name, ..)| id == repo && name == path)
+                && Path::new(path).is_dir()
+            {
+                listed.push((
+                    repo.to_owned(),
+                    path.to_owned(),
+                    text(&meta["displayName"]),
+                    None,
+                ));
+            }
+        }
+    }
     for repo in entries {
         let (Some(id), Some(path)) = (text(&repo["id"]), text(&repo["path"])) else {
             continue;
         };
-        if !is_local(repo, "executionHostId") {
+        if !is_local(repo, "executionHostId") || !is_local(repo, "hostId") {
             left(
                 found,
                 "A project on another machine",
@@ -583,12 +628,9 @@ fn projects(
             .collect();
         let key = crate::folders::project_key(&path);
         found.past_worktrees.extend(
-            documents
-                .get("worktreeMeta")
-                .and_then(Value::as_object)
-                .into_iter()
-                .flatten()
-                .filter_map(|(entry, _)| entry.split_once("::"))
+            saved
+                .clone()
+                .map(|(entry, _)| entry)
                 .filter(|(repo_id, _)| *repo_id == id)
                 .map(|(_, past)| (PathBuf::from(past), key.clone())),
         );
@@ -596,7 +638,11 @@ fn projects(
             key,
             name: text(&repo["displayName"]).unwrap_or_else(|| crate::folders::name(&path)),
             git: repo["kind"].as_str() != Some("folder"),
-            hidden: !repo["hiddenAt"].is_null(),
+            hidden: !repo["hiddenAt"].is_null()
+                || (repo.get("hiddenAt").is_none()
+                    && array(stored)
+                        .iter()
+                        .any(|r| r["id"] == id && !r["hiddenAt"].is_null())),
             from_chats: false,
             missing: !path.is_dir(),
             worktrees,
@@ -660,14 +706,14 @@ pub(crate) fn read(lists: &Lists, orca_data: &Path, home: &Path) -> Found {
         ));
         Map::new()
     });
-    found.chat_accounts = chat_account_folders(orca_data).unwrap_or_else(|error| {
+    found.sessions = sessions(orca_data).unwrap_or_else(|error| {
         found
             .warnings
             .push(format!("Orca's chat database could not be read: {error}."));
         HashMap::new()
     });
     if let Some(version) = &lists.version
-        && version != TESTED_ORCA_VERSION
+        && !matches!(version.as_str(), TESTED_ORCA_VERSION | "1.4.320")
     {
         found.warnings.push(format!(
             "Orca {version} is installed; the import was tested with {TESTED_ORCA_VERSION}."
@@ -749,6 +795,46 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn incomplete_lists_keep_stored_local_items_and_hidden_projects() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path();
+        let tree = path.join("working tree");
+        std::fs::create_dir(&tree).unwrap();
+        let mut found = Found::default();
+        let settings = json!({"claudeManagedAccounts": [{"id":"saved"}]});
+        accounts(
+            &mut found,
+            Some(&json!({"codex":{}})),
+            &settings,
+            path,
+            path,
+        );
+        assert_eq!(found.accounts[0].key, "account:claude:saved");
+        let mut docs = Map::new();
+        docs.insert(
+            "repos".into(),
+            json!([{"id":"a","path":path,"hiddenAt":10},{"id":"b","path":path.join("b")}]),
+        );
+        docs.insert(
+            "worktreeMeta".into(),
+            json!({
+                format!("a::{}",tree.display()): {"displayName":"Saved"},
+                format!("a::{}",path.join("remote").display()): {"hostId":"remote"}
+            }),
+        );
+        projects(
+            &mut found,
+            Some(&json!({"repos":[{"id":"a","path":path}],"truncated":true})),
+            Some(&json!({"worktrees":[],"truncated":true})),
+            &docs,
+        );
+        assert_eq!(found.projects.len(), 2);
+        assert!(found.projects[0].hidden);
+        assert_eq!(found.projects[0].worktrees[0].path, tree);
+        assert_eq!(found.past_worktrees.len(), 1);
+    }
 
     /// The shapes of `orca account|repo|worktree|environment list --json`, with invented values.
     #[test]

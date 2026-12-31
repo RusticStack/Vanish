@@ -81,7 +81,9 @@ pub(crate) struct Messages;
 
 impl Records for Messages {
     fn line(&mut self, line: &[u8], window: &mut Window) {
-        if let Ok(record) = serde_json::from_slice::<Record<'_>>(line) {
+        if let Ok(record) =
+            vanish_contracts::json::from_line::<Record<'_>>(line, &mut String::new())
+        {
             if let Some(model) = record.model.0.as_deref() {
                 window.model = Some(model.to_owned());
             }
@@ -121,7 +123,7 @@ pub(crate) fn summaries(app_data: &Path) -> Result<HashMap<String, Listed>, orca
     let mut out = HashMap::new();
     for row in rows {
         let (id, title, uris, parent) = row?;
-        let cwd = serde_json::from_str::<Vec<String>>(&uris)
+        let cwd = vanish_contracts::json::from_str::<Vec<String>>(&uris)
             .ok()
             .and_then(|uris| uris.iter().find_map(|uri| file_uri_path(uri)));
         out.insert(
@@ -143,11 +145,23 @@ fn file_uri_path(uri: &str) -> Option<PathBuf> {
     url.to_file_path().ok()
 }
 
+#[cfg(all(test, windows))]
+#[test]
+fn workspace_with_an_escaped_drive_and_spaces() {
+    assert_eq!(
+        file_uri_path("file:///c%3A/Work/My%20Project"),
+        Some(PathBuf::from(r"c:\Work\My Project"))
+    );
+}
+
 /// `agy`'s own note of the last conversation held in each folder.
 pub(crate) fn last_conversations(app_data: &Path) -> HashMap<String, PathBuf> {
     std::fs::read(app_data.join("cache/last_conversations.json"))
         .ok()
-        .and_then(|bytes| serde_json::from_slice::<HashMap<String, String>>(&bytes).ok())
+        .and_then(|bytes| {
+            vanish_contracts::json::from_line::<HashMap<String, String>>(&bytes, &mut String::new())
+                .ok()
+        })
         .unwrap_or_default()
         .into_iter()
         .map(|(folder, id)| (id, PathBuf::from(folder)))
@@ -182,7 +196,8 @@ pub(crate) fn summarize(path: &Path) -> io::Result<Option<Summary>> {
     let mut subagent = false;
     let mut reader = files::open(path, 0, HEAD_BYTES)?;
     files::each_line(&mut reader, transcript::MAX_RECORD_BYTES, |line| {
-        let Ok(record) = serde_json::from_slice::<Record<'_>>(line) else {
+        let mut scratch = String::new();
+        let Ok(record) = vanish_contracts::json::from_line::<Record<'_>>(line, &mut scratch) else {
             return true;
         };
         if std::mem::take(&mut first) {

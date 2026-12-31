@@ -56,6 +56,27 @@ pub fn from_str<T: DeserializeOwned>(text: &str) -> Result<T, serde_json::Error>
     }
 }
 
+/// Like [`from_str`], for records that borrow fields from a line of JSON.
+/// Only a line with a lone surrogate needs the caller's scratch buffer.
+///
+/// # Errors
+/// Returns the parse or decode error of `serde_json`.
+pub fn from_line<'a, T: serde::Deserialize<'a>>(
+    line: &'a [u8],
+    scratch: &'a mut String,
+) -> Result<T, serde_json::Error> {
+    let _raw = RawGuard::set(true);
+    serde_json::from_slice(line).or_else(|error| {
+        if let Ok(text) = std::str::from_utf8(line)
+            && let Cow::Owned(repaired) = replace_lone_surrogates(text)
+        {
+            *scratch = repaired;
+            return serde_json::from_str(scratch);
+        }
+        Err(error)
+    })
+}
+
 pub(crate) struct TopScan<'a> {
     pub(crate) tag: Option<&'a str>,
     pub(crate) has_wire: bool,

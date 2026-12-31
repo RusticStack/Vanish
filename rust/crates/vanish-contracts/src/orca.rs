@@ -21,6 +21,8 @@ string_enum! {
         Take = "take",
         // For a chat: continue a fork.
         Copy = "copy",
+        // Keep only the history, even without a usable project. Never resume its native session.
+        History = "history",
         Skip = "skip",
     }
 }
@@ -45,6 +47,9 @@ pub struct OrcaScanResult {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrcaScan {
+    /// The server can keep a history without a working folder.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub recover_history: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub orca_version: Option<String>,
     pub accounts: Vec<OrcaAccount>,
@@ -147,6 +152,9 @@ pub struct OrcaLeftOut {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrcaChoices {
+    /// A rescan must not import anything the user has not seen. Older clients omit this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewed: Option<Vec<String>>,
     /// By item key.
     #[serde(default)]
     pub items: IndexMap<String, OrcaChoice>,

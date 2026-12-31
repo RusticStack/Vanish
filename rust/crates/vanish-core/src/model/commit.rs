@@ -142,6 +142,8 @@ pub struct ImportedThread {
 /// A chat the store already holds: imported earlier, or a session started here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportedChat {
+    /// Whether the original import was a transcript without a live provider thread.
+    pub history_only: bool,
     pub thread_id: ThreadId,
     pub project_id: ProjectId,
     /// The thread's `updated_at` as the last import gave it. Absent for one started here.

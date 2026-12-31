@@ -4,7 +4,7 @@
 //!
 //! `scan_programs` does the same for who has only Claude Code and Codex, without Orca.
 //!
-//! Tested against Orca 1.4.320. See the README for what to check after Orca updates.
+//! Tested against Orca 1.4.320 and 1.4.329. See the README for what to check after Orca updates.
 
 mod antigravity;
 mod apply;

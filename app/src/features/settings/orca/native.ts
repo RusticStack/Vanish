@@ -13,6 +13,7 @@ function scanOf(from: OrcaScan["from"], found: OrcaFinding): OrcaScan {
   const servers = found.servers.map(({ configHost, user, ...server }) => ({ ...server, ...(configHost ? { configHost } : {}), ...(user ? { user } : {}) }));
   return {
     from,
+    recoverHistory: found.recoverHistory,
     accounts: found.accounts.map(({ organization, ...account }) => ({ ...account, ...(organization ? { organization } : {}) })),
     servers,
     projects: found.projects,
@@ -92,15 +93,25 @@ export function nativeOrca(): OrcaData {
       if (!found || untracked(progress)) return;
       progress.set({ done: 0, total: found.servers.length });
       const items: OrcaReport["items"][number][] = [];
-      for (const server of found.servers) items.push({ kind: "server", key: server.key, outcome: await saveServer(server, choices) });
-      const move = new OrcaMove(found.from, { ...choices, items: Object.entries(choices.items).map(([key, choice]) => ({ key, choice })) });
+      let stopped = false;
+      stop = () => { stopped = true; };
       try {
-        await run(move, items.length);
+        for (const server of found.servers) {
+          items.push({ kind: "server", key: server.key, outcome: await saveServer(server, choices) });
+          progress.set({ done: items.length, total: found.servers.length });
+          if (stopped) return;
+        }
+        const reviewed = [...found.accounts, ...found.projects, ...found.chats].map((item) => item.key);
+        const move = new OrcaMove(found.from, { reviewed, items: Object.entries(choices.items).map(([key, choice]) => ({ key, choice })) });
+        try {
+          await run(move, items.length);
+        } finally {
+          // Also after a failure, keep the outcomes of items that made it across.
+          for (const { kind, key, outcome, detail } of move.items()) items.push({ kind, key, outcome: outcome === "skipped" || outcome === "failed" ? { type: outcome, detail: detail ?? "" } : { type: outcome } });
+          move.dispose();
+        }
       } finally {
         stop = null;
-        // Also after a failure: what was moved until then stays, and is said.
-        for (const { kind, key, outcome, detail } of move.items()) items.push({ kind, key, outcome: outcome === "skipped" || outcome === "failed" ? { type: outcome, detail: detail ?? "" } : { type: outcome } });
-        move.dispose();
         report.set({ items });
         progress.set(null);
       }

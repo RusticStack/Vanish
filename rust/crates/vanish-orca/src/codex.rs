@@ -129,7 +129,8 @@ impl Messages {
 
 impl Records for Messages {
     fn line(&mut self, line: &[u8], window: &mut Window) {
-        let Ok(record) = serde_json::from_slice::<Record<'_>>(line) else {
+        let mut scratch = String::new();
+        let Ok(record) = vanish_contracts::json::from_line::<Record<'_>>(line, &mut scratch) else {
             return;
         };
         let Some(payload) = record.payload else {
@@ -274,7 +275,9 @@ pub(crate) fn thread_names(home: &Path) -> HashMap<String, String> {
     read()
         .unwrap_or_default()
         .split(|byte| *byte == b'\n')
-        .filter_map(|line| serde_json::from_slice::<Entry>(line).ok())
+        .filter_map(|line| {
+            vanish_contracts::json::from_line::<Entry>(line, &mut String::new()).ok()
+        })
         .map(|entry| (entry.id, entry.thread_name.trim().to_owned()))
         .filter(|(_, name)| !name.is_empty())
         .collect()
@@ -339,7 +342,7 @@ fn base_of(path: &Path) -> io::Result<Option<(String, u64)>> {
     let mut base = None;
     let mut reader = files::open(path, 0, HEAD_BYTES)?;
     files::each_line(&mut reader, transcript::MAX_RECORD_BYTES, |line| {
-        base = serde_json::from_slice::<Record<'_>>(line)
+        base = vanish_contracts::json::from_line::<Record<'_>>(line, &mut String::new())
             .ok()
             .filter(|record| record.kind.as_deref() == Some("session_meta"))
             .and_then(|record| record.payload?.history_base)
@@ -350,13 +353,19 @@ fn base_of(path: &Path) -> io::Result<Option<(String, u64)>> {
 }
 
 /// The prefixes of older rollouts a rewound one inherits, oldest first, with their byte lengths.
-/// Empty when it inherits nothing or a link of the chain is gone.
-pub(crate) fn history_base(path: &Path) -> io::Result<Vec<(PathBuf, u64)>> {
-    let mut chain = Vec::new();
+#[derive(Default)]
+pub(crate) struct Prefixes {
+    pub(crate) files: Vec<(PathBuf, u64)>,
+    pub(crate) incomplete: bool,
+}
+
+pub(crate) fn history_base(path: &Path) -> io::Result<Prefixes> {
+    let mut chain = Prefixes::default();
     let Some((mut thread_id, mut end_byte_offset)) = base_of(path)? else {
         return Ok(chain);
     };
     let Some(home) = home_of(path) else {
+        chain.incomplete = true;
         return Ok(chain);
     };
     let all = rollouts(home);
@@ -365,10 +374,15 @@ pub(crate) fn history_base(path: &Path) -> io::Result<Vec<(PathBuf, u64)>> {
         let found = all
             .iter()
             .find(|p| rollout_ids(p).is_some_and(|(_, id)| id == thread_id));
-        let Some(found) = found.filter(|_| seen.insert(thread_id.clone())) else {
-            return Ok(Vec::new());
+        let Some(found) = found.filter(|found| *found != path && seen.insert(thread_id.clone()))
+        else {
+            chain.incomplete = true;
+            return Ok(chain);
         };
-        chain.insert(0, (found.clone(), end_byte_offset));
+        if !files::is_compressed(found) && std::fs::metadata(found)?.len() < end_byte_offset {
+            chain.incomplete = true;
+        }
+        chain.files.insert(0, (found.clone(), end_byte_offset));
         match base_of(found)? {
             Some((next_id, next_offset)) => {
                 thread_id = next_id;
@@ -427,7 +441,8 @@ pub(crate) fn summarize(path: &Path) -> io::Result<Scanned> {
     let mut asked = false;
     let mut reader = files::open(path, 0, HEAD_BYTES)?;
     files::each_line(&mut reader, transcript::MAX_RECORD_BYTES, |line| {
-        let Ok(record) = serde_json::from_slice::<Record<'_>>(line) else {
+        let mut scratch = String::new();
+        let Ok(record) = vanish_contracts::json::from_line::<Record<'_>>(line, &mut scratch) else {
             return true;
         };
         let Some(payload) = record.payload else {

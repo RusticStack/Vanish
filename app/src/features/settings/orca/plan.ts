@@ -41,6 +41,10 @@ export function obstacle(project: OrcaProject | undefined, reason: string | null
   return project.missing ? "Its folder no longer exists." : null;
 }
 
+export function recoverable(scan: OrcaScan, chat: OrcaChat, project: OrcaProject | undefined): boolean {
+  return scan.from === "orca" && !!scan.recoverHistory && chat.historyOnly !== undefined && (!project || project.missing);
+}
+
 export function planOf(scan: OrcaScan, switched: Switched): Plan {
   const present = new Set(scan.present);
   const removed = new Set(scan.removed);
@@ -51,16 +55,18 @@ export function planOf(scan: OrcaScan, switched: Switched): Plan {
   let chats = 0;
   for (const chat of scan.chats) {
     const project = chat.project === undefined ? undefined : projects.get(chat.project);
-    if (obstacle(project) || !project) continue;
-    let count = counts.get(project.key);
-    if (!count) counts.set(project.key, (count = { taken: 0, possible: 0, present: 0 }));
+    const history = recoverable(scan, chat, project);
+    if (!history && (!project || obstacle(project))) continue;
+    const group = project?.key ?? "";
+    let count = counts.get(group);
+    if (!count) counts.set(group, (count = { taken: 0, possible: 0, present: 0 }));
     if (present.has(chat.key)) {
       count.present += 1;
       continue;
     }
     count.possible += 1;
-    const asked = switched.get(project.key);
-    if (asked === false || (removed.has(project.key) && !asked)) continue;
+    const asked = switched.get(group);
+    if (!history && (asked === false || (removed.has(group) && !asked))) continue;
     // Asking for a project asks for all its chats, also those that are removed or old.
     const usual = !chat.open && chat.historyOnly === undefined && (asked === true || (!removed.has(chat.key) && chat.updatedAt >= since));
     if (!(switched.get(chat.key) ?? usual)) continue;
@@ -88,19 +94,24 @@ export function planOf(scan: OrcaScan, switched: Switched): Plan {
 }
 
 export function choicesOf(scan: OrcaScan, switched: Switched, plan: Plan): OrcaChoices {
-  const items: Record<string, "take" | "copy" | "skip"> = {};
+  const items: Record<string, "take" | "copy" | "skip" | "history"> = {};
   const open = new Set(openChatsOf(scan).map((chat) => chat.key));
   const take = (key: string) => (open.has(key) ? "copy" : "take");
   for (const [key, on] of switched) items[key] = on ? take(key) : "skip";
+  for (const project of scan.projects) {
+    if (!plan.taken.has(project.key) && !plan.present.has(project.key) && !plan.removed.has(project.key)) items[project.key] = "skip";
+  }
   for (const chat of scan.chats) {
     // A project that was switched off takes its chats with it.
     const off = chat.project !== undefined && switched.get(chat.project) === false;
-    // The server knows no age: it would take an old chat that is not named. The others it leaves out itself, and says why.
-    const old = scan.from === "programs" && !chat.open && chat.historyOnly === undefined && !plan.present.has(chat.key) && !plan.removed.has(chat.key);
-    if ((off || old) && !plan.taken.has(chat.key)) items[chat.key] = "skip";
+    // The session may have closed, or its folder returned, between the review and the second scan.
+    if (!plan.taken.has(chat.key) && (off || (!plan.present.has(chat.key) && !plan.removed.has(chat.key)))) items[chat.key] = "skip";
   }
   // What was removed comes back only when it is named.
   for (const key of plan.removed) if (plan.taken.has(key)) items[key] = take(key);
+  for (const chat of scan.chats) {
+    if (plan.taken.has(chat.key) && chat.historyOnly !== undefined && scan.recoverHistory) items[chat.key] = "history";
+  }
   return { items };
 }
 

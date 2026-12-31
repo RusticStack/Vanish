@@ -282,7 +282,8 @@ pub(crate) struct Messages;
 
 impl Records for Messages {
     fn line(&mut self, line: &[u8], window: &mut Window) {
-        let Ok(record) = serde_json::from_slice::<Record<'_>>(line) else {
+        let mut scratch = String::new();
+        let Ok(record) = vanish_contracts::json::from_line::<Record<'_>>(line, &mut scratch) else {
             return;
         };
         if !record.hidden()
@@ -328,7 +329,8 @@ struct Head {
 
 impl Head {
     fn line(&mut self, line: &[u8]) {
-        let Ok(record) = serde_json::from_slice::<Record<'_>>(line) else {
+        let mut scratch = String::new();
+        let Ok(record) = vanish_contracts::json::from_line::<Record<'_>>(line, &mut scratch) else {
             return;
         };
         if self.cwd.is_none() {

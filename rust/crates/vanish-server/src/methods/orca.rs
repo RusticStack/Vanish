@@ -90,6 +90,7 @@ async fn scan_from(server: Arc<Server>, source: Source) -> Result<OrcaScanResult
     let host = OrcaHost::open(server).await;
     let (present, removed) = vanish_orca::known(&found, &host).await.map_err(failed)?;
     let mut scan = OrcaScan::from(&found);
+    scan.recover_history = true;
     (scan.present, scan.removed) = (present, removed);
     Ok(OrcaScanResult { scan: Some(scan) })
 }
@@ -104,12 +105,17 @@ async fn import_from<M: Rpc<Output = OrcaImportProgress>>(
     let busy = || End::Failed(failed("An import is already running."));
     let _alone = server.orca.try_lock().map_err(|_| busy())?;
     let found = look(&server, source).await.map_err(End::Failed)?;
-    let found = found.ok_or_else(|| {
+    let mut found = found.ok_or_else(|| {
         End::Failed(failed(match source {
             Source::Orca => "Orca was not found on this computer.",
             Source::Programs => "No chat of Claude Code or Codex was found on this computer.",
         }))
     })?;
+    if let Some(keys) = &choices.reviewed {
+        found
+            .restrict_to(keys)
+            .map_err(|error| End::Failed(failed(error)))?;
+    }
     let host = OrcaHost::open(Arc::clone(&server)).await;
 
     let mut progress = OrcaImportProgress {

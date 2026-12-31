@@ -60,13 +60,14 @@ export const Machines = new Proxy({}, { get: () => { throw new Error("Machines i
 
 // Stands in for ext/vanish-native/src/orca.rs in the same way.
 export interface OrcaFinding {
+  recoverHistory: boolean;
   accounts: { key: string; provider: Agent; label: string; organization?: string | null; needsSignIn: boolean; inOrcaFolder: boolean }[];
   servers: { key: string; label: string; configHost?: string | null; host: string; port: number; user?: string | null }[];
   projects: { key: string; name: string; path: string; hidden: boolean; fromChats: boolean; missing: boolean; worktrees: string[] }[];
   chats: { key: string; provider: Agent; title: string; project?: string | null; updatedAt: string; open: boolean; historyOnly?: number | null }[];
   reasons: string[]; leftOut: { what: string; reason: string }[]; warnings: string[]; present: string[]; removed: string[];
 }
-interface OrcaPicks { items: { key: string; choice: "take" | "copy" | "skip" }[] }
+interface OrcaPicks { reviewed: string[]; items: { key: string; choice: "take" | "copy" | "skip" | "history" }[] }
 interface OrcaMoveState { done: number; total: number; finished: boolean; failure?: string | null }
 interface OrcaMoved { kind: "account" | "server" | "project" | "chat"; key: string; outcome: "added" | "refreshed" | "alreadyThere" | "skipped" | "failed"; detail?: string | null }
 export const Orca = new Proxy({}, { get: () => { throw new Error("Orca is not in the stand-in"); } }) as { scan(): Promise<OrcaFinding | null>; scanPrograms(): Promise<OrcaFinding | null> };

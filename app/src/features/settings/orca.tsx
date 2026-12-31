@@ -9,7 +9,7 @@ import { attempt, useNow } from "./accounts/parts";
 import { Email } from "./accounts/sign-in";
 import { ago } from "./accounts/words";
 import type { OrcaAccount, OrcaChat, OrcaOutcome, OrcaProject, OrcaScan, OrcaServer } from "./orca/data";
-import { chatsByProject, choicesOf, obstacle, openChatsOf, outcomeText, planOf, reportTotals, totalsText, type Switched } from "./orca/plan";
+import { chatsByProject, choicesOf, obstacle, openChatsOf, outcomeText, planOf, recoverable, reportTotals, totalsText, type Switched } from "./orca/plan";
 import { orcaData } from "./orca/source";
 
 type Filter = "all" | "added" | "skipped" | "failed";
@@ -56,12 +56,13 @@ function rowsOf(scan: OrcaScan, query: string, opened: ReadonlySet<string>, outc
     if (!open) return;
     for (const chat of found) {
       const reason = chat.historyOnly === undefined ? null : (scan.reasons[chat.historyOnly] ?? null);
-      groups.push({ key: chat.key, kind: "chat", chat, blocked: obstacle(project ?? undefined, reason), reason });
+      const history = recoverable(scan, chat, project ?? undefined);
+      groups.push({ key: chat.key, kind: "chat", chat, blocked: history ? null : obstacle(project ?? undefined, reason), reason });
     }
   };
   for (const project of scan.projects) addGroup(project, project.key);
   if (chats.has(HOMELESS)) addGroup(null, HOMELESS);
-  if (groups.length > 0) rows.push({ key: "heading:projects", kind: "heading", title: "Projects and chats", text: "Projects stay in their folders. A chat continues with its whole history." }, ...groups);
+  if (groups.length > 0) rows.push({ key: "heading:projects", kind: "heading", title: "Projects and chats", text: "Projects stay in their folders. You can also keep histories that cannot be continued." }, ...groups);
   if (!wanted && filter === "all" && scan.leftOut.length > 0) {
     rows.push({ key: "heading:left", kind: "heading", title: "Not moved", text: "Seen in Orca, and of no use in Vanish." });
     for (const item of scan.leftOut) rows.push({ key: `left:${item.what}`, kind: "left", ...item });
@@ -141,10 +142,20 @@ function Items(props: { scan: OrcaScan }) {
   const turnChat = (chat: OrcaChat, on: boolean) =>
     switched.update((map) => {
       const next = new Map(map).set(chat.key, on);
-      if (!on || chat.project === undefined || (map.get(chat.project) ?? !untracked(plan).removed.has(chat.project))) return next;
+      if (!on || chat.project === undefined || untracked(() => props.scan).projects.some((p) => p.key === chat.project && p.missing) || (map.get(chat.project) ?? !untracked(plan).removed.has(chat.project))) return next;
       // The project was off, and with it the other chats: they stay off.
       next.set(chat.project, true);
       for (const other of untracked(() => props.scan).chats) if (other.project === chat.project && other.key !== chat.key) next.set(other.key, false);
+      return next;
+    });
+  const turnHistories = (on: boolean) =>
+    switched.update((map) => {
+      const next = new Map(map);
+      const { present, removed } = untracked(plan);
+      for (const chat of untracked(() => props.scan).chats) {
+        if (chat.project !== undefined || chat.historyOnly === undefined || present.has(chat.key)) continue;
+        if (!on || !removed.has(chat.key)) next.set(chat.key, on);
+      }
       return next;
     });
   const turnOpen = (on: boolean) =>
@@ -174,7 +185,7 @@ function Items(props: { scan: OrcaScan }) {
     const became = outcome(row.key);
     if (became?.type === "skipped" && row.blocked) return row.blocked;
     if (!became && standing(row.key)) return standing(row.key);
-    if (became) return became.type === "added" && row.chat.open ? `Added as a copy. The chat ${fromOrca() ? "in Orca" : "there"} stays as it is.` : outcomeText(became);
+    if (became) return became.type === "added" && row.chat.open && !row.reason ? `Added as a copy. The chat ${fromOrca() ? "in Orca" : "there"} stays as it is.` : outcomeText(became);
     if (row.blocked) return row.blocked;
     if (row.reason) return `${row.reason} It can be taken for reading only.`;
     return row.chat.open ? `Open in ${place()} now. Vanish continues a copy: both go on, and neither sees what the other writes.` : null;
@@ -278,7 +289,14 @@ function Items(props: { scan: OrcaScan }) {
                     </View>
                   ) : kind() === "project" ? (
                     <View class="min-h-10 flex-row items-center gap-3 border-t border-border py-1">
-                      <If when={at("project").project} else={<View class="size-4" />}>
+                      <If when={at("project").project} else={
+                        <If when={props.scan.from === "orca" && props.scan.recoverHistory && !query().trim() && !finished() && plan().counts.get(HOMELESS)?.possible} else={<View class="size-4" />}>
+                          <Checkbox accessibilityLabel="Take histories without a project" disabled={moving()}
+                            checked={plan().counts.get(HOMELESS)?.taken === plan().counts.get(HOMELESS)?.possible}
+                            indeterminate={(plan().counts.get(HOMELESS)?.taken ?? 0) > 0 && plan().counts.get(HOMELESS)?.taken !== plan().counts.get(HOMELESS)?.possible}
+                            onChange={turnHistories} />
+                        </If>
+                      }>
                         {(project) => (
                           <Mark
                             taken={plan().taken.has(project().key)}
@@ -311,9 +329,10 @@ function Items(props: { scan: OrcaScan }) {
                               const project = at("project").project;
                               const became = project && outcome(project.key);
                               if (became) return outcomeText(became);
-                              if (!project) return "These chats cannot be taken over. Each says why.";
+                              const recover = props.scan.from === "orca" && props.scan.recoverHistory;
+                              if (!project) return recover ? "Keep selected histories without a project. No session will be resumed." : "These chats cannot be taken over. Each says why.";
                               if (standing(project.key)) return standing(project.key);
-                              if (project.missing) return "Its folder no longer exists.";
+                              if (project.missing) return recover && at("project").chats ? "Folder missing. Select individual histories to keep without a project." : "Its folder no longer exists.";
                               if (project.hidden) return "Hidden in Orca.";
                               if (project.fromChats && fromOrca()) return "Not a project in Orca. Chats were held in this folder.";
                               return project.worktrees.length > 0 ? `With ${project.worktrees.length === 1 ? "1 worktree" : `${project.worktrees.length} worktrees`}` : null;
@@ -324,7 +343,7 @@ function Items(props: { scan: OrcaScan }) {
                           {(() => {
                             const { project, chats } = at("project");
                             if (chats === 0) return "No chats";
-                            const { taken, present } = (project && plan().counts.get(project.key)) || { taken: 0, present: 0 };
+                            const { taken, present } = plan().counts.get(project?.key ?? HOMELESS) ?? { taken: 0, present: 0 };
                             if (!finished() && present > 0) return present === chats ? `${chats === 1 ? "1 chat" : `${chats} chats`} in Vanish` : `${taken} of ${chats - present} new ${chats - present === 1 ? "chat" : "chats"}`;
                             return finished() ? (chats === 1 ? "1 chat" : `${chats} chats`) : `${taken} of ${chats} ${chats === 1 ? "chat" : "chats"}`;
                           })()}

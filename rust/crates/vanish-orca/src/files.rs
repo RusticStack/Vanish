@@ -7,40 +7,30 @@ use std::time::UNIX_EPOCH;
 
 use ruzstd::decoding::{FrameDecoder, StreamingDecoder};
 
-/// Calls `line` for every line of at most `max_line` bytes until it returns `false`. A longer line
-/// is skipped without being held.
+/// Calls `line` for records up to `max_line` bytes until it returns `false`. Reports if a
+/// longer record was skipped so the imported history can say it is incomplete.
 pub(crate) fn each_line(
     reader: &mut impl BufRead,
     max_line: usize,
     mut line: impl FnMut(&[u8]) -> bool,
-) -> io::Result<()> {
+) -> io::Result<bool> {
     let mut buffer = Vec::new();
-    let mut skipping = false;
+    let mut skipped = false;
     loop {
-        let available = reader.fill_buf()?;
-        if available.is_empty() {
-            if !skipping && !buffer.is_empty() {
-                line(&buffer);
-            }
-            return Ok(());
+        buffer.clear();
+        let limit = max_line.saturating_add(1) as u64;
+        if reader.by_ref().take(limit).read_until(b'\n', &mut buffer)? == 0 {
+            return Ok(skipped);
         }
-        let end = available.iter().position(|byte| *byte == b'\n');
-        let taken = end.unwrap_or(available.len());
-        if !skipping {
-            if buffer.len() + taken > max_line {
-                skipping = true;
-                buffer.clear();
-            } else {
-                buffer.extend_from_slice(&available[..taken]);
-            }
+        if buffer.last() == Some(&b'\n') {
+            buffer.pop();
+        } else if buffer.len() > max_line {
+            skipped = true;
+            reader.skip_until(b'\n')?;
+            continue;
         }
-        reader.consume(taken + usize::from(end.is_some()));
-        if end.is_some() {
-            if !skipping && !buffer.is_empty() && !line(&buffer) {
-                return Ok(());
-            }
-            skipping = false;
-            buffer.clear();
+        if !buffer.is_empty() && !line(&buffer) {
+            return Ok(skipped);
         }
     }
 }
@@ -161,13 +151,14 @@ mod tests {
 
     #[test]
     fn long_lines_are_skipped() {
-        let mut input = io::Cursor::new(b"ab\n123456789\ncd".to_vec());
+        let mut input = io::Cursor::new(b"ab\n123456789\n1234\n12345\ncd".to_vec());
         let mut lines = Vec::new();
-        each_line(&mut BufReader::with_capacity(3, &mut input), 4, |line| {
+        let skipped = each_line(&mut BufReader::with_capacity(3, &mut input), 4, |line| {
             lines.push(line.to_vec());
             true
         })
         .unwrap();
-        assert_eq!(lines, [b"ab".to_vec(), b"cd".to_vec()]);
+        assert!(skipped);
+        assert_eq!(lines, [b"ab".to_vec(), b"1234".to_vec(), b"cd".to_vec()]);
     }
 }

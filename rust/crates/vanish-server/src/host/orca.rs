@@ -33,8 +33,8 @@ const MAX_ID: usize = 64;
 const MAX_SLUG: usize = 48;
 /// `agy`'s own data folder in `~/.gemini`.
 const ANTIGRAVITY_DATA: &str = "antigravity-cli";
-const TRUNCATED: &str = "Earlier messages were not imported. This chat keeps the first request and \
-    the most recent history. The original session transcript is unchanged.";
+const TRUNCATED: &str = "Some messages were not imported. Vanish kept the available recent history \
+    and left the original transcript unchanged.";
 
 fn failed(error: impl std::fmt::Display) -> HostError {
     HostError(error.to_string())
@@ -667,6 +667,16 @@ impl Host for OrcaHost {
         Ok(added.id.to_string())
     }
 
+    async fn history_project(&self) -> Result<String, HostError> {
+        let project = self
+            .server
+            .workspaces
+            .ensure_scratch()
+            .await
+            .map_err(failed)?;
+        Ok(project.project_id.to_string())
+    }
+
     async fn find_chat(
         &self,
         provider: Provider,
@@ -679,6 +689,7 @@ impl Host for OrcaHost {
                 return Ok(removed.then_some(KnownChat::Removed));
             };
             Ok(Some(KnownChat::Here(Existing {
+                history_only: chat.history_only,
                 fork: reads::import_fork_pending(conn, &chat.thread_id, &origin)?,
                 project_id: chat.project_id.to_string(),
                 updated_at: chat.updated_at.map(|at| at.to_string()),

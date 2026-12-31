@@ -18,6 +18,7 @@ function small(now: number): OrcaScan {
   const chat = (id: number, provider: Provider, of: string | undefined, title: string, hours: number, rest: Partial<OrcaChat> = {}): OrcaChat => ({ key: `${provider}:chat-${id}`, provider, title, ...(of ? { project: `project:${of}` } : {}), updatedAt: at(hours), ...rest });
   return {
     from: "orca",
+    recoverHistory: true,
     accounts: [
       { key: "claude:default", provider: "claude", label: "Default", needsSignIn: false, inOrcaFolder: false, },
       { key: "claude:work", provider: "claude", label: "ada@harbor.example", organization: "Harbor", needsSignIn: false, inOrcaFolder: true, },
@@ -72,6 +73,7 @@ function programs(now: number): OrcaScan {
   return {
     ...base,
     from: "programs",
+    recoverHistory: true,
     accounts: [],
     servers: [],
     leftOut: [],
@@ -151,8 +153,8 @@ export function fixtureOrca(scenario: OrcaScenario = "content"): OrcaData {
     if (kind === "chat") {
       const item = found.chats.find((candidate) => candidate.key === key)!;
       if (item.historyOnly !== undefined && !choice) return { type: "skipped", detail: found.reasons[item.historyOnly]! };
-      if (item.open && choice !== "copy") return { type: "skipped", detail: "Another program has it open. Close it there and import again, or take a copy." };
-      if (!item.project || !present.has(item.project)) return { type: "skipped", detail: "Its project was not taken." };
+      if (item.open && choice !== "copy" && choice !== "history") return { type: "skipped", detail: "Another program has it open. Close it there and import again, or take a copy." };
+      if (choice !== "history" && (!item.project || !present.has(item.project))) return { type: "skipped", detail: "Its project was not taken." };
       if (item.title === "Explain the retry logic") return { type: "failed", detail: "Its transcript: the file ends in the middle of a line." };
     }
     present.add(key);
