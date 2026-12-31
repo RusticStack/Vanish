@@ -21,7 +21,10 @@ if (keystore) options.push("--keystore", keystore, "--key-alias", alias);
 // for these files too.
 const shared = { name: "Shared", contentTypes: ["public.data"], mimeTypes: ["text/plain", "text/*", "image/*", "video/*", "audio/*", "application/pdf", "application/json", "application/zip"] };
 const before = readFileSync(config, "utf8");
-writeFileSync(config, `${JSON.stringify({ ...JSON.parse(before), fileTypes: [shared] }, null, 2)}\n`);
+const android = { ...JSON.parse(before), fileTypes: [shared] };
+// Play manages updates. Without this section NSH reports no self-updating shell.
+if (options.includes("aab") || options.includes("--format=aab")) delete android.updater;
+writeFileSync(config, `${JSON.stringify(android, null, 2)}\n`);
 try {
   execFileSync(nsh, ["package", "--target", "android", ...options, "."], { cwd: app, stdio: "inherit" });
 } finally {

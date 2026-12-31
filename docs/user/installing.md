@@ -59,6 +59,8 @@ Unpack `Vanish-<version>-linux-x86_64.tar.gz` and run `./install.sh` in the fold
 
 Copy `Vanish-<version>-android-aarch64.apk` to the phone and open it. Android asks once whether the app you open it with may install apps. See [Phone](phone.md) for the first connection.
 
+If you joined the closed test on Google Play, install and update Vanish there. Switching between the two editions may require uninstalling the old copy. Send any unsent drafts before you do. See the [privacy policy](privacy.md) for what the phone keeps.
+
 ## Updates
 
 Vanish looks for a new version when you open it or come back to it, at most once a day. **Settings → About → Look now** looks at once. When there is one, **Update** shows at the foot of the chat list, with what is new.
@@ -71,7 +73,7 @@ Every version is signed, and Vanish installs only what is signed with its own ke
 
 Updates come from the public releases on GitHub. They need no account, and Vanish tells GitHub nothing about you or your computer.
 
-The phone gets the new version from one of your computers, so it has to be connected to one. Android then asks whether to install it.
+The standalone APK gets the new version from one of your computers, so the phone has to be connected to one. Android then asks whether to install it.
 
 [Servers over SSH and Linux on a Windows PC](other-computers.md) get the version of your app as soon as no agent works there.
 

@@ -91,6 +91,7 @@ Six typing runs insert 512 characters each into an empty or a 20,001-character d
 ```sh
 node scripts/version.mjs 1.2.0         # the one version of app, server and packages
 node scripts/package.mjs windows      # installers and zips, or linux (on Linux), or android
+node scripts/package.mjs android --play  # Android App Bundle with updates managed by Google Play
 node scripts/release.mjs              # all of them, with notes and checksums; publishes nothing
 ```
 
@@ -107,6 +108,8 @@ Both desktop packages compare the server and worker checksums with the remote be
 On a compact desktop, the local Vanish program gets the exact version and processor from the public release when needed. It verifies the signature, app id, version, URL, size and digest before unpacking. The desktop checks each file against the hashes in its own `server/deployment` before sending it. A cached copy works offline for that version. The remote computer needs no access to GitHub. For a first installation with no internet, take the offline bundle.
 
 The **Desktop packages** workflow builds the unsigned desktop and server packages without the release keys. It can repeat the app build on the same runner with a warm target directory. The logs show active compiler wall time, summed compiler and link time, NSH packaging time outside active Rust compilation, and each archive's compression time, download and installed bytes. Parallel compiler processes overlap, so their summed seconds can exceed wall time. The release runs the unsigned builds and tests after the same checks. Both must pass before signing.
+
+The release workflow also validates and signs an Android App Bundle for the Google Play closed test. Download the `google-play` artifact within a day and check its `SHA256SUMS`. Upload only the signed `.aab` from a real run to the closed track. The GitHub release carries the standalone APK. Both variants use the same application ID, so a phone may need to remove one before installing the other if Play uses a different signing key.
 
 A release is made on GitHub: `gh workflow run Release` tests everything, makes the packages of all systems, signs them and leaves a draft of the release that only the owner sees (`.github/workflows/release.yml`). Read its notes, try its packages, then publish it on the page of the releases. `gh workflow run Release -f trial=true` tries all that with made-up keys: no draft, and the packages stay with the run for a day. The real keys are secrets of the environment `release` (Settings > Environments), which only `main` may use:
 

@@ -1,5 +1,5 @@
 // Makes everything one system needs, from a clean checkout:
-//   node app/scripts/package.mjs windows|linux|android [--out <folder>] [--linux <folder>] [--trial]
+//   node app/scripts/package.mjs windows|linux|android [--out <folder>] [--linux <folder>] [--trial] [--play]
 //                                                      [--part app|server | --finish]
 // Windows gets installers and zips, Linux tar.gz archives, Android an APK. They land in app/.nsh/out,
 // or in the folder of --out. Vanish is the offline bundle, VanishDesktop the compact option.
@@ -31,11 +31,11 @@ const NSH_VERSION = "0.11.1";
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
-  options: { out: { type: "string" }, linux: { type: "string" }, trial: { type: "boolean", default: false }, part: { type: "string" }, finish: { type: "boolean", default: false } },
+  options: { out: { type: "string" }, linux: { type: "string" }, trial: { type: "boolean", default: false }, play: { type: "boolean", default: false }, part: { type: "string" }, finish: { type: "boolean", default: false } },
 });
 const target = positionals[0];
-if (!["windows", "linux", "android"].includes(target) || positionals.length > 1 || (values.part && (values.finish || !(target === "windows" ? ["app", "server"] : ["app"]).includes(values.part)))) {
-  console.error("node app/scripts/package.mjs windows|linux|android [--out <folder>] [--linux <folder>] [--trial] [--part app|server | --finish]");
+if (!["windows", "linux", "android"].includes(target) || positionals.length > 1 || (values.play && target !== "android") || (values.part && (values.finish || !(target === "windows" ? ["app", "server"] : ["app"]).includes(values.part)))) {
+  console.error("node app/scripts/package.mjs windows|linux|android [--out <folder>] [--linux <folder>] [--trial] [--play] [--part app|server | --finish]");
   process.exit(2);
 }
 const out = resolve(values.out ?? join(app, ".nsh/out"));
@@ -148,8 +148,9 @@ const change = values.trial ? { name, id: "dev.rusticstack.vanish.trial", scheme
 
 if (target === "android") {
   process.env.NSH = nsh;
-  withConfig(change, () => run(process.execPath, [join(app, "scripts/package-android.mjs"), "--out", out]));
-  for (const file of readdirSync(out).filter((file) => file.endsWith(".apk"))) console.log(`${mb(join(out, file))}  ${join(out, file)}`);
+  const format = values.play ? "aab" : "apk";
+  withConfig(change, () => run(process.execPath, [join(app, "scripts/package-android.mjs"), "--format", format, "--out", out]));
+  for (const file of readdirSync(out).filter((file) => file.endsWith(`.${format}`))) console.log(`${mb(join(out, file))}  ${join(out, file)}`);
   process.exit(0);
 }
 
