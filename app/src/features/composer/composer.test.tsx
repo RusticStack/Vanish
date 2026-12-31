@@ -16,6 +16,14 @@ async function openChat(app: App, title: string) {
   await app.waitFor(message);
 }
 
+async function returnFromFork(app: App) {
+  await app.waitFor("role:header[Write the setup guide]");
+  // Two quick presses on the same sidebar row start renaming the chat.
+  await app.press("label:Go back");
+  await app.waitFor("role:header[Refactor the event queue]");
+  await app.waitFor(message);
+}
+
 /** The commands that went out, in order. */
 const sent = (app: App): { command: string; value: any }[] => JSON.parse(app.storage()["fixture.composer.sent"] ?? "[]");
 const sentOf = (app: App, command: string) => sent(app).filter((entry) => entry.command === command).map((entry) => entry.value);
@@ -280,8 +288,7 @@ test("the fork suggestion keeps the remaining draft on refusal and success", asy
   await app.waitFor("Fork failed for this chat.");
   expect(text(app)).toBe(original);
   await choose();
-  await app.waitFor("role:header[Write the setup guide]");
-  await openChat(app, "Refactor the event queue");
+  await returnFromFork(app);
   expect(text(app)).toBe(original);
 });
 
@@ -315,8 +322,7 @@ test("a standalone fork clears its own command only after success", async () => 
   expect(text(app)).toBe("/fork");
   await app.keyboard.press("enter");
   await app.waitUntil(() => sentOf(app, "fork").length === 2);
-  await app.waitFor("role:header[Write the setup guide]");
-  await openChat(app, "Refactor the event queue");
+  await returnFromFork(app);
   expect(text(app)).toBe("");
 });
 
@@ -331,8 +337,7 @@ test("a late fork reply leaves the new draft alone", async () => {
   await app.clear(message);
   await app.type(message, "Keep this in the first chat");
   await change(app, { thread: "queue", holdReply: false });
-  await app.waitFor("role:header[Write the setup guide]");
-  await openChat(app, "Refactor the event queue");
+  await returnFromFork(app);
   expect(text(app)).toBe("Keep this in the first chat");
 });
 
