@@ -21,10 +21,15 @@ test("a cold list opens a long chat, then files and what was attached are chips 
 
   await app.press("role:button[Add rate limits to the public routes]");
   await app.waitFor("role:header[Add rate limits to the public routes]");
-  // The header can change before the new conversation has registered its shortcuts.
   await app.waitFor("Usage limit reached.");
+  // The title menu only offers Find once the conversation has registered the command.
+  await app.press("label:Thread actions for Add rate limits to the public routes");
+  const find = "role:menuitem[Find in thread]";
+  await app.waitFor(find);
+  await app.keyboard.press("escape");
+  await app.waitFor(find, { state: "gone" });
   const search = "role:search[Find in thread]";
-  await app.keyboard.press("mod+f");
+  await app.keyboard.press("ctrl+f");
   await app.waitFor(search);
   await app.type(search, "an old excerpt");
   await app.waitFor("1/1");
