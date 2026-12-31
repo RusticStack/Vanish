@@ -629,6 +629,7 @@ impl ScheduledTasks {
                 }
                 if launched
                     && record.task.thread_id.is_none()
+                    && thread_mode(&record.task) != ThreadMode::NewThread
                     && let Ok((thread, _)) = &finished.thread
                     && record.task.project_id == active.project_id
                 {
@@ -706,8 +707,12 @@ impl ScheduledTasks {
                     if current != Some(&message) || task.last_run_at.as_deref() != Some(&started) {
                         return Ok(true);
                     }
-                    let held = task.last_run_status == Status::Failed
-                        && task.last_run_error.as_deref() == Some(HELD_OCCURRENCE);
+                    let clear_hold = task.last_run_status == Status::Failed
+                        && task.last_run_error.as_deref() == Some(HELD_OCCURRENCE)
+                        && matches!(
+                            change,
+                            TurnChange::Queued(false) | TurnChange::Completed | TurnChange::Gone
+                        );
                     let done = !matches!(change, TurnChange::Queued(_));
                     match change {
                         TurnChange::Queued(queued) => task.last_run_queued = Some(queued),
@@ -720,7 +725,7 @@ impl ScheduledTasks {
                             task.last_run_error = Some(error);
                         }
                     }
-                    if held && task.last_run_queued == Some(false) {
+                    if clear_hold {
                         task.last_run_status = Status::Succeeded;
                         task.last_run_error = None;
                     }

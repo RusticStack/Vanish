@@ -775,3 +775,99 @@ fn a_delivery_waiting_for_its_window_survives_a_restart() {
         assert!(prompt.contains(">3</webhook-data-"), "{prompt}");
     });
 }
+
+#[tokio::test]
+async fn choosing_new_threads_while_launching_keeps_the_next_run_out_of_the_old_chat() {
+    let home = Home::new();
+    let db = Database::open(home.dir.path().join("state.sqlite")).unwrap();
+    let tasks = home.open_on(db.clone()).await;
+    let hourly = json!({"type":"interval","everyMs":3600000});
+    let id = tasks
+        .upsert(upsert(hourly.clone(), json!({"threadMode":"continue"})))
+        .await
+        .unwrap()
+        .task
+        .id;
+    let (release, wait) = tokio::sync::oneshot::channel();
+    home.host.seen.lock().unwrap().launch_reply = Some(wait);
+    let first = tasks.run_now(support::input(json!({"id":id})));
+    let change = async {
+        home.host.launched.notified().await;
+        home.clock.advance(Duration::from_secs(2));
+        let changed = tasks
+            .upsert(upsert(hourly, json!({"id":id,"threadMode":"new_thread"})))
+            .await
+            .unwrap()
+            .task;
+        assert_eq!(changed.thread_id, None);
+        release.send(()).unwrap();
+    };
+    let (result, ()) = tokio::join!(first, change);
+    result.unwrap();
+    let state = only(&tasks).await;
+    assert_eq!(state.thread_id, None);
+    assert_eq!(
+        state.thread_mode,
+        Some(wire::ScheduledTaskThreadMode::NewThread)
+    );
+    // Check the row before the reader can correct it, then reproduce a row written
+    // by an older server. Neither one may cause the next prompt to be sent there.
+    let changed = db
+        .write(|tx| {
+            tx.execute(
+                "UPDATE scheduled_tasks SET record = json_set(record, '$.task.threadId', 'old-chat')
+                 WHERE json_type(record, '$.task.threadId') = 'null'",
+                [],
+            )
+            .map_err(vanish_db::Error::from)
+        })
+        .await
+        .unwrap();
+    assert_eq!(changed, 1);
+    assert_eq!(only(&tasks).await.thread_id, None);
+    home.clock.advance(Duration::from_secs(60));
+    tasks
+        .run_now(support::input(json!({"id":id})))
+        .await
+        .unwrap();
+    let seen = home.host.seen.lock().unwrap();
+    assert_eq!((seen.launches.len(), seen.messages.len()), (2, 0));
+}
+
+#[tokio::test]
+async fn a_held_occurrence_that_ends_in_failure_keeps_the_failure() {
+    let home = Home::new();
+    let tasks = home.open().await;
+    let hourly = json!({"type":"interval","everyMs":3600000});
+    let id = tasks
+        .upsert(upsert(hourly, json!({"threadId":"existing"})))
+        .await
+        .unwrap()
+        .task
+        .id;
+    let (release, wait) = tokio::sync::oneshot::channel();
+    {
+        let mut seen = home.host.seen.lock().unwrap();
+        seen.failed_turn = Some(wait);
+        seen.held = true;
+    }
+    tasks
+        .run_now(support::input(json!({"id":id})))
+        .await
+        .unwrap();
+    home.clock.advance(Duration::from_secs(3601));
+    tasks.run_due().await;
+    until(&tasks, "held warning", |t| {
+        t[0].last_run_status == Ran::Failed
+    })
+    .await;
+    assert!(only(&tasks).await.last_run_error.unwrap().contains("held"));
+    release.send(()).unwrap();
+    until(&tasks, "turn has ended", |t| {
+        t[0].last_run_in_progress.is_none()
+    })
+    .await;
+    let state = only(&tasks).await;
+    assert_eq!(state.last_run_status, Ran::Failed);
+    assert_eq!(state.last_run_error.as_deref(), Some("Agent stopped"));
+}

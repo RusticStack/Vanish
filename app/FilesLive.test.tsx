@@ -7,8 +7,8 @@ import { Live } from "vanish-native";
 const LONG = { timeout: 30_000 };
 const live = (name: string, body: () => Promise<void>) => (Live.fixtures() ? test.skip : test)(name, body, 240_000);
 
-const start = async (title: string, settings: Record<string, unknown> = {}) => {
-  const app = await open("./App.tsx", { platform: "windows", width: 1400, height: 860, network: "live", storage: { "vanish.settings": JSON.stringify({ introSeen: true, rightPanelWidth: 760, ...settings }) } });
+const start = async (title: string, settings: Record<string, unknown> = {}, storage: Record<string, string> = {}) => {
+  const app = await open("./App.tsx", { platform: "windows", width: 1400, height: 860, network: "live", storage: { "vanish.settings": JSON.stringify({ introSeen: true, rightPanelWidth: 760, ...settings }), ...storage } });
   await app.waitFor(`role:button[${title}]`, LONG);
   await app.press(`role:button[${title}]`);
   await app.waitFor(`role:header[${title}]`, LONG);
@@ -73,23 +73,34 @@ live("what is typed reaches the disk, and rendered Markdown takes a finished tas
   await app.press("label:Show rendered markdown");
   await app.waitFor("What the board shows.");
   await app.press("role:checkbox >> nth=0");
-  await app.wait(1500);
+  await app.waitFor("label:README.md, not saved yet", LONG);
+  await app.waitUntil(() => !app.shows("label:README.md, not saved yet"), LONG);
   await app.press("label:Show markdown source");
   await app.waitUntil(() => text(app, "README.md").includes("- [x] Draw the map"), LONG);
 });
 
-live("a change of another program is found before it is written over", async () => {
-  const app = await start("Work with an agent");
+live("a change of another program survives a conflicting edit and a restart", async () => {
+  const app = await start("Work with an agent", { agentsOnQuit: "keep" });
   await goTo(app, "src/a.ts");
   await goTo(app, "signal.txt");
+  await app.clear("label:Contents of signal.txt");
   await app.type("label:Contents of signal.txt", "disk ");
-  await app.waitUntil(() => !app.shows("label:signal.txt, not saved yet"), LONG);
-  await app.wait(1500);
+  await app.waitFor("role:button[Outside edit finished]", LONG);
   await app.press("role:tab[a.ts]");
   await app.type("label:Contents of a.ts", "// mine\n");
-  await app.waitFor("The file changed on disk while you were editing. Saving replaces that change.", LONG);
-  await app.press("role:button[Load the file and drop my changes]");
-  await app.waitUntil(() => text(app, "a.ts").startsWith("// another program was here"), LONG);
+  const conflict = "The file changed on disk while you were editing. Saving replaces that change.";
+  await app.waitFor(conflict, LONG);
+  await app.quitRequest();
+  await app.waitFor("role:button[Keep copies and quit]", LONG);
+  await app.press("role:button[Keep copies and quit]");
+  await app.waitUntil(() => app.quit(), LONG);
+  const again = await start("Work with an agent", {}, app.storage());
+  await goTo(again, "src/a.ts");
+  await again.waitFor(conflict, LONG);
+  expect(text(again, "a.ts")).toContain("// mine");
+  await again.press("role:button[Load the file and drop my changes]");
+  await again.waitUntil(() => text(again, "a.ts").startsWith("// another program was here"), LONG);
+  expect(text(again, "a.ts")).not.toContain("// mine");
 });
 
 live("files are found by name and by content", async () => {
@@ -155,6 +166,7 @@ live("a turn has its own changes, and one that changed much opens them", async (
   await app.waitFor("src/c.ts", LONG);
   await app.keyboard.press("ctrl+d");
   await goTo(app, "signal.txt");
+  await app.clear("label:Contents of signal.txt");
   await app.type("label:Contents of signal.txt", "run ");
   await app.waitUntil(() => app.shows("src/e.ts") && !app.shows("src/c.ts"), { timeout: 60_000 });
 });
@@ -210,4 +222,19 @@ live("a file of 1 MB takes typing, one of 10 MB opens", async () => {
   await timed("saved", () => app.waitUntil(() => !app.shows("label:large.ts, not saved yet"), LONG));
   await timed("10 MB, its start", () => goTo(app, "logs.txt"));
   await timed("10 MB, all of it", () => app.waitUntil(() => text(app, "logs.txt").length > 5_000_000, LONG));
+  const size = text(app, "logs.txt").length;
+  expect(text(app, "logs.txt").trimEnd().endsWith("line 120000")).toBe(true);
+  await app.press("role:button[Work with an agent]");
+  await app.waitFor("role:header[Work with an agent]", LONG);
+  await goTo(app, "signal.txt");
+  await app.clear("label:Contents of signal.txt");
+  await app.type("label:Contents of signal.txt", "tail ");
+  await app.waitFor("role:button[Last line changed]", LONG);
+  await app.press("role:button[Work in harbor]");
+  await app.waitFor("label:Contents of logs.txt", LONG);
+  if (app.shows("label:Show file explorer")) await app.press("label:Show file explorer");
+  await app.waitFor("label:Refresh workspace files", LONG);
+  await app.press("label:Refresh workspace files");
+  await app.waitUntil(() => text(app, "logs.txt").trimEnd().endsWith("line 120001"), LONG);
+  expect(text(app, "logs.txt").length).toBe(size);
 });

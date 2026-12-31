@@ -2,7 +2,7 @@
 import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
 import { onPhone, toast } from "../../ui";
 import {
-  attempt, clearContexts, currentChat, draft, draftContexts, draftKey, findProject, flushDrafts, holdMessage, navigate, openSurface,
+  attempt, clearContexts, currentChat, draft, draftContexts, draftKey, endDraftEdit, findProject, flushDrafts, holdMessage, navigate, openSurface,
   readMessage, restoreContexts, restoreDraft, runCommand, sameChat, savedMessage, setDraft,
 } from "../../shell/api";
 import { draftGroup, setDraftGroup } from "../../shell/draft-group";
@@ -272,9 +272,20 @@ export function outbox(options: {
     }
   };
 
-  const fork = async () => {
-    setDraft(key, "");
-    await attempt("Could not fork the chat", data.fork().then((chat) => navigate({ name: "chat", chat })));
+  let forking = false;
+  const fork = async (command?: string) => {
+    if (forking) return;
+    forking = true;
+    try {
+      const chat = await data.fork();
+      // The suggestion already removed just its own word.
+      if (command !== undefined && untracked(() => draft(key)) === command) setDraft(key, "");
+      navigate({ name: "chat", chat });
+    } catch (error) {
+      toast({ type: "error", title: "Could not fork the chat", description: errorText(error) });
+    } finally {
+      forking = false;
+    }
   };
 
   const saveEdit = async ({ runId, before, selection, modes }: Editing, intent: Intent) => {
@@ -306,7 +317,7 @@ export function outbox(options: {
         state.editing.set(null);
         data.closeQueued(runId);
         files.clear();
-        setDraft(slot, "");
+        endDraftEdit(slot);
         clearContexts(slot);
       });
       if (intent === "alternate") await data.sendQueued(runId);
@@ -383,7 +394,7 @@ export function outbox(options: {
             return;
           case "fork":
             if (rest) break;
-            void fork();
+            void fork(draft(key));
             return;
           case "clear":
             if (rest) break;

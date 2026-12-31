@@ -25,6 +25,7 @@ const CAPABILITIES: &[&str] = &[
     "scheduledHandoff",
     "handoffProgress",
     "gitHomes",
+    "workflowFileChecks",
 ];
 
 pub(crate) struct Environment {

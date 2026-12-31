@@ -1,15 +1,18 @@
 // Quitting: whether the server of this computer, and those in its WSL distributions, go on without
 // the window.
-import { signal, untracked } from "nsh";
+import { signal, Text, untracked, View } from "nsh";
 import { Application, currentWindow, Window, windows } from "nsh/desktop";
 import type { QuitEffects } from "vanish-native";
+import { saveDocuments, unsavedFiles } from "../features/files/documents";
 import { Button, Dialog, dismissToast, toast } from "../ui";
 import { client, localKey } from "./client";
+import { flushDrafts } from "./drafts";
 import { noteQuitReason } from "./session";
 import { setting } from "./settings";
 
 /** The servers that quitting can end, while the user is asked. */
 const asking = signal<readonly QuitEffects[] | null>(null);
+const blocked = signal<{ ending: readonly QuitEffects[]; files: string[]; stored: boolean } | null>(null);
 let finishing = false;
 
 /** Without a connection to it the server of this computer cannot be asked, and what the list shows last counts. */
@@ -32,10 +35,30 @@ function decided(servers: readonly QuitEffects[]): readonly QuitEffects[] | null
   return choice === "stop" || !servers.some(isBusy) ? servers : null;
 }
 
-async function finish(ending: readonly QuitEffects[]) {
+async function finish(ending: readonly QuitEffects[], keepCopies = false) {
   if (finishing) return;
   finishing = true;
   asking.set(null);
+  blocked.set(null);
+  if (!keepCopies) await saveDocuments();
+  const stored = await flushDrafts();
+  const files = unsavedFiles();
+  const main = Window.get("main");
+  if (!stored || (main && files.length && !keepCopies)) {
+    finishing = false;
+    if (main) {
+      blocked.set({ ending, files, stored });
+      main.focus();
+    } else {
+      // The last window was a detached chat or browser. There is no dialog host left.
+      Application.cancelQuitRequest();
+      const retry = Window.get("retry-save") ?? Window.open(() => <RetrySave ending={ending} />, {
+        id: "retry-save", title: "Vanish", defaultSize: { width: 440, height: 210 },
+      });
+      retry.focus();
+    }
+    return;
+  }
   try {
     if (ending.length > 0) {
       // A server saves for a moment; no window waits for that.
@@ -48,7 +71,9 @@ async function finish(ending: readonly QuitEffects[]) {
 }
 
 async function request() {
+  if (finishing) return;
   const main = Window.get("main");
+  if (main && untracked(blocked)) return main.focus();
   const servers = await effects();
   const ending = decided(servers);
   if (ending || !main) return void finish(ending ?? idle(servers));
@@ -129,24 +154,66 @@ function explanation(servers: readonly QuitEffects[]) {
 export function QuitDialog() {
   const cancel = () => {
     asking.set(null);
+    blocked.set(null);
     Application.cancelQuitRequest();
   };
   return (
-    <Dialog
-      open={asking() !== null}
-      size="lg"
-      title={asking() ? heading(asking()!) : ""}
-      description={asking() ? explanation(asking()!) : ""}
-      onOpenChange={(open) => {
-        if (!open) cancel();
-      }}
-      footer={
-        <>
-          <Button variant="outline" label="Cancel" onPress={cancel} />
-          <Button variant="destructive-outline" label="Stop and quit" onPress={() => void finish(asking() ?? [])} />
-          <Button label="Keep running and quit" onPress={() => void finish(idle(asking() ?? []))} />
-        </>
-      }
-    />
+    <>
+      <Dialog
+        open={asking() !== null}
+        size="lg"
+        title={asking() ? heading(asking()!) : ""}
+        description={asking() ? explanation(asking()!) : ""}
+        onOpenChange={(open) => {
+          if (!open) cancel();
+        }}
+        footer={
+          <>
+            <Button variant="outline" label="Cancel" onPress={cancel} />
+            <Button variant="destructive-outline" label="Stop and quit" onPress={() => void finish(asking() ?? [])} />
+            <Button label="Keep running and quit" onPress={() => void finish(idle(asking() ?? []))} />
+          </>
+        }
+      />
+      <If when={blocked()}>
+        {(work) => (
+          <Dialog
+            open
+            size="lg"
+            title={work().stored ? "Some files are not saved" : "Could not keep your edits"}
+            description={work().stored
+              ? "Vanish kept a copy on this device. Open each file again to recover your edits. The copy on the server may be different."
+              : "Some changes are only in memory. Keep Vanish open until you can save them on this device."}
+            onOpenChange={cancel}
+            footer={
+              <>
+                <Button variant="outline" label="Keep editing" onPress={cancel} />
+                <Button variant="outline" label="Try again" onPress={() => void finish(work().ending)} />
+                <If when={work().stored}>
+                  <Button label="Keep copies and quit" onPress={() => void finish(work().ending, true)} />
+                </If>
+              </>
+            }
+          >
+            <Each of={work().files.slice(0, 4)} key={(_, index) => index}>
+              {(path) => <Text class="truncate font-mono text-xs text-foreground">{path()}</Text>}
+            </Each>
+            <If when={work().files.length > 4}>
+              <Text class="text-xs text-muted-foreground">And {work().files.length - 4} more</Text>
+            </If>
+          </Dialog>
+        )}
+      </If>
+    </>
+  );
+}
+
+function RetrySave(props: { ending: readonly QuitEffects[] }) {
+  currentWindow().set({ closeOnPress: false });
+  return (
+    <View class="flex-1 justify-center gap-4 bg-background p-6">
+      <Text class="text-sm text-foreground">Some edits are only in memory. Keep Vanish open until you can save them on this device.</Text>
+      <Button label="Try again" onPress={() => void finish(props.ending)} />
+    </View>
   );
 }

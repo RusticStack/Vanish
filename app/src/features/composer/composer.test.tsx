@@ -263,6 +263,104 @@ test("while the agent runs Enter steers, Control and Enter queues", async () => 
   expect(sentOf(app, "send").map((value) => value.delivery)).toEqual(["steer", "queue"]);
 });
 
+test("the fork suggestion keeps the remaining draft on refusal and success", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  const original = " Leave my draft here";
+  await app.type(message, original);
+  const choose = async () => {
+    await app.keyboard.press("ctrl+home");
+    for (const key of ["/", "f", "o", "r", "k"]) await app.keyboard.press(key);
+    await app.waitFor("role:option[/fork]");
+    expect(text(app)).toBe("/fork" + original);
+    await app.press("role:option[/fork]");
+  };
+  await change(app, { thread: "queue", fail: "Fork failed for this chat." });
+  await choose();
+  await app.waitFor("Fork failed for this chat.");
+  expect(text(app)).toBe(original);
+  await choose();
+  await app.waitFor("role:header[Write the setup guide]");
+  await openChat(app, "Refactor the event queue");
+  expect(text(app)).toBe(original);
+});
+
+test("reopening an unfinished queued edit restores exactly one copy", async () => {
+  const app = await start();
+  await openChat(app, "Fix the flaky upload test");
+  await app.press("id:queue >> label:Edit >> nth=0");
+  const original = "Then run the whole suite twice";
+  const updated = original + " at noon";
+  await app.waitUntil(() => text(app) === original);
+  await app.type(message, " at noon");
+  await app.waitUntil(() => Object.entries(app.storage()).some(([key, value]) => key.startsWith("vanish.draft.edit/") && value === updated));
+  const again = await start({ storage: app.storage() });
+  await openChat(again, "Fix the flaky upload test");
+  await again.press("id:queue >> label:Edit >> nth=0");
+  await again.waitFor("Editing a waiting message");
+  await again.waitUntil(() => (text(again) ?? "").includes("at noon"));
+  await again.press("label:Save the waiting message");
+  await again.waitUntil(() => sentOf(again, "editQueued").length === 1);
+  expect(sentOf(again, "editQueued")[0].text).toBe(updated);
+});
+
+test("a standalone fork clears its own command only after success", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await change(app, { thread: "queue", fail: "The fork was refused" });
+  await app.type(message, "/fork");
+  await app.keyboard.press("escape");
+  await app.keyboard.press("enter");
+  await app.waitFor("The fork was refused");
+  expect(text(app)).toBe("/fork");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => sentOf(app, "fork").length === 2);
+  await app.waitFor("role:header[Write the setup guide]");
+  await openChat(app, "Refactor the event queue");
+  expect(text(app)).toBe("");
+});
+
+test("a late fork reply leaves the new draft alone", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await change(app, { thread: "queue", holdReply: true });
+  await app.type(message, "/fork");
+  await app.keyboard.press("escape");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => sentOf(app, "fork").length === 1);
+  await app.clear(message);
+  await app.type(message, "Keep this in the first chat");
+  await change(app, { thread: "queue", holdReply: false });
+  await app.waitFor("role:header[Write the setup guide]");
+  await openChat(app, "Refactor the event queue");
+  expect(text(app)).toBe("Keep this in the first chat");
+});
+
+test("an empty edit with an attachment survives a restart and Cancel resets it", async () => {
+  const original = "Check the log";
+  const edit = async (app: App) => {
+    await openChat(app, "Fix the flaky upload test");
+    await change(app, { thread: "flaky", set: { queue: [{
+      runId: "q3", text: original, from: null, automation: null, held: null, saving: false, runtimeMode: null, interactionMode: null,
+      attachments: [{ id: "log", name: "test.log", kind: "file", sizeBytes: 30, preview: null, text: true, state: "ready", progress: null, problem: null }],
+    }] } });
+    await app.press("id:queue >> label:Edit >> nth=0");
+    await app.waitFor("label:Remove test.log");
+  };
+  const app = await start();
+  await edit(app);
+  await app.waitUntil(() => text(app) === original);
+  await app.clear(message);
+  await app.waitUntil(() => Object.entries(app.storage()).some(([key, value]) => key.startsWith("vanish.draft.edit/") && value === ""));
+  const again = await start({ storage: app.storage() });
+  await edit(again);
+  expect(text(again)).toBe("");
+  await again.press("Cancel");
+  await again.waitUntil(() => sentOf(again, "closeQueued").length === 1);
+  await again.press("id:queue >> label:Edit >> nth=0");
+  await again.waitUntil(() => text(again) === original);
+});
+
 test("a waiting message is edited in the field and the draft is kept", async () => {
   const app = await start();
   await openChat(app, "Fix the flaky upload test");
@@ -287,13 +385,13 @@ test("saving a queued edit leaves newer typing and its attachments in the field"
   await app.waitFor("Editing a waiting message");
   await app.dropFiles("id:composer", ["file:///C:/work/queue.log"]);
   await app.waitFor("queue.log");
-  await change(app, { thread: "flaky", holdEdit: true });
+  await change(app, { thread: "flaky", holdReply: true });
   await app.press("label:Save the waiting message");
   await app.waitUntil(() => sentOf(app, "editQueued").length === 1);
   expect(sentOf(app, "editQueued")[0].text).toBe("Then run the whole suite twice");
   expect(sentOf(app, "editQueued")[0].files).toEqual(["queue.log"]);
   await app.type(message, " after lunch");
-  await change(app, { thread: "flaky", holdEdit: false });
+  await change(app, { thread: "flaky", holdReply: false });
   await app.waitFor("Your newer edits are still in the field");
   expect(text(app)).toBe("Then run the whole suite twice after lunch");
   expect(sentOf(app, "closeQueued")).toEqual([]);
@@ -310,11 +408,11 @@ test("removing a file while a queued edit saves keeps the removal for the next s
   await app.waitFor("Editing a waiting message");
   await app.dropFiles("id:composer", ["file:///C:/work/queue.log"]);
   await app.waitFor("label:Remove queue.log");
-  await change(app, { thread: "flaky", holdEdit: true });
+  await change(app, { thread: "flaky", holdReply: true });
   await app.press("label:Save the waiting message");
   await app.waitUntil(() => sentOf(app, "editQueued").length === 1);
   await app.press("label:Remove queue.log");
-  await change(app, { thread: "flaky", holdEdit: false });
+  await change(app, { thread: "flaky", holdReply: false });
   await app.waitFor("Your newer edits are still in the field");
   expect(sentOf(app, "closeQueued")).toEqual([]);
   await app.press("label:Save the waiting message");

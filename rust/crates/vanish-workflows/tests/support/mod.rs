@@ -54,6 +54,9 @@ impl Clock for FakeClock {
 
 #[derive(Default)]
 pub struct Seen {
+    pub launch_reply: Option<oneshot::Receiver<()>>,
+    pub held: bool,
+    pub failed_turn: Option<oneshot::Receiver<()>>,
     pub launches: Vec<Launch>,
     pub messages: Vec<Message>,
     pub agents: Vec<AgentStart>,
@@ -183,7 +186,15 @@ impl Host for StandIn {
         match thread {
             None if starting => ready(Err(HostError::Starting)),
             Some(_) if lost => ready(Err(HostError::Failed("Reply lost.".to_owned()))),
-            Some(thread) if hang.is_none() => ready(Ok(thread)),
+            Some(thread) if hang.is_none() => {
+                let reply = self.seen.lock().unwrap().launch_reply.take();
+                Box::pin(async move {
+                    if let Some(wait) = reply {
+                        wait.await.unwrap();
+                    }
+                    Ok(thread)
+                })
+            }
             _ => Box::pin(std::future::pending()),
         }
     }
@@ -195,6 +206,9 @@ impl Host for StandIn {
                 .insert(message.command_id.clone(), message.thread_id.clone());
         }
         seen.messages.push(message);
+        if seen.held {
+            return ready(Ok(true));
+        }
         if seen.lost_reply {
             ready(Err(HostError::Failed("Reply lost.".to_owned())))
         } else {
@@ -222,7 +236,12 @@ impl Host for StandIn {
         _: &'a ThreadId,
         _: bool,
     ) -> HostResult<'a, Option<Occurrence>> {
-        ready(Ok(None))
+        ready(Ok(self
+            .seen
+            .lock()
+            .unwrap()
+            .held
+            .then_some(Occurrence::Held)))
     }
 
     fn steer_queued<'a>(&'a self, _: &'a ThreadId, _: &'a str, _: &'a str) -> HostResult<'a, bool> {
@@ -235,6 +254,12 @@ impl Host for StandIn {
         _: &'a str,
         _: bool,
     ) -> HostFuture<'a, TurnChange> {
+        if let Some(reply) = self.seen.lock().unwrap().failed_turn.take() {
+            return Box::pin(async move {
+                reply.await.unwrap();
+                TurnChange::Failed("Agent stopped".into())
+            });
+        }
         ready(TurnChange::Completed)
     }
 

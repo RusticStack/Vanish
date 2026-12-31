@@ -89,10 +89,15 @@ impl Record {
 }
 
 fn decode(text: &str) -> Result<Record, TaskError> {
-    serde_json::from_str(text).map_err(|error| TaskError {
+    let mut record: Record = serde_json::from_str(text).map_err(|error| TaskError {
         message: format!("A stored schedule task cannot be read: {error}"),
         task_id: None,
-    })
+    })?;
+    // Older versions could reattach the thread of a launch that finished after an edit.
+    if record.task.thread_mode == Some(wire::ScheduledTaskThreadMode::NewThread) {
+        record.task.thread_id = None;
+    }
+    Ok(record)
 }
 
 pub fn load(c: &Connection, id: &str) -> Result<Option<Record>, TaskError> {

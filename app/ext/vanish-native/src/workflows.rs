@@ -471,14 +471,30 @@ impl Workflows {
         Ok(files.await?.into())
     }
 
-    /// Writes a file, unless the server finds that it would not load.
+    /// Saves only over the source the user saw. Null creates a new file.
     pub async fn save_file(
         server: String,
         name: String,
         source: String,
+        if_source: Option<String>,
     ) -> Result<WorkflowFileChange, String> {
-        let input = WorkflowDefinitionSaveInput { name, source };
         let at = ServerKey::new(server);
+        let client = live::client().ok_or("Not connected to a server.")?;
+        let config = client
+            .server(&at)
+            .and_then(|server| server.config.clone())
+            .ok_or("Not connected to a server.")?;
+        if !config.environment.capabilities.workflow_file_checks {
+            return Err(
+                "Update this server to save workflows without overwriting unseen changes."
+                    .to_owned(),
+            );
+        }
+        let input = WorkflowDefinitionSaveInput {
+            name,
+            source,
+            if_source,
+        };
         let saved =
             live::command(|client| client.call::<methods::WorkflowsSaveDefinition>(at, &input));
         Ok(saved.await?.into())

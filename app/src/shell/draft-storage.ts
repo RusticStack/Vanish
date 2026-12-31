@@ -26,7 +26,7 @@ export function draftValues<T>(prefix: string, initial: T, restore: (key: string
     const made = signal<T>(initial);
     values.set(key, made);
     loadPart(prefix + key, (stored) => {
-      if (stored) restore(key, made, stored);
+      if (stored !== null) restore(key, made, stored);
     });
     return made;
   };
@@ -104,6 +104,7 @@ async function drain(key: string): Promise<boolean> {
       }
       if (revision === dirty.get(key)) {
         dirty.delete(key);
+        if (!dirty.size) cancelTimers();
         ok(key);
         return true;
       }
@@ -121,14 +122,41 @@ function save(key: string): Promise<boolean> {
   return pending;
 }
 
+function mark(key: string, value: Write) {
+  // A second edit can arrive during the write, even with the same reader.
+  dirty.set(key, saving.has(key) ? () => value() : value);
+}
+
 /** Read the latest value after any pending load, including changes made during the load. */
 export function writePart(key: string, value: Write) {
-  dirty.set(key, value);
+  mark(key, value);
   return save(key);
 }
 
+let pause: number | null = null;
+let deadline: number | null = null;
+
+/** Take large snapshots in a pause. Continuous typing must still leave a recent copy. */
+export function deferPart(key: string, value: Write) {
+  mark(key, value);
+  if (pause !== null) clearTimeout(pause);
+  pause = setTimeout(() => void flushParts(), 250);
+  deadline ??= setTimeout(() => void flushParts(), 2_000);
+}
+
+function cancelTimers() {
+  if (pause !== null) clearTimeout(pause);
+  if (deadline !== null) clearTimeout(deadline);
+  pause = deadline = null;
+}
+
 export async function flushParts() {
+  cancelTimers();
   for (const [key, apply] of unread) if (!loading.has(key)) loadPart(key, apply);
-  const saved = await Promise.all([...dirty.keys()].map(save));
-  return saved.every(Boolean);
+  // Another panel may have been edited while an earlier key was being saved.
+  while (dirty.size) {
+    const saved = await Promise.all([...dirty.keys()].map(save));
+    if (!saved.every(Boolean)) return false;
+  }
+  return true;
 }

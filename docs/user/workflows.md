@@ -13,7 +13,7 @@ Go to **Settings → Scheduled tasks** and press **New task**. Choose:
 - **Workspace**: a new worktree, the project's own folder, or a checkout you name.
 - **Check before a run**: a shell command that runs first. The agent starts only when it ends with 0. This saves your limits when there is nothing to do.
 
-You can also ask an agent to set up a task for you.
+You can also ask an agent to set up a task for you. If you choose **New thread each run** while a task is starting, the change applies to the next run.
 
 If the chat refuses a prompt, the task shows the reason. A missing reply leaves the delivery pending while Vanish checks whether the server accepted it. Wait for the result before starting another run.
 
@@ -24,6 +24,12 @@ A webhook task shows its address after you save it. The prompt can use what was 
 Turn on **Workflows** in **Settings → Labs**. The page **Workflows** then has the runs, the questions that wait for you, and the files under **Definitions**.
 
 A workflow is one `.yaml` file in the folder `workflows` of the [data folder](command-line.md), usually `~/.vanish/workflows`. Write it under **Definitions → New file**, in your own editor, or let an agent write it. Saving loads it. When a file has a mistake, the page names the line, and the last good version stays in use.
+
+Unsaved edits stay on this device under **Definitions**, even after you quit. If the server is offline, **Save** or `Ctrl+S` queues that version for the next connection. Editing it again cancels the queued save. Choose **Save** again when the new text is ready.
+
+If someone else changed the file, **Review** shows the version on disk. Copy any lines you need and choose **Keep editing**, or choose **Replace on disk** to save over the version you reviewed. If the file was deleted, **Recreate** writes a new one. **Discard changes** drops your edits. On a phone, find it under **File actions**.
+
+Both the app and the server need to check the file before replacing it. Update an older server before saving. An older app can still create files on a newer server, but it cannot replace them.
 
 A step with an agent can also work on [another of your computers](other-computers.md). Ask an agent to write such a file: it can look up the id that the step needs. The run itself stays on this computer. When the other one cannot be reached as the step begins, the run pauses; once the agent works there, the run waits for it, even if that computer sleeps in between.
 

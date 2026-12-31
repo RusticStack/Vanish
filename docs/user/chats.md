@@ -45,7 +45,7 @@ With **Suggest next prompt** in **Settings → Threads**, the empty message fiel
 | --- | --- |
 | `/model` | Change the model. |
 | `/side` or `/btw` | Ask something in a side chat. |
-| `/fork` | Continue in a new chat from the last answer. |
+| `/fork` | Continue in a new chat from the last answer. Choosing the suggestion leaves the rest of your draft in the original chat. |
 | `/clear` | Start the agent afresh. The earlier messages stay visible to you. |
 | `/usage-limits` | See how much is left of the account. |
 | `/secret` | Give the agent a key without writing it in the chat. See [Secrets and tools](secrets-and-tools.md). |
@@ -54,7 +54,7 @@ With **Suggest next prompt** in **Settings → Threads**, the empty message fiel
 
 A message you send now either waits for the turn to end (**Queue**) or goes into the running turn (**Steer**). Choose the usual way in **Settings → Chat → Follow-up behavior**. `Ctrl+Enter` sends the other way. You can move, edit, remove or send a waiting message now.
 
-A message that you edit is not sent before you save or cancel, and neither are those behind it. If you close the app meanwhile or its connection breaks, they go out as they were after two minutes.
+A message that you edit is not sent before you save or cancel, and neither are those behind it. If you close the app meanwhile or its connection breaks, they go out as they were after two minutes. If the message is still waiting when you return, **Edit** opens the unfinished draft on this device.
 
 A waiting message keeps the permissions and the **Build** or **Plan** it was sent with, whatever you choose for the chat afterwards. It shows them where they differ from the chat's, and you change them while you edit it. Only when you give the chat fewer permissions do they hold for waiting messages too. A message with other permissions or another mode than the running turn does not go into it, but waits for the next one.
 

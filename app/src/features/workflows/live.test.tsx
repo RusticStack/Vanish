@@ -32,6 +32,12 @@ live(
     await app.waitFor("Not saved. Nothing changed on the server.", { timeout: 30_000 });
     console.log("PROBLEM", app.texts().filter((text) => /^Line \d+:/.test(text)).join(" | "));
 
+    // Create without a trigger. The run below requires a checked edit of this file.
+    await app.clear("label:Contents of greet.yaml");
+    await app.type("label:Contents of greet.yaml", FILE.replace("on: { every: 1m }\n", ""));
+    await app.press("role:button[Save]");
+    await app.waitFor("Saved and running", { timeout: 30_000 });
+
     await app.clear("label:Contents of greet.yaml");
     await app.type("label:Contents of greet.yaml", FILE);
     await app.press("role:button[Save]");

@@ -1,6 +1,7 @@
 // The workflow files of a server, read again whenever the server says they changed.
 import { cleanup, effect, signal, untracked, type Accessor } from "nsh";
 import { workflows, type RunList, type WorkflowFiles, type WorkflowProblem } from "./data";
+import { readEdits } from "./edits";
 import { confirm } from "../../shell/api";
 
 /** What the last delete said, on the page it belongs to: the file, or the list once it is gone. */
@@ -30,7 +31,7 @@ export function folder(server: string, list: RunList): Folder {
     if (latest < 0) return;
     const mine = (latest += 1);
     try {
-      const next = await workflows.files(server);
+      const [next] = await Promise.all([workflows.files(server), readEdits()]);
       if (mine !== latest) return;
       files.set(next);
       error.set(null);

@@ -31,5 +31,11 @@ vanish-db = { path = "../vanish-db" }
 vanish-github = { path = "../vanish-github" }
 vanish-terminal = { path = "../vanish-terminal" }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = ["Win32_Storage_FileSystem"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1.1.7", features = ["fs"] }
+
 [dev-dependencies]
 tokio = { version = "1.55.0", features = ["rt-multi-thread", "test-util"] }

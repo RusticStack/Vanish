@@ -96,6 +96,21 @@ pub struct Document {
 }
 
 impl Document {
+    /// Restore a local copy before the first read. Even an undo to the old text must
+    /// wait for that read: the last write may have arrived after the window closed.
+    #[must_use]
+    pub fn recover(original: String, text: String) -> Self {
+        let mut document = Self::default();
+        document.read(Read {
+            bytes: original.len() as u64,
+            text: original,
+            ..Read::default()
+        });
+        document.verification = Verification::Needed;
+        document.replace(text);
+        document
+    }
+
     #[must_use]
     pub fn text(&self) -> &str {
         self.edited.as_deref().unwrap_or(&self.base)
@@ -168,12 +183,6 @@ impl Document {
     pub fn replace(&mut self, text: String) {
         self.edit(text);
         self.generation += 1;
-    }
-
-    /// Whether the text on disk begins like this.
-    #[must_use]
-    pub fn starts_with(&self, start: &str) -> bool {
-        self.disk.text.starts_with(start)
     }
 
     /// Takes what is on disk now. Unsaved text stays, and so does the version it was made
@@ -316,6 +325,9 @@ impl Document {
     pub fn unavailable(&mut self) {
         if matches!(self.verification, Verification::Reading { .. }) {
             self.verification = Verification::Needed;
+            self.failure.get_or_insert_with(|| {
+                "Could not check the file on disk. Your edits are still on this device.".into()
+            });
         }
     }
 
@@ -439,6 +451,51 @@ mod tests {
         let mut file = Document::default();
         file.read(read(text));
         file
+    }
+
+    #[test]
+    fn a_recovered_edit_checks_the_original_before_writing() {
+        let mut file = Document::recover("a\r\nb".into(), "a\nc".into());
+        assert_eq!(file.text(), "a\nc");
+        assert_eq!(file.lines(), 2);
+        assert!(file.unsaved());
+        assert!(file.save().is_none());
+        assert!(file.verify(true));
+        assert!(file.failure().is_none());
+        file.unavailable();
+        assert_eq!(file.text(), "a\nc");
+        assert!(file.failure().is_some());
+        assert!(file.verify(true));
+        assert!(file.verified(Some(read("a\r\nb"))));
+        let write = file.save().unwrap();
+        assert_eq!(write.text, "a\r\nc");
+        assert_eq!(write.replaces, Some(vec![revision("a\r\nb")]));
+        assert!(!file.saved());
+        assert!(!file.unsaved());
+    }
+
+    #[test]
+    fn recovery_keeps_other_writers_and_recognizes_a_lost_reply() {
+        let mut file = Document::recover("before".into(), String::new());
+        assert!(file.verify(true));
+        assert!(!file.verified(Some(read("somebody else"))));
+        assert!(file.conflict());
+        assert!(file.save().is_none());
+        assert_eq!(file.text(), "");
+        assert!(file.unsaved());
+
+        let mut file = Document::recover("before".into(), "sent".into());
+        assert!(file.verify(true));
+        assert!(!file.verified(Some(read("sent"))));
+        assert!(!file.unsaved());
+        assert!(file.failure().is_none());
+
+        let mut file = Document::recover("before".into(), "before".into());
+        assert!(file.unsaved());
+        assert!(file.verify(true));
+        assert!(!file.verified(Some(read("sent"))));
+        assert!(file.conflict());
+        assert_eq!(file.text(), "before");
     }
 
     #[test]

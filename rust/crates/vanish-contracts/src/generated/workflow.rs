@@ -82,6 +82,9 @@ pub struct WorkflowDefinitionFiles {
 pub struct WorkflowDefinitionSaveInput {
     pub name: String,
     pub source: String,
+    /// The exact version the editor saw. Without one, only create a new file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub if_source: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]

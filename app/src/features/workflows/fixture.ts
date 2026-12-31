@@ -1,11 +1,13 @@
 // Invented runs, questions and files, for tests and pictures.
-import { computed, signal, Storage, untracked } from "nsh";
+import { computed, host, signal, Storage, untracked } from "nsh";
 import type {
   WorkflowCard, WorkflowEvidence, WorkflowFacts, WorkflowFile, WorkflowFilter, WorkflowLine, WorkflowQuestion, WorkflowRow, WorkflowRunHead,
 } from "vanish-native";
 import type { WorkflowsData } from "./data";
 
 export function invented(): WorkflowsData {
+  const connection = signal("initial");
+  host.on("workflow-connection", (state) => connection.set(String(state)));
   const SECOND = 1000;
   const MINUTE = 60 * SECOND;
   const HOUR = 60 * MINUTE;
@@ -208,6 +210,11 @@ steps:
     revision.update((n) => n + 1);
   };
   const revision = signal(1);
+  host.on("workflow-disk", (source) =>
+    writeFiles((files) => source === null
+      ? files.filter((file) => file.name !== "release.yaml")
+      : files.map((file) => file.name === "release.yaml" ? { ...file, source: String(source) } : file)),
+  );
 
   const all = signal<readonly Work[]>(works());
   const answers = signal<ReadonlyMap<string, string>>(new Map());
@@ -238,6 +245,7 @@ steps:
   const wait = () => new Promise<void>((done) => setTimeout(done, 20));
 
   return {
+    connected: () => connection() !== "offline",
     list() {
       const filter = signal<WorkflowFilter>({ allRuns: false, text: "", kind: null, newestFirst: false, workflow: null, skipped: false });
       const rows = computed(() => new Map(listed(filter()).map((row) => [filter().allRuns || !all().find((work) => work.row.runId === row.runId)?.question ? `run:${row.runId}` : all().find((work) => work.row.runId === row.runId)!.question!.key, row])));
@@ -252,7 +260,7 @@ steps:
         const paused = all().filter((work) => work.row.tone === "failed").length;
         const nothing = sample().state !== undefined;
         return {
-          state: sample().state === "off" ? "off" : sample().state === "loading" ? "loading" : "shown", away: false, error: null, empty: nothing, problem: !nothing, revision: revision(),
+          state: sample().state === "off" ? "off" : sample().state === "loading" ? "loading" : "shown", away: connection() === "offline", error: null, empty: nothing, problem: !nothing, revision: revision(),
           waiting: nothing ? 0 : open.length + paused, skipped: nothing ? 0 : 2, answered: answers().size,
           kinds: nothing ? [] : [
             ...kinds.map((kind) => ({ kind, label: kind, count: open.filter((work) => work.question!.kind === kind).length })),
@@ -309,13 +317,18 @@ steps:
       all.update((works) => works.map((work) => (work.row.runId === run ? { workflow: work.workflow, row: { ...work.row, phase: "Cancelled", tone: "quiet", ended: true, question: null, since: Date.now() } } : work)));
     },
     async files() {
+      const reconnected = untracked(connection) === "online";
       await wait();
+      if (reconnected) await Storage.setItem("fixture.workflow.refreshed", "yes");
       return { directory: "C:/Users/you/.vanish/workflows", files: sample().state === "empty" ? [] : [...untracked(folder)], problems: [] };
     },
-    async saveFile(_server, name, source) {
+    async saveFile(_server, name, source, ifSource) {
       await wait();
+      const current = untracked(folder).find((file) => file.name === name)?.source ?? null;
+      if (current !== source && current !== ifSource) return { changed: false, problems: [{ message: "The file changed on disk. Review the current version before saving again." }] };
       const at = source.split("\n").findIndex((line) => line.startsWith("step:"));
       if (at >= 0) return { changed: false, problems: [{ message: "unknown field `step`, expected `steps`", line: at + 1 }] };
+      await Storage.setItem("fixture.workflow.saved", source);
       writeFiles((files) => [...files.filter((file) => file.name !== name), { name, source, workflows: [name.replace(/\.ya?ml$/, "")], problems: [] }].sort((a, b) => a.name.localeCompare(b.name)));
       return { changed: true, problems: [] };
     },

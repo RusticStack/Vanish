@@ -4080,6 +4080,7 @@ dependencies = [
  "jiff",
  "notify",
  "regex",
+ "rustix",
  "saphyr-parser",
  "serde",
  "serde_json",
@@ -4093,6 +4094,7 @@ dependencies = [
  "vanish-db",
  "vanish-github",
  "vanish-terminal",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

@@ -1,10 +1,10 @@
-import { expect, open, test } from "nsh/test";
+import { expect, open, test, type ClockOptions } from "nsh/test";
 import { draftOf } from "./draft";
 import { chip, duration, nthTry, stepTime } from "./words";
 
 const settings = JSON.stringify({ introSeen: true });
-const start = async (sample: object = {}, width = 1360) => {
-  const app = await open("../../../App.tsx", { platform: "windows", width, height: 860, storage: { "vanish.settings": settings, "vanish.sample.workflows": JSON.stringify(sample) } });
+const start = async (sample: object = {}, width = 1360, storage: Record<string, string> = {}, clock?: ClockOptions) => {
+  const app = await open("../../../App.tsx", { platform: "windows", width, height: 860, clock, host: {}, storage: { "vanish.settings": settings, "vanish.sample.workflows": JSON.stringify(sample), ...storage } });
   await app.openWithUrl("vanish://workflows");
   return app;
 };
@@ -50,6 +50,32 @@ test("a draft follows the file until it has edits of its own", async () => {
   expect(draft.failure()).toBe("away");
   draft.adopt();
   expect([draft.text(), draft.problems().length, draft.failure()]).toEqual(["theirs", 0, null]);
+});
+
+test("an undo during a workflow save survives both a lost reply and a restart", async () => {
+  const draft = draftOf("before", null);
+  draft.type("sent");
+  let fail!: (error: Error) => void;
+  const saving = draft.save(() => new Promise((_, reject) => (fail = reject)));
+  expect(draft.snapshot()).toEqual({ base: "before", text: "sent", queued: true });
+  draft.type("before");
+  const copy = draft.snapshot();
+  expect(copy.queued).toBe(false);
+  const arrived = draftOf(copy.base, copy.text);
+  arrived.disk("sent");
+  expect([arrived.text(), arrived.dirty()]).toEqual(["before", true]);
+  const refused = draftOf(copy.base, copy.text);
+  refused.disk("before");
+  expect([refused.text(), refused.dirty()]).toEqual(["before", false]);
+  fail(new Error("offline"));
+  await saving;
+  draft.disk("sent");
+  expect([draft.text(), draft.dirty()]).toEqual(["before", true]);
+  await draft.save(async (text, expected) => {
+    expect([text, expected]).toEqual(["before", "sent"]);
+    return { changed: true, problems: [] };
+  });
+  expect(draft.dirty()).toBe(false);
 });
 
 test("questions are answered by key, one after the other", async () => {
@@ -131,6 +157,165 @@ test("the filter narrows both lists", async () => {
   await app.press("role:button[Show 2 skipped]");
   await app.clear("label:Filter runs");
   await app.waitFor("14 runs · 4 waiting on you");
+});
+
+const editing = { "vanish.settings": JSON.stringify({ introSeen: true, agentsOnQuit: "keep" }) };
+const release = async (app: App) => {
+  await app.press("role:button[Definitions]");
+  await app.waitFor("role:button[release.yaml]");
+  await app.press("role:button[release.yaml]");
+  await app.waitFor("id:workflow-file");
+};
+const offlineEdit = async (clock?: ClockOptions) => {
+  const app = await start({}, 1360, editing, clock);
+  await release(app);
+  await app.host.send("workflow-connection", "offline");
+  await app.waitFor("Not connected");
+  await app.keyboard.press("ctrl+home");
+  await app.type("id:workflow-file", "# my edit\n");
+  return app;
+};
+
+test("an offline workflow save reaches the server after reconnecting", async () => {
+  const app = await offlineEdit();
+  await app.keyboard.press("ctrl+s");
+  await app.waitFor("Waiting for connection");
+  expect(app.storage()["fixture.workflow.saved"]).toBe(undefined);
+  await app.host.send("workflow-connection", "online");
+  await app.waitUntil(() => app.storage()["fixture.workflow.refreshed"] === "yes");
+  await app.waitFor("Saved and running");
+  expect(app.storage()["fixture.workflow.saved"]).toBe(app.value("id:workflow-file"));
+  expect(app.storage()["fixture.workflow.saved"]).toContain("# my edit");
+  await app.quitRequest();
+  await app.waitUntil(() => app.quit());
+  expect(app.storage()["vanish.workflow-drafts"]).toBe(undefined);
+});
+
+test("an offline workflow save survives a restart even with the editor closed", async () => {
+  const app = await offlineEdit();
+  await app.press("role:button[Save]");
+  await app.waitFor("Waiting for connection");
+  await app.press("Definitions");
+  await app.quitRequest();
+  await app.waitUntil(() => app.quit());
+  expect(app.storage()["fixture.workflow.saved"]).toBe(undefined);
+  const again = await start({}, 1360, app.storage());
+  await again.waitUntil(() => Boolean(again.storage()["fixture.workflow.saved"]));
+  expect(again.storage()["fixture.workflow.saved"]).toContain("# my edit");
+  await again.waitUntil(() => !again.storage()["vanish.workflow-drafts"]);
+});
+
+test("an offline workflow save and its cancellation survive an abrupt stop", async () => {
+  const app = await offlineEdit({});
+  await app.keyboard.press("ctrl+s");
+  await app.waitFor("Waiting for connection");
+  const requested = app.storage();
+  await app.keyboard.press("x");
+  await app.waitFor("Not connected");
+  const canceled = app.storage();
+  const saved = await start({}, 1360, requested);
+  await saved.waitUntil(() => Boolean(saved.storage()["fixture.workflow.saved"]));
+  expect(saved.storage()["fixture.workflow.saved"]).toContain("# my edit");
+  const local = await start({}, 1360, canceled);
+  await release(local);
+  expect(local.value("id:workflow-file")).toBe(app.value("id:workflow-file"));
+  expect(local.storage()["fixture.workflow.saved"]).toBe(undefined);
+});
+
+test("editing again keeps an offline workflow local until Save is chosen again", async () => {
+  const app = await offlineEdit();
+  await app.keyboard.press("ctrl+s");
+  await app.waitFor("Waiting for connection");
+  await app.type("id:workflow-file", "# later\n");
+  await app.waitFor("Not connected");
+  const text = app.value("id:workflow-file");
+  await app.quitRequest();
+  await app.waitUntil(() => app.quit());
+  const again = await start({}, 1360, app.storage());
+  await again.host.send("workflow-connection", "offline");
+  await release(again);
+  expect(again.value("id:workflow-file")).toBe(text);
+  await again.host.send("workflow-connection", "online");
+  await again.waitUntil(() => again.storage()["fixture.workflow.refreshed"] === "yes");
+  expect(again.storage()["fixture.workflow.saved"]).toBe(undefined);
+  await again.press("role:button[Discard changes]");
+  await again.waitUntil(() => !again.storage()["vanish.workflow-drafts"]);
+});
+
+test("undoing the last offline workflow edit keeps the recovered editor open", async () => {
+  const app = await start({}, 1360, editing);
+  await release(app);
+  await app.host.send("workflow-disk", "");
+  await app.waitUntil(() => app.value("id:workflow-file") === "");
+  await app.host.send("workflow-connection", "offline");
+  await app.type("id:workflow-file", "# first");
+  await app.quitRequest();
+  await app.waitUntil(() => app.quit());
+  const again = await start({}, 1360, app.storage());
+  await again.host.send("workflow-connection", "offline");
+  await release(again);
+  expect(again.value("id:workflow-file")).toBe("# first");
+  await again.clear("id:workflow-file");
+  await again.type("id:workflow-file", "# second");
+  expect(again.value("id:workflow-file")).toBe("# second");
+});
+
+test("a conflicting offline save requires a review of the version being replaced", async () => {
+  const app = await offlineEdit();
+  await app.keyboard.press("ctrl+s");
+  await app.waitFor("Waiting for connection");
+  await app.host.send("workflow-disk", "# changed elsewhere\n");
+  await app.host.send("workflow-connection", "online");
+  await app.waitFor("role:button[Review]");
+  expect(app.storage()["fixture.workflow.saved"]).toBe(undefined);
+  expect(app.value("id:workflow-file")).toContain("# my edit");
+  await app.keyboard.press("ctrl+s");
+  await app.waitFor("label:Version on disk");
+  expect(app.value("label:Version on disk")).toContain("# changed elsewhere");
+  await app.host.send("workflow-disk", "# changed again\n");
+  await app.waitFor("The file changed again. Close this window and review the latest version.");
+  await app.press("role:button[Keep editing]");
+  await gone(app, "label:Version on disk");
+  await app.press("role:button[Review]");
+  await app.waitFor("label:Version on disk");
+  expect(app.value("label:Version on disk")).toContain("# changed again");
+  await app.press("role:button[Replace on disk]");
+  await app.waitFor("Saved and running");
+  expect(app.storage()["fixture.workflow.saved"]).toContain("# my edit");
+});
+
+test("a conflicting offline save in the background leaves Review usable when reopened", async () => {
+  const app = await offlineEdit();
+  await app.keyboard.press("ctrl+s");
+  await app.waitFor("Waiting for connection");
+  await app.press("Definitions");
+  await app.waitFor("role:button[release.yaml]");
+  await app.host.send("workflow-disk", "# changed outside the editor\n");
+  await app.host.send("workflow-connection", "online");
+  const notice = "Could not save release.yaml";
+  await app.waitFor(notice);
+  await app.press("role:button[release.yaml]");
+  await app.waitFor("role:button[Review]");
+  await gone(app, notice);
+  await app.press("role:button[Review]");
+  await app.waitFor("label:Version on disk");
+  expect(app.value("label:Version on disk")).toContain("# changed outside the editor");
+  expect(app.value("id:workflow-file")).toContain("# my edit");
+});
+
+test("an offline workflow save cannot silently recreate a deleted file", async () => {
+  const app = await offlineEdit();
+  await app.keyboard.press("ctrl+s");
+  await app.waitFor("Waiting for connection");
+  await app.host.send("workflow-disk", null);
+  await app.host.send("workflow-connection", "online");
+  await app.waitFor("role:button[Review]");
+  expect(app.storage()["fixture.workflow.saved"]).toBe(undefined);
+  await app.press("role:button[Review]");
+  await app.waitFor("role:button[Recreate]");
+  await app.press("role:button[Recreate]");
+  await app.waitFor("Saved and running");
+  expect(app.storage()["fixture.workflow.saved"]).toContain("# my edit");
 });
 
 test("a file is written, refused with its line, and saved", async () => {

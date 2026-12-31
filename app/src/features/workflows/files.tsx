@@ -2,9 +2,10 @@
 import { cleanup, computed, effect, signal, Text, untracked, View } from "nsh";
 import { Button as Press, Editor, type EditorDiagnostic, type EditorRef } from "nsh/base";
 import { codeFont, setting } from "../../shell/api";
-import { Button, cx, EmptyState, FindBar, emptyQuery, focusKeys, focusRing, Icon, Input, ScrollArea, trackEditable, type FindQuery } from "../../ui";
-import { workflows, type RunList, type WorkflowFile, type WorkflowProblem } from "./data";
-import { draftOf, heldDraft, heldNames, holdDraft, newFile, type Draft } from "./draft";
+import { Button, cx, Dialog, EmptyState, FindBar, emptyQuery, focusKeys, focusRing, Icon, Input, ScrollArea, trackEditable, type FindQuery } from "../../ui";
+import type { RunList, WorkflowFile, WorkflowProblem } from "./data";
+import type { Draft } from "./draft";
+import { editFile, forgetFile, heldNames, saveFile } from "./edits";
 import { folder, type Folder } from "./folder";
 import { openFile, place, serverLabel } from "./state";
 
@@ -36,7 +37,7 @@ function Problems(props: { title: string; problems: readonly WorkflowProblem[]; 
 }
 
 /** What is wrong with the folder as a whole. */
-function Between(props: { folder: Folder; list: RunList; file: string | null }) {
+function Between(props: { folder: Folder; list: RunList; file: string | null; draft?: Draft }) {
   const refused = () => {
     const last = props.folder.refusal();
     return last?.at === props.file ? last : null;
@@ -46,7 +47,11 @@ function Between(props: { folder: Folder; list: RunList; file: string | null }) 
     <>
       <If when={props.list.facts().away}>
         <View class="shrink-0 border-b border-border px-4 py-2" role="status">
-          <Text class="text-xs text-muted-foreground">{serverLabel(props.folder.server)} is not connected. What you write here stays, and saves once it is back.</Text>
+          <Text class="text-xs text-muted-foreground">
+            {props.draft?.queued()
+              ? "Waiting for connection. If you edit again, choose Save again to send the new text."
+              : `${serverLabel(props.folder.server)} is offline. Edits stay on this device. Choose Save to send them when it reconnects.`}
+          </Text>
         </View>
       </If>
       <If when={props.list.facts().away ? null : props.folder.error()}>{(error) => <Problems title="Could not read the workflow files" problems={[{ message: error() }]} />}</If>
@@ -116,51 +121,53 @@ export function Files(props: { server: string; list: RunList; grouped?: boolean 
     return file.workflows.length === 0 ? "Defines no workflows" : file.workflows.map((workflow) => workflow.replace(/@\d+$/, "")).join(", ");
   };
   return (
-    <If when={here.files()} else={<Unread folder={here} list={props.list} />}>
-      {(read) => (
-        <View class={props.grouped ? "" : "min-h-0 flex-1"}>
-          <Between folder={here} list={props.list} file={null} />
-          <View class={props.grouped ? "gap-3" : "w-full max-w-3xl gap-3 self-center p-6"}>
-            <View class="flex-row items-center gap-3">
-              <Text class="min-w-0 flex-1 text-xs text-muted-foreground">
-                <If when={!props.grouped} else={<Text class="font-mono">{read().directory}</Text>}>
-                  Every file in <Text class="font-mono text-foreground">{read().directory}</Text> defines workflows. A change to one is picked up without a restart.
-                </If>
-              </Text>
-              <NewFile onCreate={open} />
-            </View>
-            <If
-              when={listed().length > 0}
-              else={
-                <View class="rounded-lg border border-dashed border-border p-6">
-                  <Text class="text-center text-sm text-muted-foreground">No workflows yet. Make the first file here, or ask an agent to write one in that folder.</Text>
-                </View>
-              }
-            >
-              <View class="overflow-hidden rounded-lg border border-border" role="list" accessibilityLabel="Workflow files">
-                <Each of={listed()} key={(file) => file.name}>
-                  {(file, index) => (
-                    <Press
-                      class={cx("flex-row items-center gap-3 border-border px-3 py-2.5 hover:bg-accent/50", index() > 0 && "border-t", focusRing)}
-                      accessibilityLabel={file().problems.length > 0 ? `${file().name}, does not load` : file().name}
-                      onPress={() => open(file().name)}
-                    >
-                      <Icon name="file-code" />
-                      <View class="min-w-0 flex-1">
-                        <Text class="truncate font-mono text-sm text-foreground">{file().name}</Text>
-                        <Text class="truncate text-xs text-muted-foreground">{about(file())}</Text>
-                      </View>
-                      <If when={file().problems.length > 0}>
-                        <Text class="shrink-0 text-xs font-medium text-destructive-foreground">Does not load</Text>
-                      </If>
-                    </Press>
-                  )}
-                </Each>
-              </View>
-            </If>
+    <If when={here.files() !== null || heldNames(server).length > 0} else={<Unread folder={here} list={props.list} />}>
+      <View class={props.grouped ? "" : "min-h-0 flex-1"}>
+        <Between folder={here} list={props.list} file={null} />
+        <View class={props.grouped ? "gap-3" : "w-full max-w-3xl gap-3 self-center p-6"}>
+          <View class="flex-row items-center gap-3">
+            <Text class="min-w-0 flex-1 text-xs text-muted-foreground">
+              <If when={here.files()} else="Drafts on this device">
+                {(read) => (
+                  <If when={!props.grouped} else={<Text class="font-mono">{read().directory}</Text>}>
+                    Every file in <Text class="font-mono text-foreground">{read().directory}</Text> defines workflows. A change to one is picked up without a restart.
+                  </If>
+                )}
+              </If>
+            </Text>
+            <NewFile onCreate={open} />
           </View>
+          <If
+            when={listed().length > 0}
+            else={
+              <View class="rounded-lg border border-dashed border-border p-6">
+                <Text class="text-center text-sm text-muted-foreground">No workflows yet. Make the first file here, or ask an agent to write one in that folder.</Text>
+              </View>
+            }
+          >
+            <View class="overflow-hidden rounded-lg border border-border" role="list" accessibilityLabel="Workflow files">
+              <Each of={listed()} key={(file) => file.name}>
+                {(file, index) => (
+                  <Press
+                    class={cx("flex-row items-center gap-3 border-border px-3 py-2.5 hover:bg-accent/50", index() > 0 && "border-t", focusRing)}
+                    accessibilityLabel={file().problems.length > 0 ? `${file().name}, does not load` : file().name}
+                    onPress={() => open(file().name)}
+                  >
+                    <Icon name="file-code" />
+                    <View class="min-w-0 flex-1">
+                      <Text class="truncate font-mono text-sm text-foreground">{file().name}</Text>
+                      <Text class="truncate text-xs text-muted-foreground">{about(file())}</Text>
+                    </View>
+                    <If when={file().problems.length > 0}>
+                      <Text class="shrink-0 text-xs font-medium text-destructive-foreground">Does not load</Text>
+                    </If>
+                  </Press>
+                )}
+              </Each>
+            </View>
+          </If>
         </View>
-      )}
+      </View>
     </If>
   );
 }
@@ -170,7 +177,7 @@ export interface OpenFile {
   draft: Draft;
   server: string;
   /** Its whole path on the server. */
-  path: string;
+  path: () => string;
   away: () => boolean;
   /** The file is on the server. */
   saved: () => boolean;
@@ -188,16 +195,15 @@ const pathIn = (folder: string, name: string) => folder + (folder.includes("\\")
 function Editing(props: { folder: Folder; list: RunList; name: string }) {
   const { folder: here, name } = untracked(() => ({ folder: props.folder, name: props.name }));
   const onDisk = computed(() => here.files()?.files.find((file) => file.name === name) ?? null);
-  const first = untracked(onDisk);
-  const draft = heldDraft(here.server, name) ?? draftOf(first?.source ?? "", first ? null : newFile(name));
+  const draft = editFile(here.server, name, untracked(onDisk)?.source ?? null);
   let editor: EditorRef | undefined;
 
   effect(() => {
+    if (!here.files()) return;
     const file = onDisk();
     untracked(() => {
-      if (!file) return;
-      draft.disk(file.source);
-      if (file.problems.length === 0) draft.loaded();
+      draft.disk(file?.source ?? null);
+      if (file?.problems.length === 0) draft.loaded();
     });
   });
   let shown = untracked(draft.adopted);
@@ -209,39 +215,43 @@ function Editing(props: { folder: Folder; list: RunList; name: string }) {
   });
 
   const away = () => props.list.facts().away;
-  const save = async () => {
-    if (untracked(away)) return;
-    await draft.save((text) => workflows.saveFile(here.server, name, text));
+  const reviewing = signal<{ source: string | null } | null>(null);
+  const write = async () => {
+    await saveFile(here.server, name, draft);
     await here.read();
   };
+  const save = () => {
+    if (untracked(away)) return draft.queue();
+    const change = untracked(draft.conflict);
+    if (change) reviewing.set(change);
+    else void write();
+  };
+  const replace = () => {
+    if (untracked(away) || untracked(reviewing) !== untracked(draft.conflict)) return;
+    reviewing.set(null);
+    void write();
+  };
   const leave = () => place.update((at) => (at.name === "file" && at.file === name ? { name: "files", everywhere: at.everywhere } : at));
-  let gone = false;
   const remove = async () => {
     if (!(await here.remove(name))) return;
-    gone = true;
+    forgetFile(here.server, name);
     leave();
   };
   const discard = () => {
     draft.adopt();
-    if (!untracked(onDisk)) {
-      gone = true;
-      leave();
-    }
+    if (!untracked(onDisk)) leave();
   };
   openedFile.set({
     draft,
     server: here.server,
-    path: pathIn(untracked(here.files)?.directory ?? "", name),
+    path: () => here.files() ? pathIn(here.files()!.directory, name) : name,
     away,
     saved: () => onDisk() !== null,
-    save: () => void save(),
+    save,
     discard,
     remove: () => void remove(),
   });
-  cleanup(() => {
-    openedFile.set(null);
-    holdDraft(here.server, name, !gone && untracked(draft.dirty) ? draft : null);
-  });
+  cleanup(() => openedFile.set(null));
 
   const broken = () => (draft.problems().length === 0 ? (onDisk()?.problems ?? []) : []);
   const goTo = (line: number) => {
@@ -269,24 +279,46 @@ function Editing(props: { folder: Folder; list: RunList; name: string }) {
     return found().current === null ? `${found().count} results` : `${found().current! + 1} of ${found().count}`;
   };
   const keys = focusKeys({
-    "mod+s": () => void save(),
+    "mod+s": save,
     "mod+f": () => void find(),
     escape: () => (untracked(query) ? closeFind() : editor?.run("singleSelection")),
   });
 
   return (
     <View class="min-h-0 flex-1" {...keys}>
-      <Between folder={here} list={props.list} file={name} />
+      <Between folder={here} list={props.list} file={name} draft={draft} />
       <If when={draft.stale()}>
         <View class="shrink-0 flex-row items-center gap-3 border-b border-border px-4 py-2" role="status">
-          <Text class="min-w-0 flex-1 text-xs text-muted-foreground">The file changed on disk while you were editing. Saving replaces that change.</Text>
-          <Button size="xs" variant="outline" label="Load the file and drop my changes" disabled={draft.saving()} onPress={draft.adopt} />
+          <Text class="min-w-0 flex-1 text-xs text-muted-foreground">{onDisk() ? "The file changed on disk." : "The file was deleted on disk."} Your edits are still here.</Text>
+          <Button size="xs" variant="outline" label="Review" disabled={draft.saving()} onPress={() => reviewing.set(draft.conflict())} />
         </View>
+      </If>
+      <If when={reviewing()}>
+        {(version) => (
+          <Dialog
+            open
+            size="xl"
+            title={`${name} on disk`}
+            description={version() !== draft.conflict() ? "The file changed again. Close this window and review the latest version." :
+              version().source === null ? "The file was deleted. Recreate it with your edits?" : "Replacing this version saves your edits over it. You can copy text from here first."}
+            onOpenChange={() => reviewing.set(null)}
+            footer={
+              <>
+                <Button variant="outline" label="Keep editing" onPress={() => reviewing.set(null)} />
+                <Button variant="destructive-outline" label={version().source === null ? "Recreate" : "Replace on disk"} disabled={away() || !draft.dirty() || version() !== draft.conflict()} onPress={replace} />
+              </>
+            }
+          >
+            <If when={version().source !== null}>
+              <Editor class="h-72" accessibilityLabel="Version on disk" defaultValue={version().source ?? ""} language="yaml" softWrap readOnly />
+            </If>
+          </Dialog>
+        )}
       </If>
       <If when={broken().length > 0}>
         <Problems title="The file on disk does not load. The last version that did keeps running." problems={broken()} onLine={goTo} />
       </If>
-      <If when={draft.problems().length > 0}>
+      <If when={draft.problems().length > 0 && !draft.stale()}>
         <Problems title={draft.written() ? "Saved, but it does not run yet." : "Not saved. Nothing changed on the server."} problems={draft.problems()} onLine={goTo} />
       </If>
       <If when={draft.failure()}>{(why) => <Problems title="Could not save" problems={[{ message: why() }]} />}</If>
@@ -336,8 +368,11 @@ function Editing(props: { folder: Folder; list: RunList; name: string }) {
 
 export function File(props: { server: string; list: RunList; name: string }) {
   const here = folder(untracked(() => props.server), untracked(() => props.list));
+  // Undo can remove the last local draft while the server is still offline.
+  let opened = false;
+  const ready = () => (opened ||= here.files() !== null || heldNames(props.server).includes(props.name));
   return (
-    <If when={here.files() !== null} else={<Unread folder={here} list={props.list} />}>
+    <If when={ready()} else={<Unread folder={here} list={props.list} />}>
       <Editing folder={here} list={props.list} name={props.name} />
     </If>
   );

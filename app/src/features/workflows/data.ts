@@ -5,7 +5,7 @@ import {
   type WorkflowCard, type WorkflowEvidence, type WorkflowFacts, type WorkflowFileChange, type WorkflowFiles, type WorkflowFilter,
   type WorkflowLine, type WorkflowQuestion, type WorkflowRow, type WorkflowRunState,
 } from "vanish-native";
-import { liveList, liveValue, type LiveList } from "../../shell/api";
+import { client, liveList, liveValue, type LiveList } from "../../shell/api";
 import { invented } from "./fixture";
 
 export type * from "vanish-native";
@@ -29,17 +29,19 @@ export interface RunStory {
 }
 
 export interface WorkflowsData {
+  connected(server: string): boolean;
   list(server: string): RunList;
   story(server: string, run: string): RunStory;
   answer(server: string, question: WorkflowQuestion, choice: string, reason: string): Promise<void>;
   resume(server: string, run: string): Promise<void>;
   cancel(server: string, run: string): Promise<void>;
   files(server: string): Promise<WorkflowFiles>;
-  saveFile(server: string, name: string, source: string): Promise<WorkflowFileChange>;
+  saveFile(server: string, name: string, source: string, ifSource: string | null): Promise<WorkflowFileChange>;
   deleteFile(server: string, name: string): Promise<WorkflowFileChange>;
 }
 
 const live: WorkflowsData = {
+  connected: (server) => client().connections().some((connection) => connection.server === server && connection.connected),
   list(server) {
     const source = new WorkflowList(server);
     cleanup(() => source.dispose());
@@ -66,7 +68,7 @@ const live: WorkflowsData = {
   resume: (server, run) => Workflows.resume(server, run),
   cancel: (server, run) => Workflows.cancel(server, run),
   files: (server) => Workflows.files(server),
-  saveFile: (server, name, source) => Workflows.saveFile(server, name, source),
+  saveFile: (server, name, source, ifSource) => Workflows.saveFile(server, name, source, ifSource),
   deleteFile: (server, name) => Workflows.deleteFile(server, name),
 };
 

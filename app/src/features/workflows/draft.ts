@@ -2,15 +2,25 @@
 import { batch, signal, untracked } from "nsh";
 import type { WorkflowFileChange, WorkflowProblem } from "./data";
 
-const same = (a: string, b: string) => a === b || a.replaceAll("\r\n", "\n") === b.replaceAll("\r\n", "\n");
+const same = (a: string, b: string) => a === b || ((a.includes("\r") || b.includes("\r")) && a.replaceAll("\r\n", "\n") === b.replaceAll("\r\n", "\n"));
+
+export interface SavedDraft {
+  base: string | null;
+  text: string;
+  queued: boolean;
+}
 
 export interface Draft {
   /** What the editor holds. */
   text: () => string;
   dirty: () => boolean;
   saving: () => boolean;
+  queued: () => boolean;
+  queue: () => void;
+  snapshot: () => SavedDraft;
   /** Somebody else changed the file under these edits. */
   stale: () => boolean;
+  conflict: () => { source: string | null } | null;
   /** Why the text was refused, or why it does not run. */
   problems: () => readonly WorkflowProblem[];
   /** The last save wrote the file. */
@@ -22,45 +32,60 @@ export interface Draft {
   adopted: () => number;
   type: (text: string) => void;
   /** The file as it is on the server now. */
-  disk: (source: string) => void;
+  disk: (source: string | null) => void;
   /** The server read the files again and this one loads. */
   loaded: () => void;
   adopt: () => void;
-  save: (write: (text: string) => Promise<WorkflowFileChange>) => Promise<void>;
+  save: (write: (text: string, ifSource: string | null) => Promise<WorkflowFileChange>) => Promise<void>;
 }
 
-/** `start` is what a file that is not on the server yet begins as. */
-export function draftOf(source: string, start: string | null): Draft {
+/** A null source means there was no file. An empty file is a different starting point. */
+export function draftOf(source: string | null, start: string | null, changed: (when: "now" | "later") => void = () => {}, waiting = false): Draft {
   // What the edits began from, and the file as it was last seen.
-  const baseline = signal(source);
+  let baseline = source;
   let seen = source;
-  const text = signal(start ?? source);
-  const stale = signal<{ source: string } | null>(null);
+  const text = signal(start ?? source ?? "");
+  const dirty = signal(source === null || (start !== null && !same(start, source)));
+  const stale = signal<{ source: string | null } | null>(null);
+  const queued = signal(waiting);
   const saving = signal<string | null>(null);
   const problems = signal<readonly WorkflowProblem[]>([]);
   const written = signal(false);
   const failure = signal<string | null>(null);
   const saved = signal(false);
   const adopted = signal(0);
-  // Not computed: that would end with the editor that made it, and the draft outlives it.
-  const dirty = () => !same(text(), baseline());
-
   const adopt = () =>
     batch(() => {
-      baseline.set(seen);
-      text.set(seen);
+      baseline = seen;
+      text.set(seen ?? "");
+      dirty.set(false);
+      queued.set(false);
       stale.set(null);
       problems.set([]);
       failure.set(null);
       saved.set(false);
       adopted.update((n) => n + 1);
+      changed("now");
     });
 
   return {
     text,
     dirty,
     saving: () => saving() !== null,
+    queued,
+    queue() {
+      if (!untracked(dirty) || untracked(saving) !== null || untracked(stale)) return;
+      queued.set(true);
+      changed("now");
+    },
+    snapshot() {
+      // An undo while saving must survive even if the write arrives after quit.
+      const sent = saving();
+      const base = sent !== null && !dirty() ? sent : baseline;
+      return { base, text: text(), queued: queued() || (sent === text() && !stale()) };
+    },
     stale: () => stale() !== null,
+    conflict: stale,
     problems,
     written,
     failure,
@@ -68,8 +93,18 @@ export function draftOf(source: string, start: string | null): Draft {
     adopted,
     type(next) {
       // With every edit undone nothing of the person's own is left: the changed file shows.
-      if (untracked(stale) && untracked(saving) === null && same(next, untracked(baseline))) adopt();
-      else text.set(next);
+      const before = untracked(text);
+      if (next === before) return;
+      const clean = baseline !== null && same(next, baseline);
+      if (clean && untracked(stale) && untracked(saving) === null) return adopt();
+      // The copy on disk must stop asking for a save as soon as the user edits again.
+      const cancels = untracked(queued) || untracked(saving) === before;
+      batch(() => {
+        queued.set(false);
+        text.set(next);
+        dirty.set(!clean);
+        changed(clean || cancels ? "now" : "later");
+      });
     },
     disk: (next) =>
       untracked(() => {
@@ -78,9 +113,13 @@ export function draftOf(source: string, start: string | null): Draft {
         const sent = saving();
         if (sent !== null) {
           if (next !== sent) stale.set({ source: next });
-        } else if (next === baseline()) stale.set(null);
-        else if (dirty()) stale.set({ source: next });
-        else adopt();
+        } else if (next === baseline) stale.set(null);
+        else if (next !== null && same(next, text())) adopt();
+        else if (dirty() || next === null) {
+          queued.set(false);
+          stale.set({ source: next });
+          changed("now");
+        } else adopt();
       }),
     loaded: () => {
       if (untracked(written)) problems.set([]);
@@ -92,40 +131,41 @@ export function draftOf(source: string, start: string | null): Draft {
         const sent = text();
         // Saving over a change that was already shown is a choice; one that lands meanwhile is not.
         const overwritten = stale();
+        const expected = overwritten ? overwritten.source : baseline;
         batch(() => {
           saving.set(sent);
+          queued.set(false);
           failure.set(null);
+          changed("now");
         });
         try {
-          const change = await write(sent);
+          const change = await write(sent, expected);
           batch(() => {
             problems.set(change.problems);
             written.set(change.changed);
             if (!change.changed) return;
-            baseline.set(sent);
-            if (untracked(stale) === overwritten) stale.set(null);
+            baseline = sent;
+            dirty.set(!same(text(), sent));
+            if (untracked(stale) === overwritten) {
+              seen = sent;
+              stale.set(null);
+            }
             saved.set(true);
           });
         } catch (error) {
+          // With a lost reply the undo still has to be checked against the disk.
+          if (!dirty()) {
+            baseline = sent;
+            if (stale() === overwritten) seen = sent;
+            dirty.set(true);
+          }
           failure.set(error instanceof Error ? error.message : String(error));
         }
         saving.set(null);
+        changed("now");
       }),
   };
 }
-
-// Edits not saved yet, by server and file: leaving a file loses nothing.
-const held = signal<ReadonlyMap<string, Draft>>(new Map());
-const at = (server: string, name: string) => `${server}\n${name}`;
-
-export const heldDraft = (server: string, name: string) => untracked(held).get(at(server, name)) ?? null;
-export function holdDraft(server: string, name: string, draft: Draft | null) {
-  const next = new Map(untracked(held));
-  if (draft) next.set(at(server, name), draft);
-  else next.delete(at(server, name));
-  held.set(next);
-}
-export const heldNames = (server: string) => [...held().keys()].filter((key) => key.startsWith(`${server}\n`)).map((key) => key.slice(server.length + 1));
 
 export const newFile = (name: string) => `name: ${name.replace(/\.ya?ml$/, "")}
 version: 1

@@ -90,7 +90,7 @@ interface WorkflowsModule {
   resume(server: string, run: string): Promise<void>;
   cancel(server: string, run: string): Promise<void>;
   files(server: string): Promise<WorkflowFiles>;
-  saveFile(server: string, name: string, source: string): Promise<WorkflowFileChange>;
+  saveFile(server: string, name: string, source: string, ifSource: string | null): Promise<WorkflowFileChange>;
   deleteFile(server: string, name: string): Promise<WorkflowFileChange>;
 }
 export const Workflows: WorkflowsModule = { answer: real, resume: real, cancel: real, files: real, saveFile: real, deleteFile: real };

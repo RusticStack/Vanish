@@ -8,7 +8,11 @@ The panel on the right shows files, changes, terminals and pages next to the cha
 
 You can edit text files and save them. If the file changed on the disk meanwhile, Vanish asks before it replaces anything. Select text and choose **Quote** or **Comment** to put it into your next message.
 
-If a save fails, keep the tab open. Vanish keeps your text, including an edit you undid while the save was in progress. Choose **Try again** once the disk or connection is available. If Vanish reports a conflict, **Save** replaces the disk copy. **Load the file and drop my changes** discards your edits. Copy any text you want to keep before choosing.
+Vanish makes a local copy of unsaved text when you pause and every two seconds while you keep typing. If the app stops unexpectedly, reopen the same file on this device to recover the last copy.
+
+If a save fails, your text stays in the editor, including an edit you undid while the save was in progress. Choose **Try again** once the disk or connection is available. If Vanish reports a conflict, **Save** replaces the disk copy. **Load the file and drop my changes** discards your edits. Copy any text you want to keep before choosing.
+
+Quitting gives open and hidden files a chance to finish saving before the server stops. If any are still unsaved, **Keep copies and quit** lets you recover them by opening the same files on this device. Vanish checks the disk before retrying. If this device cannot keep a copy, leave the app open, make space and choose **Try again**.
 
 Vanish also shows Markdown, tables (CSV, TSV), images, sound, video, notebooks, SQLite databases, archives, fonts and Mermaid diagrams. Notebooks and databases are only for reading, and code in them never runs.
 

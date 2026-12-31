@@ -1,6 +1,7 @@
 // Stand-in of src/files/: the tree, open files, search and editors of the invented projects.
 // What goes wrong is chosen by content: a text with "CONFLICT" finds the file changed on disk, one with
-// "DISK FULL" cannot be written, "docs/locked.md" is read-only.
+// "DISK FULL" cannot be written, "HOLD SAVE" waits for a reply, "docs/locked.md" is read-only.
+import { host, Storage } from "nsh";
 import { invented } from "./invented";
 import type { PathItem } from "./files";
 
@@ -105,7 +106,19 @@ export class OpenFile {
   text() { return this.#text; }
   onChange(listener: () => void) { this.#listeners.add(listener); return () => void this.#listeners.delete(listener); }
   #post(change: Partial<FileState>) { this.#state = { ...this.#state, ...change }; for (const listener of [...this.#listeners]) queueMicrotask(listener); }
-  async run() { await wait(5); if (!this.#over) this.#load(); }
+  draft() { return this.#state.unsaved ? { original: this.#base, text: this.#text } : null; }
+  recover(draft: { original: string; text: string }) {
+    this.#base = draft.original;
+    this.#text = draft.text;
+    const current = disk(this.folder)[this.path]?.text;
+    this.#post({ phase: "text", generation: 1, bytes: this.#base.length, lines: lineCount(this.#text), editable: true, unsaved: current !== this.#text, conflict: current !== this.#text && current !== this.#base });
+  }
+  async run() {
+    await wait(5);
+    if (this.#over) return;
+    if (this.#state.unsaved) this.save();
+    else this.#load();
+  }
   #load() {
     const attached = this.folder.startsWith("attachment:"), files = attached ? {} : disk(this.folder), content = attached ? { text: attachment } : files[this.path], generation = this.#state.generation + 1;
     if (!content) return this.#post(Object.keys(files).some((path) => path.startsWith(this.path.replace(/\/$/, "") + "/")) ? { phase: "folder" } : { phase: "failed", message: "'" + this.path + "' does not exist." });
@@ -134,7 +147,24 @@ export class OpenFile {
     this.#timer = unsaved ? setTimeout(() => this.save(), 500) : null;
     return unsaved;
   }
-  save() { if (this.#timer !== null) clearTimeout(this.#timer); this.#timer = null; if (this.#text === this.#base || this.#state.conflict) return; if (this.#text.includes("CONFLICT")) return this.#post({ conflict: true }); if (this.#text.includes("DISK FULL")) return this.#post({ problem: "There is not enough space on the disk." }); this.#write(); }
+  save() {
+    if (this.#timer !== null) clearTimeout(this.#timer);
+    this.#timer = null;
+    if (this.#text === this.#base || this.#state.conflict || this.#state.saving) return;
+    if (this.#text.includes("CONFLICT")) return this.#post({ conflict: true });
+    if (this.#text.includes("DISK FULL")) return this.#post({ problem: "There is not enough space on the disk." });
+    if (this.#text.includes("HOLD SAVE")) {
+      this.#post({ saving: true });
+      host.on("file-saved", () => {
+        if (!this.#state.saving) return;
+        this.#write();
+        this.#post({ saving: false });
+      });
+      void Storage.setItem("fixture.saving", this.path);
+      return;
+    }
+    this.#write();
+  }
   #write() { disk(this.folder)[this.path] = { text: this.#text }; this.#base = this.#text; const table = this.#state.kind === "table" ? this.#table(this.#text) : null, notebook = this.#state.kind === "notebook" ? this.#notebook(this.#text) : null; this.#post({ unsaved: false, conflict: false, problem: null, bytes: this.#text.length, table, notebook }); }
   markdown() { const front = /^---\r?\n[\s\S]*?\r?\n---\r?\n/.exec(this.#text); return front ? this.#text.slice(front[0].length) : this.#text; }
   toggleTask(index: number, checked: boolean) { let at = -1, fenced = false; const lines = this.#text.split("\n").map((line) => { if (/^\s*(```|~~~)/.test(line)) fenced = !fenced; if (fenced || !/^\s*([-*+]|\d+[.)])\s+\[[ xX]\]\s/.test(line)) return line; at++; return at === index ? line.replace(/\[[ xX]\]/, checked ? "[x]" : "[ ]") : line; }); this.edit(lines.join("\n")); this.#post({ generation: this.#state.generation + 1 }); }

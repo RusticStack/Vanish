@@ -3,6 +3,7 @@ import { effect, reduceMotion, signal, untracked, View, windowSize, UrlScheme } 
 import { Application } from "nsh/desktop";
 import { TurnOpening } from "../features/diff";
 import { FilesOverlays } from "../features/files";
+import { useWorkflowSaves } from "../features/workflows/edits";
 import { SshPrompts } from "../features/settings/connections/ssh-prompts";
 import { FileNotices } from "../features/settings/file-notices";
 import { FirstRun } from "../features/settings/first-run/first-run";
@@ -131,6 +132,7 @@ export function Shell() {
   useLinks();
   useLaunchFolder();
   useSession();
+  useWorkflowSaves();
   useWindowTitle();
   usePopouts();
   useSnapShots();

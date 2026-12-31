@@ -153,6 +153,13 @@ impl From<&notebook::Cell> for NotebookCell {
     }
 }
 
+/// A local copy of an edit and the exact file it began with.
+#[derive(Debug, JsObject)]
+pub struct FileDraft {
+    pub original: String,
+    pub text: String,
+}
+
 /// How an open file stands.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct FileState {
@@ -286,6 +293,27 @@ impl OpenFile {
         self.0.document.borrow().text().to_owned()
     }
 
+    /// Called only when the app is keeping a local copy, outside the typing path.
+    pub fn draft(&self) -> Option<FileDraft> {
+        let document = self.0.document.borrow();
+        document.unsaved().then(|| FileDraft {
+            original: document.disk().text.clone(),
+            text: document.text().to_owned(),
+        })
+    }
+
+    /// Before run, so a late reply cannot replace edits from the last session.
+    pub fn recover(&self, draft: FileDraft) {
+        if self.0.phase.get() != FilePhase::Loading || self.0.attached() {
+            return;
+        }
+        self.0
+            .document
+            .replace(Document::recover(draft.original, draft.text));
+        self.0.phase.set(FilePhase::Text);
+        self.0.post();
+    }
+
     /// Hears that the state changed.
     pub fn on_change(&self, listener: Callback<()>) {
         self.0.listeners.add(listener);
@@ -294,7 +322,11 @@ impl OpenFile {
     /// Loads it and works for as long as it is used. Call it once and do not wait for it.
     pub async fn run(this: Instance<Self>) {
         let work = this.with(|file| {
-            file.0.load();
+            if file.0.document.borrow().unsaved() {
+                file.0.save();
+            } else {
+                file.0.load();
+            }
             file.0.listen();
             file.0.work.clone()
         });
@@ -530,7 +562,7 @@ impl Shared {
             return Found::Unknown;
         }
         if self.attached() {
-            return self.find_attached().await;
+            return self.full_text().await;
         }
         match self.read_text().await {
             Ok(Some(read)) => Found::Text(read),
@@ -556,8 +588,14 @@ impl Shared {
             .map(wire::read)
     }
 
-    async fn find_attached(&self) -> Found {
-        let read = super::bytes_up_to(&self.server, &self.folder, &self.path, LOADABLE);
+    async fn full_text(&self) -> Found {
+        // The file can grow between the first read and this request.
+        let limit = if self.attached() || self.asked_for.get() {
+            LOADABLE
+        } else {
+            LOADED
+        };
+        let read = super::bytes_up_to(&self.server, &self.folder, &self.path, limit);
         let bytes = match read.await {
             Ok(Some(bytes)) => bytes,
             Ok(None) => return Found::Failed("This file is too large to preview.".to_owned()),
@@ -568,7 +606,7 @@ impl Shared {
             Ok(Some(text)) => Found::Text(Read {
                 text,
                 bytes: size,
-                truncated: false,
+                truncated: !self.attached(),
                 read_only: true,
             }),
             Ok(None) => Found::Unknown,
@@ -603,39 +641,40 @@ impl Shared {
                 return self.loaded();
             }
         };
-        let large = read.truncated.then_some(read.bytes);
-        if large.is_some() && self.whole.get() {
-            let document = self.document.borrow();
-            if document.disk().bytes == read.bytes && document.starts_with(&read.text) {
-                drop(document);
-                return self.loaded();
-            }
+        self.show_text(read, load, self.full_text()).await;
+    }
+
+    async fn show_text(&self, read: Read, load: u64, complete: impl Future<Output = Found>) {
+        let wanted = read.bytes < LOADED || (self.asked_for.get() && read.bytes < LOADABLE);
+        if !read.truncated || !wanted {
+            self.whole.set(false);
+            return self.show(read).await;
+        }
+        // A matching prefix and length say nothing about the rest. Keep the existing
+        // view in place during a refresh, with this read as a fallback if it fails.
+        let fallback = if self.whole.get() && self.phase.get() == FilePhase::Text {
+            Some(read)
         } else {
             self.whole.set(false);
             self.show(read).await;
+            None
+        };
+        if self.loads.get() != load {
+            return;
         }
-        let wanted = |bytes| bytes < LOADED || (self.asked_for.get() && bytes < LOADABLE);
-        if large.is_some_and(wanted) {
-            // A failure leaves the start of the file on screen, which the strip above it says.
-            let read = super::bytes_up_to(&self.server, &self.folder, &self.path, LOADABLE);
-            if let Ok(Some(bytes)) = read.await
-                && self.loads.get() == load
-                && let Ok(Some((text, size))) = blocking(move || {
-                    let size = bytes.len() as u64;
-                    text::decode(bytes).map(|text| (text, size))
-                })
-                .await
-                && self.loads.get() == load
-            {
-                self.whole.set(true);
-                self.show(Read {
-                    text,
-                    bytes: size,
-                    truncated: true,
-                    read_only: true,
-                })
-                .await;
+        let full = complete.await;
+        if self.loads.get() != load {
+            return;
+        }
+        if let Found::Text(full) = full {
+            if self.whole.get() && self.document.borrow().disk() == &full {
+                return self.loaded();
             }
+            self.whole.set(true);
+            self.show(full).await;
+        } else if let Some(read) = fallback {
+            self.whole.set(false);
+            self.show(read).await;
         }
     }
 
@@ -847,5 +886,105 @@ mod tests {
         assert!(!me.checked(Err(error("binary_file"))));
         assert!(file.state().conflict && file.state().unsaved);
         assert_eq!(file.text(), "original");
+    }
+
+    fn previously_loaded() -> OpenFile {
+        let file = OpenFile::new("local".into(), "work".into(), "large.txt".into());
+        file.0.phase.set(FilePhase::Text);
+        file.0.whole.set(true);
+        let text = "a".repeat(1024 * 1024) + "A";
+        file.0.document.borrow_mut().read(Read {
+            bytes: text.len() as u64,
+            text,
+            truncated: true,
+            read_only: true,
+        });
+        file
+    }
+    fn refresh(file: &OpenFile, prefix: String, bytes: u64, complete: impl Future<Output = Found>) {
+        let read = Read {
+            text: prefix,
+            bytes,
+            truncated: true,
+            read_only: false,
+        };
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(file.0.show_text(read, 0, complete));
+    }
+
+    #[test]
+    fn refresh_shows_the_new_last_byte_when_size_and_prefix_match() {
+        let file = previously_loaded();
+        let mut full = file.0.document.borrow().disk().clone();
+        full.text.pop();
+        full.text.push('B');
+        refresh(
+            &file,
+            "a".repeat(1024 * 1024),
+            full.bytes,
+            std::future::ready(Found::Text(full)),
+        );
+        assert!(file.text().ends_with('B'), "the last byte stayed stale");
+        assert!(!file.state().partial);
+    }
+
+    #[test]
+    fn refresh_shows_a_new_preview_when_the_file_outgrows_the_auto_load_limit() {
+        let file = previously_loaded();
+        refresh(&file, "b".repeat(1024 * 1024), 21 * 1024 * 1024, async {
+            panic!("large download needs consent")
+        });
+        assert!(file.state().partial && file.state().offered && file.text().starts_with('b'));
+    }
+
+    #[test]
+    fn failed_refresh_leaves_the_new_prefix_marked_as_partial() {
+        let file = previously_loaded();
+        refresh(
+            &file,
+            "new prefix".into(),
+            2 * 1024 * 1024,
+            std::future::ready(Found::Failed("offline".into())),
+        );
+        assert_eq!(file.text(), "new prefix");
+        assert!(file.state().partial);
+    }
+
+    #[test]
+    fn a_late_download_cannot_replace_a_newer_read() {
+        let file = previously_loaded();
+        let mut old = file.0.document.borrow().disk().clone();
+        old.text.push_str("outdated");
+        refresh(&file, "old".into(), old.bytes, async {
+            file.0.loads.set(1);
+            file.0.whole.set(false);
+            file.0
+                .show(Read {
+                    text: "new".into(),
+                    bytes: 3,
+                    ..Read::default()
+                })
+                .await;
+            Found::Text(old)
+        });
+        assert_eq!(file.text(), "new");
+        assert!(file.state().editable);
+    }
+
+    #[test]
+    fn a_large_file_can_reappear_unchanged_after_removal() {
+        let file = previously_loaded();
+        file.0.phase.set(FilePhase::Failed);
+        let full = file.0.document.borrow().disk().clone();
+        refresh(
+            &file,
+            "a".repeat(1024 * 1024),
+            full.bytes,
+            std::future::ready(Found::Text(full)),
+        );
+        assert_eq!(file.state().phase, FilePhase::Text);
+        assert!(!file.state().partial);
     }
 }

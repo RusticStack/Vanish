@@ -5,6 +5,7 @@ import { Live } from "vanish-native";
 import { Button, cx, editableFocus, Icon, onPhone, phone, toast } from "../../ui";
 import {
   attempt,
+  beginDraftEdit,
   chatWidths,
   contextId,
   copyContexts,
@@ -13,6 +14,7 @@ import {
   draftCarries,
   draftContexts,
   draftKey,
+  endDraftEdit,
   flushDrafts,
   holdMessage,
   navigate,
@@ -160,7 +162,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
       const changed = left !== editing.before.text.trim() || JSON.stringify(draftContexts(slot)) !== JSON.stringify(editing.before.contexts);
       state.editing.set(null);
       data.closeQueued(editing.runId);
-      setDraft(slot, "");
+      endDraftEdit(slot);
       if (changed) {
         appendDraft(key, left);
         moveContexts(slot, key);
@@ -295,6 +297,16 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
       void insertSkill(suggestion, trigger);
       return;
     }
+    if (suggestion.action === "fork") {
+      // A fast reply can close the editor before it reports the edit.
+      const before = untracked(text);
+      const word = "/" + trigger.query;
+      if (!trigger.atStart || !before.startsWith(word, trigger.start)) return;
+      setDraft(untracked(textKey), before.slice(0, trigger.start) + before.slice(trigger.start + word.length));
+      void out.fork();
+      focusField();
+      return;
+    }
     field?.accept(suggestion, trigger);
     switch (suggestion.action) {
       case "model":
@@ -302,9 +314,6 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
         return;
       case "clear":
         state.fresh.set(true);
-        break;
-      case "fork":
-        void out.fork();
         break;
       case "secret":
         addingSecret.set("new");
@@ -316,16 +325,32 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     focusField();
   };
 
-  const edit = ({ runId }: QueuedMessage) => {
+  let opening: string | null = null;
+  cleanup(() => {
+    if (opening !== null) data.closeQueued(opening);
+    opening = null;
+  });
+  const edit = async ({ runId }: QueuedMessage) => {
+    if (opening !== null || untracked(state.editing)) return;
     const slot = editKey(runId);
     const before = data.openQueued(runId, slot);
     if (!before) {
       toast({ type: "warning", title: "Could not hold the message for editing", description: "Check whether it is still waiting, then try again." });
       return;
     }
-    clearContexts(slot);
-    for (const context of before.contexts) putContext(slot, context);
-    setDraft(slot, before.text);
+    opening = runId;
+    try {
+      await Promise.all([readDraft(slot), readContexts(slot)]);
+    } catch {
+      if (opening !== null) data.closeQueued(runId);
+      opening = null;
+      return;
+    }
+    if (opening !== runId) return;
+    opening = null;
+    if (beginDraftEdit(slot, before.text)) {
+      for (const context of before.contexts) putContext(slot, context);
+    }
     state.editing.set({ runId, before, selection: before.selection, modes: before.modes });
     queueMicrotask(focusField);
   };
@@ -334,7 +359,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     state.editing.set(null);
     if (editing) {
       const slot = editKey(editing.runId);
-      setDraft(slot, "");
+      endDraftEdit(slot);
       clearContexts(slot);
       data.filesOf(slot).clear();
     }

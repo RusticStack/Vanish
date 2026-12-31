@@ -69,6 +69,112 @@ impl Home {
     }
 }
 
+fn save_input(source: &str, before: Option<&str>) -> wire::WorkflowDefinitionSaveInput {
+    wire::WorkflowDefinitionSaveInput {
+        name: "demo.yaml".to_owned(),
+        source: source.to_owned(),
+        if_source: before.map(str::to_owned),
+    }
+}
+
+#[tokio::test]
+async fn saving_a_definition_requires_the_file_that_was_reviewed() {
+    let original = "steps:\n  - stop: original\n";
+    let theirs = "steps:\n  - stop: outside edit\n";
+    let mine = "steps:\n  - stop: in app\n";
+    let home = Home::new(&[("demo.yaml", original)]);
+    let (_, workflows) = home.open().await;
+    let path = home.file("demo.yaml");
+    let first = workflows.definitions().files.remove(0);
+    std::fs::write(&path, theirs).unwrap();
+    let refused = workflows
+        .save_definition(save_input(mine, Some(&first.source)))
+        .await
+        .unwrap();
+    assert!(!refused.changed && !refused.problems.is_empty());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), theirs);
+    assert_eq!(workflows.definitions().files[0].source, theirs);
+    assert!(
+        !workflows
+            .save_definition(save_input(mine, None))
+            .await
+            .unwrap()
+            .changed
+    );
+    // Review the change, then retry after a lost reply.
+    for _ in 0..2 {
+        assert!(
+            workflows
+                .save_definition(save_input(mine, Some(theirs)))
+                .await
+                .unwrap()
+                .changed
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), mine);
+    }
+    std::fs::remove_file(&path).unwrap();
+    assert!(
+        !workflows
+            .save_definition(save_input(original, Some(mine)))
+            .await
+            .unwrap()
+            .changed
+    );
+    assert!(!path.exists());
+    assert!(
+        workflows
+            .save_definition(save_input(original, None))
+            .await
+            .unwrap()
+            .changed
+    );
+}
+
+#[tokio::test]
+async fn creating_a_workflow_is_different_from_editing_an_empty_file() {
+    let home = Home::new(&[("demo.yaml", "")]);
+    let (_, workflows) = home.open().await;
+    let path = home.file("demo.yaml");
+    let source = "steps:\n  - stop: mine\n";
+    let create = workflows
+        .save_definition(save_input(source, None))
+        .await
+        .unwrap();
+    assert!(!create.changed);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "");
+    let edit = workflows
+        .save_definition(save_input(source, Some("")))
+        .await
+        .unwrap();
+    assert!(edit.changed);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+
+    // Saving a definition the folder cannot read back would hide its contents.
+    let big = format!("{source}# {}\n", "a".repeat(512 * 1024));
+    let refused = workflows
+        .save_definition(save_input(&big, Some(source)))
+        .await
+        .unwrap();
+    assert!(!refused.changed && !refused.problems.is_empty());
+    assert_eq!(std::fs::read_to_string(path).unwrap(), source);
+}
+
+#[tokio::test]
+async fn two_editors_cannot_both_replace_the_same_definition() {
+    let original = "steps:\n  - stop: original\n";
+    let home = Home::new(&[("demo.yaml", original)]);
+    let (_, workflows) = home.open().await;
+    let save = |source| workflows.save_definition(save_input(source, Some(original)));
+    let a = "steps:\n  - stop: first\n";
+    let b = "steps:\n  - stop: second\n";
+    let (one, two) = tokio::join!(save(a), save(b));
+    let first = one.unwrap().changed;
+    assert_ne!(first, two.unwrap().changed);
+    let disk = std::fs::read_to_string(home.file("demo.yaml")).unwrap();
+    assert_eq!(disk, if first { a } else { b });
+    assert_eq!(workflows.definitions().files[0].source, disk);
+}
+
 /// A command that appends a word to `log`, in the shell of this system.
 fn note(word: &str) -> String {
     format!("'echo {word}>> log'")

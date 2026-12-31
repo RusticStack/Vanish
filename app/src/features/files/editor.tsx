@@ -268,7 +268,10 @@ export function TextEditor(props: {
         onChange={(event) => {
           const unsaved = rust.edit(event.value);
           used();
-          if (unsaved) props.onEdit();
+          if (unsaved) {
+            props.document.remember();
+            props.onEdit();
+          }
           if (changed === null && (untracked(comments).length > 0 || untracked(writing))) {
             changed = setTimeout(() => {
               changed = null;

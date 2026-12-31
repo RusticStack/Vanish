@@ -3,6 +3,7 @@ import { computed, effect, lifecycle, signal, untracked, UrlScheme, View } from 
 import { createNavStack, NavStack } from "nsh/base";
 import { SendLater } from "../../features/composer/send-later";
 import { FilesOverlays } from "../../features/files";
+import { useWorkflowSaves } from "../../features/workflows/edits";
 import { hasComputers } from "../../features/phone/computers";
 import { useLauncher } from "../../features/phone/launcher";
 import { useNotices } from "../../features/phone/notices";
@@ -134,6 +135,7 @@ export function Phone() {
   useLinks();
   useReadMarks();
   useSession();
+  useWorkflowSaves();
   useLongAway();
   useNotices();
   useLauncher();

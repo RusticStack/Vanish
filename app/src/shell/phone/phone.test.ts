@@ -12,6 +12,28 @@ async function openChat(app: App, title: string) {
 const sent = (app: App) =>
   (JSON.parse(app.storage()["fixture.composer.sent"] ?? "[]") as { command: string; value: { id: string; text: string; runtimeMode: string; interactionMode: string; wasAway: boolean; freshContext: boolean } }[]).filter((entry) => entry.command === "send").map((entry) => entry.value);
 
+test("a phone can queue a workflow save, then discard it offline", async () => {
+  const app = await start({}, { clock: {} });
+  await app.waitFor("role:tab[Workflows]");
+  await app.press("role:tab[Workflows]");
+  await app.press("role:button[Definitions]");
+  await app.waitFor("role:button[release.yaml]");
+  await app.press("role:button[release.yaml]");
+  await app.waitFor("id:workflow-file");
+  await app.host.send("workflow-connection", "offline");
+  await app.type("id:workflow-file", "# keep on this phone\n");
+  await app.press("role:button[Save]");
+  await app.waitFor("role:button[Queued]");
+  expect(app.storage()["vanish.workflow-drafts"]).toContain("keep on this phone");
+  await app.press("role:button[File actions]");
+  await app.press("role:menuitem[Discard changes]");
+  await app.waitUntil(() => !app.value("id:workflow-file")?.includes("keep on this phone"));
+  expect(app.storage()["vanish.workflow-drafts"]).toBe(undefined);
+  await app.host.send("workflow-connection", "online");
+  await app.waitUntil(() => app.storage()["fixture.workflow.refreshed"] === "yes");
+  expect(app.storage()["fixture.workflow.saved"]).toBe(undefined);
+});
+
 test("a phone can review remotes and decline a download in the thread menu", async () => {
   const app = await start();
   await app.host.send("git", { homes: "own" });

@@ -92,6 +92,13 @@ pub struct ExecutionEnvironmentCapabilities {
         deserialize_with = "de_null_default_bool"
     )]
     pub git_homes: bool,
+    /// Saving a workflow checks the version the editor saw.
+    #[serde(
+        default,
+        skip_serializing_if = "std::ops::Not::not",
+        deserialize_with = "de_null_default_bool"
+    )]
+    pub workflow_file_checks: bool,
     /// `server.updateItself` works there.
     #[serde(
         default,

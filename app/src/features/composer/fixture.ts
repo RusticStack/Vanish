@@ -339,7 +339,7 @@ export interface FixtureChange {
   ask?: keyof typeof asks;
   /** The next command fails with this text. */
   fail?: string;
-  holdEdit?: boolean;
+  holdReply?: boolean;
   /** The computer goes away under the next command. */
   away?: boolean;
   set?: { [K in keyof FixtureComposing["set"]]?: ReturnType<FixtureComposing["set"][K]> };
@@ -348,8 +348,8 @@ export interface FixtureChange {
 /** The storage entry with every command that went out, for tests. */
 const SENT = "fixture.composer.sent";
 const record: { command: string; value: unknown }[] = [];
-let heldEdit: Promise<void> | null = null;
-let releaseEdit: (() => void) | null = null;
+let heldReply: Promise<void> | null = null;
+let releaseReply: (() => void) | null = null;
 
 host.on("composer", (data) => {
   const change = data as FixtureChange;
@@ -357,11 +357,11 @@ host.on("composer", (data) => {
   const target = [...open.values()].find((item) => item.target.chat?.thread === change.thread);
   if (!target) return;
   if (change.fail) target.failNext(change.fail, change.away);
-  if (change.holdEdit && !heldEdit) heldEdit = new Promise((resolve) => { releaseEdit = resolve; });
-  if (change.holdEdit === false) {
-    releaseEdit?.();
-    releaseEdit = null;
-    heldEdit = null;
+  if (change.holdReply && !heldReply) heldReply = new Promise((resolve) => { releaseReply = resolve; });
+  if (change.holdReply === false) {
+    releaseReply?.();
+    releaseReply = null;
+    heldReply = null;
   }
   if (change.ask && chat) {
     const request = asks[change.ask](chat);
@@ -464,6 +464,7 @@ function create(target: Target): FixtureComposing {
       }
       throw new Error(text);
     }
+    if (heldReply) await heldReply;
   };
   const resolved = (id: string) => set.requests.update((list) => list.filter((request) => request.id !== id));
   const respond = async (name: string, request: AgentRequest, value: unknown) => {
@@ -688,7 +689,6 @@ function create(target: Target): FixtureComposing {
     editQueued: async (runId, slot, edit) => {
       const attachments = untracked(slotOf(slot));
       await command("editQueued", { runId, ...edit, files: namesIn(slot) });
-      if (heldEdit) await heldEdit;
       const other = <T>(value: T | undefined, chat: T) => (value === undefined || value === chat ? null : value);
       const modes = edit.modes && { runtimeMode: other(edit.modes.runtimeMode, untracked(runtimeMode)), interactionMode: other(edit.modes.interactionMode, untracked(interactionMode)) };
       set.queue.update((list) => list.map((item) => (item.runId === runId ? { ...item, ...modes, text: edit.text, attachments } : item)));

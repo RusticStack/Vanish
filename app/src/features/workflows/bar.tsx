@@ -1,8 +1,8 @@
 // What the bar above the Workflows page shows: where it is, and what can be done there.
-import { batch, Clipboard, Text, untracked, View } from "nsh";
+import { batch, Clipboard, signal, Text, untracked, View, windowSize } from "nsh";
 import { client } from "../../shell/api";
 import { editorEntries } from "../../shell/files";
-import { Button, ContextMenu, onPhone, Select, Tabs, toast, type MenuEntry } from "../../ui";
+import { Button, ContextMenu, Menu, onPhone, Select, Tabs, toast, type MenuEntry } from "../../ui";
 import { openedFile, type OpenFile } from "./files";
 import { TextCrumb } from "./parts";
 import { pickServer, place, scope, server, type Scope } from "./state";
@@ -35,32 +35,46 @@ function Servers() {
   );
 }
 
-function FileActions(props: { file: OpenFile }) {
+function FileActions(props: { file: OpenFile; compact: boolean }) {
   const draft = () => props.file.draft;
   const status = () => {
+    if (draft().queued()) return "Waiting for connection";
     if (props.file.away()) return "Not connected";
     if (draft().saving()) return "Checking…";
     if (draft().dirty()) return "Unsaved changes";
     return draft().running() ? "Saved and running" : "";
   };
   const locked = () => draft().saving() || props.file.away();
+  const unavailable = () => !draft().dirty() || draft().saving() || draft().queued() || (props.file.away() && draft().stale());
   return (
     <>
-      <Text class="shrink-0 text-xs text-muted-foreground" role="status">
-        {status()}
-      </Text>
-      <If when={draft().dirty()}>
-        <Button size="sm" variant="ghost" label="Discard changes" disabled={draft().saving()} onPress={props.file.discard} />
+      <If when={!props.compact}>
+        <Text class="shrink-0 text-xs text-muted-foreground" role="status">{status()}</Text>
+        <If when={draft().dirty()}>
+          <Button size="sm" variant="ghost" label="Discard changes" disabled={draft().saving()} onPress={props.file.discard} />
+        </If>
+        <If when={props.file.saved()}>
+          <Button size="sm" variant="ghost" label="Delete" disabled={locked()} onPress={props.file.remove} />
+        </If>
       </If>
-      <If when={props.file.saved()}>
-        <Button size="sm" variant="ghost" label="Delete" disabled={locked()} onPress={props.file.remove} />
+      <Button size="sm" label={props.compact && draft().queued() ? "Queued" : "Save"} hint="Save" keys="mod+s" disabled={unavailable()} onPress={props.file.save} />
+      <If when={props.compact && (draft().dirty() || props.file.saved())}>
+        <Menu
+          align="end"
+          trigger={<Button variant="ghost" size="icon-sm" icon="ellipsis" accessibilityLabel="File actions" />}
+          items={[
+            !!status() && { note: status() },
+            draft().dirty() && { label: "Discard changes", disabled: draft().saving(), onSelect: props.file.discard },
+            props.file.saved() && { label: "Delete", destructive: true, disabled: locked(), onSelect: props.file.remove },
+          ]}
+        />
       </If>
-      <Button size="sm" label="Save" hint="Save" keys="mod+s" disabled={!draft().dirty() || locked()} onPress={props.file.save} />
     </>
   );
 }
 
 export function WorkflowsBar() {
+  const compact = signal(onPhone() || windowSize().width < 760);
   const runs = () => place().name === "runs";
   const file = () => {
     const at = place();
@@ -68,20 +82,22 @@ export function WorkflowsBar() {
   };
   const menu = (name: string): MenuEntry[] => {
     const open = openedFile();
-    const editors = open?.saved() ? editorEntries(open.server, open.path, {}) : [];
+    const editors = open?.saved() ? editorEntries(open.server, open.path(), {}) : [];
     return [
       editors.length > 0 && { label: "Open with", icon: "square-arrow-out-up-right", items: editors },
-      { label: "Copy path", icon: "copy", onSelect: () => void copyPath(open?.path ?? name) },
+      { label: "Copy path", icon: "copy", onSelect: () => void copyPath(open?.path() ?? name) },
     ];
   };
   const copyPath = async (path: string) => {
     if ((await Clipboard.writeText(path)) === "failed") toast({ type: "error", title: "Failed to copy" });
   };
   return (
-    <View class="min-w-0 flex-1 flex-row items-center gap-2">
-      <TextCrumb label="Workflows" current={runs()} onPress={() => place.set({ name: "runs" })} />
+    <View class="min-w-0 flex-1 flex-row items-center gap-2" onLayout={(event) => compact.set(onPhone() || event.bounds.size.width < 760)}>
+      <If when={!compact() || !file()}>
+        <TextCrumb label="Workflows" current={runs()} onPress={() => place.set({ name: "runs" })} />
+        <If when={!runs()}><Text class="text-sm text-muted-foreground">/</Text></If>
+      </If>
       <If when={!runs()}>
-        <Text class="text-sm text-muted-foreground">/</Text>
         <TextCrumb label="Definitions" current={!file()} onPress={() => place.update((at) => (at.name === "file" ? { name: "files", everywhere: at.everywhere } : at))} />
       </If>
       <If when={file()}>
@@ -113,7 +129,7 @@ export function WorkflowsBar() {
           onPress={() => place.set({ name: "files", everywhere: false })}
         />
       </If>
-      <If when={file() && openedFile()}>{(open) => <FileActions file={open()} />}</If>
+      <If when={file() && openedFile()}>{(open) => <FileActions file={open()} compact={compact()} />}</If>
     </View>
   );
 }

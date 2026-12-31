@@ -3,7 +3,7 @@
 import { cleanup, computed, effect, signal, untracked, type Accessor, type Signal } from "nsh";
 import type { EditorSelection } from "nsh/base";
 import { Explorer, OpenFile, type FileState, type TreeState } from "vanish-native";
-import { markUnsaved } from "../../shell/api";
+import { deferPart, loadPart, markUnsaved, writePart } from "../../shell/api";
 import { instanceState, type InstanceState } from "../../shell/instance";
 import { toast } from "../../ui";
 import type { OpenArchive } from "./archive";
@@ -22,6 +22,9 @@ class Kept<T> {
     this.#all.delete(key);
     this.#all.set(key, value);
     return value;
+  }
+  values() {
+    return this.#all.values();
   }
   /** Lets go of the oldest that `end` agrees to end, never of the one taken last. */
   trim() {
@@ -89,6 +92,8 @@ export interface Document extends InstanceState<FileState> {
   database?: OpenDatabase;
   /** On screen somewhere. */
   shown: number;
+  /** Keep a local copy if the write has not arrived yet. */
+  remember: () => void;
   /** Says what could not be saved, once. */
   tell: () => void;
 }
@@ -101,6 +106,33 @@ const documents = new Kept<Document>(12, (document) => {
   document.database?.rust.dispose();
   return true;
 });
+
+const dirty = () => [...documents.values()].filter((document) => document.rust.state().unsaved);
+export const unsavedFiles = () => dirty().map((document) => document.path);
+
+let onSave: (() => void) | null = null;
+
+/** Before stopping a server, give even hidden editors a chance to finish. A
+ * disconnected server must not keep the user waiting for a network timeout. */
+export async function saveDocuments() {
+  for (const document of dirty()) {
+    document.remember();
+    document.rust.save();
+  }
+  const pending = () => dirty().some((document) => document.rust.state().saving);
+  if (!pending()) return;
+  await new Promise<void>((done) => {
+    const finish = () => {
+      clearTimeout(timer);
+      onSave = null;
+      done();
+    };
+    const timer = setTimeout(finish, 2_000);
+    onSave = () => {
+      if (!pending()) finish();
+    };
+  });
+}
 
 function tellFailures(document: Document) {
   let told = "";
@@ -125,6 +157,54 @@ const ATTACHED = "attachment:";
 /** Stands in place of the folder of a file that came with a message. */
 export const attachedFolder = (id: string) => ATTACHED + id;
 
+function openDocument(key: string, server: string, folder: string, path: string): Document {
+  const rust = new OpenFile(server, folder, path);
+  const storage = "vanish.file-draft." + key;
+  let ended = false;
+  let kept = false;
+  const forget = () => {
+    if (!kept) return;
+    kept = false;
+    void writePart(storage, () => null);
+  };
+  const { state, end } = instanceState(rust, () => rust.state(), () => {
+    if (!untracked(state).unsaved) forget();
+    made.tell();
+    onSave?.();
+  });
+  const snapshot = () => {
+    const copy = rust.draft();
+    return copy ? JSON.stringify(copy) : null;
+  };
+  const remember = () => {
+    kept = true;
+    deferPart(storage, snapshot);
+  };
+  const made: Document = {
+    key, server, folder, path, rust, state, offset: 0, readOffset: 0, selections: null, shown: 0, remember,
+    tell: () => {},
+    end() {
+      // Only a clean document is evicted. Its last notification may not have arrived.
+      forget();
+      ended = true;
+      end();
+    },
+  };
+  made.tell = tellFailures(made);
+  if (folder.startsWith(ATTACHED)) void rust.run();
+  else loadPart(storage, (stored) => {
+    if (ended) return;
+    if (stored) {
+      const draft = JSON.parse(stored);
+      if (typeof draft?.original !== "string" || typeof draft.text !== "string") throw new Error("Unreadable file draft");
+      kept = true;
+      rust.recover(draft);
+    }
+    void rust.run();
+  });
+  return made;
+}
+
 /** An open file, while the caller is on screen. What was typed is written when it leaves. */
 export function useDocument(at: Accessor<{ server: string; folder: string; path: string } | null>): Accessor<Document | null> {
   const key = computed(() => (at() ? JSON.stringify([at()!.server, at()!.folder, at()!.path]) : null));
@@ -132,16 +212,7 @@ export function useDocument(at: Accessor<{ server: string; folder: string; path:
     const now = key();
     if (now === null) return null;
     const [server, folder, path] = JSON.parse(now) as [string, string, string];
-    return untracked(() =>
-      documents.take(now, () => {
-        const rust = new OpenFile(server, folder, path);
-        const { state, end } = instanceState(rust, () => rust.state(), () => made.tell());
-        const made: Document = { key: now, server, folder, path, rust, state, end, offset: 0, readOffset: 0, selections: null, shown: 0, tell: () => {} };
-        made.tell = tellFailures(made);
-        void rust.run();
-        return made;
-      }),
-    );
+    return untracked(() => documents.take(now, () => openDocument(now, server, folder, path)));
   });
   effect(() => {
     const document = shown();

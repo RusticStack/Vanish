@@ -176,7 +176,9 @@ export function MarkdownView(props: {
               renderImage={(image) => <Picture src={image.src} name={image.alt ?? ""} document={path} server={props.server} folder={props.folder} room={room()} />}
               onLinkPress={(event) => void open(event.url)}
               onTaskPress={(event) => {
-                if (untracked(state).editable) rust.toggleTask(event.index, event.checked);
+                if (!untracked(state).editable) return;
+                rust.toggleTask(event.index, event.checked);
+                props.document.remember();
               }}
             />
           </View>

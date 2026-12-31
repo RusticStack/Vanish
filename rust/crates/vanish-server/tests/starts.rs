@@ -358,6 +358,45 @@ fn a_webhook_starts_a_chat_for_a_caller_who_only_knows_its_address() {
 }
 
 #[test]
+fn workflow_saves_through_the_server_require_the_reviewed_file() {
+    let folders = Folders::new();
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    let config = peer.call::<m::ServerGetConfig>(json!({})).unwrap();
+    assert_eq!(
+        config["environment"]["capabilities"]["workflowFileChecks"],
+        true
+    );
+    peer.call::<m::ServerUpdateSettings>(json!({ "patch": { "workflowsEnabled": true } }))
+        .unwrap();
+    let create = "steps:\n  - stop: original\n";
+    let second = "steps:\n  - stop: second\n";
+    let other = "steps:\n  - stop: another editor\n";
+    let save = |input| peer.call::<m::WorkflowsSaveDefinition>(input).unwrap();
+    let name = "test.yaml";
+    assert_eq!(
+        save(json!({ "name": name, "source": create }))["changed"],
+        true
+    );
+    // Older clients can still create. An update from one cannot destroy an unseen edit.
+    assert_eq!(
+        save(json!({ "name": name, "source": other }))["changed"],
+        false
+    );
+    assert_eq!(
+        save(json!({ "name": name, "source": second, "ifSource": create }))["changed"],
+        true
+    );
+    assert_eq!(
+        save(json!({ "name": name, "source": other, "ifSource": create }))["changed"],
+        false
+    );
+    let files = peer.call::<m::WorkflowsGetDefinition>(json!({})).unwrap();
+    assert_eq!(files["files"][0]["source"], second);
+    program.end();
+}
+
+#[test]
 fn a_program_of_the_user_starts_a_workflow_whose_agent_answers() {
     let folders = Folders::new();
     let program = folders.start();

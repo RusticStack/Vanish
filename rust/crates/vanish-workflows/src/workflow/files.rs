@@ -1,5 +1,7 @@
 //! The workflow folder. A file that stops reading keeps its last good version.
 
+mod replace;
+
 use std::collections::HashMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -103,6 +105,41 @@ fn read(path: &Path) -> std::io::Result<String> {
         return Err(std::io::Error::other("the file is larger than 512 KiB"));
     }
     std::fs::read_to_string(path)
+}
+
+/// False if the path no longer has the version the user saw.
+fn save(path: &Path, source: &str, expected: Option<&str>) -> std::io::Result<bool> {
+    use std::io::ErrorKind;
+
+    let folder = path.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(folder)?;
+    let mut file = tempfile::Builder::new()
+        .prefix(".saving-")
+        .tempfile_in(folder)?;
+    file.write_all(source.as_bytes())?;
+    file.as_file().sync_all()?;
+
+    // Compare as late as possible. The watcher may not have seen an outside edit yet.
+    match read(path) {
+        Ok(current) if current == source => return Ok(true), // Lost reply.
+        Ok(current) if Some(current.as_str()) == expected => {
+            return replace::checked(path, file, &current, source);
+        }
+        Ok(_) => return Ok(false),
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            if expected.is_some() {
+                return Ok(false);
+            }
+            if let Err(e) = file.persist_noclobber(path) {
+                if e.error.kind() == ErrorKind::AlreadyExists {
+                    return Ok(false);
+                }
+                return Err(e.error);
+            }
+        }
+        Err(e) => return Err(e),
+    }
+    Ok(true)
 }
 
 /// The files of the folder, or the one file, by name.
@@ -250,6 +287,10 @@ impl Workflows {
     /// Reads the folder again.
     pub async fn reload(&self) -> Result<(), Error> {
         let _gate = self.inner.gate.lock().await;
+        self.reload_locked().await
+    }
+
+    async fn reload_locked(&self) -> Result<(), Error> {
         let directory = self.inner.config.directory.clone();
         let before = self.loaded();
         let previous = Arc::clone(&before);
@@ -403,12 +444,20 @@ impl Workflows {
             Ok(path) => path,
             Err(problem) => return refused(problem),
         };
+        if input.source.len() as u64 > MAX_FILE_BYTES {
+            return refused(problem(
+                Some(&input.name),
+                None,
+                "The file is larger than 512 KiB.",
+            ));
+        }
         let definition = match def::parse(&input.source, stem(&input.name)) {
             Ok(definition) => definition,
             Err(e) => {
                 return refused(problem(Some(&input.name), Some(e.pos.line), e.to_string()));
             }
         };
+        let _gate = self.inner.gate.lock().await;
         let loaded = self.loaded();
         let taken = loaded.files.iter().find(|file| {
             file.name != input.name
@@ -424,22 +473,20 @@ impl Workflows {
             );
             return refused(problem(Some(&input.name), None, message));
         }
-        let source = input.source;
-        tokio::task::spawn_blocking(move || -> std::io::Result<()> {
-            let folder = path.parent().unwrap_or(Path::new("."));
-            std::fs::create_dir_all(folder)?;
-            // Replaced in one step, so a reader never sees half a file.
-            let mut file = tempfile::Builder::new()
-                .prefix(".saving-")
-                .tempfile_in(folder)?;
-            file.write_all(source.as_bytes())?;
-            file.persist(&path)?;
-            Ok(())
+        let written = tokio::task::spawn_blocking(move || {
+            save(&path, &input.source, input.if_source.as_deref())
         })
         .await
         .map_err(|e| Error::Data(e.to_string()))?
         .map_err(|e| Error::Invalid(format!("The file cannot be saved: {e}")))?;
-        self.reload().await?;
+        self.reload_locked().await?;
+        if !written {
+            return refused(problem(
+                Some(&input.name),
+                None,
+                "The file changed on disk. Review the current version before saving again.",
+            ));
+        }
         Ok(wire::WorkflowDefinitionChangeResult {
             changed: true,
             problems: Vec::new(),
@@ -459,12 +506,13 @@ impl Workflows {
                 });
             }
         };
+        let _gate = self.inner.gate.lock().await;
         let changed = match tokio::fs::remove_file(&path).await {
             Ok(()) => true,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
             Err(e) => return Err(Error::Invalid(format!("The file cannot be deleted: {e}"))),
         };
-        self.reload().await?;
+        self.reload_locked().await?;
         Ok(wire::WorkflowDefinitionChangeResult {
             changed,
             problems: Vec::new(),

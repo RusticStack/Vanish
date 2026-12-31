@@ -1,16 +1,19 @@
 // The files panel with the invented project "harbor-api". What goes wrong is chosen by what is typed:
 // "CONFLICT" finds the file changed on disk, "DISK FULL" cannot be written.
-import { expect, open, test } from "nsh/test";
+import { expect, open, test, type ClockOptions } from "nsh/test";
+import { placeIn } from "./paths";
 
-const start = async (settings: Record<string, unknown> = {}, thread = "Refactor the event queue", storage: Record<string, string> = {}) => {
-  const app = await open("../../../App.tsx", {
+const start = async (settings: Record<string, unknown> = {}, options: { storage?: Record<string, string>; clock?: ClockOptions; entry?: string } = {}) => {
+  const app = await open(options.entry ?? "../../../App.tsx", {
     platform: "windows",
     width: 1400,
     height: 860,
-    storage: { "vanish.settings": JSON.stringify({ introSeen: true, rightPanelWidth: 760, ...settings }), ...storage },
+    clock: options.clock,
+    host: {},
+    storage: { "vanish.settings": JSON.stringify({ introSeen: true, rightPanelWidth: 760, ...settings }), ...options.storage },
   });
   await app.waitFor("What should we build in harbor-api?");
-  await app.press(`role:button[${thread}]`);
+  await app.press("role:button[Refactor the event queue]");
   return app;
 };
 type App = Awaited<ReturnType<typeof start>>;
@@ -68,12 +71,152 @@ test("what is typed is saved by itself, and a change on disk asks which one stay
   expect(text(app, "notes.md")).not.toContain("CONFLICT");
 });
 
-test("a failed save says why and keeps the text", async () => {
-  const app = await start();
+test("a failed save keeps the text through closing the tab, quitting and reopening", async () => {
+  const app = await start({ agentsOnQuit: "stop" });
+  await goTo(app, "docs/notes.md");
+  await app.type("label:Contents of notes.md", "DISK FULL unsaved sentence ");
+  await app.waitFor("text:Could not save file: There is not enough space on the disk.");
+  await app.press("label:Close notes.md");
+  await app.window("main").pressClose();
+  const dialog = "role:dialog[Some files are not saved]";
+  await app.waitFor(dialog);
+  expect(app.shows(dialog + " >> docs/notes.md")).toBe(true);
+  expect(app.storage()["fixture.ended.local"]).toBe(undefined);
+  await app.press(dialog + " >> role:button[Keep editing]");
+  await app.waitUntil(() => !app.shows(dialog));
+  expect(app.quit()).toBe(false);
+  await goTo(app, "docs/notes.md");
+  expect(text(app, "notes.md")).toContain("unsaved sentence");
+  await app.type("label:Contents of notes.md", "last word ");
+  await app.quitRequest();
+  await app.waitFor(dialog);
+  await app.press(dialog + " >> role:button[Keep copies and quit]");
+  await app.waitUntil(() => app.quit());
+  expect(app.storage()["fixture.ended.local"]).toBe("yes");
+  const again = await start({}, { storage: app.storage() });
+  await goTo(again, "docs/notes.md");
+  expect(text(again, "notes.md")).toContain("unsaved sentence");
+  expect(text(again, "notes.md")).toContain("last word");
+  await again.clear("label:Contents of notes.md");
+  await again.type("label:Contents of notes.md", "writable");
+  expect(text(again, "notes.md")).toBe("writable");
+  await again.quitRequest();
+  await again.waitUntil(() => again.quit());
+  expect(Object.keys(again.storage()).filter((key) => key.startsWith("vanish.file-draft."))).toEqual([]);
+});
+
+test("a failed save on both devices has to leave a copy before quit", async () => {
+  const app = await start({ agentsOnQuit: "stop" }, { entry: "../../fixtures/draft-fails.tsx" });
+  await goTo(app, "docs/notes.md");
+  await app.type("label:Contents of notes.md", "DISK FULL only in memory ");
+  await app.quitRequest();
+  const dialog = "role:dialog[Could not keep your edits]";
+  await app.waitFor(dialog);
+  expect(app.shows("role:button[Keep copies and quit]")).toBe(false);
+  expect(app.storage()["fixture.ended.local"]).toBe(undefined);
+  await app.host.send("space", true);
+  await app.press(dialog + " >> role:button[Try again]");
+  await app.waitFor("role:dialog[Some files are not saved]");
+  await app.press("role:button[Keep copies and quit]");
+  await app.waitUntil(() => app.quit());
+  const again = await start({}, { storage: app.storage() });
+  await goTo(again, "docs/notes.md");
+  expect(text(again, "notes.md")).toContain("only in memory");
+});
+
+test("a local copy survives an abrupt stop even while typing without a pause", async () => {
+  const app = await start({}, { clock: {} });
   await goTo(app, "docs/notes.md");
   await app.type("label:Contents of notes.md", "DISK FULL ");
-  await app.waitFor("text:Could not save file: There is not enough space on the disk.");
-  expect(text(app, "notes.md")).toContain("DISK FULL");
+  for (const letter of "abcdefghij") {
+    await app.keyboard.press(letter);
+    await app.clock!.fastForward(200);
+  }
+  const typing = app.storage();
+  await app.type("label:Contents of notes.md", " last words");
+  await app.clock!.fastForward(250);
+  const paused = app.storage();
+  // Neither copy went through the quit handler.
+  const during = await start({}, { storage: typing });
+  await goTo(during, "docs/notes.md");
+  expect(text(during, "notes.md")).toContain("DISK FULL abcdefghij");
+  const after = await start({}, { storage: paused });
+  await goTo(after, "docs/notes.md");
+  expect(text(after, "notes.md")).toContain("abcdefghij last words");
+});
+
+test("quit waits for the file write before stopping the server", async () => {
+  const app = await start({ agentsOnQuit: "stop" });
+  await goTo(app, "docs/notes.md");
+  await app.type("label:Contents of notes.md", "HOLD SAVE ");
+  await app.quitRequest();
+  await app.waitUntil(() => app.storage()["fixture.saving"] === "docs/notes.md");
+  expect(app.storage()["fixture.ended.local"]).toBe(undefined);
+  expect(app.quit()).toBe(false);
+  await app.host.send("file-saved", true);
+  await app.waitUntil(() => app.quit());
+  expect(app.storage()["fixture.ended.local"]).toBe("yes");
+  expect(Object.keys(app.storage()).filter((key) => key.startsWith("vanish.file-draft."))).toEqual([]);
+});
+
+test("a server that never replies to a file save cannot trap the user on quit", async () => {
+  const app = await start({ agentsOnQuit: "keep" }, { clock: {} });
+  await goTo(app, "docs/notes.md");
+  await app.type("label:Contents of notes.md", "HOLD SAVE until tomorrow ");
+  await app.quitRequest();
+  await app.waitUntil(() => app.storage()["fixture.saving"] === "docs/notes.md");
+  await app.clock!.fastForward(2_000);
+  await app.waitFor("role:dialog[Some files are not saved]");
+  await app.press("role:button[Keep copies and quit]");
+  await app.waitUntil(() => app.quit());
+  const again = await start({}, { storage: app.storage() });
+  await goTo(again, "docs/notes.md");
+  expect(text(again, "notes.md")).toContain("until tomorrow");
+});
+
+test("quit checks for a conflict before the autosave delay and keeps a local copy", async () => {
+  const app = await start({ agentsOnQuit: "keep" });
+  await goTo(app, "docs/notes.md");
+  await app.type("label:Contents of notes.md", "CONFLICT keep both ");
+  await app.quitRequest();
+  await app.waitFor("role:dialog[Some files are not saved]");
+  await app.press("role:button[Keep copies and quit]");
+  await app.waitUntil(() => app.quit());
+  const again = await start({}, { storage: app.storage() });
+  await goTo(again, "docs/notes.md");
+  await again.waitFor("The file changed on disk while you were editing. Saving replaces that change.");
+  expect(text(again, "notes.md")).toContain("keep both");
+  await again.press("role:button[Load the file and drop my changes]");
+  await again.quitRequest();
+  await again.waitUntil(() => again.quit());
+  expect(Object.keys(again.storage()).filter((key) => key.startsWith("vanish.file-draft."))).toEqual([]);
+});
+
+test("the last detached window keeps a failed edit from the closed main window", async () => {
+  const app = await start({ agentsOnQuit: "keep", threadPopoutWindowsEnabled: true });
+  await goTo(app, "docs/notes.md");
+  await app.type("label:Contents of notes.md", "DISK FULL from the main window ");
+  await app.rightClick("role:button[Write the setup guide]");
+  await app.press("role:menuitem[Pop out]");
+  await app.waitUntil(() => app.windowIds().length === 2);
+  await app.window("main").pressClose();
+  await app.waitUntil(() => app.windowIds().length === 1);
+  expect(app.quit()).toBe(false);
+  await app.window(app.windowIds()[0]!).pressClose();
+  await app.waitUntil(() => app.quit());
+  const again = await start({}, { storage: app.storage() });
+  await goTo(again, "docs/notes.md");
+  expect(text(again, "notes.md")).toContain("from the main window");
+});
+
+test("a Markdown link keeps its path separate from its line and column", () => {
+  for (const link of ["a.ts", "C:/a folder/file.ts", "c:\\work\\main.rs", "../folder/a.md"]) {
+    expect(placeIn(link + ":12:4")).toEqual({ link, place: { line: 12, column: 4 } });
+    expect(placeIn(link + ":12").place.line).toBe(12);
+    expect(placeIn(link + "#L12C4").place.column).toBe(4);
+    expect(placeIn(link + "#L12-L20").place.endLine).toBe(20);
+    expect(placeIn(link)).toEqual({ link, place: {} });
+  }
 });
 
 test("find and replace keep the field while typing", async () => {
@@ -124,7 +267,7 @@ test("a comment longer than the server takes says so and is not sent", async () 
 
 test("a file that came with a message opens beside the chat, to read and to save", async () => {
   const tab = { id: "attachment:log-1", kind: "attachment", title: "queue.log", resource: "log-1" };
-  const app = await start({}, undefined, { "vanish.panels": JSON.stringify([["local/queue", { open: true, surfaces: [tab], active: tab.id }]]) });
+  const app = await start({}, { storage: { "vanish.panels": JSON.stringify([["local/queue", { open: true, surfaces: [tab], active: tab.id }]]) } });
   await app.waitFor("label:Contents of queue.log");
   expect(text(app, "queue.log")).toContain("job 118 failed");
   expect(app.shows("label:Copy contents")).toBe(true);
@@ -136,6 +279,21 @@ test("a file that came with a message opens beside the chat, to read and to save
   await app.wait(50);
   await app.keyboard.press("ctrl+f");
   await app.waitFor("label:Find");
+});
+
+test("a rendered Markdown link puts the caret at the named line and column", async () => {
+  const app = await start();
+  await goTo(app, "README.md");
+  await app.clear("label:Contents of README.md");
+  await app.paste("label:Contents of README.md", { text: "[Jump to worker](src/queue/worker.ts:12:4)\n" });
+  await app.press("label:Show rendered markdown");
+  await app.waitFor("Jump to worker");
+  await app.press("Jump to worker");
+  await app.waitFor("label:Contents of worker.ts");
+  const line = () => text(app, "worker.ts").split("\n")[11]!;
+  const before = line();
+  await app.type("label:Contents of worker.ts", "x");
+  expect(line()).toBe(before.slice(0, 3) + "x" + before.slice(3));
 });
 
 test("Markdown reads rendered and switches back to its source", async () => {

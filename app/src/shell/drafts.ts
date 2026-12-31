@@ -127,16 +127,27 @@ function keepListed(next: readonly UnsentChat[]) {
 }
 
 const unsaved = new Map<string, Signal<string>>();
+// An empty edit of a waiting message (for example one with just a picture) is
+// different from having no edit and starting with the text from the server.
+const keepEmpty = new WeakSet<Signal<string>>();
 let timer: number | null = null;
 
+function schedule(key: string, cell: Signal<string>) {
+  unsaved.set(key, cell);
+  timer ??= setTimeout(() => void flushDrafts(), DELAY);
+}
+
 export async function flushDrafts() {
-  if (timer !== null) clearTimeout(timer);
-  timer = null;
-  const keys = [...unsaved.keys()];
-  for (const [key, cell] of unsaved) writePart(PREFIX + key, () => untracked(cell) || null);
-  unsaved.clear();
-  if (keys.length) list(keys);
-  return flushParts();
+  do {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+    const keys = [...unsaved.keys()];
+    for (const [key, cell] of unsaved) writePart(PREFIX + key, () => untracked(cell) || (keepEmpty.has(cell) ? "" : null));
+    unsaved.clear();
+    if (keys.length) list(keys);
+    if (!(await flushParts())) return false;
+  } while (unsaved.size);
+  return true;
 }
 
 /** Recover older text without replacing what was typed while it was being read. */
@@ -146,11 +157,31 @@ export function restoreDraft(key: string, text: string) {
 }
 
 const { entry, read: draft, loaded: readDraft } = draftValues(PREFIX, "", (key, made, stored) => {
+  if (stored === "") keepEmpty.add(made);
   if (untracked(made)) restoreDraft(key, stored);
   else made.set(stored);
 });
 
 export { draft, readDraft, entry as draftCell };
+
+/** After reading the slot, seed only a new edit. Its contexts follow the same choice. */
+export function beginDraftEdit(key: string, original: string) {
+  const cell = entry(key);
+  const fresh = !keepEmpty.has(cell) && !untracked(cell);
+  keepEmpty.add(cell);
+  if (fresh) {
+    if (original) setDraft(key, original);
+    else schedule(key, cell);
+  }
+  return fresh;
+}
+
+export function endDraftEdit(key: string) {
+  const cell = entry(key);
+  keepEmpty.delete(cell);
+  if (untracked(cell)) setDraft(key, "");
+  else schedule(key, cell);
+}
 
 /** A random set-aside key must be recoverable even if the app stops inside handOver. */
 export function reserveDraft(from: string, to: string, tools = false) {
@@ -208,6 +239,5 @@ export function setDraft(key: string, text: string) {
   edits.update((count) => count + 1);
   // A chat enters and leaves the list at once.
   if (!before.trim() || !text.trim()) list([key]);
-  unsaved.set(key, value);
-  timer ??= setTimeout(() => void flushDrafts(), DELAY);
+  schedule(key, value);
 }

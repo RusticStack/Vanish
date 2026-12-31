@@ -1,7 +1,7 @@
 // Runs FilesLive.test.tsx against the real server: node scripts/files-live.mjs <vanish program> <empty folder>
 // ONLY=<words> runs the tests with these words. NSH names the nsh program.
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, watchFile, unwatchFile, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, watch, writeFileSync } from "node:fs";
 import { serve, test, world } from "./live-world.mjs";
 
 const [program, folder] = process.argv.slice(2);
@@ -89,16 +89,28 @@ try {
   // What the app writes into a file here asks for something to happen outside of it.
   const signal = `${agent}/signal.txt`;
   let done = "";
-  watchFile(signal, { interval: 100 }, () => {
+  const changes = watch(agent, (_event, file) => {
+    if ((file && file !== "signal.txt") || !existsSync(signal)) return;
     const asked = readFileSync(signal, "utf8").trim();
     if (asked === done) return;
     done = asked;
-    if (asked.includes("run")) void turn("thread-agent", agent, { "src/b.ts": code("b", 90), "src/d.ts": code("d", 9), "src/e.ts": code("e", 9) });
-    if (asked.includes("disk")) writeFileSync(`${agent}/src/a.ts`, "// another program was here\n" + readFileSync(`${agent}/src/a.ts`, "utf8"));
+    if (asked === "run") void turn("thread-agent", agent, { "src/b.ts": code("b", 90), "src/d.ts": code("d", 9), "src/e.ts": code("e", 9) });
+    if (asked === "disk") {
+      writeFileSync(`${agent}/src/a.ts`, "// another program was here\n" + readFileSync(`${agent}/src/a.ts`, "utf8"));
+      void server.chat("thread-written", "agent", "Outside edit finished");
+    }
+    if (asked === "tail") {
+      const log = `${harbor}/logs.txt`;
+      writeFileSync(log, readFileSync(log, "utf8").replace("line 120000", "line 120001"));
+      void server.chat("thread-tail", "agent", "Last line changed");
+    }
   });
   console.log(`server ${server.url}, process ${server.pid}`);
-  result = await test("FilesLive.test.tsx", server, process.env.ONLY ? ["--filter", process.env.ONLY] : []);
-  unwatchFile(signal);
+  try {
+    result = await test("FilesLive.test.tsx", server, process.env.ONLY ? ["--filter", process.env.ONLY] : []);
+  } finally {
+    changes.close();
+  }
 
   const read = (...path) => (existsSync(at("work", ...path)) ? readFileSync(at("work", ...path), "utf8") : null);
   console.log(JSON.stringify({ berths: read("harbor", "src", "berths.ts")?.slice(0, 60), readme: read("harbor", "README.md"), a: read("agent", "src", "a.ts")?.slice(0, 90), signal: read("agent", "signal.txt") }, null, 1));
