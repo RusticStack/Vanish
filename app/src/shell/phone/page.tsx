@@ -1,6 +1,7 @@
 // One page of the phone: its header, and its content as a card under it.
 import { keyboardFrame, safeArea, Text, View, type JSX } from "nsh";
 import { NavPage } from "nsh/base";
+import { SampleBar } from "../../features/phone/sample";
 import { Button, cx } from "../../ui";
 import { goBack } from "../navigation";
 
@@ -48,6 +49,7 @@ export function Frame(props: PageProps) {
   );
   return (
     <View class="flex-1 bg-card pt-[env(safe-area-inset-top)]">
+      <SampleBar />
       <View class={cx("min-h-14 flex-row items-center gap-1 pb-1 pr-2", back() ? "pl-1" : "pl-5")}>
         <If when={back()}>{(leave) => <Button variant="ghost" size="icon" icon="arrow-left" accessibilityLabel="Go back" onPress={() => leave()()} />}</If>
         {props.heading ?? (props.wrap ? props.wrap(title()) : title())}

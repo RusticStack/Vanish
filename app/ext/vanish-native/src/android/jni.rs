@@ -9,6 +9,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use nsh::jni::JNIEnv;
 use nsh::jni::errors::Result;
@@ -27,6 +28,47 @@ struct App {
 }
 
 static APP: OnceLock<App> = OnceLock::new();
+
+// Only the private :sample process runs this activity. No intent extra can change the live client.
+static SAMPLE: AtomicBool = AtomicBool::new(false);
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_rusticstack_vanish_SampleActivity_nativeEnter(
+    _: JNIEnv<'_>,
+    _: JClass<'_>,
+) {
+    SAMPLE.store(true, Ordering::Release);
+}
+
+pub fn in_sample() -> bool {
+    SAMPLE.load(Ordering::Acquire)
+}
+
+pub fn toggle_sample() -> Result<()> {
+    nsh::with_env(|env| {
+        let activity =
+            nsh::presenting_activity(env)?.ok_or(nsh::jni::errors::Error::NullPtr("activity"))?;
+        if in_sample() {
+            env.call_method(&activity, "finish", "()V", &[])?;
+        } else {
+            let intent = env.new_object("android/content/Intent", "()V", &[])?;
+            let class = string(env, "dev.rusticstack.vanish.SampleActivity")?;
+            env.call_method(
+                &intent,
+                "setClassName",
+                "(Landroid/content/Context;Ljava/lang/String;)Landroid/content/Intent;",
+                &[activity.as_obj().into(), (&class).into()],
+            )?;
+            env.call_method(
+                &activity,
+                "startActivity",
+                "(Landroid/content/Intent;)V",
+                &[(&intent).into()],
+            )?;
+        }
+        Ok(())
+    })
+}
 
 pub(super) fn string<'a>(env: &mut JNIEnv<'a>, text: &str) -> Result<JObject<'a>> {
     Ok(env.new_string(text)?.into())

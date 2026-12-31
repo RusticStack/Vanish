@@ -582,13 +582,16 @@ export class ChatFeed {
   constructor(_server: string, _thread: string) {}
   static sample(json: string): ChatFeed {
     const feed = new ChatFeed("", "");
-    const chat = JSON.parse(json);
-    feed.items = chat.turnItems;
-    feed.runs = chat.runs;
-    if (feed.runs.length > 500) feed.from = feed.runs.length - 300;
-    feed.now = { ...feed.now, hasEarlier: feed.from > 0 };
-    feed.build();
+    feed.updateSample(json);
     return feed;
+  }
+  updateSample(json: string) {
+    const chat = JSON.parse(json);
+    this.items = chat.turnItems;
+    this.runs = chat.runs;
+    this.from = this.runs.length > 500 ? this.runs.length - 300 : 0;
+    this.now = { ...this.now, hasEarlier: this.from > 0 };
+    this.build();
   }
 
   private build() {

@@ -72,6 +72,7 @@
       "<intent><action android:name=\"android.media.action.IMAGE_CAPTURE\"/></intent>"
     ],
     "application": [
+      "<activity android:name=\"dev.rusticstack.vanish.SampleActivity\" android:exported=\"false\" android:process=\":sample\" android:launchMode=\"singleTop\" android:windowSoftInputMode=\"adjustResize\" android:configChanges=\"orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density|fontScale\"/>",
       "<service android:name=\"dev.rusticstack.vanish.KeepAliveService\" android:exported=\"false\" android:foregroundServiceType=\"remoteMessaging\"/>",
       "<receiver android:name=\"dev.rusticstack.vanish.KeepAliveService$Boot\" android:exported=\"false\"><intent-filter><action android:name=\"android.intent.action.BOOT_COMPLETED\"/><action android:name=\"android.intent.action.MY_PACKAGE_REPLACED\"/></intent-filter></receiver>"
     ]

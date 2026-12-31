@@ -6,8 +6,10 @@ import { Button, cx, Dialog, Menu, ScrollArea } from "../../ui";
 import { computers } from "./computers";
 import { ComputerForm, type Reached } from "./form";
 import { NoticeSettings } from "./notices";
+import { inSample } from "./sample";
 
 export function NoticesPage() {
+  if (inSample) return <Text class="p-5 text-base text-muted-foreground">The sample stays on this phone. Connect a computer to get notifications when an agent needs you.</Text>;
   return (
     <ScrollArea contentClass="px-4 pb-10 pt-5">
       <NoticeSettings />
@@ -75,6 +77,7 @@ function Row(props: { computer: Computer; onEdit: () => void }) {
 }
 
 export function ComputersPage() {
+  if (inSample) return <Text class="p-5 text-base text-muted-foreground">These projects and chats are examples. Exit the sample to connect your computer over Tailscale.</Text>;
   const asked = signal<{ computer: Computer | null } | null>(null);
   return (
     <ScrollArea contentClass="gap-4 px-4 pb-10 pt-5">

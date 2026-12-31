@@ -6,6 +6,8 @@ Vanish is a companion for working with coding agents on your computers. RusticSt
 
 Vanish has no account service, advertising or analytics. RusticStack does not operate a server for your projects or conversations. The Android app keeps settings, saved computer names and addresses, recent activity, drafts, attachments and cached conversation data in app storage. Your computer keeps project files, sessions, messages, settings and local diagnostics. The phone can show information from your computer, including file contents, terminal output, account labels, usage and the results of agent actions.
 
+The optional offline sample uses example projects in a separate workspace. Practice messages stay on the phone for that visit. Sample settings and unsent drafts can remain in the app's local cache. The sample does not connect to your computers or start a notification service.
+
 ## Connecting a phone
 
 You install Tailscale separately. Vanish uses its private network to reach your computers. The Vanish server asks the installed Tailscale program whether the connecting device belongs to the same user. The phone does not need your Tailscale password.

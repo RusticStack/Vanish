@@ -86,6 +86,7 @@ The phone moves only what a finger or a page moves:
 | What | How |
 | --- | --- |
 | A page opens or goes back | Android's own slide of `NavStack`; back follows the finger |
+| Try a sample workspace, Exit sample | The usual button press, then Android opens or closes the activity. Its sample strip stays still above the page header. |
 | A sheet (menus, choices, dialogs) | NSH's slide from the bottom; it follows a finger down |
 | A row swiped to settle or snooze | follows the finger, then springs back (stiffness 320, damping 32) or leaves in 160 ms with one light tap |
 | Rows after settling, pinning or moving | slide to their places in 180 ms, as on the desktop |

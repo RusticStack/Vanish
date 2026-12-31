@@ -834,21 +834,30 @@ impl ChatFeed {
         })
     }
 
-    /// A chat from a server's record of it instead of a live one: for tests and pictures.
+    /// An invented chat for the sample workspace, tests and pictures.
     pub fn sample(json: String) -> Result<ChatFeed, String> {
+        let feed = ChatFeed {
+            shared: Self::shared(None)?,
+            _listening: Vec::new(),
+        };
+        feed.update_sample(json)?;
+        Ok(feed)
+    }
+
+    /// Show a practice reply without replacing the open view or touching a live chat.
+    pub fn update_sample(&self, json: String) -> Result<(), String> {
+        if self.shared.open.borrow().chat.is_some() {
+            return Err("This chat is connected to a computer.".to_owned());
+        }
         let projection: OrchestrationV2ThreadProjection =
-            serde_json::from_str(&json).map_err(|error| error.to_string())?;
-        let shared = Self::shared(None)?;
-        shared.change(|open, change| {
+            vanish_client::contracts::json::from_str(&json).map_err(|error| error.to_string())?;
+        self.shared.change(|open, change| {
             let update = open.timeline.load_projection(&projection);
             open.apply(&update, change);
             open.loaded = true;
             open.state = open.sample_state();
         });
-        Ok(ChatFeed {
-            shared,
-            _listening: Vec::new(),
-        })
+        Ok(())
     }
 
     fn shared(chat: Option<ChatKey>) -> Result<Rc<Shared>, String> {

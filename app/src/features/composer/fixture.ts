@@ -1,5 +1,6 @@
 // Invented data behind the composer's interface, for tests and pictures.
 import { batch, host, signal, Storage, untracked, type Signal } from "nsh";
+import { Live } from "vanish-native";
 import type { FixtureClient } from "../../fixtures";
 import { chatKey, client, findThread, type ChatRef } from "../../shell/api";
 import type {
@@ -451,6 +452,7 @@ function create(target: Target): FixtureComposing {
   let failure: { text: string; away: boolean } | null = null;
 
   const command = async (name: string, value: unknown) => {
+    if (Live.inSample()) return;
     record.push({ command: name, value });
     void Storage.setItem(SENT, JSON.stringify(record));
     await Promise.resolve();
@@ -470,6 +472,10 @@ function create(target: Target): FixtureComposing {
   const respond = async (name: string, request: AgentRequest, value: unknown) => {
     await command(name, { request: request.id, value });
     resolved(request.id);
+    if (Live.inSample() && target.chat && !untracked(set.requests).length) {
+      set.turn.set(idle);
+      await (client() as FixtureClient).change(target.chat, { attention: null, status: "done" });
+    }
   };
 
   const filesIn = (list: Signal<readonly Attachment[]>): Files => ({
@@ -651,6 +657,7 @@ function create(target: Target): FixtureComposing {
         set.queue.update((list) => [...list, queued(`queued-${made}`, message.text)]);
         return target.chat!;
       }
+      if (Live.inSample()) return (client() as FixtureClient).sendSample(target.chat, target.projectId, message.text);
       if (target.chat) void (client() as FixtureClient).sentTo(target.chat);
       return target.chat ?? { server: target.server, thread: "docs" };
     },

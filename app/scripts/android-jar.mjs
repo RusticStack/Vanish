@@ -57,10 +57,17 @@ function build() {
   const platforms = join(process.env.ANDROID_HOME, "platforms");
   const newest = readdirSync(platforms).sort((a, b) => a.localeCompare(b, "en", { numeric: true })).at(-1);
   const androidJar = join(platforms, newest, "android.jar");
+  // Compile against the same NshView that the packaged app supplies. Never bundle a second copy.
+  const manifest = join(android, "../ext/vanish-native/Cargo.toml");
+  const { packages } = JSON.parse(execFileSync("cargo", [
+    "metadata", "--locked", "--format-version", "1", "--filter-platform", "aarch64-linux-android", "--manifest-path", manifest,
+  ], { encoding: "utf8", maxBuffer: 32 << 20 }));
+  const nsh = packages.find((pkg) => pkg.name === "nsh-platform-android");
+  const sourcePath = join(dirname(nsh.manifest_path), "java");
   const javaDir = join(android, "java");
   const sourceRel = readdirSync(javaDir, { recursive: true }).filter((file) => file.endsWith(".java")).sort();
   const sources = sourceRel.map((file) => join(javaDir, file));
-  const options = [...javacOptions(), "--release", "11", "-Xlint:all", "-Werror"];
+  const options = [...javacOptions(), "--release", "11", "-Xlint:all", "-Werror", "-sourcepath", sourcePath, "-implicit:none"];
 
   const release = jdkRelease();
   let inputHash = null;

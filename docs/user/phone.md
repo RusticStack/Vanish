@@ -2,6 +2,12 @@
 
 The Android app shows the chats of your computers: read them, write to them, approve, answer questions, and look at files, changes, terminals and usage. The agents go on running on the computer. The phone stores no projects and starts no agents itself.
 
+## Try it without a computer
+
+On the first screen, tap **Try a sample workspace**. Open **Refactor the event queue** to try sending a message, or **Add rate limits to the public routes** to review a command and a file change. The projects and replies are examples. No command runs, and no message goes to an agent. The **Offline sample** label stays above the pages.
+
+Tap **Exit sample** or go back from the chat list to return to the connection form. Practice messages last for that visit. The sample keeps its settings and drafts separate from your own.
+
 ## Connect it
 
 1. Install Tailscale on the phone and on the computer, and sign in with the same user on both.

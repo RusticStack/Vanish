@@ -6,6 +6,7 @@ import { Brand } from "../../shell/brand/Brand";
 import { Button, ScrollArea, toast } from "../../ui";
 import { ComputerForm, type Reached } from "./form";
 import { AskNotices } from "./notices";
+import { SampleButton } from "./sample";
 
 export function Welcome(props: { onDone: () => void }) {
   const added = signal<string | null>(null);
@@ -28,8 +29,11 @@ export function Welcome(props: { onDone: () => void }) {
               <Text class="text-3xl font-semibold tracking-tight text-foreground" role="header">Which computer runs your agents?</Text>
               <Text class="text-base text-muted-foreground">Vanish on this phone shows the chats of your computer. Both need Tailscale with the same account.</Text>
             </View>
-            <ComputerForm submitLabel="Connect" onReached={save} />
-            <Button variant="ghost-muted" size="sm" label="Privacy policy" onPress={() => void openPrivacyPolicy()} />
+            <View class="gap-3">
+              <ComputerForm submitLabel="Connect" onReached={save} />
+              <SampleButton />
+              <Button variant="ghost-muted" size="sm" label="Privacy policy" onPress={() => void openPrivacyPolicy()} />
+            </View>
           </ScrollArea>
         }
       >

@@ -21,7 +21,7 @@ use vanish_client::{
 
 use crate::computers::{self, Way};
 
-pub use jni::{cancel, dir, routes};
+pub use jni::{cancel, dir, in_sample, routes, toggle_sample};
 
 /// The service starts with the phone while this file is there; a class of Java's asks for it.
 const KEPT: &str = "background";
@@ -92,6 +92,10 @@ pub fn look_again() {
 
 /// Keeps the connection while no screen shows, or stops that. False when Android refused.
 pub fn keep(on: bool) -> bool {
+    // Both activities share the boot flag. Only the paired one can change it.
+    if in_sample() {
+        return false;
+    }
     // Asked for again it would start over, and say for a moment that nothing is connected.
     let kept = lock().kept;
     if on && !jni::notifications_enabled() {

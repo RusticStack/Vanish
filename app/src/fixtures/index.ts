@@ -1,6 +1,6 @@
 // Invented projects, chats and settings behind the client's interface, for tests, pictures and
 // `VANISH_FIXTURES=1`.
-import { signal, Storage } from "nsh";
+import { signal, Storage, type Signal } from "nsh";
 import type { Alert, LocalServerStatus, QuitEffects } from "vanish-native";
 import { chatKey, type ChatRef, type Client, type Connection, type Project, type PullRequestState, type Thread } from "../shell/client";
 import { fixtureList } from "./list";
@@ -70,9 +70,19 @@ export interface FixtureClient extends Client {
   change(chat: ChatRef, patch: Partial<Thread>): Promise<void>;
   /** A message went to the chat. */
   sentTo(chat: ChatRef): Promise<void>;
+  /** The phone's offline example never hands these to a server. */
+  sampleMessages(chat: ChatRef): readonly string[];
+  sendSample(chat: ChatRef | null, project: string | null, text: string): ChatRef;
 }
 
 export function fixtureClient(options: FixtureOptions = {}): FixtureClient {
+  const messages = new Map<string, Signal<readonly string[]>>();
+  function messagesOf(chat: ChatRef) {
+    const key = chatKey(chat);
+    let rows = messages.get(key);
+    if (!rows) messages.set(key, (rows = signal<readonly string[]>([])));
+    return rows;
+  }
   const threadList = fixtureList<Thread>(threads, (thread) => chatKey({ server: thread.server, thread: thread.id }));
   const connections = signal<readonly Connection[]>([
     { server: SERVER, label: "This computer", connected: true, text: "Connected", canUpdate: false },
@@ -104,10 +114,21 @@ export function fixtureClient(options: FixtureOptions = {}): FixtureClient {
     quitEffects: async () => options.quitEffects ?? [],
     renameThread: (chat, title) => change(chat, { title }),
     change,
+    sampleMessages: (chat) => messagesOf(chat)(),
+    sendSample(chat, project, text) {
+      const destination = chat ?? { server: SERVER, thread: crypto.randomUUID() };
+      messagesOf(destination).update((sent) => [...sent, text]);
+      if (chat) void change(chat, { updatedAt: NOW });
+      else threadList.update((list) => [thread(destination.thread, project, text.trim().split("\n")[0]?.slice(0, 60) || "Sample chat", { updatedAt: NOW }), ...list]);
+      return destination;
+    },
     sentTo: (chat) => change(chat, { updatedAt: NOW }),
     markRead: (chat) => {
       if (threadList.find(chatKey(chat))?.unread) void change(chat, { unread: false });
     },
-    deleteThread: async (chat) => threadList.update((list) => list.filter((item) => item.id !== chat.thread || item.server !== chat.server)),
+    deleteThread: async (chat) => {
+      messages.delete(chatKey(chat));
+      threadList.update((list) => list.filter((item) => item.id !== chat.thread || item.server !== chat.server));
+    },
   };
 }

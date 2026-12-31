@@ -2,6 +2,7 @@
 import { cleanup, computed, effect, signal, Text, View } from "nsh";
 import { Button as Press } from "nsh/base";
 import { computers } from "../../features/phone/computers";
+import { inSample } from "../../features/phone/sample";
 import { cx, focusRing, Icon, Spinner } from "../../ui";
 import { navigate } from "../navigation";
 
@@ -14,6 +15,7 @@ interface Standing {
 }
 
 const standing = computed<Standing | null>(() => {
+  if (inSample) return null;
   const { computers: all, way } = computers();
   if (way === "noNetwork") return { text: "This phone is offline", busy: false };
   if (way === "tailscaleOff") return { text: "Tailscale is off", busy: false };

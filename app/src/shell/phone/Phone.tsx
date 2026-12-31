@@ -7,6 +7,7 @@ import { useWorkflowSaves } from "../../features/workflows/edits";
 import { hasComputers } from "../../features/phone/computers";
 import { useLauncher } from "../../features/phone/launcher";
 import { useNotices } from "../../features/phone/notices";
+import { inSample } from "../../features/phone/sample";
 import { useShared } from "../../features/phone/shared";
 import { Welcome } from "../../features/phone/welcome";
 import { newThread } from "../../features/sidebar/actions";
@@ -131,25 +132,27 @@ export function Phone() {
   useShortcuts();
   useZoom();
   useAppearance();
-  useNotifications();
-  useLinks();
   useReadMarks();
-  useSession();
   useWorkflowSaves();
-  useLongAway();
-  useNotices();
-  useLauncher();
-  // A phone has no windows of single chats.
-  useUpdates(() => {});
-  useShared(() => pages().at(-1)!, () => {
-    homeTab.set("chats");
-    openFresh({ name: "home" });
-  });
-  // The first steps stay until their last one is answered.
-  const welcome = signal(!untracked(hasComputers));
-  effect(() => {
-    if (!hasComputers()) welcome.set(true);
-  });
+  const welcome = signal(!inSample && !untracked(hasComputers));
+  if (!inSample) {
+    useNotifications();
+    useLinks();
+    useSession();
+    useLongAway();
+    useNotices();
+    useLauncher();
+    // A phone has no windows of single chats.
+    useUpdates(() => {});
+    useShared(() => pages().at(-1)!, () => {
+      homeTab.set("chats");
+      openFresh({ name: "home" });
+    });
+    // The first steps stay until their last one is answered.
+    effect(() => {
+      if (!hasComputers()) welcome.set(true);
+    });
+  }
   return (
     <View class="flex-1 bg-background text-foreground">
       <If when={settingsLoaded()}>

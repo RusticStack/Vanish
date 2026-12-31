@@ -1,8 +1,11 @@
 // Stand-ins of the base: connections, projects, threads and the server of this computer. The
 // screens get their data from `src/fixtures`; these only have to be there.
+import { host, Storage } from "nsh";
 import type { ConnectionsModule, LiveModule, ProjectsModule, ThreadsModule } from "./types";
 
 interface WatchfulLive extends LiveModule {
+  inSample(): boolean;
+  toggleSample(): Promise<void>;
   onBusy(listener: (message: string) => void): () => void;
   setVisible(visible: boolean): void;
   setFocused(focused: boolean): void;
@@ -37,7 +40,11 @@ interface AllThreads extends ThreadsModule {
 
 const none = () => () => {};
 const nothing = async () => {};
-export const Live: WatchfulLive = { fixtures: () => true, start() {}, run: nothing, stop() {}, onBusy: none, setVisible() {}, setFocused() {}, used() {}, setOnline() {}, woke() {} };
+export const Live: WatchfulLive = {
+  inSample: () => host.params.sample === true,
+  async toggleSample() { await Storage.setItem("fixture.sample", Live.inSample() ? "exit" : "open"); },
+  fixtures: () => true, start() {}, run: nothing, stop() {}, onBusy: none, setVisible() {}, setFocused() {}, used() {}, setOnline() {}, woke() {},
+};
 export const Connections: ConnectionsModule = { now: () => [], onChange: none, retry() {}, update: nothing };
 export const Projects: ProjectsModule = { now: () => [], onChange: none };
 export const LocalServer: LocalServerModule = { key: () => "local", select: nothing, now: () => ({ state: "running" }), onChange: none, keep: nothing, retry() {}, makeWay: async () => true, stop: async () => true, quitEffects: async () => [] };

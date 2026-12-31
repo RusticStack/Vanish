@@ -14,7 +14,7 @@ import { ErrorBanner, Minimap, ToEnd } from "./overlays";
 import { LinkPullRequest } from "./pulls";
 import { RewindDialog } from "./rewind";
 import { selection, SelectionBar } from "./select";
-import { sampleOf } from "./samples";
+import { sampleFeed } from "./samples";
 import { Timeline, type Position } from "./Timeline";
 import { turnsOf } from "./turns";
 import { once, openView, type ChatView } from "./view";
@@ -79,7 +79,7 @@ function readWhileSeen(chat: ChatRef) {
 
 function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
   const chat = once(() => props.chat);
-  const feed = Live.fixtures() ? ChatFeed.sample(sampleOf(chat)) : new ChatFeed(chat.server, chat.thread);
+  const feed = Live.fixtures() ? sampleFeed(chat) : new ChatFeed(chat.server, chat.thread);
   const view = openView(chat, feed, once(() => props.embedded));
   cleanup(view.end);
   // Find also counts what is said between tool calls, which Zen hides.

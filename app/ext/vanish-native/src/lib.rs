@@ -134,9 +134,30 @@ fn folder(usual: Option<PathBuf>) -> Option<PathBuf> {
 
 #[module]
 impl Live {
-    /// Whether the app shows invented data: with `VANISH_FIXTURES=1`, and in tests that name
-    /// no server.
+    /// The phone's separate sample workspace, available before pairing.
+    pub fn in_sample() -> bool {
+        #[cfg(target_os = "android")]
+        return android::in_sample();
+        #[cfg(not(target_os = "android"))]
+        false
+    }
+
+    /// Open the sample over the pairing form, or return to the same form.
+    pub async fn toggle_sample() -> Result<(), String> {
+        #[cfg(target_os = "android")]
+        return run_on_main_thread(android::toggle_sample)
+            .await
+            .map_err(|why| why.to_string())?
+            .map_err(|why| why.to_string());
+        #[cfg(not(target_os = "android"))]
+        Err("The sample workspace opens on Android.".to_owned())
+    }
+
+    /// The phone's sample, tests without a server and `VANISH_FIXTURES=1` use invented data.
     pub fn fixtures() -> bool {
+        if Self::in_sample() {
+            return true;
+        }
         match asked("VANISH_FIXTURES") {
             Some(value) => value == "1",
             None => log::headless_test() && asked("VANISH_SERVER").is_none(),
@@ -146,7 +167,7 @@ impl Live {
     /// Starts the client and connects. Call it before anything else, so that the threads of
     /// the last run are read while the app's screens load.
     pub fn start() -> Result<(), String> {
-        if live::client().is_some() {
+        if Self::in_sample() || live::client().is_some() {
             return Ok(());
         }
         let options = Options {
