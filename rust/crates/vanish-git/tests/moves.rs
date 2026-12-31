@@ -544,6 +544,22 @@ async fn a_case_conflict_in_the_index_must_survive_or_refuse_the_whole_move() {
     );
     let before = run(source, &["ls-files", "--stage"]);
     assert!(before.contains("APP.ts") && before.contains("app.ts"));
+    if source.join("APP.ts").exists() {
+        // Both names see app.ts. Status reports APP.ts as present, but rebuilding the
+        // working tree drops it. The sender must refuse that unreviewed deletion.
+        let input = world.pack_input("aliased");
+        let original = repository(source);
+        assert!(matches!(
+            world.moves.pack(input, &world.cancel).await,
+            Err(MoveError::Changed)
+        ));
+        assert_eq!(repository(source), original);
+        assert_eq!(run(source, &["ls-files", "--stage"]), before);
+        assert_eq!(read(source, "app.ts"), V1);
+
+        // With both deletions visible, the two names can travel in the index alone.
+        remove(source, "app.ts");
+    }
     let package = world.pack("case").await;
     let input = world.apply_input("case", &package);
     if world.root.join("DESK").exists() {
