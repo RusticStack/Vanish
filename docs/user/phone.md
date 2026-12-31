@@ -6,7 +6,11 @@ The Android app shows the chats of your computers: read them, write to them, app
 
 1. Install Tailscale on the phone and on the computer, and sign in with the same user on both.
 2. Keep Vanish running on the computer, or let its server [start with the computer](command-line.md#start-with-the-computer). **Settings → Environments** on the computer shows under **Tailscale** the name it is on as.
-3. Open Vanish on the phone and enter that name, or the address that starts with 100. Press **Connect**.
+3. Open Vanish on the phone. Tap your computer under **Found on Tailscale** to connect.
+
+Some phones show Vanish only a single route for the whole Tailscale network. If your computer is missing, tap **Look again**, then open Vanish or refresh **Settings → Environments** on the computer while the phone is looking. You can always enter the computer's Tailscale name or address and press **Connect**.
+
+Vanish looks for up to 25 seconds while you add a computer. It only saves a computer you select. A computer announces its port to your online Android devices when it comes online or you refresh Environments. These announcements use UDP port 8264 inside Tailscale. They carry no chats or account details.
 
 If it does not get through, the phone says how far it came: whether the phone is online, whether Tailscale is on, whether the computer answers, and whether Vanish runs on it.
 

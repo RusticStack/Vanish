@@ -81,7 +81,7 @@ impl Cli {
 
 impl Tailscale for Cli {
     fn status(&self) -> Run<'_> {
-        Box::pin(self.run(&["status", "--json", "--peers=false"]))
+        Box::pin(self.run(&["status", "--json"]))
     }
 
     fn whois(&self, address: IpAddr) -> Run<'_> {
@@ -110,6 +110,7 @@ struct Status {
     backend_state: String,
     #[serde(rename = "Self")]
     this: Option<ThisNode>,
+    peer: Option<HashMap<String, vanish_tailnet::computers::Node>>,
 }
 
 #[derive(Deserialize)]
@@ -144,10 +145,10 @@ struct WhoIsNode {
 }
 
 impl Own {
-    fn parse(json: &str) -> Result<Self, serde_json::Error> {
+    fn parse(json: &str) -> Result<(Self, Vec<IpAddr>), serde_json::Error> {
         let status: Status = serde_json::from_str(json)?;
         let Some(this) = status.this.filter(|_| status.backend_state == "Running") else {
-            return Ok(Self::default());
+            return Ok((Self::default(), Vec::new()));
         };
         let addresses = this.addresses.unwrap_or_default();
         let mut names: Vec<String> = addresses
@@ -166,12 +167,18 @@ impl Own {
                 .map(str::to_owned),
         );
         let tagged = this.tags.is_some_and(|tags| !tags.is_empty());
-        Ok(Self {
-            addresses,
-            names,
-            dns_name: dns_name.to_owned(),
-            user: (!tagged && this.user != 0).then_some(this.user),
-        })
+        let user = (!tagged && this.user != 0).then_some(this.user);
+        let phones =
+            vanish_tailnet::computers::phones(user, status.peer.iter().flat_map(HashMap::values));
+        Ok((
+            Self {
+                addresses,
+                names,
+                dns_name: dns_name.to_owned(),
+                user,
+            },
+            phones,
+        ))
     }
 }
 
@@ -229,29 +236,33 @@ impl Tailnet {
 
     /// Asks again who this PC is. Keeps what it knew when Tailscale cannot answer: a device is
     /// still only let in on an answer about it.
-    pub(crate) async fn refresh(&self) -> Arc<Own> {
+    pub(crate) async fn refresh(&self) -> (Arc<Own>, Vec<IpAddr>) {
         let status = match self.tailscale.status().await {
             Ok(json) => Own::parse(&json).map_err(io::Error::from),
             Err(error) => Err(error),
         };
-        match status {
-            Ok(own) if own != *self.own() => {
-                // Held while both change, so that no answer about the old state is kept.
-                let mut answers = self.answers.lock().await;
-                answers.clear();
-                *self
-                    .own
-                    .write()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::new(own);
-            }
-            Ok(_) => {}
+        let (own, phones) = match status {
+            Ok(status) => status,
             // Not installed is an ordinary state: the server is then for this PC only.
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 tracing::debug!("Tailscale is not installed or not for this build");
+                return (self.own(), Vec::new());
             }
-            Err(error) => tracing::warn!(%error, "could not ask Tailscale for its status"),
+            Err(error) => {
+                tracing::warn!(%error, "could not ask Tailscale for its status");
+                return (self.own(), Vec::new());
+            }
+        };
+        if own != *self.own() {
+            // Held while both change, so that no answer about the old state is kept.
+            let mut answers = self.answers.lock().await;
+            answers.clear();
+            *self
+                .own
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::new(own);
         }
-        self.own()
+        (self.own(), phones)
     }
 
     /// Whether the device at `address` belongs to this PC's user.
@@ -309,7 +320,10 @@ mod tests {
         let error = tailscale.status().await.unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::NotFound);
         assert_eq!(
-            *Tailnet::new(std::sync::Arc::new(tailscale)).refresh().await,
+            *Tailnet::new(std::sync::Arc::new(tailscale))
+                .refresh()
+                .await
+                .0,
             Own::default()
         );
     }
@@ -319,7 +333,7 @@ mod tests {
     #[ignore = "needs a running Tailscale"]
     async fn the_installed_tailscale_is_understood() {
         let tailnet = Tailnet::new(std::sync::Arc::new(Cli::new().unwrap()));
-        let own = tailnet.refresh().await;
+        let (own, _) = tailnet.refresh().await;
         assert!(!own.addresses.is_empty(), "Tailscale is not running");
         assert_eq!(tailnet.admit(own.addresses[0]).await, Ok(()));
         // An address of the tailnet's range that no device has.

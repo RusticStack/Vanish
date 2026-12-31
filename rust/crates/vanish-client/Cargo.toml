@@ -36,6 +36,7 @@ vanish-contracts = { path = "../vanish-contracts" }
 vanish-device-wire = { path = "../vanish-device-wire" }
 vanish-preview-wire = { path = "../vanish-preview-wire" }
 vanish-rpc = { path = "../vanish-rpc" }
+vanish-tailnet = { path = "../vanish-tailnet" }
 zip = { version = "9.10", default-features = false, features = ["aes-crypto", "deflate-flate2-zlib-rs"] }
 # Of `image` too; used by itself because it writes into memory that is there already.
 zune-core = "0.5"

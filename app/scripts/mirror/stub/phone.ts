@@ -3,6 +3,7 @@ type ComputerPhase = "connecting" | "connected" | "reconnecting" | "failed";
 type Way = "open" | "noNetwork" | "tailscaleOff";
 export interface Computer { id: string; label: string; address: string; phase: ComputerPhase; problem?: string | null }
 interface ComputerList { computers: Computer[]; way: Way; stayConnected: boolean }
+export interface ComputerSearch { way: Way; looking: boolean; found: { name: string; host: string; port: string; environmentId: string }[] }
 export type ComputerProblem = "address" | "noNetwork" | "tailscaleOff" | "unknownName" | "notTailscale" | "noServer" | "noAnswer" | "notVanish" | "otherName" | "notLetIn";
 interface ComputerAnswer { problem?: ComputerProblem | null; said?: string | null; name?: string | null; environmentId?: string | null }
 
@@ -32,6 +33,15 @@ export const Computers = {
   onChange(listener: (list: ComputerList) => void) {
     listeners.add(listener);
     return () => void listeners.delete(listener);
+  },
+  discover(listener: (search: ComputerSearch) => void) {
+    let active = true;
+    const pc = list.computers.length ? { name: "Workshop", host: "100.72.11.9", port: "9100", environmentId: "workshop" }
+      : { name: "Studio PC", host: "100.72.11.5", port: "8264", environmentId: "studio" };
+    queueMicrotask(() => {
+      if (active) listener({ way: list.way, looking: false, found: list.computers.some((item) => item.address === pc.host) ? [] : [pc] });
+    });
+    return () => { active = false; };
   },
   async ask(host: string, _port: string): Promise<ComputerAnswer> {
     const problem = problems[host.trim()];

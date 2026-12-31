@@ -48,7 +48,7 @@ if (process.argv[2] === "--native") {
   process.exit(0);
 }
 
-const SKIP_NAMES = new Set([".nsh", "ext", "node_modules", "mirror", "nsh.lock"]);
+const SKIP_NAMES = new Set([".nsh", "target", "ext", "node_modules", "mirror", "nsh.lock"]);
 const written = new Set();
 const ensured = new Set();
 const put = (path, data) => {

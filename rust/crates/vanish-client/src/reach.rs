@@ -27,12 +27,19 @@ pub enum Reach {
     /// Tailscale's addresses and nothing else: the connection itself is not encrypted, so on a
     /// phone nothing but the tailnet may carry it.
     Tailnet,
+    /// Discovery must stop working when the VPN address disappears.
+    FromTailnet(IpAddr),
 }
 
 impl Reach {
     fn allows(self, address: IpAddr) -> bool {
         match self {
             Self::Anywhere => true,
+            Self::FromTailnet(local) => {
+                vanish_tailnet::discovery::peer(local)
+                    && local.is_ipv4() == address.is_ipv4()
+                    && vanish_tailnet::discovery::peer(address)
+            }
             Self::Tailnet => {
                 is_tailnet(address)
                     || (cfg!(debug_assertions)
@@ -102,6 +109,15 @@ pub(crate) async fn connect(authority: &str, reach: Reach) -> io::Result<TcpStre
         .map_err(|_| io::Error::new(io::ErrorKind::NotFound, Trouble::UnknownName))?;
     let mut problem = io::Error::new(io::ErrorKind::PermissionDenied, Trouble::NotTailnet);
     for address in found.filter(|address| reach.allows(address.ip())) {
+        if let Reach::FromTailnet(local) = reach {
+            let socket = if local.is_ipv4() {
+                tokio::net::TcpSocket::new_v4()?
+            } else {
+                tokio::net::TcpSocket::new_v6()?
+            };
+            socket.bind((local, 0).into())?;
+            return socket.connect(address).await;
+        }
         match TcpStream::connect(address).await {
             Ok(stream) => return Ok(stream),
             Err(error) => problem = error,
@@ -125,6 +141,10 @@ pub(crate) async fn look(
     url: String,
     reach: Reach,
 ) -> Result<Result<Found, Trouble>, CommandError> {
+    Ok(environment(url, reach).await)
+}
+
+pub(crate) async fn environment(url: String, reach: Reach) -> Result<Found, Trouble> {
     let mut target = ServerTarget::new(ServerKey::new(""), "", url);
     target.reach = reach;
     let asked = async {
@@ -132,7 +152,7 @@ pub(crate) async fn look(
         let text = std::str::from_utf8(&body).map_err(|_| HttpError::Body)?;
         vanish_contracts::json::from_str(text).map_err(|_| HttpError::Body)
     };
-    Ok(match tokio::time::timeout(PATIENCE, asked).await {
+    match tokio::time::timeout(PATIENCE, asked).await {
         Err(_) => Err(Trouble::Silent),
         Ok(Ok(found)) => Ok(found),
         Ok(Err(HttpError::Io(error))) => Err(trouble(&error)),
@@ -142,7 +162,7 @@ pub(crate) async fn look(
         }
         Ok(Err(HttpError::NotLetIn { message, .. })) => Err(Trouble::NotLetIn(message)),
         Ok(Err(_)) => Err(Trouble::NotVanish),
-    })
+    }
 }
 
 #[cfg(test)]

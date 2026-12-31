@@ -1,6 +1,7 @@
 //! Whether and how this process may ask Tailscale, and which computers the owner has in it.
 
 pub mod computers;
+pub mod discovery;
 
 use std::ffi::OsString;
 use std::path::PathBuf;

@@ -97,7 +97,7 @@ pub struct OwnTailnet;
 impl Neighbours for OwnTailnet {
     fn places(&self) -> BoxFuture<'_, Option<Vec<Place>>> {
         Box::pin(async {
-            match look(vanish_tailnet::program().as_deref()).await {
+            match look(vanish_tailnet::program().as_deref(), None).await {
                 Ok(Tailnet::On { peers, .. }) => {
                     let place = |peer: Peer| Place {
                         name: peer.name,

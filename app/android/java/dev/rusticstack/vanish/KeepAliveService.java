@@ -18,9 +18,13 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.drawable.Icon;
 import android.net.ConnectivityManager;
+import android.net.IpPrefix;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
+import android.net.RouteInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -50,6 +54,28 @@ public final class KeepAliveService extends Service implements Application.Activ
 
     static boolean allowed(Context context) {
         return context.getSystemService(NotificationManager.class).areNotificationsEnabled();
+    }
+
+    /** Only the VPN that carries this app's traffic. A Wi-Fi or mobile route is never a hint. */
+    static String vpnRoutes(Context context) {
+        ConnectivityManager manager = context.getSystemService(ConnectivityManager.class);
+        Network active = manager.getActiveNetwork();
+        if (active == null) return "";
+        NetworkCapabilities caps = manager.getNetworkCapabilities(active);
+        if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return "";
+        LinkProperties links = manager.getLinkProperties(active);
+        if (links == null) return "";
+        StringBuilder routes = new StringBuilder();
+        for (LinkAddress address : links.getLinkAddresses()) {
+            routes.append("local ").append(address.getAddress().getHostAddress())
+                    .append('/').append(address.getPrefixLength()).append('\n');
+        }
+        for (RouteInfo route : links.getRoutes()) {
+            IpPrefix destination = route.getDestination();
+            routes.append("route ").append(destination.getAddress().getHostAddress())
+                    .append('/').append(destination.getPrefixLength()).append('\n');
+        }
+        return routes.toString();
     }
 
     /** Whether a network that is not a tunnel is there; Tailscale coming or going calls it too. */

@@ -1,7 +1,7 @@
 // Naming a computer and trying whether it can be reached.
-import { signal, Text, untracked, View, type InputRef } from "nsh";
-import { Computers, type ComputerProblem } from "vanish-native";
-import { Button, cx, Field, Icon, Input, Spinner } from "../../ui";
+import { cleanup, effect, lifecycle, network, signal, Text, untracked, View, type InputRef } from "nsh";
+import { Computers, type ComputerProblem, type ComputerSearch } from "vanish-native";
+import { Button, cx, Field, Icon, Input, ListRow, Spinner } from "../../ui";
 import { explain, steps } from "./computers";
 
 type Try = { host: string; port: string } & ({ state: "asking" } | { state: "failed"; problem: ComputerProblem; said?: string | null });
@@ -56,6 +56,56 @@ export interface Reached {
   environmentId: string | null;
 }
 
+function Nearby(props: { choose: (computer: Reached) => void }) {
+  const search = signal<ComputerSearch>({ way: "open", looking: true, found: [] });
+  const attempt = signal(0);
+  effect(() => {
+    attempt();
+    if (lifecycle() === "background") return;
+    if (!network().online) return search.set({ way: "noNetwork", looking: false, found: [] });
+    let active = true;
+    search.set({ way: "open", looking: true, found: [] });
+    const stop = Computers.discover((next) => {
+      if (active) search.set(next);
+    });
+    cleanup(() => {
+      active = false;
+      stop();
+    });
+  });
+  const heading = () => {
+    const { way, looking, found } = search();
+    if (way === "noNetwork") return "This phone is offline";
+    if (way === "tailscaleOff") return "Turn on Tailscale on this phone";
+    if (found.length) return "Found on Tailscale";
+    return looking ? "Looking on Tailscale…" : "No new computers found";
+  };
+  return (
+    <View class="gap-2">
+      <View class="min-h-10 flex-row items-center gap-2">
+        <Text class="min-w-0 flex-1 text-base font-medium text-foreground" accessibilityLiveRegion="polite">{heading()}</Text>
+        <Button size="sm" variant="ghost" label="Look again" icon="refresh-cw" onPress={() => attempt.update((n) => n + 1)} />
+      </View>
+      <If when={search().found.length > 0} else={
+        <Text class="text-sm text-muted-foreground">
+          {search().way === "open" ? "Open Vanish on your computer or refresh Environments there. You can also enter its Tailscale name below." :
+            search().way === "noNetwork" ? "Connect to Wi-Fi or mobile data to find your computers." : "Use the same Tailscale account on both devices, then come back here."}
+        </Text>
+      }>
+        <View class="rounded-2xl border border-border bg-card p-1">
+          <Each of={search().found} key={(pc) => pc.environmentId}>
+            {(pc) => (
+              <ListRow icon="monitor" title={pc().name} subtitle={pc().port === String(Computers.usualPort()) ? pc().host : `${pc().host} · port ${pc().port}`}
+                accessibilityLabel={`Connect to ${pc().name}`} trailing={<Icon name="chevron-right" tone="muted" />}
+                onPress={() => props.choose(pc())} />
+            )}
+          </Each>
+        </View>
+      </If>
+    </View>
+  );
+}
+
 export function ComputerForm(props: { host?: string; port?: string; label?: string; submitLabel: string; onReached: (computer: Reached) => void | Promise<void> }) {
   const usual = String(Computers.usualPort());
   const host = signal(props.host ?? "");
@@ -65,6 +115,11 @@ export function ComputerForm(props: { host?: string; port?: string; label?: stri
   let portField: InputRef | null = null;
   // An answer counts only for what is still typed.
   let round = 0;
+  const choose = (computer: Reached) => {
+    round += 1;
+    attempt.set(null);
+    void props.onReached({ ...computer, name: untracked(label).trim() || computer.name });
+  };
   const typed = (value: typeof host) => (text: string) => {
     round += 1;
     value.set(text);
@@ -83,6 +138,7 @@ export function ComputerForm(props: { host?: string; port?: string; label?: stri
   };
   return (
     <View class="gap-4">
+      <If when={!props.host && !host().trim()}><Nearby choose={choose} /></If>
       <View class="flex-row gap-3">
         <Field label="Computer" class="min-w-0 flex-1">
           <Input accessibilityLabel="Computer" placeholder="studio-pc" value={host()} onChange={typed(host)} onSubmit={() => (untracked(host).trim() ? void submit() : portField?.focus())} testID="computer" />

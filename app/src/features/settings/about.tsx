@@ -1,12 +1,12 @@
 // What this is, the first steps again, and whose work is in it.
 import { appInfo, Text, View } from "nsh";
-import { lookedForUpdate, lookForUpdate, navigate, newVersion, ReleaseNotes, setSetting, timeAgo, UpdateButton, UpdateProgress, updatesItself, updateStep, updateText } from "../../shell/api";
+import { lookedForUpdate, lookForUpdate, navigate, newVersion, openPrivacyPolicy, ReleaseNotes, setSetting, timeAgo, UpdateButton, UpdateProgress, updatesItself, updateStep, updateText } from "../../shell/api";
 import { Button, onPhone, SettingsGroup, SettingsRow } from "../../ui";
 import { PageColumn } from "./page";
 
 function UpdateRow() {
   const said = () => {
-    if (!updatesItself()) return "Only an installed copy of Vanish updates itself.";
+    if (!updatesItself()) return onPhone() ? "If you installed Vanish from Google Play, check for updates there." : "Only an installed copy of Vanish updates itself.";
     if (updateText()) return updateText()!;
     const found = newVersion();
     if (found) return onPhone() ? `Vanish ${found.version} is available.` : `Vanish ${found.version} is available. It starts once no agent on this computer works.`;
@@ -47,6 +47,9 @@ export function AboutPage() {
         )}
       </SettingsGroup>
       <SettingsGroup title="Legal">
+        <SettingsRow title="Privacy policy" description="What stays on your devices and what you share when you connect.">
+          <Button variant="outline" size="sm" label="Read policy" onPress={() => void openPrivacyPolicy()} />
+        </SettingsRow>
         <SettingsRow title="Open source licenses" description="Notices of the programs, fonts and libraries that Vanish is built from.">
           <Button variant="outline" size="sm" label="View licenses" onPress={() => navigate({ name: "settings", page: "licenses" })} />
         </SettingsRow>

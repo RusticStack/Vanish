@@ -757,7 +757,7 @@ pub(crate) async fn refresh(hub: Rc<Hub>) -> Result<(), MachineError> {
         return Err(MachineError::Read(error.clone()));
     }
     look_for_distributions(&hub).await;
-    let tailnet = tailnet::look(hub.tailscale.as_deref())
+    let tailnet = tailnet::look(hub.tailscale.as_deref(), Some(PORT))
         .await
         .unwrap_or(Tailnet::Off);
     let peers = match &tailnet {

@@ -45,7 +45,7 @@ struct Status {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
-struct Node {
+pub struct Node {
     #[serde(default, rename = "TailscaleIPs")]
     addresses: Option<Vec<IpAddr>>,
     #[serde(default, rename = "DNSName")]
@@ -89,19 +89,51 @@ impl Node {
     }
 }
 
+/// Online Android devices of the same untagged user. A missing user id grants nothing.
+#[must_use]
+pub fn phones<'a>(owner: Option<u64>, peers: impl Iterator<Item = &'a Node>) -> Vec<IpAddr> {
+    let Some(owner) = owner.filter(|id| *id != 0) else {
+        return Vec::new();
+    };
+    peers
+        .filter(|node| {
+            node.user == owner
+                && node.online
+                && node.os.eq_ignore_ascii_case("android")
+                && node.tags.as_ref().is_none_or(Vec::is_empty)
+        })
+        .flat_map(|node| node.addresses.iter().flatten().copied())
+        .filter(|ip| crate::discovery::peer(*ip))
+        .collect()
+}
+
 /// # Errors
 /// When this is not the JSON of `tailscale status`.
 pub fn parse(json: &str) -> Result<Tailnet, serde_json::Error> {
+    listed(json, None)
+}
+
+fn listed(json: &str, announce: Option<u16>) -> Result<Tailnet, serde_json::Error> {
     let status: Status = serde_json::from_str(json)?;
     let Some(this) = status.this.filter(|_| status.backend_state == "Running") else {
         return Ok(Tailnet::Off);
     };
-    let mut peers: Vec<Peer> = status
-        .peer
-        .unwrap_or_default()
+    let nodes = status.peer.unwrap_or_default();
+    if let Some(port) = announce
+        && this.tags.as_ref().is_none_or(Vec::is_empty)
+    {
+        let phones = phones(Some(this.user), nodes.values());
+        crate::discovery::announce(this.addresses.iter().flatten().copied(), &phones, port);
+    }
+    let mut peers: Vec<Peer> = nodes
         .into_values()
         // Servers let in only the owner's own devices; a tagged one belongs to nobody.
-        .filter(|node| node.user == this.user && node.tags.as_ref().is_none_or(Vec::is_empty))
+        .filter(|node| {
+            this.user != 0
+                && this.tags.as_ref().is_none_or(Vec::is_empty)
+                && node.user == this.user
+                && node.tags.as_ref().is_none_or(Vec::is_empty)
+        })
         .filter_map(|node| {
             let os = node.os.to_ascii_lowercase();
             // Vanish's server is made for these.
@@ -128,7 +160,7 @@ pub fn parse(json: &str) -> Result<Tailnet, serde_json::Error> {
 ///
 /// # Errors
 /// When it does not answer in time or answers something else.
-pub async fn look(program: Option<&Path>) -> io::Result<Tailnet> {
+pub async fn look(program: Option<&Path>, announce: Option<u16>) -> io::Result<Tailnet> {
     let Some(program) = program else {
         return Ok(Tailnet::Missing);
     };
@@ -146,7 +178,7 @@ pub async fn look(program: Option<&Path>) -> io::Result<Tailnet> {
     };
     // Stopped, it still prints its state but ends with 1 on some systems.
     let text = String::from_utf8_lossy(&output.stdout);
-    match parse(&text) {
+    match listed(&text, announce) {
         Ok(tailnet) => Ok(tailnet),
         Err(_) if !output.status.success() => Ok(Tailnet::Off),
         Err(error) => Err(io::Error::other(error)),
@@ -157,6 +189,25 @@ pub async fn look(program: Option<&Path>) -> io::Result<Tailnet> {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::panic)]
     use super::*;
+
+    #[test]
+    fn announcements_are_only_for_the_owners_online_phones() {
+        let nodes: Vec<Node> = serde_json::from_str(r#"[
+            {"UserID":7,"OS":"Android","Online":true,"TailscaleIPs":["100.71.1.1","fd7a:115c:a1e0::1","10.0.0.1"]},
+            {"UserID":7,"OS":"android","Online":true,"Tags":["tag:phone"],"TailscaleIPs":["100.71.1.2"]},
+            {"UserID":7,"OS":"android","Online":false,"TailscaleIPs":["100.71.1.3"]},
+            {"UserID":7,"OS":"windows","Online":true,"TailscaleIPs":["100.71.1.4"]},
+            {"UserID":9,"OS":"android","Online":true,"TailscaleIPs":["100.71.1.5"]},
+            {"OS":"android","Online":true,"TailscaleIPs":["100.71.1.6"]}
+        ]"#).unwrap();
+        let targets = phones(Some(7), nodes.iter());
+        assert_eq!(
+            targets.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            ["100.71.1.1", "fd7a:115c:a1e0::1"]
+        );
+        assert!(phones(None, nodes.iter()).is_empty());
+        assert!(phones(Some(0), nodes.iter()).is_empty());
+    }
 
     #[test]
     fn only_the_owners_own_computers_are_offered() {

@@ -4101,6 +4101,7 @@ dependencies = [
  "vanish-device-wire",
  "vanish-preview-wire",
  "vanish-rpc",
+ "vanish-tailnet",
  "zip",
  "zune-core",
  "zune-jpeg",

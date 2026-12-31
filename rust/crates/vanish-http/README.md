@@ -14,7 +14,9 @@ request comes from.
 - Otherwise the server listens on 127.0.0.1 and on this PC's Tailscale addresses, nowhere else. It
   follows Tailscale starting, stopping and changing address by the operating system's address
   notices (`netwatcher`), and asks `tailscale status` a few times after each. Nothing runs
-  otherwise.
+  otherwise. While settling, each open Tailscale listener announces its port by UDP to the owner's
+  online, untagged Android devices on port 8264. This is only a discovery hint. The phone asks for
+  the environment through the same HTTP checks as a manually entered address.
 - A development build and any build with `VANISH_REPLAY=1` leave Tailscale alone, as if it were not
   installed, unless `VANISH_TAILNET=1` (`vanish-tailnet`).
 - From 127.0.0.1 or this PC's own Tailscale address: accepted. Any program on this PC can use the

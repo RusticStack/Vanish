@@ -19,6 +19,7 @@ mod config;
 mod connection;
 mod core;
 pub mod device;
+pub mod discovery;
 mod errors;
 mod feed;
 pub mod files;

@@ -1,16 +1,21 @@
 // The first start on a phone: which computer, and whether to hear from it later.
 import { signal, Text, View } from "nsh";
 import { Computers } from "vanish-native";
+import { openPrivacyPolicy } from "../../shell/api";
 import { Brand } from "../../shell/brand/Brand";
-import { ScrollArea } from "../../ui";
+import { Button, ScrollArea, toast } from "../../ui";
 import { ComputerForm, type Reached } from "./form";
 import { AskNotices } from "./notices";
 
 export function Welcome(props: { onDone: () => void }) {
   const added = signal<string | null>(null);
   const save = (found: Reached) => {
-    Computers.add(found.host, found.port, found.name, found.environmentId);
-    added.set(found.name);
+    try {
+      Computers.add(found.host, found.port, found.name, found.environmentId);
+      added.set(found.name);
+    } catch (error) {
+      toast({ type: "error", title: "Could not save this computer", description: error instanceof Error ? error.message : String(error) });
+    }
   };
   return (
     <View class="flex-1 bg-background pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]">
@@ -24,6 +29,7 @@ export function Welcome(props: { onDone: () => void }) {
               <Text class="text-base text-muted-foreground">Vanish on this phone shows the chats of your computer. Both need Tailscale with the same account.</Text>
             </View>
             <ComputerForm submitLabel="Connect" onReached={save} />
+            <Button variant="ghost-muted" size="sm" label="Privacy policy" onPress={() => void openPrivacyPolicy()} />
           </ScrollArea>
         }
       >

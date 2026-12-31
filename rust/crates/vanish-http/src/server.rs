@@ -346,7 +346,7 @@ async fn reconcile<A: App>(
     drain: &mpsc::Sender<Infallible>,
     open: &mut Vec<(IpAddr, watch::Sender<bool>)>,
 ) {
-    let own = state.tailnet.refresh().await;
+    let (own, phones) = state.tailnet.refresh().await;
     let wanted = &own.addresses;
     open.retain(|(address, _)| wanted.contains(address));
     for &address in wanted {
@@ -369,6 +369,7 @@ async fn reconcile<A: App>(
             Err(error) => tracing::warn!(%address, %error, "could not listen on Tailscale"),
         }
     }
+    vanish_tailnet::discovery::announce(open.iter().map(|(ip, _)| *ip), &phones, port);
 }
 
 /// Counts closed connections, to warn at once and then at most once a minute.

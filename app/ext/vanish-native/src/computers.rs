@@ -35,6 +35,10 @@ mod device {
 
     pub const fn look_again() {}
 
+    pub fn routes() -> vanish_client::discovery::Routes {
+        vanish_client::discovery::Routes::default()
+    }
+
     pub const fn keep(_: bool) -> bool {
         true
     }
@@ -324,6 +328,41 @@ pub struct ComputerAnswer {
     pub environment_id: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct NearbyComputer {
+    pub host: String,
+    pub port: String,
+    pub name: String,
+    pub environment_id: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct ComputerSearch {
+    pub way: Way,
+    pub looking: bool,
+    pub found: Vec<NearbyComputer>,
+}
+
+impl ComputerSearch {
+    fn offer(&mut self, computer: vanish_client::discovery::Computer, known: &Saved) -> bool {
+        let address = computer.address.to_string();
+        if known.computers.iter().any(|saved| {
+            saved.address == address
+                || saved.environment_id.as_ref() == Some(&computer.environment_id)
+        }) {
+            return false;
+        }
+        self.found.push(NearbyComputer {
+            host: computer.address.ip().to_string(),
+            port: computer.address.port().to_string(),
+            name: computer.name,
+            environment_id: computer.environment_id,
+        });
+        self.found.sort_by(|a, b| a.name.cmp(&b.name));
+        true
+    }
+}
+
 thread_local! {
     static SHOWN: LiveValue<ComputerList> = LiveValue::new(
         |changes| changes.server_list || changes.servers.values().any(|server| server.connection),
@@ -400,6 +439,39 @@ impl Computers {
     /// Hears every later state.
     pub fn on_change(#[args(list)] listener: Callback<ComputerList>) -> Stop {
         SHOWN.with(|shown| shown.on_change(listener))
+    }
+
+    /// Only while the form is visible. Saving still takes a separate tap.
+    pub fn discover(#[args(search)] listener: Callback<ComputerSearch>) -> Stop {
+        let mut search = ComputerSearch::default();
+        if crate::Live::fixtures() || !cfg!(target_os = "android") {
+            live::tell(&listener, search);
+            return Stop::new(|| {});
+        }
+        device::look_again();
+        search.way = device::way();
+        let routes = device::routes();
+        if !routes.connected() && search.way == Way::Open {
+            search.way = Way::TailscaleOff;
+        }
+        let Some(client) = live::client().filter(|_| search.way == Way::Open) else {
+            live::tell(&listener, search);
+            return Stop::new(|| {});
+        };
+        let mut answers = client.discover(routes);
+        let known = saved();
+        let work = live::keep_running(async move {
+            search.looking = true;
+            live::tell(&listener, search.clone());
+            while let Some(computer) = answers.recv().await {
+                if search.offer(computer, &known) {
+                    live::tell(&listener, search.clone());
+                }
+            }
+            search.looking = false;
+            live::tell(&listener, search);
+        });
+        Stop::new(move || work.cancel())
     }
 
     /// Asks an address once whether Vanish runs there. Nothing is kept.
@@ -567,6 +639,31 @@ fn settled(client: &Client) {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn discovery_hides_saved_addresses_and_identities_and_keeps_custom_ports() {
+        let known = Saved {
+            computers: vec![SavedComputer {
+                id: "local-key".to_owned(),
+                label: "My PC".to_owned(),
+                address: "100.72.11.3:8264".to_owned(),
+                environment_id: Some("pc".to_owned()),
+            }],
+            ..Saved::default()
+        };
+        let pc = |address: &str, id: &str| vanish_client::discovery::Computer {
+            address: address.parse().unwrap(),
+            name: "Desktop".to_owned(),
+            environment_id: id.to_owned(),
+        };
+        let mut search = ComputerSearch::default();
+        assert!(!search.offer(pc("100.72.11.3:8264", "new"), &known));
+        assert!(!search.offer(pc("100.72.11.6:8264", "pc"), &known));
+        assert!(search.offer(pc("[fd7a:115c:a1e0::3]:9100", "new"), &known));
+        assert_eq!(search.found.len(), 1);
+        assert_eq!(search.found[0].host, "fd7a:115c:a1e0::3");
+        assert_eq!(search.found[0].port, "9100");
+    }
 
     #[test]
     fn whatever_names_a_computer_is_understood() {

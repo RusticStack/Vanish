@@ -445,6 +445,19 @@ impl Client {
         self.answer(move |core| reach::look(core, url, reach))
     }
 
+    /// Ask the VPN's individual routes and listen for Vanish on the phone's own addresses.
+    /// Dropping the receiver immediately closes the sockets and outstanding requests.
+    pub fn discover(
+        &self,
+        routes: crate::discovery::Routes,
+    ) -> mpsc::Receiver<crate::discovery::Computer> {
+        let (send, receive) = mpsc::channel(16);
+        self.run(move |_| {
+            tokio::task::spawn_local(crate::discovery::discover(routes, send));
+        });
+        receive
+    }
+
     /// Tells every connection that the app or the network changed.
     pub fn wake(&self, wake: Wake) {
         self.run(move |core| {

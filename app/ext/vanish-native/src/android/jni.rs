@@ -108,6 +108,25 @@ pub fn dir() -> Option<PathBuf> {
     Some(app()?.dir.clone())
 }
 
+pub fn routes() -> vanish_client::discovery::Routes {
+    let mut routes = String::new();
+    let result = call(|env, app, class| {
+        let text: JString = env
+            .call_static_method(
+                class,
+                "vpnRoutes",
+                "(Landroid/content/Context;)Ljava/lang/String;",
+                &[app.context.as_obj().into()],
+            )?
+            .l()?
+            .into();
+        routes = env.get_string(&text)?.into();
+        Ok(())
+    });
+    log_failure("VPN routes", result);
+    vanish_client::discovery::Routes::parse(&routes)
+}
+
 /// Whether the phone's battery saver is on.
 pub fn saves_power() -> Option<bool> {
     let saves = nsh::with_env(|env| {

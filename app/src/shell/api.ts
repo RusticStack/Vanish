@@ -14,6 +14,7 @@ export { moveTarget, MoveTarget } from "./move-target";
 export { askPlace, movingAway, type MoveChoice } from "./moved";
 export { chatFolder, type ChatFolderState } from "./folder";
 export { copyReference } from "./copy";
+export { openPrivacyPolicy } from "./privacy";
 export { saveAs, shareAs } from "./copies";
 export { remembered } from "./stored";
 export { focusWithin, keyContext, provideKeyContext } from "./keys/context";

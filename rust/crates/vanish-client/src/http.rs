@@ -154,7 +154,12 @@ pub(crate) async fn get(
     if !answer.status().is_success() {
         return Err(HttpError::Status(answer.status().as_u16()));
     }
-    answer.read(MAX_BODY).await
+    let limit = if path == "/.well-known/vanish/environment" {
+        64 * 1024
+    } else {
+        MAX_BODY
+    };
+    answer.read(limit).await
 }
 
 /// A connection that carries the bytes of `protocol` from here on.

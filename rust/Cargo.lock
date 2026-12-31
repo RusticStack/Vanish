@@ -3413,6 +3413,7 @@ dependencies = [
  "vanish-preview-wire",
  "vanish-rpc",
  "vanish-settings",
+ "vanish-tailnet",
  "zip",
  "zune-core",
  "zune-jpeg",
