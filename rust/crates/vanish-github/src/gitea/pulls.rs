@@ -42,6 +42,13 @@ fn decode(host: &str, slug: &str, raw: &Value) -> Result<PullRequest> {
     {
         return Err(unreadable());
     }
+    // A saved snapshot must be readable by the client again.
+    if ["title", "head", "base"]
+        .into_iter()
+        .any(|key| vanish_contracts::check::js_trim(text(raw, key)).is_empty())
+    {
+        return Err(unreadable());
+    }
     let state = match text(raw, "state") {
         "merged" => State::Merged,
         "closed" if flag(raw, "merged") => State::Merged,
@@ -260,7 +267,8 @@ impl Gitea {
     ) -> Result<Vec<Value>> {
         let mut found = Vec::new();
         let number = reference.number.to_string();
-        for page in 1..=10 {
+        // One look past the cap distinguishes exactly 500 from a truncated reading.
+        for page in 1..=11 {
             let page = page.to_string();
             let mut args = command.to_vec();
             args.extend([&number, "--limit", "50", "--page", &page, "--json", fields]);
@@ -268,6 +276,9 @@ impl Gitea {
                 .read(&reference.host, &reference.repository, &args)
                 .await?;
             let items = rows(&items)?;
+            if found.len() + items.len() > 500 {
+                break;
+            }
             found.extend_from_slice(items);
             if items.len() < 50 {
                 return Ok(found);
@@ -309,5 +320,22 @@ impl Gitea {
         }
         remarks.sort_by(|a, b| a.created_at.cmp(&b.created_at));
         Ok(remarks)
+    }
+}
+
+#[test]
+fn gitea_rejects_an_incomplete_snapshot_before_replacing_the_last_reading() {
+    let host = "https://git.example:3080/Code";
+    let valid = serde_json::json!({
+        "number": 7, "url": format!("{host}/owner/repo/pulls/7"), "state": "open",
+        "title": "Keep the last checks", "head": "feature", "base": "main",
+    });
+    assert!(decode(host, "owner/repo", &valid).is_ok());
+    for key in ["title", "head", "base"] {
+        let mut row = valid.clone();
+        row[key] = Value::Null;
+        assert!(decode(host, "owner/repo", &row).is_err());
+        row[key] = Value::from(" \u{feff}\t");
+        assert!(decode(host, "owner/repo", &row).is_err());
     }
 }

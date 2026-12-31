@@ -24,6 +24,7 @@ pub use context::decide_context;
 use locks::KeyedLocks;
 
 use crate::Env;
+use crate::decide::FactScope;
 use crate::decide::policy::{LiveRuntimePolicy, PolicyHost};
 use crate::model::{
     BoxFuture, Command, DispatchOptions, DispatchResult, Error, Facts, ResolveRuntimePolicy,
@@ -117,8 +118,8 @@ impl Dispatcher {
     }
 
     /// What every decision starts from.
-    async fn facts(&self) -> Facts {
-        let (providers, sessions) = self.sessions.facts().await;
+    async fn facts(&self, scope: FactScope<'_>) -> Facts {
+        let (providers, sessions) = self.sessions.facts_for(scope).await;
         Facts {
             settings: self.env.settings.settings(),
             providers,

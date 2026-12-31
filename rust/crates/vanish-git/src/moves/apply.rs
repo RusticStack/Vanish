@@ -92,7 +92,7 @@ impl MoveGit {
     ///
     /// # Errors
     /// When the bundle or a branch here does not fit, when a git step fails, and on a cancel.
-    /// Nothing is left behind.
+    /// Cleanup keeps any checkout whose registration cannot be verified.
     pub async fn apply(
         &self,
         input: ApplyInput,
@@ -440,15 +440,22 @@ async fn add_worktree(
     undo: &mut Undo,
 ) -> Result<(), MoveError> {
     let path = input.worktree_path.as_path();
-    // Undoing removes the folder by force, so it must never be one that was there before.
-    if tokio::fs::try_exists(path).await.unwrap_or(true) {
-        return Err(MoveError::refused(
-            "worktree",
-            "A checkout already sits where this one would go.",
-        ));
+    if let Some(parent) = path.parent() {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|error| MoveError::failed("worktree", error))?;
     }
-    // Before git runs, which can leave a worktree when it fails.
-    undo.worktree = Some(path.to_path_buf());
+    // Git accepts an existing empty directory. Only an exclusive create can claim it for undo.
+    tokio::fs::create_dir(path).await.map_err(|error| {
+        if error.kind() == std::io::ErrorKind::AlreadyExists {
+            MoveError::refused(
+                "worktree",
+                "A checkout already sits where this one would go.",
+            )
+        } else {
+            MoveError::failed("worktree", error)
+        }
+    })?;
     // Empty at first: hooks can be configured for this very worktree, which can be read only
     // once it exists.
     let add = hookless(&target.root, ["worktree", "add", "--no-checkout"]);
@@ -456,7 +463,12 @@ async fn add_worktree(
         Some(branch) => add.arg(path).arg(branch),
         None => add.arg("--detach").arg(path).arg(&input.tip),
     };
-    steady.run(add.envs(&target.env)).await?;
+    if let Err(error) = steady.run(add.envs(&target.env)).await {
+        // A failed command is no proof that a registered checkout here would be ours.
+        let _ = tokio::fs::remove_dir(path).await;
+        return Err(error);
+    }
+    undo.record_checkout(path, &input.move_id).await?;
     if run.text(path, ["rev-parse", "HEAD"]).await? != input.tip {
         return Err(MoveError::refused(
             "worktree",

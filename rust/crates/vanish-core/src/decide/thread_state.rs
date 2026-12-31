@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use vanish_contracts::{
-    DateTimeUtc, ModelSelection, NodeId, OrchestrationV2Actor, OrchestrationV2AppThread,
+    CommandId, DateTimeUtc, ModelSelection, NodeId, OrchestrationV2Actor, OrchestrationV2AppThread,
     OrchestrationV2AppThreadLineage, OrchestrationV2AppThreadLineageRelationshipToParent,
     OrchestrationV2ContextSourcePoint, OrchestrationV2ContextTransfer,
     OrchestrationV2ContextTransferStatus, OrchestrationV2ContextTransferType,
@@ -12,8 +12,8 @@ use vanish_contracts::{
     OrchestrationV2ProviderFailureClass, OrchestrationV2ProviderThread,
     OrchestrationV2ProviderTurn, OrchestrationV2Run, OrchestrationV2RunAttempt,
     OrchestrationV2RunAttemptStatus, OrchestrationV2RunModes, OrchestrationV2RunStatus,
-    OrchestrationV2ThreadLaunchWorkspaceStrategy, OrchestrationV2TurnItem,
-    OrchestrationV2TurnItemError, OrchestrationV2TurnItemStatus,
+    OrchestrationV2ThreadHandoff, OrchestrationV2ThreadLaunchWorkspaceStrategy,
+    OrchestrationV2TurnItem, OrchestrationV2TurnItemError, OrchestrationV2TurnItemStatus,
     OrchestrationV2TurnItemUserMessage, OrchestrationV2UserMessageInputIntent, ProviderInstanceId,
     ProviderThreadId, RunAttemptId, RunId, ScheduledTaskId, ThreadId,
 };
@@ -22,6 +22,24 @@ use super::items::TurnItemExt;
 use super::queue::cancelled_before_start;
 use super::{View, limit_recovery};
 use crate::model::Error;
+
+/// Once departure begins only the destination may change the conversation.
+pub(crate) fn ensure_not_moved(
+    thread: &OrchestrationV2AppThread,
+    command_id: &CommandId,
+) -> Result<(), Error> {
+    let (label, departed) = match &thread.handoff {
+        Some(OrchestrationV2ThreadHandoff::Departing(handoff)) => (&handoff.label, false),
+        Some(OrchestrationV2ThreadHandoff::Departed(handoff)) => (&handoff.label, true),
+        _ => return Ok(()),
+    };
+    Err(Error::ThreadMoved {
+        command_id: command_id.clone(),
+        thread_id: thread.id.clone(),
+        label: label.clone(),
+        departed,
+    })
+}
 
 /// Same instance, model and options; the order of different options does not matter.
 #[must_use]

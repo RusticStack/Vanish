@@ -75,6 +75,8 @@ pub enum Way {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Machine {
     pub id: String,
+    /// What answered the first time this computer was chosen.
+    pub environment_id: Option<String>,
     pub kind: MachineKind,
     pub label: String,
     pub address: String,
@@ -85,6 +87,8 @@ pub struct Machine {
     pub way: Way,
     /// The `ws://` address of its server while there is a way; none for this computer.
     pub url: Option<String>,
+    /// Changes each time a tunnel opens, even on the same local port.
+    pub link_generation: u64,
     pub version: Option<String>,
     /// Vanish was put there by this app, which can stop, update and remove it.
     pub managed: bool,
@@ -282,6 +286,11 @@ impl Machines {
 
     pub fn set_enabled(&self, id: String, enabled: bool) -> Answer<()> {
         self.ask(move |hub| hub::set_enabled(hub, id, enabled))
+    }
+
+    /// Keep a first confirmed identity, without reviving a computer removed in the meantime.
+    pub fn remember_environment(&self, id: String, environment: String) -> Answer<()> {
+        self.ask(move |hub| hub::remember_environment(hub, id, environment))
     }
 
     pub fn set_pinned(&self, id: String, pinned: bool) -> Answer<()> {

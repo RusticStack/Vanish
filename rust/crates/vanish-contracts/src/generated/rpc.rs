@@ -47,6 +47,13 @@ pub struct ThreadWorkspaceDestinationProjectDirectory {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProbeOutput {
+    /// Older servers report only the time.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub environment_id: Option<EnvironmentId>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -127,7 +134,7 @@ pub struct ThreadHandoffPreview {
     pub untracked: Vec<String>,
     pub untracked_count: u64,
     pub omissions: Vec<String>,
-    /// Covers all untracked paths, including those beyond the displayed sample.
+    /// Covers the current instruction and all untracked paths, including those beyond the sample.
     pub revision: String,
 }
 

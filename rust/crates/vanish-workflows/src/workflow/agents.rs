@@ -9,9 +9,11 @@ use wire::WorkflowStepKind as StepKind;
 use super::def::{Agent, Tpl};
 use super::drive::{Flow, Walk, paused};
 use super::store::{self, State, Step};
-use super::{Error, Queue, Workflows, signals};
+use super::{Error, Queue, RunningAgent, Workflows, signals, stops};
 use crate::expr;
-use crate::host::{AgentEnd, AgentOrigin, AgentStart, AgentTurn, HostFuture};
+use crate::host::{
+    AgentEnd, AgentLaunch, AgentOrigin, AgentStart, AgentTurn, HostError, HostFuture,
+};
 use crate::schema;
 use crate::time;
 
@@ -19,7 +21,6 @@ const CORRECTIONS: u32 = 2;
 const NO_RESULT: &str = "Your turn ended without an accepted result. Do not redo the work: call \
     `vanish_submit_output` now with the result of what you did.";
 const SAID_CHARS: usize = 2_000;
-const INTERRUPT_AGAIN: Duration = Duration::from_secs(30);
 
 fn misfit(problem: &str) -> String {
     format!(
@@ -32,8 +33,41 @@ struct Job {
     run_id: String,
     step: String,
     start: AgentStart,
+    recovering_launch: bool,
     timeout: Option<Duration>,
     quiet: Option<Duration>,
+}
+
+pub(super) fn start_key(run_id: &str, step: &str, round: u32, correction: u32) -> String {
+    let base = format!("{run_id}/{step}/{round}");
+    match correction {
+        0 => base,
+        n => format!("{base}/correct/{n}"),
+    }
+}
+
+impl Job {
+    fn launch(
+        &self,
+        round: u32,
+        correction: u32,
+        thread: Option<&str>,
+        computer: Option<&str>,
+    ) -> AgentLaunch {
+        let (environment, thread_id) = if correction == 0 {
+            (self.start.environment.clone(), self.start.thread_id.clone())
+        } else {
+            (
+                computer.map(str::to_owned),
+                thread.and_then(|id| wire::ThreadId::new(id).ok()),
+            )
+        };
+        AgentLaunch {
+            key: start_key(&self.run_id, &self.step, round, correction),
+            environment,
+            thread_id,
+        }
+    }
 }
 
 /// Boxed: following a turn drives the run, which may follow the next.
@@ -67,6 +101,7 @@ fn request(agent: &Agent, default_title: String, vars: &Map<String, Value>) -> A
         interaction_mode: text(&agent.interaction_mode),
         returns: agent.returns.clone(),
         origin: None,
+        cancelled: Default::default(),
     }
 }
 
@@ -80,29 +115,17 @@ impl Workflows {
         vars: &Map<String, Value>,
     ) -> Result<Flow, Error> {
         let waiting = Flow::Blocked(Some(format!("agent {name}")));
-        if row.is_none() {
-            if agent
+        let key = (walk.run.run_id.clone(), name.to_owned());
+        if self.memory().agents.contains_key(&key) {
+            return Ok(waiting);
+        }
+        if row.is_none()
+            && agent
                 .thread
                 .as_ref()
                 .is_some_and(|t| t.text(vars).is_none())
-            {
-                return Ok(paused(name, "There is no thread to continue."));
-            }
-            let state = State::Agent {
-                round: 0,
-                correction: 0,
-                turn: None,
-                brief: None,
-                deadline: None,
-            };
-            let mut row = Step::new(name, StepKind::Agent, state, &self.stamp());
-            self.save_step(&walk.run.run_id, &mut row).await?;
-            walk.rows.insert(name.to_owned(), row);
-        }
-        let key = (walk.run.run_id.clone(), name.to_owned());
-        let mut memory = self.memory();
-        if memory.closed || memory.agents.contains_key(&key) {
-            return Ok(waiting);
+        {
+            return Ok(paused(name, "There is no thread to continue."));
         }
         let mut start = request(agent, format!("{}: {name}", walk.run.workflow), vars);
         start.origin = Some(AgentOrigin {
@@ -110,15 +133,53 @@ impl Workflows {
             workflow: walk.run.workflow.clone(),
             step: key.1.clone(),
         });
-        let job = Job {
+        let mut job = Job {
             run_id: key.0.clone(),
             step: key.1.clone(),
             start,
+            recovering_launch: false,
             timeout: agent.timeout,
             quiet: agent.quiet,
         };
-        let task = tokio::spawn(followed(self.clone(), job));
-        memory.agents.insert(key, task.abort_handle());
+        let mut row = row.unwrap_or_else(|| {
+            let state = State::Agent {
+                round: 0,
+                correction: 0,
+                launch: None,
+                turn: None,
+                brief: None,
+                deadline: None,
+            };
+            Step::new(name, StepKind::Agent, state, &self.stamp())
+        });
+        if let State::Agent {
+            round,
+            correction,
+            launch,
+            turn: None,
+            ..
+        } = &mut row.state
+        {
+            if launch.is_some() {
+                job.recovering_launch = true;
+            } else {
+                *launch = Some(job.launch(
+                    *round,
+                    *correction,
+                    row.thread_id.as_deref(),
+                    row.environment_id.as_deref(),
+                ));
+                self.save_step(&job.run_id, &mut row).await?;
+                walk.rows.insert(name.to_owned(), row);
+            }
+        }
+        let mut memory = self.memory();
+        if memory.closed {
+            return Ok(waiting);
+        }
+        let cancelled = job.start.cancelled.clone();
+        let task = tokio::spawn(followed(self.clone(), job)).abort_handle();
+        memory.agents.insert(key, RunningAgent { task, cancelled });
         Ok(waiting)
     }
 
@@ -137,21 +198,37 @@ impl Workflows {
         job: &Job,
         mut row: Step,
         outcome: Result<Value, String>,
+        needs_stop: bool,
     ) -> Result<(), Error> {
         let stamp = self.stamp();
         match outcome {
             Ok(output) => row.complete("done", output, &stamp),
             Err(problem) => row.fail(&super::cut(&problem), &stamp),
         }
+        let run_id = job.run_id.clone();
+        let stop = self
+            .write(move |tx| {
+                store::save_step(tx, &run_id, &mut row)?;
+                if needs_stop {
+                    stops::request(tx, &run_id, &row)
+                } else {
+                    Ok(None)
+                }
+            })
+            .await?;
         self.memory()
             .agents
             .remove(&(job.run_id.clone(), job.step.clone()));
-        self.save_step(&job.run_id, &mut row).await?;
+        if let Some(stop) = stop {
+            self.stop_agent(stop, None);
+        }
+        self.changed();
         self.pump(Queue::from([job.run_id.clone()])).await;
         Ok(())
     }
 
     async fn follow_agent(&self, job: &Job) -> Result<(), Error> {
+        let mut recovering_launch = job.recovering_launch;
         loop {
             // The step's state says which turn this is; a restart carries on from it.
             let Some(mut row) = self.agent_row(job).await? else {
@@ -160,6 +237,7 @@ impl Workflows {
             let State::Agent {
                 round,
                 correction,
+                launch,
                 turn,
                 brief,
                 deadline,
@@ -170,19 +248,17 @@ impl Workflows {
             let (turn, deadline) = match turn {
                 Some(turn) => (turn, deadline),
                 None => {
-                    let mut start = job.start.clone();
-                    let base = format!("{}/{}/{round}", job.run_id, job.step);
-                    start.key = match correction {
-                        0 => base,
-                        n => format!("{base}/correct/{n}"),
+                    let Some(launch) = launch else {
+                        return Err(Error::Data(
+                            "The agent's destination is missing.".to_owned(),
+                        ));
                     };
+                    let mut start = job.start.clone();
+                    start.key.clone_from(&launch.key);
+                    start.thread_id.clone_from(&launch.thread_id);
+                    start.environment.clone_from(&launch.environment);
                     if let Some(correction) = &brief {
                         start.brief.clone_from(correction);
-                        start.thread_id = row
-                            .thread_id
-                            .clone()
-                            .and_then(|t| wire::ThreadId::new(t).ok());
-                        start.environment.clone_from(&row.environment_id);
                         (start.project, start.model) = (None, None);
                         start.workspace = None;
                         (start.runtime_mode, start.interaction_mode) = (None, None);
@@ -190,9 +266,11 @@ impl Workflows {
                     let started = self.inner.host.start_agent(start).await;
                     let _gate = self.inner.gate.lock().await;
                     let Some(current) = self.agent_row(job).await? else {
-                        // Cancelled while it was starting.
+                        self.memory()
+                            .agents
+                            .remove(&(job.run_id.clone(), job.step.clone()));
                         if let Ok(turn) = started {
-                            self.stop_turn(turn);
+                            self.launch_answered(launch, turn).await?;
                         }
                         return Ok(());
                     };
@@ -201,7 +279,9 @@ impl Workflows {
                         Ok(turn) => turn,
                         Err(error) => {
                             let problem = format!("the agent could not be started: {error}");
-                            return self.finish_agent(job, row, Err(problem)).await;
+                            let uncertain =
+                                recovering_launch || matches!(error, HostError::Unconfirmed(_));
+                            return self.finish_agent(job, row, Err(problem), uncertain).await;
                         }
                     };
                     let deadline = job
@@ -212,6 +292,7 @@ impl Workflows {
                     row.state = State::Agent {
                         round,
                         correction,
+                        launch: None,
                         turn: Some(turn.clone()),
                         brief,
                         deadline,
@@ -221,6 +302,7 @@ impl Workflows {
                     (turn, deadline)
                 }
             };
+            recovering_launch = false;
             let end = self.inner.host.agent_end(&turn, job.quiet);
             let end = match deadline {
                 Some(deadline) => {
@@ -259,9 +341,15 @@ impl Workflows {
         else {
             return Ok(Next::Stop);
         };
-        let again = |round, correction, brief| State::Agent {
+        let again = |row: &Step, round, correction, brief| State::Agent {
             round,
             correction,
+            launch: Some(job.launch(
+                round,
+                correction,
+                row.thread_id.as_deref(),
+                row.environment_id.as_deref(),
+            )),
             turn: None,
             brief,
             deadline: None,
@@ -279,10 +367,10 @@ impl Workflows {
                 Err(format!("the agent's turn was stopped: {detail}"))
             }
             Some(AgentEnd::Failed(detail)) => {
-                if round == 0 {
+                if round == 0 && stopped {
                     // Once more, on a thread of its own.
                     row.thread_id = None;
-                    row.state = again(1, 0, None);
+                    row.state = again(&row, 1, 0, None);
                     self.save_step(&job.run_id, &mut row).await?;
                     return Ok(Next::Again);
                 }
@@ -308,7 +396,7 @@ impl Workflows {
                 };
                 match checked {
                     Err((ask, _)) if correction < CORRECTIONS => {
-                        row.state = again(round, correction + 1, Some(ask));
+                        row.state = again(&row, round, correction + 1, Some(ask));
                         self.save_step(&job.run_id, &mut row).await?;
                         return Ok(Next::Again);
                     }
@@ -316,7 +404,7 @@ impl Workflows {
                 }
             }
         };
-        self.finish_agent(job, row, outcome).await?;
+        self.finish_agent(job, row, outcome, !stopped).await?;
         Ok(Next::Stop)
     }
 
@@ -325,15 +413,5 @@ impl Workflows {
         let (run_id, step) = (run_id.to_owned(), step.to_owned());
         self.write(move |tx| store::note_reference(tx, &run_id, Some(&step), reference))
             .await
-    }
-
-    /// Stops a turn nobody waits for any more, trying until it takes.
-    pub(super) fn stop_turn(&self, turn: AgentTurn) {
-        let host = std::sync::Arc::clone(&self.inner.host);
-        tokio::spawn(async move {
-            while host.interrupt_agent(&turn).await.is_err() {
-                tokio::time::sleep(INTERRUPT_AGAIN).await;
-            }
-        });
     }
 }

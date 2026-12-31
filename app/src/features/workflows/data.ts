@@ -70,4 +70,4 @@ const live: WorkflowsData = {
   deleteFile: (server, name) => Workflows.deleteFile(server, name),
 };
 
-export const workflows: WorkflowsData = Live.fixtures() ? invented : live;
+export const workflows: WorkflowsData = Live.fixtures() ? invented() : live;

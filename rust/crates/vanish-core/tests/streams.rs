@@ -291,3 +291,77 @@ fn recorded_streams() {
     println!("{checked} subscriptions, {} differ", failures.total);
     failures.assert_none();
 }
+
+#[tokio::test]
+async fn a_resumed_shell_names_each_project_once_and_learns_of_removed_remotes() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let store = empty_store().await;
+    let changes = store.project_root_changes();
+    let project = Fixture::load("projections")
+        .unwrap()
+        .cases
+        .iter()
+        .flat_map(|case| case["batches"].as_array().unwrap())
+        .flat_map(|batch| batch["project"].as_array().into_iter().flatten())
+        .find(|event| event["type"] == "project.created")
+        .unwrap()
+        .clone();
+    apply_batch(&store, &json!({"project": [project]}), &mut 0)
+        .await
+        .unwrap();
+    assert!(changes.has_changed().unwrap());
+
+    let names = Arc::new(AtomicUsize::new(0));
+    let calls = names.clone();
+    let streams = Arc::new(
+        CoreStreams::new(env(store), Arc::new(Live::default())).with_repository_answers(
+            move |_| {
+                let first = calls.fetch_add(1, Ordering::Relaxed) == 0;
+                Some(first.then(|| {
+                    decode(
+                        &json!({
+                            "canonicalKey": "github.com/acme/demo",
+                            "locator": { "source": "git-remote", "remoteName": "origin",
+                                         "remoteUrl": "https://github.com/acme/demo" },
+                        }),
+                        "identity",
+                    )
+                    .unwrap()
+                }))
+            },
+        ),
+    );
+    let (task, mut values) = testing::call(
+        streams.clone(),
+        "orchestration.subscribeShell",
+        &json!({"afterSequence": 0, "requestCompletionMarker": true}),
+    );
+    let value = |one: Json| serde_json::from_str::<Value>(one.get()).unwrap();
+    let first = value(values.recv().await.unwrap());
+    let changed = value(values.recv().await.unwrap());
+    assert_eq!(value(values.recv().await.unwrap())["kind"], "synchronized");
+    assert_eq!(
+        first["resolvedRepositoryIdentityRoots"],
+        json!([project["payload"]["workspaceRoot"]])
+    );
+    assert_eq!(first["snapshot"]["projects"][0], changed["project"]);
+    assert_eq!(
+        changed["project"]["repositoryIdentity"]["canonicalKey"],
+        "github.com/acme/demo"
+    );
+    assert_eq!(names.load(Ordering::Relaxed), 1);
+
+    streams.identities_changed();
+    let cleared = value(values.recv().await.unwrap());
+    assert_eq!(
+        cleared["resolvedRepositoryIdentityRoots"],
+        first["resolvedRepositoryIdentityRoots"]
+    );
+    assert_eq!(
+        cleared["snapshot"]["projects"][0].get("repositoryIdentity"),
+        Some(&Value::Null)
+    );
+    assert_eq!(names.load(Ordering::Relaxed), 2);
+    task.abort();
+}

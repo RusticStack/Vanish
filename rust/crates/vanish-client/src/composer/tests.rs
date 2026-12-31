@@ -45,9 +45,23 @@ fn the_destination_distinguishes_import_dispatch_and_provider_start() {
     let shown = |view: &Value| notices(Some(&data(view.clone())), None, None, "away", 0).0;
     assert_eq!(shown(&view)[0].title, "Imported");
     view["thread"]["importedTurn"]["problem"] = json!("Sign in first.");
+    assert!(shown(&view)[0].actions.is_empty());
+    let target = json!({
+        "environmentId":"away", "driver":"codex", "instanceId":"codex", "identity":"approved",
+        "label":"Work", "model":"example", "modelAvailable":true,
+        "runtimeMode":"full-access", "interactionMode":"default",
+    });
+    view["thread"]["importedTurn"]["target"] = target.clone();
+    view["thread"]["importedTurn"]["worktreePath"] = json!("checkout");
+    view["thread"]["worktreePath"] = json!("other");
+    assert!(shown(&view)[0].actions.is_empty());
+    view["thread"]["worktreePath"] = json!("checkout");
     let problem = &shown(&view)[0];
     assert_eq!(problem.actions[0].0.name(), "retry-import");
-    assert_eq!(problem.detail, Detail::Text("Sign in first.".into()));
+    assert_eq!(
+        problem.detail,
+        Detail::Text("Sign in first.\n\nFinish the task.".into())
+    );
     view["thread"]
         .as_object_mut()
         .unwrap()
@@ -62,6 +76,10 @@ fn the_destination_distinguishes_import_dispatch_and_provider_start() {
         view["runs"][LAST]["status"] = json!(status);
         assert_eq!(shown(&view)[0].title, title);
     }
+    view["runs"][LAST]["importDestination"] =
+        json!({ "target": target, "worktreePath":"checkout" });
+    view["runs"][LAST]["startedAt"] = Value::Null;
+    assert_eq!(shown(&view)[0].actions[0].0.name(), "resume");
     view["runs"][LAST]["status"] = json!("completed");
     assert!(shown(&view).is_empty());
 }

@@ -18,7 +18,7 @@ use super::feed::{Feed, Outlet, Stop, json};
 use crate::model::{Error, EventExt as _, StoredEvent};
 use crate::read::bounded::json_length;
 use crate::read::items::any_item;
-use crate::store::{Store, reads};
+use crate::store::{Store, growing, reads};
 
 /// How long an update waits for a newer one of the same record.
 const WINDOW: Duration = Duration::from_millis(50);
@@ -79,6 +79,13 @@ impl Pending {
     /// True when `stored` may not wait.
     fn push(&mut self, stored: StoredEvent) -> bool {
         let Some(key) = coalescing_key(&stored.event) else {
+            if matches!(
+                stored.event.event_type(),
+                "thread.deleted" | "thread.created"
+            ) {
+                self.latest.clear();
+                self.kinds = [None, None];
+            }
             self.events.push(Some(stored));
             self.held += 1;
             return true;
@@ -172,22 +179,24 @@ fn replay(conn: &Connection, thread_id: &ThreadId, after: u64) -> Result<Option<
     {
         return Ok(None);
     }
-    let mut events =
-        reads::events_after(conn, Some(thread_id), after, Some(head), MAX_REPLAY_EVENTS)?;
-    // A deleted thread reads as gone: its replay starts at the deletion.
-    if let Some(deletion) = events
-        .iter()
-        .rposition(|e| e.event.event_type() == "thread.deleted")
-    {
-        events.drain(..deletion);
-    }
     let mut pending = Pending::default();
-    for stored in events {
+    reads::for_replay(conn, thread_id, after, head, MAX_REPLAY_EVENTS, |stored| {
+        // A deleted thread reads as gone: its replay starts at the last deletion.
+        if stored.event.event_type() == "thread.deleted" {
+            pending = Pending::default();
+        }
         pending.push(stored);
-    }
-    let items: Vec<Item> = pending.take().into_iter().map(item_of).collect();
-    if items.iter().map(json_length).sum::<usize>() as u64 > MAX_REPLAY_BYTES {
-        return Ok(None);
+    })?;
+    let mut items = Vec::with_capacity(pending.held);
+    let mut bytes = 0;
+    for mut stored in pending.take() {
+        growing::fill(conn, &mut stored.event)?;
+        let item = item_of(stored);
+        bytes += json_length(&item) as u64;
+        if bytes > MAX_REPLAY_BYTES {
+            return Ok(None);
+        }
+        items.push(item);
     }
     Ok(Some(Opening { items, after: head }))
 }
@@ -240,6 +249,7 @@ pub(super) async fn subscribe<O: Outlet>(
     }
     let values = encode(items, deltas.as_mut())?;
     feed.send(out, &values).await?;
+    drop(values);
 
     let mut pending = Pending::default();
     let mut due: Option<Instant> = None;

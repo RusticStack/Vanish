@@ -28,6 +28,8 @@ pub struct GiteaAccount {
     pub host: String,
     /// Absent if the active account lacks a credential.
     pub user: Option<String>,
+    /// A failed verification can be a network outage.
+    uncertain: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -99,10 +101,11 @@ fn unreadable() -> Error {
     Error::failed("The Gitea CLI returned an unreadable answer. Check the installed version of gt.")
 }
 
-fn not_signed_in() -> Error {
-    Error::failed(
-        "No active Gitea account matches this address. Check gt auth status and run gt auth login for that instance.",
-    )
+fn run_error(error: gh::RunError, failed: impl FnOnce() -> Error) -> Error {
+    match error {
+        gh::RunError::Missing => Error::GiteaCliMissing,
+        _ => failed(),
+    }
 }
 
 fn parse_json(stdout: &[u8]) -> Result<Value> {
@@ -113,21 +116,30 @@ fn parse_json(stdout: &[u8]) -> Result<Value> {
 fn accounts(rows: &Value) -> Result<Vec<GiteaAccount>> {
     let mut found = BTreeMap::new();
     for row in rows.as_array().ok_or_else(unreadable)? {
-        let Some(host) = instance(text(row, "host")) else {
+        let host = instance(text(row, "host")).ok_or_else(unreadable)?;
+        let (user, uncertain) = found.entry(host).or_insert((None, false));
+        if !row["active"].as_bool().ok_or_else(unreadable)? {
             continue;
-        };
-        let user = found.entry(host).or_insert(None);
-        if flag(row, "active")
-            && flag(row, "credential_available")
-            && row["verified"].as_bool() != Some(false)
-            && trimmed(row, "error").is_none()
+        }
+        let credential = row["credential_available"]
+            .as_bool()
+            .ok_or_else(unreadable)?;
+        if trimmed(row, "error").is_some()
+            || (!row["verified"].is_null() && row["verified"].as_bool() != Some(true))
         {
+            *uncertain = true;
+        } else if credential {
             *user = trimmed(row, "user").filter(|login| valid_part(login));
+            *uncertain = user.is_none();
         }
     }
     Ok(found
         .into_iter()
-        .map(|(host, user)| GiteaAccount { host, user })
+        .map(|(host, (user, uncertain))| GiteaAccount {
+            host,
+            user,
+            uncertain,
+        })
         .collect())
 }
 
@@ -161,7 +173,7 @@ impl Shared {
         let args = args.iter().map(|s| (*s).to_owned()).collect();
         let out = gh::run_gt(&self.program, args, LOCAL, 256 * 1024)
             .await
-            .map_err(|_| unreadable())?;
+            .map_err(|error| run_error(error, unreadable))?;
         if out.code != Some(0) || out.truncated {
             return Err(unreadable());
         }
@@ -172,8 +184,14 @@ impl Shared {
         let version = match version {
             Some(version) => version,
             None => {
-                let Ok(bytes) = self.local(&["--version"]).await else {
-                    return GiteaDiscovery::default();
+                let bytes = match self.local(&["--version"]).await {
+                    Ok(bytes) => bytes,
+                    Err(error) => {
+                        return GiteaDiscovery {
+                            failed: !matches!(error, Error::GiteaCliMissing),
+                            ..Default::default()
+                        };
+                    }
                 };
                 let Some(version) = std::str::from_utf8(&bytes)
                     .ok()
@@ -181,7 +199,10 @@ impl Shared {
                     .and_then(|tail| tail.split_whitespace().next())
                     .filter(|value| value.len() <= 64 && valid_part(value))
                 else {
-                    return GiteaDiscovery::default();
+                    return GiteaDiscovery {
+                        failed: true,
+                        ..Default::default()
+                    };
                 };
                 format!("gt version {version}")
             }
@@ -191,6 +212,9 @@ impl Shared {
             .await
             .and_then(|bytes| parse_json(&bytes))
             .and_then(|value| accounts(&value));
+        if matches!(rows, Err(Error::GiteaCliMissing)) {
+            return GiteaDiscovery::default();
+        }
         GiteaDiscovery {
             version: Some(version),
             failed: rows.is_err(),
@@ -301,17 +325,24 @@ impl Gitea {
     }
 
     pub(crate) async fn account(&self, host: &str) -> Result<String> {
-        let shared = self.0.as_ref().ok_or_else(not_signed_in)?;
+        let shared = self.0.as_ref().ok_or(Error::GiteaCliMissing)?;
         let mut held = shared.found.lock().await;
-        shared
-            .found(&mut held, false)
-            .await
-            .discovery
+        let discovery = &shared.found(&mut held, false).await.discovery;
+        if discovery.failed {
+            return Err(unreadable());
+        }
+        if discovery.version.is_none() {
+            return Err(Error::GiteaCliMissing);
+        }
+        let account = discovery
             .accounts
             .iter()
             .find(|account| account.host == host)
-            .and_then(|account| account.user.clone())
-            .ok_or_else(not_signed_in)
+            .ok_or(Error::GiteaNotSignedIn)?;
+        if account.uncertain {
+            return Err(unreadable());
+        }
+        account.user.clone().ok_or(Error::GiteaNotSignedIn)
     }
 
     pub async fn signed_in(&self, host: &str) -> bool {
@@ -334,12 +365,19 @@ impl Gitea {
     /// The spelling of an SSH remote can differ entirely from its web address.
     /// Read only the CLI's public SSH setting for already known instances.
     pub(crate) async fn locate(&self, remote: &str) -> Option<Locator> {
+        self.locate_remote(remote, false).await
+    }
+
+    pub(crate) async fn locate_remote(&self, remote: &str, fresh: bool) -> Option<Locator> {
         let remote = homes::display_url(remote)?;
         if let Some((host, slug)) = repository_url(&remote) {
+            if fresh {
+                self.discover().await;
+            }
             self.account(&host).await.ok()?;
             return locator(host, &slug);
         }
-        self.locate_ssh(&remote, false).await
+        self.locate_ssh(&remote, fresh).await
     }
 
     async fn locate_ssh(&self, remote: &str, fresh: bool) -> Option<Locator> {
@@ -368,7 +406,7 @@ impl Gitea {
             return Err(unreadable());
         }
         let user = self.account(host).await?;
-        let shared = self.0.as_ref().ok_or_else(not_signed_in)?;
+        let shared = self.0.as_ref().ok_or(Error::GiteaCliMissing)?;
         let _slot = shared.slots.acquire().await.map_err(|_| unreadable())?;
         let flags = ["--host", host, "--user", &user, "--repo", slug];
         let cli = args
@@ -383,7 +421,7 @@ impl Gitea {
         };
         let out = gh::run_gt(&shared.program, cli, REQUEST, 8 * 1024 * 1024)
             .await
-            .map_err(|_| failed())?;
+            .map_err(|error| run_error(error, failed))?;
         if out.truncated {
             return Err(unreadable());
         }

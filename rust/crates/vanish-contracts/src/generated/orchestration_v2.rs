@@ -282,6 +282,9 @@ Unknown = "unknown",
 pub struct OrchestrationV2ImportedTurn {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<Box<ThreadHandoffTarget>>,
+    /// The checkout created here. A later move within the project must not retarget Retry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_path: Option<String>,
     pub sender: OrchestrationV2LinkedSender,
     pub text: String,
     pub instance_id: ProviderInstanceId,
@@ -1697,6 +1700,8 @@ pub struct OrchestrationV2CommandThreadSettle {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_latest_run_id: Option<RunId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_no_runs: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settled_at: Option<DateTimeUtc>,
 }
 
@@ -1733,6 +1738,10 @@ pub struct OrchestrationV2CommandThreadSnooze {
     pub command_id: CommandId,
     pub thread_id: ThreadId,
     pub snoozed_until: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_latest_run_id: Option<RunId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_no_runs: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -3277,6 +3286,9 @@ pub struct OrchestrationV2DomainEventRunCreated {
 pub struct OrchestrationV2Run {
     pub id: RunId,
     pub thread_id: ThreadId,
+    /// Bound to the first instruction of a moved chat, including on an outbox replay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub import_destination: Option<Box<OrchestrationV2ImportDestination>>,
     #[serde(deserialize_with = "de_u64")]
     pub ordinal: u64,
     pub provider_instance_id: ProviderInstanceId,

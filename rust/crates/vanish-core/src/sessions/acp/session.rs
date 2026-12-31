@@ -586,7 +586,7 @@ impl ProviderSession for AcpSession {
     }
 
     fn processes(&self) -> BoxFuture<'_, Option<Vec<u32>>> {
-        Box::pin(async move { self.with(|state| state.processes()).await.ok() })
+        Box::pin(async move { self.with(|state| state.processes()).await.ok().flatten() })
     }
 
     fn background_tasks_end_with_process(&self) -> bool {

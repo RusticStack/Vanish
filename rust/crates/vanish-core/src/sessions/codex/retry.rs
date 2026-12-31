@@ -439,14 +439,12 @@ impl State {
             Some(info) => errors::code_of(info).map(str::to_owned),
             None => turn.failure.as_ref().and_then(|f| f.code.clone()),
         };
-        let compacting = turn.input.message.attachments.is_empty()
-            && turn
-                .input
-                .message
-                .text
-                .trim()
-                .eq_ignore_ascii_case("/compact");
-        if finish.status != TurnStatus::Failed || turn.subagent.is_some() || compacting {
+        let Some(input) = &turn.input else {
+            return false;
+        };
+        let compacting = input.message.attachments.is_empty()
+            && input.message.text.trim().eq_ignore_ascii_case("/compact");
+        if finish.status != TurnStatus::Failed || compacting {
             return false;
         }
         let message = finish
@@ -474,8 +472,7 @@ impl State {
             .saturating_mul(1 << attempt.saturating_sub(1).min(8))
             .min(30_000);
         let delegated = !late
-            && turn.input.message.origin.created_by
-                == vanish_contracts::OrchestrationV2Actor::Agent
+            && input.message.origin.created_by == vanish_contracts::OrchestrationV2Actor::Agent
             && super::records::is_delegated(&turn.app_thread);
         let delay = if delegated {
             (base + jitter_millis()).min(30_000)
@@ -569,7 +566,9 @@ impl State {
             return;
         }
         // A speed changed during the failed attempt outlives the retry.
-        let mut input = (*turn.input).clone();
+        let Some(mut input) = turn.input.as_deref().cloned() else {
+            return;
+        };
         input.provider_turn_ordinal = turn.ordinal + 1;
         if let Some(tier) = &turn.service_tier {
             super::records::set_service_tier(&mut input.model_selection, tier);
@@ -666,9 +665,8 @@ impl State {
         let mut finish = Finish::new(status, now);
         finish.failure_message = Some(retry.native_message.clone());
         let terminal = self.make_terminal(&mut turn, &finish, Some(retry));
-        if self.subagents.is_parent(turn_id) {
-            self.turns.insert(turn_id.to_owned(), turn);
-        }
+        self.turns.insert(turn_id.to_owned(), turn);
         self.emit_root_terminal(token, terminal);
+        self.drop_released(token);
     }
 }

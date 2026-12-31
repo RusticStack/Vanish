@@ -207,11 +207,14 @@ impl State {
         let Some(turn) = self.turns.get(turn_id) else {
             return;
         };
+        let Some(input) = &turn.input else {
+            return;
+        };
         let thread_id = turn.scope.thread_id.clone();
         let hold = Hold {
             terminal,
             completed,
-            input: Arc::clone(&turn.input),
+            input: Arc::clone(input),
             run_turns: {
                 let mut run_turns = turn.run_turns.clone();
                 run_turns.push(turn.native_id.clone());

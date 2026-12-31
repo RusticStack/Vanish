@@ -109,9 +109,6 @@ pub struct SampleUsage<'a> {
     pub response: &'a serde_json::Value,
 }
 
-/// The variable Codex sets on each command it starts, naming the item of that command.
-pub const COMMAND_ITEM_ENV: &str = "CODEX_TOOL_CALL_ID";
-
 pub struct CodexAdapter {
     shared: Arc<Shared>,
 }
@@ -167,6 +164,41 @@ impl CodexAdapter {
     #[must_use]
     pub fn downgrade(&self) -> WeakCodexAdapter {
         WeakCodexAdapter(Arc::downgrade(&self.shared))
+    }
+
+    /// Only an unambiguous active item of this exact app-server can identify a shell.
+    #[cfg(unix)]
+    pub async fn command_at(
+        &self,
+        launcher: u32,
+        script: &str,
+    ) -> Option<(vanish_contracts::ThreadId, String)> {
+        let process = self.shared.process.lock().await.clone()?;
+        if process.codex().ok()?.processes()?.first() != Some(&launcher) {
+            return None;
+        }
+        let script = script.to_owned();
+        process
+            .with(move |state| {
+                let mut matching = state
+                    .turns
+                    .values()
+                    .flat_map(|turn| {
+                        turn.work
+                            .commands
+                            .iter()
+                            .map(move |(id, item)| (&turn.scope.thread_id, id, item))
+                    })
+                    .filter(|(_, _, item)| item.command == script);
+                let (thread, item, _) = matching.next()?;
+                matching
+                    .next()
+                    .is_none()
+                    .then(|| (thread.clone(), item.clone()))
+            })
+            .await
+            .ok()
+            .flatten()
     }
 
     /// The host saw the user stop the command of this item, outside a turn's interrupt.

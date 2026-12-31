@@ -163,6 +163,17 @@ const noticeIcons = { info: "info", warning: "triangle-alert", error: "circle-al
 const noticeTones = { info: "muted", warning: "warning", error: "destructive" } as const;
 
 export function Notices(props: { notices: readonly Notice[]; onAct: (notice: Notice, action: string | null) => void }) {
+  // A refused move can include the whole instruction. Leave room for the editor.
+  const detail = (notice: () => Notice) => (
+    <If
+      when={notice().detail?.includes("\n")}
+      else={<Text class={cx("text-sm text-muted-foreground", !onPhone() && "min-w-0 flex-1")}>{notice().detail ?? ""}</Text>}
+    >
+      <ScrollArea class={cx("max-h-24", !onPhone() && "min-w-0 flex-1")}>
+        <Text class="text-sm text-muted-foreground">{notice().detail ?? ""}</Text>
+      </ScrollArea>
+    </If>
+  );
   const buttons = (notice: () => Notice) => (
     <Each of={notice().actions} key={(action) => action.id}>
       {(action) => <Button variant="ghost" size={onPhone() ? "sm" : "xs"} label={action().label} onPress={() => props.onAct(notice(), action().id)} />}
@@ -181,13 +192,13 @@ export function Notices(props: { notices: readonly Notice[]; onAct: (notice: Not
           {onPhone() ? (
             <View class="min-w-0 flex-1 py-1">
               <Text class="text-sm font-medium text-foreground">{notice().title}</Text>
-              <If when={notice().detail}>{(detail) => <Text class="text-sm text-muted-foreground">{detail()}</Text>}</If>
+              <If when={notice().detail}>{detail(notice)}</If>
               <If when={under(notice())}><View class="-ml-3 flex-row">{buttons(notice)}</View></If>
             </View>
           ) : (
             <>
               <Text class="shrink-0 text-sm font-medium text-foreground">{notice().title}</Text>
-              <Text class="min-w-0 flex-1 text-sm text-muted-foreground">{notice().detail ?? ""}</Text>
+              {detail(notice)}
             </>
           )}
           <If when={!under(notice())}>{buttons(notice)}</If>

@@ -112,13 +112,25 @@ impl CoreStreams {
     /// read, so it answers from memory.
     #[must_use]
     pub fn with_repository_identities(
-        mut self,
+        self,
         identities: impl Fn(&str) -> Option<vanish_contracts::RepositoryIdentity>
         + Send
         + Sync
         + 'static,
     ) -> Self {
-        self.identities = Arc::new(identities);
+        self.with_repository_answers(move |root| identities(root).map(Some))
+    }
+
+    /// A completed lookup can also clear an old identity after the last remote was removed.
+    #[must_use]
+    pub fn with_repository_answers(
+        mut self,
+        answers: impl Fn(&str) -> Option<Option<vanish_contracts::RepositoryIdentity>>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Self {
+        self.identities = Arc::new(answers);
         self
     }
 

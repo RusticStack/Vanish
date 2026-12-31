@@ -215,11 +215,10 @@ impl State {
         self.agent.is_some()
     }
 
-    pub(super) fn processes(&self) -> Vec<u32> {
+    pub(super) fn processes(&self) -> Option<Vec<u32>> {
         self.agent
             .as_ref()
-            .map(Agent::processes)
-            .unwrap_or_default()
+            .map_or_else(|| Some(Vec::new()), Agent::processes)
     }
 
     /// Has the agent ask before each change, unless the turn lets it decide.

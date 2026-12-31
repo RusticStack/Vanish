@@ -10,7 +10,7 @@ async function openChat(app: App, title: string) {
   await app.waitFor(message);
 }
 const sent = (app: App) =>
-  (JSON.parse(app.storage()["fixture.composer.sent"] ?? "[]") as { command: string; value: { id: string; text: string; runtimeMode: string; interactionMode: string; wasAway: boolean } }[]).filter((entry) => entry.command === "send").map((entry) => entry.value);
+  (JSON.parse(app.storage()["fixture.composer.sent"] ?? "[]") as { command: string; value: { id: string; text: string; runtimeMode: string; interactionMode: string; wasAway: boolean; freshContext: boolean } }[]).filter((entry) => entry.command === "send").map((entry) => entry.value);
 
 test("a phone can review remotes and decline a download in the thread menu", async () => {
   const app = await start();
@@ -49,6 +49,19 @@ test("a message written while the computer is away goes out once it is back", as
   expect(app.shows("Sent once your computer is back")).toBe(false);
 });
 
+test("an older offline queue keeps the text for review without sending it", async () => {
+  const target = { chat: { server: "local", thread: "queue" }, server: "local", projectId: null };
+  const item = { key: "local/queue", target, id: "older", contents: JSON.stringify(["Review this first", [], []]) };
+  const app = await open("./chat-app.tsx", { platform: "windows", ...size, host: {}, storage: {
+    "vanish.settings": JSON.stringify({ introSeen: true }),
+    "vanish.send-later": JSON.stringify({ list: [item] }),
+  } });
+  await app.waitFor("Check the recovered draft before sending it again");
+  await openChat(app, "Refactor the event queue");
+  expect(app.value(message)).toBe("Review this first");
+  expect(sent(app).length).toBe(0);
+});
+
 test("a message whose answer got lost is sent again as the same one", async () => {
   const app = await start();
   await openChat(app, "Refactor the event queue");
@@ -80,6 +93,69 @@ test("a replacement file with the same name and size needs a fresh send", async 
   await app.waitFor("Check the changed draft before sending it again");
   expect(sent(app).length).toBe(0);
   expect(app.value(message)).toBe("Please check this file");
+});
+
+test("a fresh message queued during attachment preparation keeps the file and intent", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.host.send("composer", { thread: "queue", set: { connected: false } });
+  await app.type(message, "/clear");
+  await app.press("Send");
+  await app.waitFor("Your next message starts a fresh session");
+  const file = { id: "slot", name: "notes.txt", kind: "file", preview: null, text: false, progress: null, problem: null };
+  await app.host.send("composer", { thread: "queue", set: { attachments: [{ ...file, state: "preparing", preparedId: null, sizeBytes: 0 }] } });
+  await app.type(message, "from a fresh session");
+  await app.press("Send");
+  await app.waitFor("Sent once your computer is back");
+  expect(app.storage()["vanish.send-later"]!.includes("from a fresh session")).toBe(false);
+  const queued = JSON.parse(app.storage()["vanish.send-later"]!).list[0].id;
+  const again = await open("./chat-app.tsx", { platform: "windows", ...size, host: {}, storage: app.storage() });
+  await openChat(again, "Refactor the event queue");
+  await again.waitFor("Your next message starts a fresh session");
+  await again.waitFor("Sent once your computer is back");
+  await again.host.send("composer", { thread: "queue", set: { connected: true } });
+  expect(sent(again).length).toBe(0);
+  await again.host.send("composer", { thread: "queue", set: { attachments: [{ ...file, id: "new handle", state: "ready", preparedId: "slot", sizeBytes: 123 }] } });
+  await again.waitUntil(() => sent(again).length === 1 && !again.shows("Sent once your computer is back"));
+  expect(sent(again).map(({ id, text, freshContext }) => [id, text, freshContext])).toEqual([[queued, "from a fresh session", true]]);
+  expect(again.value(message)).toBe("");
+});
+
+test("keeping the session cancels the offline fresh send across a restart", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.host.send("composer", { thread: "queue", set: { connected: false } });
+  await app.type(message, "/clear");
+  await app.press("Send");
+  await app.waitFor("Your next message starts a fresh session");
+  await app.type(message, "Keep working here");
+  await app.press("Send");
+  await app.waitFor("Sent once your computer is back");
+  await app.press("Keep the session");
+  await app.waitUntil(() => app.storage()["vanish.send-later"] === JSON.stringify({ list: [] }));
+  const again = await open("./chat-app.tsx", { platform: "windows", ...size, host: {}, storage: app.storage() });
+  await openChat(again, "Refactor the event queue");
+  await again.waitUntil(() => again.value(message) === "Keep working here");
+  await again.host.send("composer", { thread: "queue", set: { connected: true } });
+  await again.press("Send");
+  await again.waitUntil(() => sent(again).length === 1);
+  expect(sent(again)[0]!.freshContext).toBe(false);
+});
+
+test("an offline refusal is never queued as a chat message", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.host.send("composer", { thread: "queue", ask: "command", set: { connected: false } });
+  await app.waitFor("id:request");
+  await app.type(message, "Please wait for review");
+  await app.waitFor("label:Decline with this reason");
+  await app.keyboard.press("enter");
+  await app.waitFor("Not connected: request not declined");
+  await app.host.send("composer", { thread: "queue", set: { connected: true } });
+  await app.waitFor("label:Decline with this reason");
+  expect(app.value(message)).toBe("Please wait for review");
+  expect(app.storage()["vanish.send-later"]).toBe(undefined);
+  expect(sent(app).length).toBe(0);
 });
 
 test("typing on takes a waiting message back", async () => {

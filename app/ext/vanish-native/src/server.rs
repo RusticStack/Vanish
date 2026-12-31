@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::process::Child;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, TryLockError};
+use std::sync::{Arc, Mutex, OnceLock, TryLockError};
 use std::time::{Duration, Instant};
 
 use nsh_core::prelude::*;
@@ -18,8 +18,12 @@ use vanish_launch::{Launch, PORT, Running};
 use crate::live::{self, LiveValue};
 use crate::machines;
 
-/// The key of the server on this computer.
-pub const LOCAL: &str = "local";
+/// A selection made in Settings applies only to the next start of the app.
+static LOCAL: OnceLock<ServerTarget> = OnceLock::new();
+
+pub fn local_key() -> &'static str {
+    LOCAL.get().map_or("local", |target| target.key.as_str())
+}
 /// After so many starts in a row without a connection, only the user starts it again.
 const STARTS: u32 = 3;
 /// Held while a server is being started.
@@ -211,13 +215,12 @@ fn check_version(launch: &Launch, running: &Running) {
 
 /// Adds the server of this computer to the client. Its list of the last run shows at once, and
 /// it connects as soon as the server is known to run. `url` names a server somebody else runs.
-pub fn add(client: &Client, url: Option<String>) {
+pub fn add(client: &Client, local: ServerTarget, url: Option<String>) {
     KEPT.set(url.is_none());
+    let mut target = LOCAL.get_or_init(|| local).clone();
     let Some(url) = url else {
-        let mut local = ServerTarget::new(ServerKey::new(LOCAL), "This computer", "");
-        local.this_machine = true;
         INITIAL.set(Some(client.add_server_with_lookup(
-            local,
+            target,
             find_local,
             initial_address(),
         )));
@@ -226,8 +229,7 @@ pub fn add(client: &Client, url: Option<String>) {
     // Whoever names servers may name more than one, to see the app with several computers.
     let mut urls = url.split(',').map(str::trim);
     let first = urls.next().unwrap_or_default();
-    let mut target = ServerTarget::new(ServerKey::new(LOCAL), "This computer", first);
-    target.this_machine = true;
+    target.url = first.to_owned();
     client.add_server(target);
     for (url, number) in urls.zip(2..) {
         let key = ServerKey::new(format!("computer-{number}"));
@@ -241,6 +243,16 @@ pub struct LocalServer;
 
 #[module]
 impl LocalServer {
+    /// What names the server of this computer in chats and drafts.
+    pub fn key() -> String {
+        local_key().to_owned()
+    }
+
+    /// Use the server named in the current warning from the next start.
+    pub async fn select(environment_id: String) -> Result<(), String> {
+        live::command(|client| client.select_local_server(environment_id)).await
+    }
+
     /// How it stands.
     pub fn now() -> LocalServerStatus {
         SHOWN.with(LiveValue::now)
@@ -261,7 +273,7 @@ impl LocalServer {
         let look = LOOK.with(Arc::clone);
         let (lost, ends) = (look.clone(), ENDS.with(Arc::clone));
         let _listening = live::listen(move |client, changes| {
-            let local = ServerKey::new(LOCAL);
+            let local = ServerKey::new(local_key());
             if changes
                 .servers
                 .get(&local)
@@ -301,7 +313,7 @@ impl LocalServer {
             }
             // The connection can fail before the listener above was installed.
             if live::client()
-                .and_then(|client| client.connection(&ServerKey::new(LOCAL)))
+                .and_then(|client| client.connection(&ServerKey::new(local_key())))
                 .is_some_and(|status| status.phase == Phase::Reconnecting)
             {
                 look.notify_one();
@@ -357,7 +369,7 @@ impl LocalServer {
                         check_version(&launch, &running);
                     }
                     if let Some(client) = live::client() {
-                        client.move_server(ServerKey::new(LOCAL), running.url());
+                        client.move_server(ServerKey::new(local_key()), running.url());
                     }
                     say(LocalServerState::Running, None);
                 }
@@ -431,7 +443,7 @@ impl LocalServer {
             return Vec::new();
         };
         let inside = machines::distributions().into_iter();
-        let servers = std::iter::once((LOCAL.to_owned(), None))
+        let servers = std::iter::once((local_key().to_owned(), None))
             .chain(inside.map(|(server, name)| (server, Some(name))));
         let mut asked = Vec::new();
         for (server, distribution) in servers {

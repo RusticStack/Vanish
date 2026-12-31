@@ -34,6 +34,17 @@ impl Base {
     }
 }
 
+/// Remotes can contain slashes. The longest matching name owns the branch.
+pub(super) fn on_primary<S: AsRef<str>>(short: &str, primary: &str, names: &[S]) -> Option<String> {
+    let short = trim_ascii(short);
+    let branch = names
+        .iter()
+        .filter_map(|name| short.strip_prefix(name.as_ref())?.strip_prefix('/'))
+        .min_by_key(|branch| branch.len())
+        .filter(|branch| !branch.is_empty())?;
+    Some(format!("refs/remotes/{primary}/{branch}"))
+}
+
 /// What the answer depended on.
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Trace {
@@ -322,12 +333,11 @@ impl Status {
         if let (Some(primary), Some(short)) =
             (selected, comparison_ref.strip_prefix("refs/remotes/"))
         {
-            let mut names = self.remote_names(cwd, &[], cancel).await?;
-            names.sort_by_key(|name| std::cmp::Reverse(name.len()));
-            let Some(remote) = crate::refs::parse_remote_ref(short, &names) else {
+            let names = self.remote_names(cwd, &[], cancel).await?;
+            let Some(name) = on_primary(short, primary, &names) else {
                 return Ok(None);
             };
-            comparison_ref = format!("refs/remotes/{primary}/{}", remote.branch_name);
+            comparison_ref = name;
         }
         let exists = self
             .ref_exists(

@@ -57,6 +57,7 @@ pub struct Server {
     pub clock: Arc<StepClock>,
     pub dispatcher: Arc<Dispatcher>,
     pub pulls: PullRequests,
+    pub gt: vanish_github::Gitea,
     pub running: JoinHandle<()>,
     pub commands: u32,
 }
@@ -85,7 +86,7 @@ pub async fn start(store: Store, clock: Arc<StepClock>, fake: Fake) -> Server {
         },
     );
     let live = Arc::new(Live::default());
-    let sessions = Sessions::new(env.clone(), live, vec![Arc::new(codex)]);
+    let sessions = Sessions::new(env.clone(), live.clone(), vec![Arc::new(codex)]);
     let dispatcher = Arc::new(Dispatcher::new(env.clone(), sessions));
     let git = Git::new(GitOptions::default());
     let paths = DriverPaths {
@@ -93,9 +94,11 @@ pub async fn start(store: Store, clock: Arc<StepClock>, fake: Fake) -> Server {
         home_dir: fake.dir.path().to_path_buf(),
     };
     let driver = GitDriver::new(git.clone(), paths);
-    let source = SourceControl::new(fake.github.clone(), git, driver);
+    let gt = fake.gitea();
+    let providers = vanish_github::Providers::new(fake.github.clone(), gt.clone());
+    let source = SourceControl::new(providers.clone(), git, driver);
     let commands = Arc::clone(&dispatcher) as _;
-    let pulls = PullRequests::new(env.clone(), commands, fake.github.clone(), source);
+    let pulls = PullRequests::new(env.clone(), commands, providers, source).with_live(live);
     let running = tokio::spawn({
         let pulls = pulls.clone();
         async move { pulls.run().await.unwrap() }
@@ -108,6 +111,7 @@ pub async fn start(store: Store, clock: Arc<StepClock>, fake: Fake) -> Server {
         clock,
         dispatcher,
         pulls,
+        gt,
         running,
         commands: 0,
     }
@@ -225,7 +229,7 @@ pub fn command(thread: &str, item: &str, run: &str, input: &str, output: &str) -
     })
 }
 
-fn git(cwd: &Path, args: &[&str]) {
+pub fn git(cwd: &Path, args: &[&str]) {
     let mut git = Process::new("git");
     git.current_dir(cwd)
         .env("GIT_CONFIG_NOSYSTEM", "1")

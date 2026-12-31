@@ -85,7 +85,7 @@ impl Core {
                 CoreStreams::new(env.clone(), live)
                     .with_opened(opened)
                     .with_user_at_computer(at_computer)
-                    .with_repository_identities(move |folder| repositories.known(folder)),
+                    .with_repository_answers(move |folder| repositories.known(folder)),
             ),
             sessions,
             env,

@@ -24,6 +24,11 @@ pub trait Host: Send + Sync + 'static {
         Box::pin(async { Box::new(()) as Box<dyn Any + Send> })
     }
 
+    /// One fresh table shared by all terminals in the check. Called on a blocking thread.
+    fn process_table(&self) -> std::io::Result<Vec<crate::process::ProcessEntry>> {
+        crate::process::process_table()
+    }
+
     /// The processes running in a terminal, for port discovery; `None` when it is gone.
     fn terminal_processes(&self, _thread_id: &str, _terminal_id: &str, _pids: Option<&[u32]>) {}
 }

@@ -13,10 +13,15 @@ mod history;
 mod preview;
 mod scratch;
 mod service;
+mod space;
 mod targets;
+
+use std::io;
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
+use tokio_util::task::TaskTracker;
 use vanish_contracts::{
     EnvironmentId, ModelSelection, ProjectId, ProviderDriverKind, ProviderInteractionMode,
     RuntimeMode, ThreadGroup, ThreadHandoffOptionsOutputOptionsItemProjectChoicesItem as Choice,
@@ -39,6 +44,18 @@ const MAX_ATTACHMENTS: u64 = 200 * 1024 * 1024;
 /// Leave space on either machine for directory entries, receipts and the database.
 const MOVE_RESERVE: u64 = 8 * 1024 * 1024;
 const MAX_FILES: usize = 20_000;
+
+/// Only private, never reused generation names can be retired this way. Startup reaps
+/// anything interrupted or still busy when the tracker closed.
+fn retire(tasks: &TaskTracker, path: PathBuf) {
+    tasks.spawn(async move {
+        if let Err(error) = tokio::fs::remove_dir_all(path).await
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            tracing::warn!(%error, "could not remove a retired transfer");
+        }
+    });
+}
 
 /// Asked before anything is packed.
 #[derive(Debug, Clone, Serialize, Deserialize)]

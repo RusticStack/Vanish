@@ -20,6 +20,8 @@ const MAX_ANSWER: usize = 256 * 1024;
 pub(crate) struct Environment {
     pub label: String,
     #[serde(default)]
+    pub environment_id: Option<String>,
+    #[serde(default)]
     pub server_version: Option<String>,
 }
 

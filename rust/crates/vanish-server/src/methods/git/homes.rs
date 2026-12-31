@@ -208,7 +208,7 @@ pub(in crate::methods) async fn download(
             .invalidate_status(cwd)
             .await;
         refresh(&server, input.cwd);
-        result.map(|_| ())
+        result
     })
     .await
 }

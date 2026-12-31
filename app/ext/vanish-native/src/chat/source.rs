@@ -135,7 +135,14 @@ pub fn client_state(
         sending: oldest.is_some(),
         send_started_at: oldest.map(|message| message.created_at.epoch_millis()),
         can_rollback: provider.and_then(|provider| provider.supports_conversation_rollback)
-            != Some(false),
+            != Some(false)
+            && !matches!(
+                data.and_then(|data| data.thread.handoff.as_ref()),
+                Some(
+                    contracts::OrchestrationV2ThreadHandoff::Departing(_)
+                        | contracts::OrchestrationV2ThreadHandoff::Departed(_)
+                )
+            ),
         subagent_requests: subagent_requests.collect(),
         worktree_setup: setup,
         optimistic_messages: chat

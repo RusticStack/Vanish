@@ -2,7 +2,7 @@
 // runs; the drawers also in the app's storage, so that tabs and splits are there again.
 import { cleanup, signal, Storage, untracked } from "nsh";
 import { TerminalList, type TerminalCommand } from "vanish-native";
-import { chatKey, client, findThread, focusRegion, navigate, onPanelsOf, remembered, route, setTerminalOpen, type ChatRef } from "../../shell/api";
+import { chatKey, client, findThread, focusRegion, localKey, navigate, onPanelsOf, provideDraftTerminals, remembered, route, setTerminalOpen, type ChatRef } from "../../shell/api";
 import { newChat } from "../../shell/new-chat";
 import { add, EMPTY, terminalsOf, type Layout } from "./layout";
 
@@ -20,7 +20,7 @@ export function homeOf(chat: ChatRef | null): Home {
   if (chat) return { chat, server: chat.server, thread: chat.thread, project: findThread(chat)?.projectId ?? null };
   const at = route();
   const first = client().projects()[0];
-  const server = at.name === "draft" ? at.server : (first?.server ?? client().connections()[0]?.server ?? "local");
+  const server = at.name === "draft" ? at.server : (first?.server ?? client().connections()[0]?.server ?? localKey());
   const project = at.name === "draft" ? at.projectId : (first?.id ?? null);
   return { chat: null, ...newChat({ server, projectId: project }), project };
 }
@@ -57,6 +57,12 @@ export function layoutsReady(): boolean {
 }
 
 export const layoutOf = (key: string) => layouts().get(key) ?? EMPTY;
+
+provideDraftTerminals(async (key) => {
+  layoutsReady();
+  await reading;
+  return untracked(layouts).has(key);
+});
 
 export function change(key: string, next: (layout: Layout) => Layout) {
   const all = untracked(layouts);

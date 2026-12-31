@@ -2,18 +2,19 @@
 import { cleanup } from "nsh";
 import { Keybindings, Live } from "vanish-native";
 import { dismissToast, toast } from "../../ui";
+import { localKey } from "../client";
 import { attempt } from "../live";
 import { navigate } from "../navigation";
 
-const LOCAL = "local";
 const ID = "keybindings-problems";
 
 /** Call once in the main window. */
 export function useKeybindingProblems() {
   if (Live.fixtures()) return;
+  const server = localKey();
   let told = "";
   const look = () => {
-    const problems = Keybindings.now(LOCAL)?.problems ?? [];
+    const problems = Keybindings.now(server)?.problems ?? [];
     const text = problems.join("\n");
     if (text === told) return;
     told = text;
@@ -25,11 +26,11 @@ export function useKeybindingProblems() {
       description: problems[0],
       timeout: 0,
       actions: [
-        { label: "Open file", onPress: () => void attempt("Could not open keybindings.json", Keybindings.open(LOCAL)) },
+        { label: "Open file", onPress: () => void attempt("Could not open keybindings.json", Keybindings.open(server)) },
         { label: "Show shortcuts", onPress: () => navigate({ name: "settings", page: "keybindings" }) },
       ],
     });
   };
   look();
-  cleanup(Keybindings.onChange(LOCAL, look));
+  cleanup(Keybindings.onChange(server, look));
 }

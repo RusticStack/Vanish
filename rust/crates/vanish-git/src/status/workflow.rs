@@ -77,6 +77,7 @@ impl StatusError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AutoPull {
     Pulled,
+    Deferred,
     CheckoutChanged,
     NotOnDefaultBranch,
     WorkingTreeChanges,
@@ -123,8 +124,24 @@ pub trait StatusHost: Send + Sync + 'static {
     /// Makes the next [`StatusHost::change_request`] of `cwd` ask the provider again.
     fn invalidate_change_requests(&self, _cwd: &Path) {}
 
-    /// Under the checkout's lease: [`auto_pull_blocker`], then the pull.
+    /// Both watched and unattended projects check pressure before reserving the checkout.
     fn auto_pull_default_branch(
+        &self,
+        cwd: &Path,
+        branch: &str,
+    ) -> impl Future<Output = Result<AutoPull, StatusError>> + Send {
+        async move {
+            if self.defer_auto_pull().await {
+                return Ok(AutoPull::Deferred);
+            }
+            self.pull_if_clean(cwd, branch).await
+        }
+    }
+
+    fn defer_auto_pull(&self) -> impl Future<Output = bool> + Send;
+
+    /// Under the checkout's lease: [`auto_pull_blocker`], then the pull.
+    fn pull_if_clean(
         &self,
         cwd: &Path,
         branch: &str,

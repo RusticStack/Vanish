@@ -15,6 +15,8 @@ type LocalServerState = "starting" | "running" | "failed";
 export interface LocalServerStatus { state: LocalServerState; error?: string | null }
 export interface QuitEffects { server: string; distribution?: string | null; unknown: boolean; service: boolean; agents: number; schedules: number; workflows: number; watches: number; devices: number }
 interface LocalServerModule {
+  key(): string;
+  select(environmentId: string): Promise<void>;
   now(): LocalServerStatus;
   onChange(listener: (status: LocalServerStatus) => void): () => void;
   keep(): Promise<void>;
@@ -38,7 +40,7 @@ const nothing = async () => {};
 export const Live: WatchfulLive = { fixtures: () => true, start() {}, run: nothing, stop() {}, onBusy: none, setVisible() {}, setFocused() {}, used() {}, setOnline() {}, woke() {} };
 export const Connections: ConnectionsModule = { now: () => [], onChange: none, retry() {}, update: nothing };
 export const Projects: ProjectsModule = { now: () => [], onChange: none };
-export const LocalServer: LocalServerModule = { now: () => ({ state: "running" }), onChange: none, keep: nothing, retry() {}, makeWay: async () => true, stop: async () => true, quitEffects: async () => [] };
+export const LocalServer: LocalServerModule = { key: () => "local", select: nothing, now: () => ({ state: "running" }), onChange: none, keep: nothing, retry() {}, makeWay: async () => true, stop: async () => true, quitEffects: async () => [] };
 export const Threads: AllThreads = {
   keys: () => [], row: () => null, onChange: none, waiting: () => 0, onWaiting: none, working: () => 0, onWorking: none,
   rename: nothing, markRead() {}, delete: nothing,

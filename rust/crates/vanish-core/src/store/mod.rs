@@ -4,7 +4,7 @@
 pub(crate) mod apply;
 pub(crate) mod attachments;
 mod commit;
-mod growing;
+pub(crate) mod growing;
 mod import;
 mod load;
 pub mod moved;
@@ -18,7 +18,7 @@ mod schema;
 
 use std::sync::Arc;
 
-use tokio::sync::{Mutex, Notify, broadcast};
+use tokio::sync::{Mutex, Notify, broadcast, watch};
 use vanish_contracts::ThreadId;
 use vanish_db::Database;
 use vanish_db::rusqlite::Connection;
@@ -39,6 +39,7 @@ const PUBLICATIONS_BUFFERED: usize = 1024;
 pub struct Store {
     db: Database,
     published: broadcast::Sender<Arc<Publication>>,
+    project_roots: watch::Sender<()>,
     /// One per [`EffectLane`].
     lanes: Arc<[Notify; 4]>,
     /// The ids of effects a commit settled or cancelled.
@@ -66,6 +67,7 @@ impl Store {
         Ok(Self {
             db,
             published: broadcast::channel(PUBLICATIONS_BUFFERED).0,
+            project_roots: watch::Sender::new(()),
             lanes: Arc::default(),
             settled: broadcast::channel(PUBLICATIONS_BUFFERED).0,
             order: Arc::default(),
@@ -104,6 +106,20 @@ impl Store {
     }
 
     fn publish(&self, signals: Signals) {
+        // Discovery can itself update tracked folders. Only a change of roots needs another look.
+        if signals
+            .publication
+            .project_events
+            .iter()
+            .any(|event| match event {
+                vanish_contracts::ApplicationProjectEvent::ProjectMetaUpdated(update) => {
+                    update.payload.workspace_root.is_some()
+                }
+                _ => true,
+            })
+        {
+            self.project_roots.send_replace(());
+        }
         if signals.publication != Publication::default() {
             // Nobody listening is not an error.
             let _ = self.published.send(Arc::new(signals.publication));
@@ -134,6 +150,12 @@ impl Store {
     #[must_use]
     pub fn subscribe(&self) -> broadcast::Receiver<Arc<Publication>> {
         self.published.subscribe()
+    }
+
+    /// Projects created, moved or deleted, including by import.
+    #[must_use]
+    pub fn project_root_changes(&self) -> watch::Receiver<()> {
+        self.project_roots.subscribe()
     }
 
     /// Resolves when effects of `lane` may have become claimable.

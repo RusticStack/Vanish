@@ -18,7 +18,9 @@ Hold the app's icon on the home screen for a new chat and the chats you opened l
 
 Add photos from the camera or the gallery to a message. Another app can also share text, links and files to Vanish: choose the chat, and they stand in its message field.
 
-What you send while the computer is away waits on the phone. It goes out when the computer is back, as long as Vanish is open. **Cancel** takes it back.
+What you send while the computer is away waits on the phone with the model, modes and fresh-session choice you picked. **Cancel** takes it back. When Vanish is open and the same computer reconnects, it checks the draft and attachments before sending. If the draft changed, a file is missing or an older message lacks those choices, review the message before sending it again.
+
+To decline a request, reconnect first. If you type a reason while offline, it stays in the field.
 
 Swipe a chat in the list to the left or right to act on it. **Settings → General** on the phone has **Swipe left** and **Swipe right**, where you choose what each does.
 

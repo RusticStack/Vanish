@@ -308,7 +308,7 @@ impl<T> Default for Listeners<T> {
     }
 }
 
-impl<T: JsValue + Clone + 'static> Listeners<T> {
+impl<T: CallbackArgs + Clone + 'static> Listeners<T> {
     pub(crate) fn is_empty(&self) -> bool {
         self.all.borrow().is_empty()
     }
@@ -496,7 +496,7 @@ impl<R: Clone + PartialEq + 'static> LiveList<R> {
         }))
     }
 
-    fn with<T: Default>(&self, look: impl FnOnce(&Rows<R>) -> T) -> T {
+    pub(crate) fn with<T: Default>(&self, look: impl FnOnce(&Rows<R>) -> T) -> T {
         let part = &self.0;
         let first = part.held.borrow().is_none();
         if first || part.stale.replace(false) {
@@ -512,14 +512,23 @@ impl<R: Clone + PartialEq + 'static> LiveList<R> {
         part.held.borrow().as_ref().map(look).unwrap_or_default()
     }
 
+    /// Changes to known rows from a local edit or an answer outside the client's feed.
+    pub(crate) fn update(&self, patch: impl FnOnce(&mut Rows<R>) -> ListChange) {
+        let list = &self.0;
+        if list.stale.get() {
+            return;
+        }
+        let change = list.held.borrow_mut().as_mut().map(patch);
+        if let Some(change) = change
+            && change != ListChange::default()
+        {
+            list.listeners.post(&change);
+        }
+    }
+
     /// Every key, in order.
     pub fn keys(&self) -> Vec<SharedString> {
         self.with(|rows| rows.keys().cloned().collect())
-    }
-
-    /// The initial snapshot for a picker that needs all its choices at once.
-    pub(crate) fn values(&self) -> Vec<R> {
-        self.with(|rows| rows.values().cloned().collect())
     }
 
     /// The row under a key.

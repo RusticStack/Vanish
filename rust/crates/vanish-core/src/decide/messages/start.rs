@@ -149,6 +149,7 @@ pub(super) fn start_run(
     {
         let start = ContextStart {
             command,
+            import_destination: message.import_destination,
             model_selection: selection,
             modes: message.modes,
             ordinal,

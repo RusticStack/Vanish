@@ -1,6 +1,6 @@
 // The computers as Rust keeps them, in the shapes of data.ts.
 import { computed, signal, untracked } from "nsh";
-import { Machines, type MachineDiagnosis, type Machine as NativeMachine } from "vanish-native";
+import { LocalServer, Machines, type MachineDiagnosis, type Machine as NativeMachine } from "vanish-native";
 import { liveValue } from "../../../shell/live";
 import type { ConnectionsData, Diagnosis, Machine } from "./data";
 import { isMachineIcon } from "./machine-icon";
@@ -51,6 +51,7 @@ export function nativeConnections(): ConnectionsData {
     addSsh: ({ host, username, port }, label) => Machines.addSsh(host, username, port, label),
     cancelProbe: () => Machines.cancelProbe(),
     setEnabled: (id, enabled) => Machines.setEnabled(id, enabled),
+    selectLocalServer: (id) => LocalServer.select(id),
     setPinned: (id, pinned) => Machines.setPinned(id, pinned),
     rename: (id, label) => (untracked(machines).find((item) => item.id === id)?.kind === "local" ? Machines.renameThis(label) : Machines.rename(id, label)),
     setIcon: (id, icon) => Machines.setIcon(id, icon),

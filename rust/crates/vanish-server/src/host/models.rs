@@ -14,15 +14,33 @@ fn is_told(account: &ServerProvider) -> bool {
     account.models.iter().any(|model| !model.is_custom)
 }
 
+async fn wait_for_account(providers: &Providers, id: &ProviderInstanceId) {
+    let mut accounts = providers.subscribe();
+    let known = accounts.wait_for(|all| all.iter().any(|account| account.instance_id == *id));
+    let _ = timeout(KNOWN_WITHIN, known).await;
+}
+
+/// A recovered first turn can arrive before the first publication. Give an incomplete
+/// catalog one more check, without substituting a different account or model.
+pub(crate) async fn refresh_import(providers: &Providers, id: &ProviderInstanceId) {
+    wait_for_account(providers, id).await;
+    providers.refresh_account(id).await;
+    if providers.snapshot(id).is_some_and(|account| {
+        account.models_retained == Some(true)
+            || account.models_incomplete == Some(true)
+            || !is_told(&account)
+    }) {
+        providers.refresh_account(id).await;
+    }
+}
+
 /// The account, asked for its models when it has not told them yet. One that is signed out, or
 /// whose program does not answer, comes without.
 pub(crate) async fn account(
     providers: &Providers,
     id: &ProviderInstanceId,
 ) -> Option<ServerProvider> {
-    let mut accounts = providers.subscribe();
-    let known = accounts.wait_for(|all| all.iter().any(|account| account.instance_id == *id));
-    let _ = timeout(KNOWN_WITHIN, known).await;
+    wait_for_account(providers, id).await;
     if !is_told(&providers.snapshot(id)?) {
         providers.refresh_account(id).await;
     }

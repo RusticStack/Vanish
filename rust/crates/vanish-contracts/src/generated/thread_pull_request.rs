@@ -77,6 +77,13 @@ pub struct ThreadPullRequestSnapshot {
     pub title: String,
     #[serde(deserialize_with = "de_string_2")]
     pub head_branch: String,
+    /// The Gitea revision these checks belong to, absent from older snapshots.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de_option_string_2"
+    )]
+    pub head_sha: Option<String>,
     #[serde(deserialize_with = "de_string_2")]
     pub base_branch: String,
     pub is_draft: bool,

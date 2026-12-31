@@ -16,6 +16,8 @@ base64 = "0.22"
 fontdb = "0.23.0"
 indexmap = "2"
 jiff = "1"
+# NSH's resvg needs parity-svg to render the diagram without HTML.
+merman = { version = "0.13", features = ["parity-svg", "system-timing"] }
 nsh-core = "0.11.1"
 serde = "1"
 serde_json = "1"

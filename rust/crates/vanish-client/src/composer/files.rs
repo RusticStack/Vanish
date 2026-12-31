@@ -1,9 +1,11 @@
 //! Files on their way into a message: read, checked and made small enough, never on the screen's
 //! thread.
 
+use std::borrow::Cow;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -56,7 +58,7 @@ impl std::fmt::Debug for NewFile {
 }
 
 /// Where the server of the message runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ServerPlace {
     /// Its agents can open the files of this computer.
     ThisComputer,
@@ -222,22 +224,27 @@ fn read_all(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
 
 fn intake(
     folder: &Path,
-    file: NewFile,
+    file: impl std::borrow::Borrow<NewFile>,
     place: ServerPlace,
     resize: bool,
 ) -> Result<Intake, CommandError> {
-    let (name, bytes, window, path) = match file {
+    let (name, bytes, window, path) = match file.borrow() {
         NewFile::Bytes {
             name,
             bytes,
             window,
-        } => (name, Some(bytes), window, None),
+        } => (
+            name.clone(),
+            Some(Cow::Borrowed(bytes.as_slice())),
+            window.clone(),
+            None,
+        ),
         NewFile::Path(path) => {
             let name = path
                 .file_name()
                 .map_or_else(|| path.to_string_lossy(), |name| name.to_string_lossy())
                 .into_owned();
-            (name, None, None, Some(path))
+            (name, None, None, Some(path.clone()))
         }
     };
     let unreadable = || told(format!("'{name}' is empty or could not be read."));
@@ -287,11 +294,13 @@ fn intake(
         }
         (None, path) => {
             let read = path.as_ref().map(|path| read_all(path, MAX_FILE + 1));
-            read.transpose()
-                .ok()
-                .flatten()
-                .filter(|bytes| !bytes.is_empty())
-                .ok_or_else(unreadable)?
+            Cow::Owned(
+                read.transpose()
+                    .ok()
+                    .flatten()
+                    .filter(|bytes| !bytes.is_empty())
+                    .ok_or_else(unreadable)?,
+            )
         }
     };
     if bytes.len() as u64 <= MAX_SOURCE
@@ -341,12 +350,96 @@ pub(super) async fn blocking<T: Send + 'static>(
 pub fn prepare(
     client: &Client,
     folder: PathBuf,
-    file: NewFile,
+    file: impl Into<Arc<NewFile>>,
     place: ServerPlace,
     resize: bool,
 ) -> Reply<Intake> {
+    let file = file.into();
     run(client, move |_| {
         blocking(move || intake(&folder, file, place, resize))
+    })
+}
+
+/// Only an offline send that catches preparation in flight has to save the original input.
+#[derive(Debug, Clone)]
+pub struct Preparing {
+    pub id: String,
+    pub source: Arc<NewFile>,
+    pub place: ServerPlace,
+    pub resize: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedInput {
+    pub id: String,
+    pub(super) path: PathBuf,
+    /// Only pasted bytes need a private copy and the original name next to it.
+    name: Option<String>,
+    window: Option<CapturedWindow>,
+    place: ServerPlace,
+    resize: bool,
+}
+
+impl Preparing {
+    pub(super) fn save(self, copies: &Path) -> Result<SavedInput, CommandError> {
+        let (path, name, window) = match &*self.source {
+            NewFile::Path(path) => (path.clone(), None, None),
+            NewFile::Bytes {
+                name,
+                bytes,
+                window,
+            } => {
+                if bytes.len() as u64 > MAX_FILE {
+                    return Err(told(format!("'{name}' is too large to save.")));
+                }
+                let path = copies.join(format!("{}.input", crate::new_id()));
+                write_file(&path, bytes)
+                    .map_err(|_| told(format!("'{name}' could not be saved.")))?;
+                (path, Some(name.clone()), window.clone())
+            }
+        };
+        Ok(SavedInput {
+            id: self.id,
+            path,
+            name,
+            window,
+            place: self.place,
+            resize: self.resize,
+        })
+    }
+}
+
+impl SavedInput {
+    pub(super) fn finish(&self, copies: &Path) -> Option<Prepared> {
+        let source = match &self.name {
+            None => NewFile::Path(self.path.clone()),
+            Some(name) => NewFile::Bytes {
+                name: name.clone(),
+                bytes: read_all(&self.path, MAX_FILE + 1).ok()?,
+                window: self.window.clone(),
+            },
+        };
+        let Intake::Attached(mut file) = intake(copies, source, self.place, self.resize).ok()?
+        else {
+            return None;
+        };
+        file.id.clone_from(&self.id);
+        Some(file)
+    }
+}
+
+pub fn save_inputs(
+    client: &Client,
+    copies: PathBuf,
+    inputs: Vec<Preparing>,
+) -> Reply<Vec<SavedInput>> {
+    run(client, move |_| {
+        blocking(move || {
+            inputs
+                .into_iter()
+                .map(|input| input.save(&copies))
+                .collect()
+        })
     })
 }
 

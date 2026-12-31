@@ -10,13 +10,13 @@ use vanish_settings::settings::Settings;
 use vanish_setup::WorktreeSetups;
 use vanish_workflows::tasks::ScheduledTasks;
 use vanish_workspace::favicon::Favicons;
-use vanish_workspace::identity::RepositoryIdentities;
 
 use super::source::GitHost;
+use crate::repositories::Repositories;
 use crate::rpc::blocking;
 
 pub(crate) struct ProjectsHost {
-    pub(crate) identities: Arc<RepositoryIdentities>,
+    pub(crate) repositories: Arc<Repositories>,
     pub(crate) favicons: Arc<Favicons>,
     pub(crate) setups: WorktreeSetups,
     pub(crate) scheduled: ScheduledTasks,
@@ -28,7 +28,10 @@ impl Host for ProjectsHost {
         &'a self,
         workspace_root: &'a str,
     ) -> BoxFuture<'a, (Option<RepositoryIdentity>, Option<String>)> {
-        let (identities, favicons) = (Arc::clone(&self.identities), Arc::clone(&self.favicons));
+        let (identities, favicons) = (
+            Arc::clone(&self.repositories.identities),
+            Arc::clone(&self.favicons),
+        );
         let root = workspace_root.to_owned();
         Box::pin(blocking(move || {
             // An unknown repository or icon is no reason to refuse a project.
@@ -44,8 +47,9 @@ impl Host for ProjectsHost {
     fn forget(&self, workspace_roots: &[&str]) {
         for root in workspace_roots {
             self.favicons.invalidate(root);
-            self.identities.invalidate(root);
+            self.repositories.identities.invalidate(root);
         }
+        self.repositories.look();
     }
 
     fn workspace_is_held(&self, thread: &ThreadId) -> bool {

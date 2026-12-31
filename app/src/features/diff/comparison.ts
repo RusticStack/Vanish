@@ -7,6 +7,7 @@ import { instanceState, type InstanceState } from "../../shell/instance";
 export interface Shown extends InstanceState<ComparisonState> {
   key: string;
   rust: Comparison;
+  viewers: number;
   /** How far it is scrolled. */
   offset: number;
 }
@@ -21,7 +22,7 @@ function take(key: string, input: ComparisonInput): Shown {
   if (shown) held.delete(key);
   else {
     const rust = new Comparison(input);
-    shown = { key, rust, ...instanceState(rust, () => rust.state()), offset: 0 };
+    shown = { key, rust, ...instanceState(rust, () => rust.state()), offset: 0, viewers: 0 };
     void rust.run();
   }
   held.set(key, shown);
@@ -29,9 +30,11 @@ function take(key: string, input: ComparisonInput): Shown {
 }
 
 function rest(shown: Shown) {
+  if (--shown.viewers > 0) return;
   shown.rust.watch(false);
-  while (held.size > HELD) {
-    const [key, oldest] = held.entries().next().value!;
+  for (const [key, oldest] of held) {
+    if (held.size <= HELD) break;
+    if (oldest.viewers > 0) continue;
     held.delete(key);
     oldest.end();
   }
@@ -51,6 +54,7 @@ export function comparing(input: Accessor<ComparisonInput | null>): Accessor<Sho
   effect(() => {
     const next = shown();
     if (!next) return;
+    next.viewers++;
     next.rust.watch(true);
     // Coming back to the window reads again what is old by now.
     effect(() => {

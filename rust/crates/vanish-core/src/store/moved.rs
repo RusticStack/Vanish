@@ -1,5 +1,7 @@
 //! Chats that move between two servers of one person: what the one reads and the other writes.
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 use vanish_contracts::{
     ChatAttachment, DateTimeUtc, EventId, MessageId, OrchestrationV2Actor,
@@ -7,18 +9,22 @@ use vanish_contracts::{
     OrchestrationV2ConversationMessage, OrchestrationV2CreationSource,
     OrchestrationV2DomainEventThreadArchivedType as ThreadEvent, OrchestrationV2ImportedTurn,
     OrchestrationV2LatestVisibleMessageSummaryRole as Role,
-    OrchestrationV2PendingBackgroundTask as PendingTask, OrchestrationV2RunStatus as RunStatus,
-    OrchestrationV2Subagent, OrchestrationV2ThreadHandoffPending as Pending,
-    OrchestrationV2ThreadHistoryOrigin, OrchestrationV2TurnItem,
-    OrchestrationV2TurnItemAssistantMessage, OrchestrationV2TurnItemHandoffRequest,
-    OrchestrationV2TurnItemStatus, OrchestrationV2TurnItemUserMessage,
-    OrchestrationV2UserMessageInputIntent, ThreadHandoffBoundary as Boundary, ThreadId, TurnItemId,
+    OrchestrationV2PendingBackgroundTask as PendingTask, OrchestrationV2Run,
+    OrchestrationV2RunStatus as RunStatus, OrchestrationV2Subagent,
+    OrchestrationV2ThreadHandoffPending as Pending, OrchestrationV2ThreadHistoryOrigin,
+    OrchestrationV2TurnItem, OrchestrationV2TurnItemAssistantMessage,
+    OrchestrationV2TurnItemHandoffRequest, OrchestrationV2TurnItemStatus,
+    OrchestrationV2TurnItemUserMessage, OrchestrationV2UserMessageInputIntent,
+    ThreadHandoffBoundary as Boundary, ThreadId, TurnItemId,
 };
-use vanish_db::rusqlite::Connection;
+use vanish_db::rusqlite::{Connection, params};
 
 use super::{Tx, commit, load, reads, rows};
 use crate::decide::metadata::new_thread;
-use crate::decide::{View, thread_state::is_active_run};
+use crate::decide::{
+    View,
+    thread_state::{context_boundary_ordinal, is_active_run},
+};
 use crate::ids::run_signal_turn_item;
 use crate::model::{Error, EventBody, EventMeta, Records};
 
@@ -80,6 +86,23 @@ fn is_said(message: &OrchestrationV2ConversationMessage) -> bool {
         && !(message.text.trim().is_empty() && message.attachments.is_empty())
 }
 
+fn boundary(conn: &Connection, thread_id: &ThreadId) -> Result<i64, Error> {
+    let (runs, prompts) = View::new(conn).context_lineage(thread_id, &[])?;
+    Ok(rows::int(context_boundary_ordinal(&runs, &prompts)))
+}
+
+// The same runs as thread_state::is_handoff_source_run. Runless imports predate
+// the first local turn. The source keeps the archive, including earlier contexts.
+fn in_context(from: &str) -> String {
+    format!(
+        "((s.run_id IS NULL AND {from} = 0) OR EXISTS (
+           SELECT 1 FROM runs AS r WHERE r.id = s.run_id AND r.thread_id = s.thread_id
+           AND r.ordinal >= {from} AND (r.status IN ('completed', 'failed', 'interrupted')
+             OR (r.status = 'cancelled' AND json_extract(r.body, '$.startedAt') IS NOT NULL))
+         ))"
+    )
+}
+
 /// What user and agent said to each other, newest first, until `take` has enough.
 pub fn conversation(
     conn: &Connection,
@@ -87,14 +110,20 @@ pub fn conversation(
     limits: ConversationLimits,
     mut take: impl FnMut(MovedMessage) -> bool,
 ) -> Result<(), Error> {
-    let mut statement = conn.prepare_cached(
-        "SELECT body FROM messages
-         WHERE thread_id = ?1 AND json_extract(body, '$.role') IN ('user', 'assistant')
-         ORDER BY created_at DESC, id DESC LIMIT ?2",
-    )?;
-    let limit = i64::try_from(limits.messages).unwrap_or(i64::MAX);
-    let mut found = statement.query(vanish_db::rusqlite::params![thread_id.as_str(), limit])?;
-    while let Some(row) = found.next()? {
+    if limits.messages == 0 {
+        return Ok(());
+    }
+    let mut statement = conn.prepare_cached(&format!(
+        "SELECT body FROM messages AS s
+         WHERE thread_id = ?1 AND {} AND json_extract(body, '$.role') IN ('user', 'assistant')
+         ORDER BY created_at DESC, id DESC",
+        in_context("?2")
+    ))?;
+    let mut found = statement.query(params![thread_id.as_str(), boundary(conn, thread_id)?])?;
+    let mut left = limits.messages;
+    while left > 0
+        && let Some(row) = found.next()?
+    {
         let body: String = row.get(0)?;
         let message: OrchestrationV2ConversationMessage = rows::decode("message", &body)?;
         if !is_said(&message) {
@@ -109,6 +138,7 @@ pub fn conversation(
         if !take(going_along) {
             break;
         }
+        left -= 1;
     }
     Ok(())
 }
@@ -128,6 +158,7 @@ enum Stop {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Readiness {
     pub running: bool,
+    pub instruction_revision: i64,
     pub boundary: Option<Boundary>,
     status: Option<RunStatus>,
     stop: Stop,
@@ -223,7 +254,10 @@ pub fn readiness(conn: &Connection, thread_id: &ThreadId) -> Result<Readiness, E
         instruction_revision,
     });
     let shell = crate::read::thread_shell(conn, thread_id)?;
-    let blocked = if queued {
+    let blocked = if newest.as_ref().is_some_and(|run| run.status == RunStatus::Failed
+        && run.import_destination.is_some()) {
+        Some("Resume or replace the imported instruction before moving this chat again.")
+    } else if queued {
         Some("A queued message keeps this thread here. Let the queue finish before moving.")
     } else if running && (live.len() != 1 || newest.as_ref().is_none_or(|run| !is_active_run(run))) {
         Some(CHANGED)
@@ -246,6 +280,7 @@ pub fn readiness(conn: &Connection, thread_id: &ThreadId) -> Result<Readiness, E
     };
     Ok(Readiness {
         running,
+        instruction_revision,
         boundary,
         stop: match &newest {
             Some(run) => stop(conn, &run.id)?,
@@ -283,16 +318,17 @@ pub fn subagent_folders(
     thread_id: &ThreadId,
     limit: usize,
 ) -> Result<Vec<String>, Error> {
-    let mut statement = conn.prepare_cached(
+    let mut statement = conn.prepare_cached(&format!(
         "SELECT DISTINCT threads.worktree FROM (
-            SELECT child_thread_id FROM subagents WHERE thread_id = ?1
-            ORDER BY json_extract(body, '$.startedAt') DESC, id DESC LIMIT ?2
+            SELECT child_thread_id FROM subagents AS s WHERE thread_id = ?1 AND {}
+            ORDER BY json_extract(body, '$.startedAt') DESC, id DESC LIMIT ?3
          ) children JOIN threads ON threads.id = children.child_thread_id
          WHERE threads.worktree IS NOT NULL",
-    )?;
+        in_context("?2")
+    ))?;
     let limit = i64::try_from(limit).unwrap_or(i64::MAX);
     let folders = statement.query_map(
-        vanish_db::rusqlite::params![thread_id.as_str(), limit],
+        params![thread_id.as_str(), boundary(conn, thread_id)?, limit],
         |row| row.get(0),
     )?;
     Ok(folders.collect::<Result<Vec<_>, _>>()?)
@@ -308,15 +344,63 @@ pub struct SubagentWork {
     pub last: Option<String>,
 }
 
+/// Fetch fresh contexts together. Hundreds of tasks can share a few child chats.
+fn children_with_boundaries(
+    conn: &Connection,
+    children: &[(&Option<ThreadId>, bool)],
+) -> Result<String, Error> {
+    let wanted: Vec<_> = children
+        .iter()
+        .filter(|(_, needs_last)| *needs_last)
+        .filter_map(|(id, _)| id.as_ref())
+        .collect();
+    let mut boundaries = HashMap::new();
+    if !wanted.is_empty() {
+        let fresh: Vec<OrchestrationV2Run> = rows::many(
+            conn,
+            "run",
+            "SELECT body FROM runs WHERE thread_id IN (SELECT value FROM json_each(?1))
+             AND json_extract(body, '$.freshContext') = 1 ORDER BY thread_id, ordinal",
+            [rows::encode("subagent children", &wanted)?],
+        )?;
+        let prompts = View::new(conn).context_prompts(&fresh)?;
+        for runs in fresh.chunk_by(|a, b| a.thread_id == b.thread_id) {
+            let id = &runs[0].thread_id;
+            let own = prompts.iter().filter(|item| {
+                matches!(item,
+                OrchestrationV2TurnItem::UserMessage(user) if user.thread_id == *id)
+            });
+            boundaries.insert(id.clone(), context_boundary_ordinal(runs, own));
+        }
+    }
+    let children: Vec<_> = children
+        .iter()
+        .map(|(id, needs_last)| {
+            let from = id
+                .as_ref()
+                .and_then(|id| boundaries.get(id))
+                .copied()
+                .unwrap_or(0);
+            (id, needs_last, from)
+        })
+        .collect();
+    rows::encode("subagent children", &children)
+}
+
 /// The newest `limit` subagents, newest first, and how many there are besides.
 pub fn subagent_work(
     conn: &Connection,
     thread_id: &ThreadId,
     limit: usize,
 ) -> Result<(Vec<SubagentWork>, usize), Error> {
+    let from = boundary(conn, thread_id)?;
+    let source = format!(
+        "FROM subagents AS s WHERE thread_id = ?1 AND {}",
+        in_context("?2")
+    );
     let total: i64 = conn
-        .prepare_cached("SELECT COUNT(*) FROM subagents WHERE thread_id = ?1")?
-        .query_row([thread_id.as_str()], |row| row.get(0))?;
+        .prepare_cached(&format!("SELECT COUNT(*) {source}"))?
+        .query_row(params![thread_id.as_str(), from], |row| row.get(0))?;
     let total = usize::try_from(total).map_err(invalid)?;
     if total == 0 || limit == 0 {
         return Ok((Vec::new(), total));
@@ -325,9 +409,11 @@ pub fn subagent_work(
     let tasks: Vec<OrchestrationV2Subagent> = rows::many(
         conn,
         "subagent",
-        "SELECT body FROM subagents WHERE thread_id = ?1
-         ORDER BY json_extract(body, '$.startedAt') DESC, id DESC LIMIT ?2",
-        vanish_db::rusqlite::params![thread_id.as_str(), limit],
+        &format!(
+            "SELECT body {source}
+         ORDER BY json_extract(body, '$.startedAt') DESC, id DESC LIMIT ?3"
+        ),
+        params![thread_id.as_str(), from, limit],
     )?;
     let mut listed: Vec<_> = tasks
         .into_iter()
@@ -354,15 +440,19 @@ pub fn subagent_work(
     if children.iter().all(|(id, _)| id.is_none()) {
         return Ok((listed, left_out));
     }
-    let children = rows::encode("subagent children", &children)?;
-    let mut statement = conn.prepare_cached(
+    let children = children_with_boundaries(conn, &children)?;
+    let mut statement = conn.prepare_cached(&format!(
         "SELECT child.key, t.body, CASE WHEN json_extract(child.value, '$[1]') THEN (
-           SELECT body FROM messages
-           WHERE thread_id = t.id AND json_extract(body, '$.role') = 'assistant'
+           SELECT body FROM messages AS s
+           WHERE thread_id = t.id AND {} AND json_extract(body, '$.role') = 'assistant'
+             AND json_extract(body, '$.streaming') = 0
+             AND json_extract(body, '$.notification') IS NULL
+             AND json_extract(body, '$.delegatedCompletion') IS NULL
            ORDER BY created_at DESC, id DESC LIMIT 1
          ) END
          FROM json_each(?1) child JOIN threads t ON t.id = json_extract(child.value, '$[0]')",
-    )?;
+        in_context("json_extract(child.value, '$[2]')")
+    ))?;
     let mut found = statement.query([children])?;
     while let Some(row) = found.next()? {
         let index = usize::try_from(row.get::<_, i64>(0)?).map_err(invalid)?;
@@ -628,7 +718,189 @@ impl Tx<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::DomainEvent;
+    use crate::testing::{Fixture, decide_case, empty_store};
     use serde_json::json;
+    use vanish_contracts::{ChatFileAttachment, ScheduledTaskId};
+
+    fn memory() -> Result<Connection, Error> {
+        let conn = Connection::open_in_memory()?;
+        for step in crate::store::SCHEMA.steps {
+            conn.execute_batch(step)?;
+        }
+        Ok(conn)
+    }
+
+    fn prompt(
+        thread: &ThreadId,
+        ordinal: u64,
+        status: RunStatus,
+        started: bool,
+        fresh: bool,
+    ) -> Result<OrchestrationV2Run, serde_json::Error> {
+        let now = DateTimeUtc::default();
+        serde_json::from_value(json!({
+            "id": format!("{thread}-run-{ordinal}"), "threadId": thread, "ordinal": ordinal,
+            "providerInstanceId": "replay", "providerThreadId": null,
+            "modelSelection": { "instanceId": "replay", "model": "default" },
+            "userMessageId": format!("{thread}:{:06}", ordinal - 1),
+            "rootNodeId": null, "activeAttemptId": null, "status": status,
+            "requestedAt": now, "startedAt": started.then_some(now), "completedAt": now,
+            "checkpointId": null, "contextHandoffId": null, "freshContext": fresh,
+        }))
+    }
+
+    fn said(from_user: bool, text: &str) -> MovedMessage {
+        MovedMessage {
+            from_user,
+            text: text.to_owned(),
+            created_at: DateTimeUtc::default(),
+            attachments: Vec::new(),
+        }
+    }
+
+    fn exported(
+        conn: &Connection,
+        id: &ThreadId,
+        limit: usize,
+    ) -> Result<Vec<MovedMessage>, Error> {
+        let mut messages = Vec::new();
+        conversation(
+            conn,
+            id,
+            ConversationLimits {
+                messages: limit,
+                text: 100,
+            },
+            |message| {
+                messages.push(message);
+                true
+            },
+        )?;
+        messages.reverse();
+        Ok(messages)
+    }
+
+    #[tokio::test]
+    async fn moving_twice_keeps_the_same_context_and_leaves_hidden_files_behind()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let conn = memory()?;
+        let source = ThreadId::new("source")?;
+        let values = [
+            ("before-clear", RunStatus::Completed, true, false),
+            ("after-clear", RunStatus::Completed, true, true),
+            ("schedule", RunStatus::Completed, true, true),
+            ("interrupted", RunStatus::Interrupted, true, false),
+            ("started", RunStatus::Cancelled, true, false),
+            ("cancelled-queue", RunStatus::Cancelled, false, true),
+            ("rewound", RunStatus::RolledBack, true, true),
+            ("queued", RunStatus::Queued, false, false),
+        ];
+        let mut state = records(
+            &source,
+            values.iter().map(|(text, ..)| said(true, text)).collect(),
+        )?;
+        for (i, (text, status, started, fresh)) in values.into_iter().enumerate() {
+            let run = prompt(&source, i as u64 + 1, status, started, fresh)?;
+            let message = &mut state.messages[i];
+            message.run_id = Some(run.id.clone());
+            message
+                .attachments
+                .push(ChatAttachment::File(ChatFileAttachment {
+                    id: text.to_owned(),
+                    name: format!("{text}.txt"),
+                    mime_type: "text/plain".to_owned(),
+                    size_bytes: 8,
+                    source: None,
+                }));
+            let OrchestrationV2TurnItem::UserMessage(item) = &mut state.turn_items[i] else {
+                return Err("missing user item".into());
+            };
+            item.run_id = Some(run.id.clone());
+            item.fresh_context = run.fresh_context;
+            if text == "schedule" {
+                item.run_id = None;
+                item.scheduled_task_id = Some(ScheduledTaskId::new("task")?);
+            }
+            if !started {
+                item.input_intent = OrchestrationV2UserMessageInputIntent::QueuedTurn;
+            }
+            state.runs.push(run);
+        }
+        load::records(&conn, &state)?;
+        let first = exported(&conn, &source, 4)?;
+        let expected = ["after-clear", "schedule", "interrupted", "started"];
+        assert_eq!(
+            first.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(),
+            expected
+        );
+        assert_eq!(first, exported(&conn, &source, 20)?);
+        assert_eq!(
+            first
+                .iter()
+                .flat_map(|m| &m.attachments)
+                .filter_map(|a| match a {
+                    ChatAttachment::File(file) => Some(file.id.as_str()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>(),
+            expected
+        );
+        assert_eq!(reads::messages(&conn, &source)?.len(), values.len());
+        let middle = ThreadId::new("middle")?;
+        load::records(&conn, &records(&middle, first.clone())?)?;
+        let second = exported(&conn, &middle, 20)?;
+        assert_eq!(second, first);
+        // A fresh run can reset the context even when it contributed no exportable message.
+        rows::run(&conn, &prompt(&middle, 1, RunStatus::Failed, false, true)?)?;
+        assert!(exported(&conn, &middle, 20)?.is_empty());
+
+        let fixture = Fixture::load("decisions")?;
+        let case = fixture
+            .cases
+            .iter()
+            .find(|case| {
+                case["test"] == "src/peer/handoff/ThreadHandoff.test.ts"
+                    && case["out"]["events"][2]["type"] == "context-handoff.updated"
+            })
+            .ok_or("missing recorded import")?;
+        let mut decision = fixture.decision(case)?;
+        let imported = records(&decision.state.threads[0].id, second)?;
+        decision.state.messages = imported.messages;
+        decision.state.turn_items = imported.turn_items;
+        let dir = tempfile::tempdir()?;
+        let store = empty_store(dir.path(), "moved").await?;
+        let plan = decide_case(&store, decision).await??;
+        let handoff = plan
+            .events
+            .iter()
+            .find_map(|event| match event {
+                DomainEvent::ContextHandoffUpdated(event) => Some(&event.payload),
+                _ => None,
+            })
+            .ok_or("missing handoff")?;
+        let history = handoff.history.as_ref().ok_or("missing history")?;
+        assert_eq!(
+            history
+                .messages
+                .iter()
+                .map(|m| m.text.as_str())
+                .collect::<Vec<_>>(),
+            expected
+        );
+        let rendered =
+            crate::decide::handoff::history::render_history(&history.messages, &history.coverage);
+        for marker in expected {
+            assert!(handoff.summary_text.contains(marker));
+            assert!(rendered.contains(marker));
+        }
+        for hidden in ["before-clear", "cancelled-queue", "rewound", "queued"] {
+            assert!(!handoff.summary_text.contains(hidden));
+            assert!(!rendered.contains(hidden));
+        }
+        store.close().await?;
+        Ok(())
+    }
 
     #[test]
     fn cuts_between_characters() {
@@ -641,10 +913,7 @@ mod tests {
     #[test]
     fn newest_tasks_keep_their_own_reports_even_when_they_share_a_chat()
     -> Result<(), Box<dyn std::error::Error>> {
-        let conn = Connection::open_in_memory()?;
-        for step in crate::store::SCHEMA.steps {
-            conn.execute_batch(step)?;
-        }
+        let conn = memory()?;
         let now = DateTimeUtc::default();
         let parent = ThreadId::new("parent")?;
         let create = serde_json::from_value(json!({
@@ -656,12 +925,6 @@ mod tests {
         }))?;
         let chat = new_thread(&create, now, true);
         rows::thread(&conn, &chat)?;
-        let said = |from_user, text: &str| MovedMessage {
-            from_user,
-            text: text.to_owned(),
-            created_at: now,
-            attachments: Vec::new(),
-        };
         let messages = vec![
             said(false, "first"),
             said(false, "last"),
@@ -670,6 +933,14 @@ mod tests {
         for message in records(&chat.id, messages)?.messages {
             rows::message(&conn, &message)?;
         }
+        let rolled = prompt(&chat.id, 4, RunStatus::RolledBack, true, false)?;
+        rows::run(&conn, &rolled)?;
+        let mut hidden = records(&chat.id, vec![said(false, "discarded")])?
+            .messages
+            .remove(0);
+        hidden.id = MessageId::new("discarded")?;
+        hidden.run_id = Some(rolled.id);
+        rows::message(&conn, &hidden)?;
         for (id, child, result, started) in [
             ("z", None, None, None),
             ("a", Some("gone"), None, Some(now)),
@@ -697,6 +968,17 @@ mod tests {
         assert_eq!(listed[0].chat, listed[1].chat);
         assert!(listed[2].chat.is_none() && listed[2].last.is_none());
         assert_eq!(subagent_folders(&conn, &parent, 3)?, ["child checkout"]);
+        rows::run(
+            &conn,
+            &prompt(&chat.id, 5, RunStatus::Completed, true, true)?,
+        )?;
+        assert_eq!(subagent_work(&conn, &parent, 3)?.0[1].last, None);
+        rows::run(
+            &conn,
+            &prompt(&parent, 1, RunStatus::Completed, true, true)?,
+        )?;
+        assert_eq!(subagent_work(&conn, &parent, 3)?, (Vec::new(), 0));
+        assert!(subagent_folders(&conn, &parent, 3)?.is_empty());
         Ok(())
     }
 }

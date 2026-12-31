@@ -22,6 +22,7 @@ use computers::{Computer, ORIGIN, git, wait};
 use serde_json::{Value, json};
 use vanish_client::contracts::methods as m;
 use vanish_client::{Attention, Client, ForwardedPort, Options, ServerKey, ServerTarget};
+use vanish_workflows::host::{AgentLaunch, AgentStart};
 
 struct World {
     here: Computer,
@@ -169,9 +170,6 @@ fn a_task_is_done_on_the_other_computer() {
 impl World {
     /// Starts a workflow with one agent step on the other computer. Gives the id of its run.
     fn step(&self, brief: &str, more: &str) -> String {
-        let peer = self.here.peer();
-        peer.call::<m::ServerUpdateSettings>(json!({ "patch": { "workflowsEnabled": true } }))
-            .unwrap();
         let folder = self.there.folders.path("project");
         let folder = folder.to_string_lossy().replace('\\', "/");
         let definition = format!(
@@ -181,6 +179,13 @@ impl World {
             json!(brief),
             self.id,
         );
+        self.start_workflow(definition)
+    }
+
+    fn start_workflow(&self, definition: String) -> String {
+        let peer = self.here.peer();
+        peer.call::<m::ServerUpdateSettings>(json!({ "patch": { "workflowsEnabled": true } }))
+            .unwrap();
         let file = json!({ "name": "far.yaml", "source": definition });
         let saved = peer.call::<m::WorkflowsSaveDefinition>(file).unwrap();
         assert_eq!(saved["problems"], json!([]), "{definition}");
@@ -292,6 +297,214 @@ fn a_workflow_that_is_cancelled_stops_its_step_on_the_other_computer() {
     wait("the agent goes on", || {
         (world.there.thread(&chat)["runs"][0]["status"] == "interrupted").then_some(())
     });
+}
+
+fn ask_step(there: &Computer, question: &Value, expected: u16) -> Value {
+    let body = question.to_string();
+    let headers = format!(
+        "x-vanish-app: test\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    let program = there.program.as_ref().unwrap();
+    let (status, answer) = program.http("POST", "/api/peer/steps", &headers);
+    assert_eq!(status, expected, "{answer}");
+    serde_json::from_str(answer.split_once("\r\n\r\n").unwrap().1).unwrap()
+}
+
+fn environment_of(computer: &Computer) -> String {
+    let config = computer
+        .peer()
+        .call::<m::ServerGetConfig>(json!({}))
+        .unwrap();
+    config["environment"]["environmentId"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+fn active(run: &Value) -> bool {
+    matches!(
+        run["status"].as_str(),
+        Some("preparing" | "starting" | "running" | "waiting")
+    )
+}
+
+#[test]
+fn cancelling_an_unsent_workflow_start_survives_the_destinations_restart() {
+    let mut there = Computer::new("Laptop");
+    there.peer().create_project(&there.folders.path("project"));
+    let launch = AgentLaunch {
+        key: "run/late/0".to_owned(),
+        environment: Some(environment_of(&there)),
+        thread_id: None,
+    };
+    let step = AgentStart {
+        key: launch.key.clone(),
+        environment: launch.environment.clone(),
+        title: "Work".to_owned(),
+        brief: "Hold this.".to_owned(),
+        project: Some("project-one".to_owned()),
+        model: Some(json!({"instanceId": "devReplay", "model": "question"})),
+        ..AgentStart::default()
+    };
+    ask_step(
+        &there,
+        &json!({ "ask": "cancelLaunch", "launch": launch }),
+        200,
+    );
+    there.kill();
+    there.start("Laptop");
+    let refused = ask_step(
+        &there,
+        &json!({ "ask": "start", "step": step, "runOn": "desk" }),
+        422,
+    );
+    assert!(
+        refused["message"].as_str().unwrap().contains("cancelled"),
+        "{refused}"
+    );
+    assert_eq!(chats(&there), 0);
+}
+
+#[test]
+fn cancelling_a_queued_workflow_correction_leaves_the_users_turn_running() {
+    let there = Computer::new("Laptop");
+    there.peer().create_project(&there.folders.path("project"));
+    there.peer().create_chat("question");
+    there.peer().say("Please ask me.");
+    let user = there.thread("thread-one")["runs"][0]["id"].clone();
+    let launch = AgentLaunch {
+        key: "run/far/0/correct/1".to_owned(),
+        environment: Some(environment_of(&there)),
+        thread_id: Some(vanish_contracts::ThreadId::new("thread-one").unwrap()),
+    };
+    let step = AgentStart {
+        key: launch.key.clone(),
+        environment: launch.environment.clone(),
+        thread_id: launch.thread_id.clone(),
+        brief: "Please return the result.".to_owned(),
+        ..AgentStart::default()
+    };
+    let turn = ask_step(
+        &there,
+        &json!({"ask": "start", "step": step, "runOn": "desk"}),
+        200,
+    );
+    assert_ne!(turn["turn_id"], user);
+    let cancel = json!({"ask": "cancelLaunch", "launch": launch});
+    ask_step(&there, &cancel, 200);
+    ask_step(&there, &cancel, 200);
+    let wait = json!({"ask": "wait", "threadId": "thread-one", "runId": turn["turn_id"],
+        "untilOutput": false, "millis": 0});
+    let ended = ask_step(&there, &wait, 200);
+    assert_eq!(ended["run"]["status"], "cancelled", "{ended}");
+    let chat = there.thread("thread-one");
+    let runs = chat["runs"].as_array().unwrap();
+    assert!(active(runs.iter().find(|r| r["id"] == user).unwrap()));
+}
+
+/// Answer discovery, then keep the request open so the other server never sees its reply.
+async fn hold_step(link: &tokio::net::TcpListener, id: &str) -> (tokio::net::TcpStream, Value) {
+    use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
+
+    loop {
+        let (mut socket, _) = link.accept().await.unwrap();
+        let mut reader = BufReader::new(&mut socket);
+        let mut head = String::new();
+        while !head.ends_with("\r\n\r\n") {
+            assert_ne!(reader.read_line(&mut head).await.unwrap(), 0);
+        }
+        if head.starts_with("GET /.well-known/vanish/environment ") {
+            let body = json!({"environmentId": id, "label": "Laptop"}).to_string();
+            let answer = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            socket.write_all(answer.as_bytes()).await.unwrap();
+            continue;
+        }
+        assert!(head.starts_with("POST /api/peer/steps "), "{head}");
+        let len = head
+            .lines()
+            .find_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                name.eq_ignore_ascii_case("content-length")
+                    .then(|| value.trim().parse::<usize>().unwrap())
+            })
+            .unwrap();
+        let mut body = vec![0; len];
+        reader.read_exact(&mut body).await.unwrap();
+        return (socket, serde_json::from_slice(&body).unwrap());
+    }
+}
+
+#[test]
+fn cancelling_a_workflow_before_the_launch_reply_survives_the_origins_restart() {
+    let there = Computer::new("Laptop");
+    there.peer().create_project(&there.folders.path("project"));
+    there.peer().create_chat("question");
+    there.peer().say("Please ask me.");
+    let id = environment_of(&there);
+    let mut world = World {
+        here: Computer::new("Desk"),
+        there,
+        id,
+    };
+    let io = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let link = io
+        .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+        .unwrap();
+    let list =
+        json!([{"name":"other","host":"127.0.0.1","port":link.local_addr().unwrap().port()}]);
+    std::fs::write(world.here.folders.path("others.json"), list.to_string()).unwrap();
+    let hold = || {
+        io.block_on(async {
+            tokio::time::timeout(Duration::from_secs(30), hold_step(&link, &world.id))
+                .await
+                .unwrap()
+        })
+    };
+
+    // Both the user's chat and the new workflow chat wait for answers on the same computer.
+    let run = world.start_workflow(format!(
+        "steps:\n  - id: far\n    agent: Hold.\n    project: project-one\n    environment: {}\n    \
+         model: {{ instanceId: devReplay, model: question }}\n",
+        world.id
+    ));
+    let (reply, start) = hold();
+    assert_eq!(start["step"]["key"], format!("{run}/far/0"));
+    let turn = ask_step(&world.there, &start, 200);
+    let chat = turn["thread_id"].as_str().unwrap();
+    assert_ne!(chat, "thread-one");
+    let before = world.there.thread(chat);
+    assert_eq!(before["runs"][0]["id"], turn["turn_id"]);
+    assert!(active(&before["runs"][0]), "{before}");
+    world.outside("vanish_workflow", &json!({"action":"cancel", "runId":run}));
+    let (lost, cancel) = hold();
+    assert_eq!(cancel["ask"], "cancelLaunch");
+    assert_eq!(cancel["launch"]["key"], start["step"]["key"]);
+    let mut wrong = cancel.clone();
+    wrong["launch"]["environment"] = json!("another-computer");
+    ask_step(&world.there, &wrong, 409);
+    assert!(active(&world.there.thread(chat)["runs"][0]));
+
+    world.here.kill();
+    drop((reply, lost, link));
+    world.here.knows(&world.there);
+    world.here.start("Desk");
+    let wait = json!({"ask": "wait", "threadId": chat, "runId": turn["turn_id"],
+        "untilOutput": false, "millis": 30_000});
+    let stopped = ask_step(&world.there, &wait, 200);
+    assert_eq!(stopped["timedOut"], false, "{stopped}");
+    ask_step(&world.there, &cancel, 200);
+    let after = world.there.thread(chat);
+    assert_eq!(after["runs"].as_array().unwrap().len(), 1);
+    assert_eq!(after["runs"][0]["id"], before["runs"][0]["id"]);
+    assert_eq!(after["runs"][0]["status"], "interrupted");
+    assert!(active(&world.there.thread("thread-one")["runs"][0]));
 }
 
 #[test]

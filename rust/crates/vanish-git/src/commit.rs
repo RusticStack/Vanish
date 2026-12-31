@@ -299,10 +299,10 @@ pub(crate) fn lock_path(index: &Path) -> PathBuf {
 }
 
 /// Git's own lock on an index, held by creating the file and released by removing it.
-struct IndexLock(PathBuf);
+pub(crate) struct IndexLock(PathBuf);
 
 impl IndexLock {
-    fn acquire(index: &Path) -> std::io::Result<Self> {
+    pub(crate) fn acquire(index: &Path) -> std::io::Result<Self> {
         let path = lock_path(index);
         std::fs::File::options()
             .write(true)

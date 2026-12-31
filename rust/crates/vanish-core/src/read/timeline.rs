@@ -1,6 +1,9 @@
 //! Every row a thread shows, as far as paging needs to know them: which item, of which thread, and
 //! whether it starts a turn. Bodies are read for the rows of a page only.
 
+#[cfg(test)]
+mod tests;
+
 use std::collections::HashSet;
 
 use vanish_contracts::{
@@ -9,11 +12,11 @@ use vanish_contracts::{
     OrchestrationV2Subagent, OrchestrationV2ThreadHistoryPage, OrchestrationV2TurnItem as TurnItem,
     ThreadId, TurnItemId, lit,
 };
-use vanish_db::rusqlite::Connection;
+use vanish_db::rusqlite::{Connection, Row, params};
 
 use super::bounded::json_length;
 use super::cursor::Cursor;
-use super::projection::{fork_marker, inherited_fork};
+use super::projection::{Visibility, fork_marker, inherited_fork};
 use super::shell::fork_runs;
 use super::window::visibility;
 use super::wire;
@@ -59,7 +62,44 @@ impl Entry {
     }
 }
 
-/// The thread's own items that it shows, in order, further narrowed by `keep`.
+const LOCAL: &str = "SELECT id, type, run_id, node_id, ordinal,
+    CASE WHEN type = 'user_message' THEN json_extract(body, '$.inputIntent') END,
+    CASE WHEN type = 'user_message' THEN json_extract(body, '$.createdBy') END
+    FROM items WHERE thread_id = ?1";
+
+fn local_entry(
+    row: &Row<'_>,
+    thread_id: &ThreadId,
+    visible: &Visibility,
+    shown: Shown,
+) -> Result<Option<Entry>, Error> {
+    let kind: String = row.get(1)?;
+    let run: Option<String> = row.get(2)?;
+    let node: Option<String> = row.get(3)?;
+    let intent: Option<String> = row.get(5)?;
+    if !visible.shows_item(
+        run.as_deref(),
+        node.as_deref(),
+        intent.as_deref(),
+        kind == "run_interrupt_result",
+    ) {
+        return Ok(None);
+    }
+    let by: Option<String> = row.get(6)?;
+    Ok(Some(Entry {
+        thread: thread_id.clone(),
+        id: row.get(0)?,
+        shown,
+        run,
+        ordinal: u64::try_from(row.get::<_, i64>(4)?).unwrap_or(0),
+        turn_start: matches!(intent.as_deref(), Some("turn_start" | "queued_turn")),
+        by_user: by.as_deref() == Some("user"),
+        marker: None,
+        kind,
+    }))
+}
+
+/// The thread's own items that it shows, in order.
 fn local(
     conn: &Connection,
     thread_id: &ThreadId,
@@ -69,41 +109,14 @@ fn local(
     into: &mut Vec<Entry>,
 ) -> Result<(), Error> {
     let visible = visibility(conn, thread_id, inherited)?;
-    let mut statement = conn.prepare_cached(
-        "SELECT id, type, run_id, node_id, ordinal,
-           CASE WHEN type = 'user_message' THEN json_extract(body, '$.inputIntent') END,
-           CASE WHEN type = 'user_message' THEN json_extract(body, '$.createdBy') END
-         FROM items WHERE thread_id = ?1 ORDER BY ordinal, id",
-    )?;
+    let mut statement = conn.prepare_cached(&format!("{LOCAL} ORDER BY ordinal, id"))?;
     let mut rows = statement.query([thread_id.as_str()])?;
     while let Some(row) = rows.next()? {
-        let kind: String = row.get(1)?;
-        let run: Option<String> = row.get(2)?;
-        let node: Option<String> = row.get(3)?;
-        let intent: Option<String> = row.get(5)?;
-        let interrupt = kind == "run_interrupt_result";
-        if !keep(run.as_deref())
-            || !visible.shows_item(
-                run.as_deref(),
-                node.as_deref(),
-                intent.as_deref(),
-                interrupt,
-            )
+        if let Some(entry) = local_entry(row, thread_id, &visible, *shown)?
+            && keep(entry.run())
         {
-            continue;
+            into.push(entry);
         }
-        let by: Option<String> = row.get(6)?;
-        into.push(Entry {
-            thread: thread_id.clone(),
-            id: row.get(0)?,
-            shown: *shown,
-            run,
-            ordinal: u64::try_from(row.get::<_, i64>(4)?).unwrap_or(0),
-            turn_start: matches!(intent.as_deref(), Some("turn_start" | "queued_turn")),
-            by_user: by.as_deref() == Some("user"),
-            marker: None,
-            kind,
-        });
     }
     Ok(())
 }
@@ -218,6 +231,10 @@ struct Policy {
     max_bytes: usize,
 }
 
+fn turn_limit(items: usize, user_turns: usize, raw_turns: usize) -> bool {
+    items >= MAX_TURN_ITEMS || user_turns >= MAX_USER_TURNS || raw_turns >= MAX_RAW_TURNS
+}
+
 /// Takes rows from the newest of `len` backwards. Returns how many; always one if there is one.
 /// `row` says what one costs and whether it is a user turn or any turn's start.
 fn select(
@@ -225,18 +242,14 @@ fn select(
     policy: &Policy,
     mut row: impl FnMut(usize) -> Result<(usize, bool, bool), Error>,
 ) -> Result<usize, Error> {
-    let max_items = if policy.with_turns {
-        MAX_TURN_ITEMS
-    } else {
-        MAX_ITEMS
-    };
     let (mut taken, mut bytes, mut user_turns, mut raw_turns) = (0, 0, 0, 0);
     for index in (0..len).rev() {
-        if taken > 0
-            && (taken >= max_items
-                || (policy.with_turns
-                    && (user_turns >= MAX_USER_TURNS || raw_turns >= MAX_RAW_TURNS)))
-        {
+        let full = if policy.with_turns {
+            turn_limit(taken, user_turns, raw_turns)
+        } else {
+            taken >= MAX_ITEMS
+        };
+        if full {
             break;
         }
         let (cost, user_turn, start) = row(index)?;
@@ -305,6 +318,58 @@ fn earlier_message(entries: &[Entry], oldest: usize, taken: &[usize]) -> bool {
         .any(|e| if steered { e.user_turn() } else { e.human() })
 }
 
+/// Seek to the anchor and keep one extra visible row for has-more. Only local rows carry
+/// ordinals, so their cursor position can be relative to this window, as for a first snapshot.
+/// An inherited page, a moved anchor or a dependency outside the page needs the full view.
+fn local_history(
+    conn: &Connection,
+    thread_id: &ThreadId,
+    cursor: &Cursor,
+) -> Result<Option<Vec<Entry>>, Error> {
+    let Some(ordinal) = cursor.o.and_then(|value| i64::try_from(value).ok()) else {
+        return Ok(None);
+    };
+    if cursor.st != thread_id.as_str() {
+        return Ok(None);
+    }
+    let visible = visibility(conn, thread_id, false)?;
+    let mut statement = conn.prepare_cached(&format!(
+        "{LOCAL} AND ordinal <= ?2 AND (ordinal < ?2 OR id <= ?3)
+         ORDER BY ordinal DESC, id DESC"
+    ))?;
+    let mut rows = statement.query(params![thread_id.as_str(), ordinal, cursor.si])?;
+    let mut found = Vec::new();
+    let (mut users, mut starts) = (0, 0);
+    while let Some(row) = rows.next()? {
+        let Some(entry) = local_entry(row, thread_id, &visible, Shown::Local)? else {
+            continue;
+        };
+        if found.is_empty() {
+            if entry.id != cursor.si || Some(entry.ordinal) != cursor.o {
+                return Ok(None);
+            }
+        } else if turn_limit(found.len() - 1, users, starts) {
+            // Without a user turn in view, an older one could still change the page limit.
+            if users == 0 {
+                return Ok(None);
+            }
+            found.push(entry);
+            break;
+        } else {
+            // A notification can depend on the first input in a run. A stop result can
+            // bring along an older request.
+            if matches!(entry.kind.as_str(), "notification" | "run_interrupt_result") {
+                return Ok(None);
+            }
+            users += usize::from(entry.user_turn());
+            starts += usize::from(entry.turn_start);
+        }
+        found.push(entry);
+    }
+    found.reverse();
+    Ok((!found.is_empty()).then_some(found))
+}
+
 /// The rows before the cursor's, as one older page.
 pub(crate) fn history_page(
     conn: &Connection,
@@ -319,7 +384,13 @@ pub(crate) fn history_page(
     if thread.deleted_at.is_some() {
         return Err(not_found());
     }
-    let entries = entries(conn, &thread, &mut HashSet::new())?;
+    let entries = if inherited_fork(&thread).is_none()
+        && let Some(local) = local_history(conn, thread_id, &cursor)?
+    {
+        local
+    } else {
+        entries(conn, &thread, &mut HashSet::new())?
+    };
     let sequence = reads::latest_sequence(conn, Some(thread_id))?;
     let end = cursor_end(&entries, &cursor);
     let starts = turn_starts(&entries);
@@ -364,10 +435,6 @@ pub(crate) fn history_page(
         }
     }
     let first_loaded = loaded.last().map_or(end, |row| row.0);
-    let policy = Policy {
-        with_turns: entries[..end].iter().any(Entry::user_turn),
-        max_bytes: MAX_BYTES,
-    };
     let taken = select(loaded.len(), &policy, |index| {
         let (at, _, cost) = &loaded[loaded.len() - 1 - index];
         Ok((*cost, entries[*at].user_turn(), starts[*at]))

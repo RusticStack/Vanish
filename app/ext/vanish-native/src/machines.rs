@@ -24,7 +24,7 @@ use vanish_machines::{HopResult, SshTarget, TailscalePhase, Way};
 
 use crate::connections;
 use crate::live::{self, LiveValue};
-use crate::server::LOCAL;
+use crate::server::local_key;
 
 #[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
 pub enum MachineKind {
@@ -77,7 +77,7 @@ pub struct MachineDiagnosis {
 /// A computer the app works with.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct Machine {
-    /// Also the name of its server everywhere else.
+    /// Names this computer in the saved list. Its local server can be replaced.
     pub id: String,
     pub kind: MachineKind,
     pub label: String,
@@ -92,6 +92,8 @@ pub struct Machine {
     /// Milliseconds since 1970.
     pub retry_at: Option<f64>,
     pub diagnosis: Option<MachineDiagnosis>,
+    /// A different local server that the owner can explicitly choose.
+    pub replacement: Option<String>,
     pub version: Option<String>,
     /// Older than this app, which can put the new one there.
     pub update_available: bool,
@@ -284,10 +286,36 @@ pub async fn run() {
                     .connection(key)
                     .is_some_and(|status| status.phase == Phase::Reconnecting)
             };
-            if server.connection && key.as_str() != LOCAL && lost() {
+            if server.connection && key.as_str() != local_key() && lost() {
                 all.check(key.to_string());
             }
-            if server.config && key.as_str() != LOCAL && uses_claude(client, key) {
+            if key.as_str() == local_key() || !(server.config || server.connection) {
+                continue;
+            }
+            let Some(current) = client
+                .server(key)
+                .filter(|s| s.connection.phase == Phase::Connected)
+            else {
+                continue;
+            };
+            if let Some(config) = &current.config
+                && all
+                    .snapshot()
+                    .machines
+                    .iter()
+                    .any(|m| m.id == key.as_str() && m.environment_id.is_none())
+            {
+                let keep = all.remember_environment(
+                    key.to_string(),
+                    config.environment.environment_id.to_string(),
+                );
+                live::keep_running(async move {
+                    if let Err(error) = keep.await {
+                        eprintln!("vanish: could not save the computer identity: {error}");
+                    }
+                });
+            }
+            if uses_claude(client, key) {
                 let setup = ensure_claude(all.clone(), key.clone(), false);
                 live::keep_running(async move {
                     if let Err(error) = setup.await {
@@ -341,17 +369,26 @@ fn all() -> Option<Rc<machines::Machines>> {
     MACHINES.with(|slot| slot.borrow().clone())
 }
 
+fn server_id(machine: &str) -> &str {
+    if machine == machines::LOCAL {
+        local_key()
+    } else {
+        machine
+    }
+}
+
 /// How much of the new chats each computer gets, while Vanish chooses it; `None` when the user does.
 pub fn shares() -> Option<HashMap<ServerKey, Placement>> {
     let list = all()?.snapshot();
     let share = |machine: &machines::Machine| {
+        let id = server_id(&machine.id);
         let host = if machine.kind == machines::MachineKind::Wsl {
-            LOCAL
+            local_key()
         } else {
-            machine.id.as_str()
+            id
         };
         (
-            ServerKey::new(&machine.id),
+            ServerKey::new(id),
             Placement {
                 host: ServerKey::new(host),
                 share: machine.weight,
@@ -386,32 +423,23 @@ fn settle() {
     if list.machines.is_empty() {
         return;
     }
-    for machine in list.machines.iter().filter(|machine| machine.id != LOCAL) {
-        let key = ServerKey::new(&machine.id);
-        let known = client.server(&key);
-        if !machine.enabled {
-            if known.is_some() {
-                client.remove_server(key);
-            }
-            continue;
-        }
-        match (known, &machine.url) {
+    let targets = list
+        .machines
+        .iter()
+        .filter(|machine| machine.id != machines::LOCAL && machine.enabled)
+        .map(|machine| {
             // Its list of the last run shows while the way is opened.
-            (None, url) => client.add_server(ServerTarget::new(
-                key,
-                machine.label.clone(),
-                url.clone().unwrap_or_default(),
-            )),
-            (Some(_), Some(url)) => client.move_server(key, url.clone()),
-            (Some(_), None) => {}
-        }
-    }
-    for server in client.servers() {
-        let id = server.key.as_str();
-        if id != LOCAL && !list.machines.iter().any(|machine| machine.id == id) {
-            client.remove_server(server.key.clone());
-        }
-    }
+            let mut target = ServerTarget::new(
+                ServerKey::new(&machine.id),
+                &machine.label,
+                machine.url.clone().unwrap_or_default(),
+            );
+            target.environment_id.clone_from(&machine.environment_id);
+            target.link_generation = machine.link_generation;
+            target
+        })
+        .collect();
+    client.set_remote_servers(targets);
 }
 
 impl From<&machines::Diagnosis> for MachineDiagnosis {
@@ -554,8 +582,12 @@ fn read(client: &Client) -> MachineList {
     };
     let list = all.snapshot();
     let rows = list.machines.iter().map(|machine| {
-        let key = ServerKey::new(&machine.id);
-        let standing = standing(machine, client.connection(&key).as_ref());
+        let key = ServerKey::new(server_id(&machine.id));
+        let status = client.connection(&key);
+        let standing = standing(machine, status.as_ref());
+        let replacement = status
+            .filter(|s| machine.kind == machines::MachineKind::Local && s.phase == Phase::Error)
+            .and_then(|s| s.failure?.replacement);
         let config = client.server(&key).and_then(|server| server.config.clone());
         let icon = |of: fn(&ServerConfig) -> Option<EnvironmentMachineKind>| {
             Some(of(config.as_ref()?)?.to_string())
@@ -587,6 +619,7 @@ fn read(client: &Client) -> MachineList {
             attempt: standing.attempt,
             retry_at: standing.retry_at,
             diagnosis: standing.diagnosis,
+            replacement,
             update_available: config.as_deref().is_some_and(connections::can_update)
                 || machine.managed
                     && machine
@@ -612,7 +645,7 @@ fn read(client: &Client) -> MachineList {
             seen_as: icon(|config| config.environment.platform.machine),
         }
     });
-    let local = client.server(&ServerKey::new(LOCAL));
+    let local = client.server(&ServerKey::new(local_key()));
     MachineList {
         machines: rows.collect(),
         tailscale: list.tailscale.as_ref().map(|(phase, _)| match phase {
@@ -764,7 +797,7 @@ impl Machines {
             environment_name: Some(name.trim().to_owned()),
             ..ClientServerSettingsPatch::default()
         };
-        save_settings(LOCAL.to_owned(), patch).await
+        save_settings(local_key().to_owned(), patch).await
     }
 
     /// Shows it as another kind of computer, on all the owner's devices. None: as it sees itself.
@@ -777,7 +810,7 @@ impl Machines {
             environment_icon: Some(icon),
             ..ClientServerSettingsPatch::default()
         };
-        save_settings(id, patch).await
+        save_settings(server_id(&id).to_owned(), patch).await
     }
 
     /// How much of the new work it gets, 0 to 100.
@@ -794,7 +827,7 @@ impl Machines {
     /// Tries again now.
     pub async fn retry(id: String) -> Result<(), String> {
         if let Some(client) = live::client() {
-            let key = ServerKey::new(&id);
+            let key = ServerKey::new(server_id(&id));
             if let Some(all) = all()
                 && all
                     .snapshot()
@@ -817,7 +850,7 @@ impl Machines {
     /// agents, any other does it by itself once no agent works.
     pub async fn update(id: String) -> Result<(), String> {
         if let Some(client) = live::client() {
-            let key = ServerKey::new(&id);
+            let key = ServerKey::new(server_id(&id));
             let config = client.server(&key).and_then(|server| server.config.clone());
             if config.as_deref().is_some_and(connections::can_update) {
                 return connections::update(&client, key).await;

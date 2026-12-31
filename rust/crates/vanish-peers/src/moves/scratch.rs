@@ -270,9 +270,13 @@ fn set_executable(_: &fs::File, _: bool) -> io::Result<()> {
     Ok(())
 }
 
-/// Puts what [`list`] found into an empty folder. The text of the error is for the user.
-pub(super) fn place(folder: &Path, entries: &[(What, PathBuf)]) -> Result<(), String> {
-    let mut wanted: Vec<&str> = Vec::new();
+/// The landing marker is the only file allowed before unpacking.
+pub(super) fn place(
+    folder: &Path,
+    entries: &[(What, PathBuf)],
+    marker: Option<&str>,
+) -> Result<(), String> {
+    let mut wanted: Vec<&str> = marker.into_iter().collect();
     for (what, _) in entries {
         if let What::File { path, .. } | What::Folder { path } = what {
             if !is_safe(path) {
@@ -356,7 +360,7 @@ mod tests {
             .into_iter()
             .map(|found| (found.what, found.path))
             .collect();
-        place(there.path(), &entries).unwrap();
+        place(there.path(), &entries, None).unwrap();
         assert_eq!(
             fs::read_to_string(there.path().join("notes/a.md")).unwrap(),
             "a"
@@ -426,7 +430,7 @@ mod tests {
                 executable: false,
             };
             assert_eq!(
-                place(&folder, &[(what, source.clone())]),
+                place(&folder, &[(what, source.clone())], None),
                 Err(UNSAFE.to_owned()),
                 "{path}"
             );

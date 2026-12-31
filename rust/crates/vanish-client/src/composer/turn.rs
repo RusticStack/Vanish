@@ -174,10 +174,13 @@ pub(crate) fn resumable_run(data: &ChatData) -> Option<Id> {
     let run = latest_executed(data)?;
     let resumable = match run.status {
         RunStatus::Interrupted => true,
-        RunStatus::Failed => root_failure(data, run).is_some_and(|failure| {
-            failure.class == FailureClass::UsageLimit
-                || failure.code.as_deref() == Some(WORKSPACE_MISSING)
-        }),
+        RunStatus::Failed => {
+            run.import_destination.is_some()
+                || root_failure(data, run).is_some_and(|failure| {
+                    failure.class == FailureClass::UsageLimit
+                        || failure.code.as_deref() == Some(WORKSPACE_MISSING)
+                })
+        }
         _ => false,
     };
     if !resumable {

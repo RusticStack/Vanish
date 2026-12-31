@@ -915,6 +915,21 @@ impl Providers {
         kept.iter().filter_map(WeakCodexAdapter::upgrade).collect()
     }
 
+    /// Which active Codex command matches the shared agent and its shell.
+    #[cfg(unix)]
+    pub async fn command_at(
+        &self,
+        launcher: u32,
+        script: &str,
+    ) -> Option<(vanish_contracts::ThreadId, String)> {
+        for adapter in self.codex() {
+            if let Some(command) = adapter.command_at(launcher, script).await {
+                return Some(command);
+            }
+        }
+        None
+    }
+
     /// The user stopped the command of this item outside a turn: its end wakes nobody. Only the
     /// Codex chat that runs it takes note.
     pub async fn command_stopped(&self, item_id: &str) {

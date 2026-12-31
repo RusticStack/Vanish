@@ -189,6 +189,7 @@ impl Writer<'_> {
 
     async fn send(&self, data: Vec<u8>) -> Result<(), TerminalError> {
         if let Some(session) = self.inner.state().sessions.get_mut(&self.key) {
+            session.wake_poll(&self.inner.poll_changed);
             session.input_count += 1;
         }
         match self.terminal.pty.write(data).await {

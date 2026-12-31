@@ -1,58 +1,59 @@
-//! Who listens on the TCP ports of this computer. Blocking.
+//! One fresh TCP listener table per scan. Linux resolves only the candidate owners.
 
-/// A listening socket that a browser on this computer reaches. The process is unknown when it
-/// belongs to another user.
+use std::collections::HashSet;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Listener {
     pub(super) port: u16,
     pub(super) pid: Option<u32>,
 }
 
-/// What is remembered between two scans.
-#[derive(Default)]
-pub(super) struct Sockets {
-    #[cfg(unix)]
-    known: linux::Known,
+pub(super) struct Snapshot {
+    pub(super) listeners: Vec<Listener>,
+    #[cfg(any(unix, test))]
+    pub(super) unreadable: HashSet<u32>,
 }
 
-impl Sockets {
-    /// `None` when the tables cannot be read in full. Part of them could hide who else has a port.
-    #[cfg(windows)]
-    pub(super) fn listeners(&mut self) -> Option<Vec<Listener>> {
-        let is_local =
-            |address: std::net::IpAddr| address.is_unspecified() || address.is_loopback();
-        let all = crate::sys::tcp_listeners()
-            .inspect_err(|error| tracing::debug!(%error, "cannot read the listening ports"))
-            .ok()?;
-        let local = all
-            .iter()
-            .filter(|listener| is_local(listener.address) && listener.port > 0);
-        Some(
-            local
-                .map(|listener| Listener {
-                    port: listener.port,
-                    pid: (listener.pid > 0).then_some(listener.pid),
-                })
-                .collect(),
-        )
-    }
+#[cfg(windows)]
+pub(super) fn snapshot(_pids: &HashSet<u32>) -> Option<Snapshot> {
+    let is_local = |address: std::net::IpAddr| address.is_unspecified() || address.is_loopback();
+    let all = crate::sys::tcp_listeners()
+        .inspect_err(|error| tracing::debug!(%error, "cannot read the listening ports"))
+        .ok()?;
+    let local = all
+        .iter()
+        .filter(|listener| is_local(listener.address) && listener.port > 0);
+    Some(Snapshot {
+        listeners: local
+            .map(|listener| Listener {
+                port: listener.port,
+                pid: (listener.pid > 0).then_some(listener.pid),
+            })
+            .collect(),
+        #[cfg(test)]
+        unreadable: HashSet::new(),
+    })
+}
 
-    #[cfg(unix)]
-    pub(super) fn listeners(&mut self) -> Option<Vec<Listener>> {
-        self.known.listeners()
-    }
-
-    /// Forgets who had a socket, for a check that must not trust an earlier scan.
-    pub(super) fn clear(&mut self) {
-        #[cfg(unix)]
-        {
-            self.known = linux::Known::default();
+#[cfg(unix)]
+pub(super) fn snapshot(pids: &HashSet<u32>) -> Option<Snapshot> {
+    use std::io::ErrorKind;
+    let mut sockets = Vec::new();
+    for file in ["/proc/net/tcp", "/proc/net/tcp6"] {
+        match std::fs::read_to_string(file) {
+            Ok(text) => sockets.extend(linux::parse_table(&text)?),
+            Err(error) if file.ends_with('6') && error.kind() == ErrorKind::NotFound => {}
+            Err(_) => return None,
         }
     }
+    Some(linux::owners(sockets, pids, linux::sockets))
 }
 
 #[cfg(any(unix, test))]
 mod linux {
+    use super::{Listener, Snapshot};
+    use std::collections::{HashMap, HashSet};
+    use std::io;
     use std::net::{Ipv4Addr, Ipv6Addr};
 
     /// Each 32-bit word of an address is written in the byte order of the machine.
@@ -84,98 +85,93 @@ mod linux {
         }
     }
 
-    /// The local listening sockets of `/proc/net/tcp` and `tcp6` as `(port, inode)`.
-    pub(super) fn parse_table(table: &str) -> Vec<(u16, u64)> {
-        let listener = |line: &str| {
-            let fields: Vec<&str> = line.split_whitespace().collect();
-            let (address, port) = fields.get(1)?.split_once(':')?;
-            let port = u16::from_str_radix(port, 16)
-                .ok()
-                .filter(|port| *port > 0)?;
-            let inode = fields.get(9)?.parse().ok()?;
-            (*fields.get(3)? == "0A" && is_local(address)).then_some((port, inode))
-        };
-        table.lines().skip(1).filter_map(listener).collect()
+    pub(super) fn parse_table(table: &str) -> Option<Vec<(u16, u64)>> {
+        let mut lines = table.lines();
+        if !lines.next()?.contains("local_address") {
+            return None;
+        }
+        let mut listeners = Vec::new();
+        for line in lines {
+            let mut fields = line.split_whitespace();
+            let local = fields.nth(1)?;
+            let state = fields.nth(1)?;
+            if state != "0A" {
+                continue;
+            }
+            let (address, port) = local.split_once(':')?;
+            if !matches!(address.len(), 8 | 32)
+                || !address.bytes().all(|byte| byte.is_ascii_hexdigit())
+            {
+                return None;
+            }
+            let port = u16::from_str_radix(port, 16).ok()?;
+            let inode = fields.nth(5)?.parse().ok()?;
+            if port > 0 && is_local(address) {
+                listeners.push((port, inode));
+            }
+        }
+        Some(listeners)
     }
 
     #[cfg(unix)]
-    pub(super) use known::Known;
-
-    #[cfg(unix)]
-    mod known {
-        use std::collections::{HashMap, HashSet};
-        use std::io::ErrorKind;
-
-        use super::super::Listener;
-
-        /// A socket whose process stays unknown belongs to another user.
-        const ATTEMPTS: u32 = 3;
-
-        #[derive(Default)]
-        pub(crate) struct Known {
-            owners: HashMap<u64, u32>,
-            misses: HashMap<u64, u32>,
-        }
-
-        impl Known {
-            pub(crate) fn listeners(&mut self) -> Option<Vec<Listener>> {
-                let mut sockets = Vec::new();
-                for table in ["/proc/net/tcp", "/proc/net/tcp6"] {
-                    match std::fs::read_to_string(table) {
-                        Ok(text) => sockets.extend(super::parse_table(&text)),
-                        // A kernel without IPv6.
-                        Err(error) if error.kind() == ErrorKind::NotFound => {}
-                        Err(_) => return None,
-                    }
-                }
-                let open: HashSet<u64> = sockets.iter().map(|(_, inode)| *inode).collect();
-                self.owners.retain(|inode, _| open.contains(inode));
-                self.misses.retain(|inode, _| open.contains(inode));
-                let mut unknown: HashSet<u64> = open
-                    .into_iter()
-                    .filter(|inode| !self.owners.contains_key(inode))
-                    .filter(|inode| {
-                        self.misses
-                            .get(inode)
-                            .is_none_or(|misses| *misses < ATTEMPTS)
-                    })
-                    .collect();
-                self.find_owners(&mut unknown);
-                for inode in unknown {
-                    *self.misses.entry(inode).or_default() += 1;
-                }
-                let listener = |(port, inode): (u16, u64)| Listener {
-                    port,
-                    pid: self.owners.get(&inode).copied(),
-                };
-                Some(sockets.into_iter().map(listener).collect())
+    pub(super) fn sockets(pid: u32) -> io::Result<Vec<u64>> {
+        let mut sockets = Vec::new();
+        for file in std::fs::read_dir(format!("/proc/{pid}/fd"))? {
+            let link = match std::fs::read_link(file?.path()) {
+                Ok(link) => link,
+                // A descriptor closed during the scan can no longer hold a listener.
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error),
+            };
+            if let Some(inode) = link
+                .to_str()
+                .and_then(|link| link.strip_prefix("socket:[")?.strip_suffix(']'))
+            {
+                sockets.push(
+                    inode
+                        .parse()
+                        .map_err(|_| io::Error::other("invalid socket inode"))?,
+                );
             }
+        }
+        Ok(sockets)
+    }
 
-            fn find_owners(&mut self, unknown: &mut HashSet<u64>) {
-                let processes = std::fs::read_dir("/proc").into_iter().flatten().flatten();
-                for process in processes {
-                    if unknown.is_empty() {
-                        return;
-                    }
-                    let name = process.file_name();
-                    let Some(pid) = name.to_str().and_then(|name| name.parse::<u32>().ok()) else {
-                        continue;
-                    };
-                    let files = std::fs::read_dir(process.path().join("fd"));
-                    for file in files.into_iter().flatten().flatten() {
-                        let Ok(link) = std::fs::read_link(file.path()) else {
-                            continue;
-                        };
-                        let inode = link
-                            .to_str()
-                            .and_then(|link| link.strip_prefix("socket:[")?.strip_suffix(']'))
-                            .and_then(|inode| inode.parse::<u64>().ok());
-                        if let Some(inode) = inode.filter(|inode| unknown.remove(inode)) {
-                            self.owners.insert(inode, pid);
+    pub(super) fn owners(
+        sockets: Vec<(u16, u64)>,
+        pids: &HashSet<u32>,
+        mut descriptors: impl FnMut(u32) -> io::Result<Vec<u64>>,
+    ) -> Snapshot {
+        let mut unreadable = HashSet::new();
+        let mut owners: HashMap<u64, Vec<u32>> = HashMap::new();
+        if !sockets.is_empty() {
+            for &pid in pids {
+                match descriptors(pid) {
+                    Ok(open) => {
+                        for inode in open {
+                            owners.entry(inode).or_default().push(pid);
                         }
                     }
+                    Err(_) => {
+                        unreadable.insert(pid);
+                    }
                 }
             }
+        }
+        let mut listeners = Vec::new();
+        for (port, inode) in sockets {
+            if let Some(open) = owners.get(&inode) {
+                listeners.extend(open.iter().map(|&pid| Listener {
+                    port,
+                    pid: Some(pid),
+                }));
+            } else {
+                listeners.push(Listener { port, pid: None });
+            }
+        }
+        Snapshot {
+            listeners,
+            unreadable,
         }
     }
 }
@@ -196,17 +192,48 @@ mod tests {
    6: 000080FE00000000FF005452A2A2A2A2:0BBC 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 107 1
 ";
         assert_eq!(
-            linux::parse_table(table),
+            linux::parse_table(table).unwrap(),
             [(3000, 101), (8080, 102), (3002, 105), (3003, 106)]
         );
+    }
+
+    #[test]
+    fn only_a_relevant_unreadable_owner_can_hide_a_listener() {
+        let sockets = vec![(3000, 101), (83, 555)];
+        let candidates = HashSet::from([23, 24]);
+        for unrelated in [0, 1000] {
+            let mut visits = 0;
+            let inaccessible = 100..100 + unrelated;
+            let mut all = sockets.clone();
+            all.extend(inaccessible.clone().map(|pid| (4000, u64::from(pid))));
+            let snapshot = linux::owners(all, &candidates, |pid| {
+                assert!(!inaccessible.contains(&pid));
+                visits += 1;
+                if pid == 23 {
+                    Err(std::io::ErrorKind::PermissionDenied.into())
+                } else {
+                    Ok(Vec::new())
+                }
+            });
+            assert_eq!(visits, 2);
+            assert_eq!(snapshot.unreadable, HashSet::from([23]));
+            let known = linux::owners(sockets.clone(), &candidates, |pid| {
+                Ok(if pid == 23 { vec![101] } else { Vec::new() })
+            });
+            assert!(known.unreadable.is_empty());
+            assert_eq!(known.listeners[0].pid, Some(23));
+            assert_eq!(known.listeners[1].pid, None);
+        }
+        assert!(linux::parse_table("  sl local_address\n0: bad socket 0A garbage").is_none());
     }
 
     #[test]
     fn a_socket_of_this_process_is_found() {
         let v4 = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let v6 = std::net::TcpListener::bind("[::1]:0").ok();
-        let mut sockets = Sockets::default();
-        let listeners = sockets.listeners().unwrap();
+        let listeners = snapshot(&HashSet::from([std::process::id()]))
+            .unwrap()
+            .listeners;
         for socket in [Some(v4), v6].into_iter().flatten() {
             let expected = Listener {
                 port: socket.local_addr().unwrap().port(),
@@ -214,6 +241,5 @@ mod tests {
             };
             assert!(listeners.contains(&expected), "{expected:?}");
         }
-        sockets.clear();
     }
 }

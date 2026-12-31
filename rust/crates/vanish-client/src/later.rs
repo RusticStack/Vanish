@@ -3,15 +3,16 @@
 
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use vanish_contracts::{DateTimeUtc, methods};
+use vanish_contracts::{DateTimeUtc, EnvironmentId, methods};
 
 use crate::commands::{self, Receipt};
 use crate::core::{Core, Server, Session, State};
 use crate::errors::CommandError;
 use crate::shell::ThreadShell;
-use crate::{ChatKey, Id, ServerKey, SyncStatus, ThreadCommand};
+use crate::{ChatKey, Id, ServerKey, ThreadCommand};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -68,8 +69,23 @@ fn path(core: &Core, key: &ServerKey) -> Option<PathBuf> {
     Some(dir.join(format!("s-{}.json", crate::http::encode(key.as_str()))))
 }
 
+/// Even when the last command has gone, this saved connection still belongs to the same server.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Journal {
+    pub environment_id: EnvironmentId,
+    pub later: Vec<Later>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub(crate) enum Saved {
+    Bound(Journal),
+    Legacy(Vec<Later>),
+}
+
 /// Even an empty list supersedes an old cache. On a read error leave the file for recovery.
-pub(crate) async fn load(core: &Core, key: &ServerKey) -> Result<Option<Vec<Later>>, String> {
+pub(crate) async fn load(core: &Core, key: &ServerKey) -> Result<Option<Saved>, String> {
     let Some(path) = path(core, key) else {
         return Ok(None);
     };
@@ -105,11 +121,16 @@ pub(crate) async fn save(core: &Core, key: &ServerKey) -> Result<(), CommandErro
     let guard = core.pending_writer.clone().lock_owned().await;
     let pending = core.with(|state| {
         let server = state.servers.get(key)?;
-        server
-            .later_dirty
-            .then(|| (server.later.clone(), server.later_error.clone()))
+        server.later_dirty.then(|| {
+            (
+                server.bound.clone(),
+                server.later.clone(),
+                server.later_error.clone(),
+                server.list_unsaved.clone(),
+            )
+        })
     });
-    let Some((pending, error)) = pending else {
+    let Some((environment_id, later, error, generation)) = pending else {
         return Ok(());
     };
     let unsaved = |why: String| {
@@ -120,6 +141,11 @@ pub(crate) async fn save(core: &Core, key: &ServerKey) -> Result<(), CommandErro
     if let Some(error) = error {
         return Err(unsaved(error));
     }
+    let pending = Journal {
+        environment_id: environment_id
+            .ok_or_else(|| unsaved("The server is unknown.".to_owned()))?,
+        later,
+    };
     let written = tokio::task::spawn_blocking(move || {
         let _guard = guard;
         let bytes = serde_json::to_vec(&pending).map_err(std::io::Error::other)?;
@@ -131,7 +157,9 @@ pub(crate) async fn save(core: &Core, key: &ServerKey) -> Result<(), CommandErro
     .map_err(|error| unsaved(error.to_string()))?;
     core.with(|state| {
         if let Some(server) = state.servers.get_mut(key)
-            && server.later == written
+            && Rc::ptr_eq(&server.list_unsaved, &generation)
+            && server.bound.as_ref() == Some(&written.environment_id)
+            && server.later == written.later
         {
             server.later_dirty = false;
         }
@@ -160,6 +188,31 @@ fn seen(row: &ThreadShell) -> String {
     .to_string()
 }
 
+pub(crate) fn observed(
+    core: &Core,
+    chat: &ChatKey,
+    command: &ThreadCommand,
+) -> Option<Arc<ThreadShell>> {
+    Wish::of(command)?;
+    core.with(|state| {
+        state
+            .servers
+            .get(&chat.server)?
+            .shell
+            .base()
+            .get(&chat.thread)
+            .cloned()
+    })
+}
+
+pub(crate) fn condition(wire: &mut serde_json::Value, row: &ThreadShell) {
+    if let Some(run) = &row.latest_run_id {
+        wire["expectedLatestRunId"] = serde_json::json!(run);
+    } else {
+        wire["expectedNoRuns"] = true.into();
+    }
+}
+
 const fn unheard(error: &CommandError) -> bool {
     matches!(
         error,
@@ -185,8 +238,8 @@ impl Server {
     }
 }
 
-/// Takes back a wish that `command` is the opposite of. True when no server ever heard of it.
-pub(crate) fn take_back(core: &Core, chat: &ChatKey, command: &ThreadCommand) -> bool {
+/// An untried wish can be undone locally even if the server is back by now.
+pub(crate) fn take_back(core: &Core, chat: &ChatKey, command: &ThreadCommand) -> Option<Receipt> {
     core.with(|state| {
         let (server, changes) = state.server(&chat.server)?;
         let at = server
@@ -195,19 +248,20 @@ pub(crate) fn take_back(core: &Core, chat: &ChatKey, command: &ThreadCommand) ->
             .position(|later| *later.thread == *chat.thread && later.wish.is_undone_by(command))?;
         let later = server.drop_later(at);
         server.shell.revert(later.token, changes);
-        Some(!later.tried)
+        (!later.tried).then_some(Receipt {
+            sequence: server.shell.view.sequence,
+            cancelled: true,
+        })
     })
-    .unwrap_or(false)
 }
 
-/// What became of a command on a thread, once it was sent or could not be. `taken_back` is the
-/// answer of [`take_back`].
+/// What became of a command on a thread, once it was sent or could not be.
 pub(crate) fn outcome(
     core: &Rc<Core>,
     chat: &ChatKey,
     command: &ThreadCommand,
     id: &str,
-    taken_back: bool,
+    observed: Option<&ThreadShell>,
     sent: Result<Receipt, CommandError>,
 ) -> Result<Receipt, CommandError> {
     let error = match sent {
@@ -221,21 +275,26 @@ pub(crate) fn outcome(
         }
     };
     let kept = core.with(|state| {
-        if taken_back {
-            let sequence = state.servers.get(&chat.server)?.shell.view.sequence;
-            return Some(Receipt {
-                sequence,
-                cancelled: true,
-            });
-        }
         let tried = error == CommandError::ConnectionLost;
+        // A dropped request may already have been overtaken before the failure arrived.
+        if let Some(before) = observed {
+            let current = state
+                .servers
+                .get(&chat.server)?
+                .shell
+                .base()
+                .get(&chat.thread)?;
+            if !std::ptr::eq(before, &**current) && seen(before) != seen(current) {
+                return None;
+            }
+        }
         keep(state, chat, command, id, tried)
     });
-    let live = core.with(|state| {
-        let server = state.servers.get(&chat.server)?;
-        Some(server.shell.view.status == SyncStatus::Live)
-    });
-    if kept.is_some() && live == Some(true) {
+    if kept.is_some()
+        && core
+            .with(|state| state.servers.get(&chat.server)?.ready_session())
+            .is_some()
+    {
         tokio::task::spawn_local(send(core.clone(), chat.server.clone()));
     }
     kept.ok_or(error)
@@ -265,7 +324,7 @@ fn position(server: &Server, thread: &str) -> Option<usize> {
 }
 
 /// `None` when the server has to be asked: the thread works, or the wish changes nothing.
-fn keep(
+pub(crate) fn keep(
     state: &mut State,
     chat: &ChatKey,
     command: &ThreadCommand,
@@ -319,33 +378,49 @@ fn keep(
 
 /// The list is live again: sends what waited for it.
 pub(crate) async fn send(core: Rc<Core>, key: ServerKey) {
-    let waiting = core.with(|state| {
+    let Some((session, waiting)) = core.with(|state| {
         let server = state.servers.get(&key)?;
+        let session = server.ready_session()?;
         let of = |later: &Later| (later.command.clone(), later.thread.clone());
-        Some(server.later.iter().map(of).collect::<Vec<_>>())
-    });
-    for (id, thread) in waiting.unwrap_or_default() {
+        Some((session, server.later.iter().map(of).collect::<Vec<_>>()))
+    }) else {
+        return;
+    };
+    for (id, thread) in waiting {
         let chat = ChatKey::new(key.clone(), thread);
         let Some(lane) = commands::lane(&core, &chat) else {
             return;
         };
         let _turn = lane.lock().await;
         // Looked up in the lane: the user may have taken it back by now.
-        let next = core.with(|state| next(state, &chat, &id));
-        // Record that the server might see this id before putting it on the wire.
+        if core
+            .with(|state| next(state, &chat, &id, &session))
+            .is_none()
+        {
+            continue;
+        }
+        // Save the previous receipt and this attempt together. Only this wish is now tried.
         if let Err(error) = save(&core, &key).await {
             eprintln!("vanish-client: {error}");
             return;
         }
-        let Some((session, command)) = next else {
+        let Some((command, row)) = core.with(|state| next(state, &chat, &id, &session)) else {
             continue;
         };
-        let wire = command.wire(&chat.thread, &id);
-        let sent = commands::request::<methods::DispatchCommand>(&core, &key, session, &wire, true)
-            .await
-            .and_then(|answer| commands::receipt(&answer));
+        let mut wire = command.wire(&chat.thread, &id);
+        condition(&mut wire, &row);
+        // A new connection has to synchronize its own list and choose again.
+        let sent = commands::request::<methods::DispatchCommand>(
+            &core,
+            &key,
+            session.clone(),
+            &wire,
+            false,
+        )
+        .await
+        .and_then(|answer| commands::receipt(&answer));
         if sent.as_ref().is_err_and(unheard) {
-            return;
+            break;
         }
         core.with(|state| {
             let (server, changes) = state.server(&key)?;
@@ -357,30 +432,43 @@ pub(crate) async fn send(core: Rc<Core>, key: ServerKey) {
             }
             Some(())
         });
-        if let Err(error) = save(&core, &key).await {
-            eprintln!("vanish-client: {error}");
-            return;
-        }
+    }
+    if let Err(error) = save(&core, &key).await {
+        eprintln!("vanish-client: {error}");
     }
 }
 
 /// What to send for a wish. The server's rows win: one that no longer fits the thread is dropped.
-fn next(state: &mut State, chat: &ChatKey, id: &str) -> Option<(Rc<Session>, ThreadCommand)> {
+fn next(
+    state: &mut State,
+    chat: &ChatKey,
+    id: &str,
+    session: &Rc<Session>,
+) -> Option<(ThreadCommand, Arc<ThreadShell>)> {
     let (server, changes) = state.server(&chat.server)?;
+    if !Rc::ptr_eq(&server.ready_session()?, session) {
+        return None;
+    }
     let at = position(server, &chat.thread).filter(|at| server.later[*at].command == id)?;
     let row = server.shell.base().get(&chat.thread);
     let same = row.is_some_and(|row| seen(row) == server.later[at].seen);
     let due = match server.later[at].wish {
         Wish::Settle => true,
-        Wish::Snooze(until) => until > crate::time::now(),
+        Wish::Snooze(until) => {
+            until.epoch_millis()
+                > crate::time::now()
+                    .epoch_millis()
+                    .saturating_add(server.clock_ahead.max(0))
+        }
     };
     if !(same && due) {
         let later = server.drop_later(at);
         server.shell.revert(later.token, changes);
         return None;
     }
-    let session = server.session.borrow().clone()?;
-    server.later[at].tried = true;
-    server.later_dirty = true;
-    Some((session, server.later[at].wish.command()))
+    if !server.later[at].tried {
+        server.later[at].tried = true;
+        server.later_dirty = true;
+    }
+    Some((server.later[at].wish.command(), row?.clone()))
 }

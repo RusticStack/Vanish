@@ -2,9 +2,10 @@
 // chats or panels loses nothing.
 import { batch, cleanup, signal, untracked, type Signal } from "nsh";
 import { currentWindow } from "nsh/desktop";
-import { draft, setDraft } from "../../shell/api";
+import { draft, provideDraftDiscard, setDraft } from "../../shell/api";
 import { newChat } from "../../shell/new-chat";
 import type { AgentRequest, Composing, Modes, ModelSelection, Question, QueuedEdit, Target } from "./data";
+import { forgetLater } from "./later";
 import { EMPTY_ANSWER, TYPING_PAUSE, type AnswerDraft } from "./logic";
 
 /** By the chat that the unsent one will be, so they go with it when it is set aside. */
@@ -56,7 +57,6 @@ export interface ComposerState {
   /** A long conversation goes out whole although summarizing it first is offered. */
   keepHistory: Signal<boolean>;
   sending: Signal<boolean>;
-  retry?: { id: string; contents: string };
 }
 
 /** The composers of each window, the one used last at the end. */
@@ -89,6 +89,20 @@ export function takeKeys(data: Composing, now: boolean): () => void {
 }
 
 const states = new Map<string, ComposerState>();
+
+provideDraftDiscard((key) => {
+  forgetLater(key);
+  const state = states.get(key);
+  if (!state) return;
+  const fresh = untracked(state.fresh);
+  const keep = untracked(state.keepHistory);
+  state.fresh.set(false);
+  state.keepHistory.set(false);
+  return () => {
+    state.fresh.set(fresh);
+    state.keepHistory.set(keep);
+  };
+});
 
 export function composerState(key: string): ComposerState {
   let state = states.get(key);

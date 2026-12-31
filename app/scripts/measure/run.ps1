@@ -7,7 +7,7 @@
 #          Frame estimates include a visible fixture title, a one-letter edit through the
 #          composer and a new title unique to this run. They are not display timestamps.
 # idle:    30 seconds in which nothing happens, with a chat open.
-# stream:  30 seconds in which three chats stream and one of them is open.
+# stream:  30 seconds with three writers and one open chat. Count actual deliveries.
 # typing:  512 sequential single-character edits in the real composer after eight warmups.
 #          -LongDraft starts with 20,001 characters. -Streams 3 streams the three first chats.
 #          Acceptance and two frame callbacks are timed separately. No system input is sent.
@@ -17,18 +17,18 @@
 # It stops only what it started, sends no system input, and no window stays longer than 88 seconds.
 #
 # To repeat all of it:
-#   1. In app: node scripts/measure/copy.mjs <folder>, then in <folder>: nsh package --offline
-#      --target windows . (compiles the app's Rust for release again, which takes long).
+#   1. From the repository root: node app/scripts/measure/build.mjs <output folder>.
+#      The app is in <output folder>/package/Vanish Measure. The copy needs an empty measurement/ folder.
 #   2. In rust: cargo build --release -p vanish-client --example fake_server
 #   3. startup, idle, idle with -Threads 10 and stream, with the same -Work outside the repository.
 #      idle beside idle with 10 threads says what a long list costs.
-# Leave out the first idle in a new -Work: it used 87 MB, later ones 65. Nothing else may run on the
-# computer: beside builds a start took 0.9 to 2 seconds. The result names the load of every start.
+# Use a quiet computer. The result names the load of every start.
 param(
   [Parameter(Mandatory)][ValidateSet('startup', 'idle', 'stream', 'message', 'typing')][string]$Scenario,
   [Parameter(Mandatory)][string]$Exe,
   [Parameter(Mandatory)][string]$Server,
   [Parameter(Mandatory)][string]$Work,
+  [ValidatePattern('^[0-9a-f]{40}$')][string]$Commit,
   [ValidateSet('cold', 'warm', 'disconnected', 'recovering')][string]$StartupCase = 'warm',
   [switch]$NormalStart,
   [switch]$LongDraft,
@@ -39,6 +39,7 @@ param(
   [ValidateRange(0, 65535)][int]$Port = 0
 )
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/metrics.ps1"
 if ($env:VANISH_REAL_ACCOUNTS -eq '1' -or $env:VANISH_TAILNET -eq '1') {
   throw 'Run this harness without real accounts or tailnet access.'
 }
@@ -46,16 +47,12 @@ if ($NormalStart -and $Scenario -ne 'startup') { throw '-NormalStart requires -S
 $culture = [Globalization.CultureInfo]::InvariantCulture
 $presentmon = (Get-Command presentmon.exe -ErrorAction SilentlyContinue).Source
 $Work = (New-Item -ItemType Directory -Force -Path $Work).FullName
-if ($Scenario -eq 'startup') {
-  $Work = (New-Item -ItemType Directory -Path (Join-Path $Work ([guid]::NewGuid().ToString('N')))).FullName
-}
+$Work = (New-Item -ItemType Directory -Path (Join-Path $Work ([guid]::NewGuid().ToString('N')))).FullName
 
 function Set-ProfileFolder($folder) {
   $logs = "$folder\logs"
-  if ($Scenario -ne 'startup') { $logs = Join-Path $logs ([guid]::NewGuid().ToString('N')) }
   New-Item -ItemType Directory -Force "$folder\home\vanish", $logs | Out-Null
   $script:log = "$logs\vanish.log"
-  $script:serverOutput = "$folder\server.txt"
   $env:LOCALAPPDATA = $env:APPDATA = "$folder\home"
   $env:ProgramFiles = ${env:ProgramFiles(x86)} = $env:ProgramW6432 = "$folder\home\programs"
   $env:PATH = "$env:SystemRoot\System32"
@@ -63,6 +60,7 @@ function Set-ProfileFolder($folder) {
   $env:VANISH_LOG_DIR = $logs
   $env:VANISH_FIXTURES = '0'
   $env:VANISH_REPLAY = '1'
+  $env:VANISH_MEASURE_STATS = '1'
   $env:VANISH_SERVER = 'ws://127.0.0.1:0'
   $env:VANISH_SERVER_BIN = "$folder\no-server.exe"
   $env:VANISH_MEASURE_RUNTIME = $env:VANISH_MEASURE_REVISION = $null
@@ -77,17 +75,23 @@ function Set-ProfileFolder($folder) {
 
 function Load { (Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average }
 
+$sentAt = [Collections.Generic.List[long]]::new()
+
 function Start-Server($streaming, $pieces) {
   $numbers = @($Threads, $streaming, $Port, 5, $pieces)
   if ($Scenario -eq 'startup') { $numbers += $env:VANISH_MEASURE_REVISION }
-  $p = Start-Process $Server -ArgumentList $numbers -PassThru -WindowStyle Hidden -RedirectStandardOutput $serverOutput
-  $clock = [Diagnostics.Stopwatch]::StartNew()
-  do {
-    if ($p.HasExited) { throw 'the invented server did not start' }
-    if ($clock.Elapsed.TotalSeconds -gt 20) { $p.Kill(); $p.WaitForExit(); throw 'the invented server did not start' }
-    Start-Sleep -Milliseconds 50
-    $address = Get-Content -LiteralPath $serverOutput -TotalCount 1 -ErrorAction SilentlyContinue
-  } until ($address -match '^ws://127\.0\.0\.1:\d+$')
+  $info = [Diagnostics.ProcessStartInfo]::new($Server, ($numbers -join ' '))
+  $info.UseShellExecute = $false
+  $info.CreateNoWindow = $true
+  $info.RedirectStandardInput = $info.RedirectStandardOutput = $true
+  $p = [Diagnostics.Process]::Start($info)
+  try {
+    $address = Read-ServerLine $p
+    if ($address -notmatch '^ws://127\.0\.0\.1:\d+$') { throw 'unexpected fixture address' }
+  } catch {
+    if (!$p.HasExited) { $p.Kill(); $p.WaitForExit() }
+    throw
+  }
   if (!$NormalStart) { $env:VANISH_SERVER = $address }
   $p
 }
@@ -101,42 +105,43 @@ function Start-App($chat) {
 
 # Milliseconds from the start of the process to a line of the app's log.
 function Wait-Line($text, $app, $limit = 40, $step = 25) {
-  # The app can still be appending the entry. Only time complete, timestamped lines.
-  $entry = '(?m)^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z) ' + [regex]::Escape($text) + '(?: [^\r\n]*)?\r?\n'
   $clock = [Diagnostics.Stopwatch]::StartNew()
   while ($clock.Elapsed.TotalSeconds -lt $limit) {
     $contents = Get-Content -LiteralPath $log -Raw -ErrorAction SilentlyContinue
-    # A growing file can yield more than one chunk. Match the complete text once.
-    $row = [regex]::Match(($contents -join ''), $entry)
-    if ($row.Success) {
-      $at = [DateTimeOffset]::Parse($row.Groups[1].Value, $culture)
-      return [math]::Round(($at - [DateTimeOffset]$app.StartTime).TotalMilliseconds)
-    }
+    $time = Get-LogTime $contents $text $app.StartTime
+    if ($null -ne $time) { return $time }
     if ($app.HasExited) { throw "the app ended ($($app.ExitCode)) before: $text" }
     Start-Sleep -Milliseconds $step
   }
   throw "not in the log after $limit s: $text"
 }
 
-function Sample($id) {
-  $p = Get-Process -Id $id
-  $perf = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter "IDProcess=$id"
-  [pscustomobject]@{
+function Wait-Seed($app) {
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  do {
+    $sequence = Get-SeedSequence "$env:VANISH_HOME/app/client/s-local"
+    if ($sequence) { return $sequence }
+    if ($app.HasExited -or $clock.Elapsed.TotalSeconds -gt 20) { throw 'the app did not save both list and chat' }
+    Start-Sleep -Milliseconds 25
+  } while ($true)
+}
+
+function Sample($p) {
+  $p.Refresh()
+  if ($p.HasExited) { throw 'a measured process ended before the sample' }
+  [ordered]@{
     cpu = $p.TotalProcessorTime.TotalSeconds
-    privateWorkingSetMB = [math]::Round($perf.WorkingSetPrivate / 1MB, 1)
+    peakWorkingSetMB = [math]::Round($p.PeakWorkingSet64 / 1MB, 1)
     privateBytesMB = [math]::Round($p.PrivateMemorySize64 / 1MB, 1)
     workingSetMB = [math]::Round($p.WorkingSet64 / 1MB, 1)
     threads = $p.Threads.Count
   }
 }
 
-function Median($values) {
-  $s = @($values | Sort-Object)
-  ($s[[math]::Floor(($s.Count - 1) / 2)] + $s[[math]::Ceiling(($s.Count - 1) / 2)]) / 2
-}
-
 $result = [ordered]@{ scenario = $Scenario; at = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); threads = $Threads; loadBefore = (Load) }
 $streaming = @{ startup = 0; idle = 0; stream = 3; message = 1; typing = $Streams }[$Scenario]
+if ($streaming -gt $Threads) { throw 'each fixture writer needs its own chat' }
+if ($Commit) { $result.commit = $Commit }
 $pieces = if ($Scenario -eq 'message') { 1 } else { $PiecesPerSecond }
 $app = $null; $pm = $null; $srv = $null
 try {
@@ -151,7 +156,12 @@ try {
       $offline = $i -gt 0 -and $StartupCase -eq 'disconnected'
       if ($i -gt 0 -and $first -eq 0) {
         New-Item -ItemType Directory -Force "$env:VANISH_HOME\app" | Out-Null
-        Copy-Item -LiteralPath "$seed\home\vanish\app\client" -Destination "$env:VANISH_HOME\app\client" -Recurse
+        foreach ($name in 'client', 'pending') {
+          $source = "$seed\home\vanish\app\$name"
+          if (Test-Path -LiteralPath $source) {
+            Copy-Item -LiteralPath $source -Destination "$env:VANISH_HOME\app\$name" -Recurse
+          }
+        }
         if ($StartupCase -eq 'recovering') {
           Copy-Item -LiteralPath "$seed\logs\session.lock" -Destination "$env:VANISH_LOG_DIR\session.lock"
         }
@@ -160,36 +170,35 @@ try {
       $app = Start-App 'thread-0'
       $picture = Wait-Line 'first picture' $app
       $list = Wait-Line 'list on screen' $app
+      $message = Wait-Line 'chat message loaded' $app
       $live = if (!$offline) { Wait-Line 'live title on screen' $app }
+      if (!$offline) { $null = Wait-Line 'chat synchronized' $app }
+      $marker = Get-SessionMarker (Get-Content -LiteralPath $log -Raw) $Commit ($i -gt 0 -and $StartupCase -eq 'recovering')
       if ($i -eq 0) {
-        # The client coalesces cache saves. Check it really published the fixture.
-        Start-Sleep -Seconds 2
-        if (!(Test-Path -LiteralPath "$env:VANISH_HOME\app\client\s-local\shell.json")) { throw 'no cached list' }
+        $seedSequence = Wait-Seed $app
+        $result.seedSequence = $seedSequence
       } else {
         $inputTime = Wait-Line 'input on screen' $app
-        $lines = Get-Content -LiteralPath $log
-        if ([bool]($lines -match 'the last run ended without a normal end') -ne ($StartupCase -eq 'recovering')) {
-          throw 'unexpected crash recovery state'
+        $appSample = Sample $app
+        $serverSample = if (!$offline) { Sample $srv }
+        $workload = if (!$offline) { Read-Workload $srv $sentAt }
+        if (!$offline -and $first -eq 0 -and $workload.afterSequence -ne $seedSequence) {
+          throw "expected chat resume cursor $seedSequence, got $($workload.afterSequence)"
         }
-        $marker = [regex]::Match(($lines -join ' '), 'session marker (\d+) us')
-        if (!$marker.Success) { throw 'session marker timing missing' }
+        if ($first -eq 1 -and $null -ne $workload.afterSequence) { throw 'cold start unexpectedly resumed a chat' }
       }
       Stop-Process -Id $app.Id -Force; $app.WaitForExit()
       if ($srv -and !$srv.HasExited) { $srv.Kill(); $srv.WaitForExit() }
       if ($i -gt 0) {
-        [pscustomobject]@{ picture = $picture; list = $list; input = $inputTime; live = $live; markerUs = [long]$marker.Groups[1].Value; load = (Load) }
+        [pscustomobject]@{
+          picture = $picture; list = $list; message = $message; input = $inputTime
+          live = $live; markerUs = $marker; load = (Load)
+          app = $appSample; server = $serverSample; workload = $workload
+        }
       }
     })
     $result.runs = $starts
-    $result.count = $starts.Count
-    foreach ($metric in 'picture', 'list', 'input', 'live') {
-      if ($metric -eq 'live' -and $StartupCase -eq 'disconnected') { continue }
-      $values = $starts.$metric
-      $result["${metric}MedianMs"] = Median $values
-      $result["${metric}BestMs"] = ($values | Measure-Object -Minimum).Minimum
-      $result["${metric}WorstMs"] = ($values | Measure-Object -Maximum).Maximum
-    }
-    $result.markerMedianUs = Median $starts.markerUs
+    $result += Get-StartupStats $starts
   }
   elseif ($Scenario -eq 'typing') {
     Set-ProfileFolder $Work
@@ -198,9 +207,14 @@ try {
     $result.initialCharacters = if ($LongDraft) { 20001 } else { 0 }
     $result.streams = $Streams
     $result.requestedPiecesPerSecond = if ($Streams) { $pieces } else { 0 }
+    $initial = Read-Workload $srv $sentAt
     $app = Start-App 'thread-0'
     $null = Wait-Line 'typing finished' $app 80 500
-    $lines = (Get-Content -LiteralPath $log) -join "`n"
+    $result.app = Sample $app
+    $result.server = Sample $srv
+    $result.workload = Get-StreamCounts $initial (Read-Workload $srv $sentAt) $streaming $pieces
+    $lines = (Get-Content -LiteralPath $log -Raw) -join ''
+    $null = Get-SessionMarker $lines $Commit $false
     if ($lines -notmatch 'typing finished (\d+) (\d+) (\d+)') { throw 'The draft or the clock changed.' }
     $result.count = [int]$Matches[1]
     $result.endInView = [int]$Matches[2]
@@ -216,20 +230,34 @@ try {
     $srv = Start-Server $streaming $pieces
     $app = Start-App 'thread-0'
     $null = Wait-Line 'list on screen' $app
+    $null = Wait-Line 'chat message loaded' $app
+    $null = Wait-Line 'chat synchronized' $app
+    $null = Get-SessionMarker (Get-Content -LiteralPath $log -Raw) $Commit $false
     Start-Sleep 10
     if ($Scenario -eq 'message') {
       $csv = "$Work\present.csv"
-      Remove-Item $csv -ErrorAction SilentlyContinue
-      $pm = Start-Process $presentmon -ArgumentList '--process_id', $app.Id, '--output_file', $csv, '--date_time', '--session_name', 'VanishMeasure', '--stop_existing_session', '--no_console_stats', '--terminate_on_proc_exit' -PassThru -WindowStyle Hidden
+      $pm = Start-Process $presentmon -ArgumentList '--process_id', $app.Id, '--output_file', ('"' + $csv + '"'), '--date_time', '--session_name', "VanishMeasure-$PID", '--no_console_stats', '--terminate_on_proc_exit' -PassThru -WindowStyle Hidden
     }
-    $before = Sample $app.Id
-    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $initial = Read-Workload $srv $sentAt
+    $appStart = Get-CpuReading $app
+    $serverStart = Get-CpuReading $srv
     Start-Sleep 30
-    $seconds = $clock.Elapsed.TotalSeconds
-    $after = Sample $app.Id
-    $result.cpuSeconds = [math]::Round($after.cpu - $before.cpu, 3)
-    $result.cpuPercentOfOneCore = [math]::Round(($after.cpu - $before.cpu) / $seconds * 100, 1)
-    $result.memory = $after
+    $appEnd = Get-CpuReading $app
+    $serverEnd = Get-CpuReading $srv
+    $result.workload = Get-StreamCounts $initial (Read-Workload $srv $sentAt) $streaming $pieces
+    $result.app = Sample $app
+    $result.server = Sample $srv
+    $result.app.window = Get-WindowUse $appStart $appEnd
+    $result.server.window = Get-WindowUse $serverStart $serverEnd
+    # Keep the expensive private working set query outside both CPU samples.
+    foreach ($pair in @(@($app, $result.app), @($srv, $result.server))) {
+      $perf = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter "IDProcess=$($pair[0].Id)"
+      $pair[1].privateWorkingSetMB = [math]::Round($perf.WorkingSetPrivate / 1MB, 1)
+    }
+    # Existing consumers of the app-only results.
+    $result.cpuSeconds = $result.app.window.cpuSeconds
+    $result.cpuPercentOfOneCore = $result.app.window.cpuPercentOfOneCore
+    $result.memory = $result.app
   }
 }
 catch {
@@ -256,16 +284,16 @@ if ($Scenario -eq 'message' -and (Test-Path "$Work\present.csv")) {
       $at.UtcTicks / 10000.0 + $more
     })
     $epoch = [DateTimeOffset]::new(1970, 1, 1, 0, 0, 0, [TimeSpan]::Zero).UtcTicks / 10000.0
-    $waits = @(Get-Content -LiteralPath $serverOutput | Where-Object { $_ -like 'sent *' } | ForEach-Object {
-      $sent = $epoch + [double]$_.Substring(5) / 1000
+    $waits = @($sentAt | ForEach-Object {
+      $sent = $epoch + [double]$_ / 1000
       if ($sent -gt $presents[0] -and $sent -lt $presents[-1]) {
         $next = $presents | Where-Object { $_ -ge $sent } | Select-Object -First 1
         [math]::Round($next - $sent, 1)
       }
     })
     $result.messageToScreenMs = $waits
-    if ($waits.Count) { $result.messageToScreenMedianMs = Median $waits; $result.messageToScreenWorstMs = ($waits | Measure-Object -Maximum).Maximum }
+    if ($waits.Count) { $result.messageToScreenMedianMs = Get-Median $waits; $result.messageToScreenWorstMs = ($waits | Measure-Object -Maximum).Maximum }
   }
 }
 $result.loadAfter = (Load)
-$result | ConvertTo-Json -Depth 5
+$result | ConvertTo-Json -Depth 7

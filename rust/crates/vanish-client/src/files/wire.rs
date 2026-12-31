@@ -6,11 +6,11 @@ use vanish_contracts::{
     OrchestrationV2CheckpointStatus as CheckpointStatus, OrchestrationV2TurnItem as Item,
     OrchestrationV2TurnItemStatus as ItemStatus, ProjectEntry, ProjectEntryKind,
     ProjectReadFileResult, ReviewDiffChangeType as ChangeType, ReviewDiffFileStat,
-    ReviewDiffPreviewInputFile, ReviewDiffPreviewSourceKind as SourceKind,
+    ReviewDiffPreviewInputFile, ReviewDiffPreviewSource, ReviewDiffPreviewSourceKind as SourceKind,
 };
 
 use super::diff::{Answer, Listed};
-use super::document::Read;
+use super::document::{Read, Refusal};
 use super::patch::{self, Status};
 use super::tree::Entry;
 use crate::chat::ChatData;
@@ -74,6 +74,24 @@ pub fn failure(error: &CommandError) -> Failure {
     })
 }
 
+/// Only errors known to precede a write can prove that the file is unchanged.
+#[must_use]
+pub fn write_failure(error: &CommandError) -> Refusal {
+    let reason = error.to_string();
+    match error {
+        CommandError::Busy | CommandError::NotConnected(_) => Refusal::Rejected(reason),
+        CommandError::ConnectionLost => Refusal::Unknown(reason),
+        CommandError::Refused { tag: Some(tag), .. } => match tag.as_str() {
+            "changed_on_disk" | "binary_file" | "path_not_file" => Refusal::ChangedOnDisk,
+            "workspace_path_outside_root" | "resolved_path_outside_root" => {
+                Refusal::Rejected(reason)
+            }
+            _ => Refusal::Failed(reason),
+        },
+        _ => Refusal::Failed(reason),
+    }
+}
+
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
@@ -125,22 +143,23 @@ pub fn wanted(listed: &Listed, source: SourceKind) -> ReviewDiffPreviewInputFile
     }
 }
 
-/// The files of a patch. `truncated` is about its last one: the server cuts a patch there.
-pub fn answers(patch: &str, truncated: bool) -> Result<Vec<Answer>, String> {
-    if patch.trim().is_empty() {
-        return Ok(Vec::new());
-    }
-    let files = patch::read(patch).map_err(|_| "This diff could not be read.".to_owned())?;
-    let last = files.len();
-    Ok(files
-        .into_iter()
-        .enumerate()
-        .map(|(index, diff)| Answer {
+/// A group normally has one source per file. A cut affects only the last file of its source.
+pub fn answers(sources: &[ReviewDiffPreviewSource]) -> Result<Vec<Answer>, String> {
+    let mut answers = Vec::with_capacity(sources.len());
+    for source in sources {
+        if source.diff.trim().is_empty() {
+            continue;
+        }
+        let files =
+            patch::read(&source.diff).map_err(|_| "This diff could not be read.".to_owned())?;
+        let last = files.len();
+        answers.extend(files.into_iter().enumerate().map(|(index, diff)| Answer {
             path: diff.path.clone(),
             diff,
-            cut: truncated && index + 1 == last,
-        })
-        .collect())
+            cut: source.truncated && index + 1 == last,
+        }));
+    }
+    Ok(answers)
 }
 
 /// A turn whose changes can be compared.
@@ -240,6 +259,38 @@ mod tests {
     }
 
     #[test]
+    fn a_write_failure_alone_does_not_prove_that_nothing_was_written() {
+        let refusal = |tag: &str| CommandError::Refused {
+            tag: Some(tag.to_owned()),
+            message: "Failed to write the file.".to_owned(),
+        };
+        for tag in ["changed_on_disk", "binary_file", "path_not_file"] {
+            assert_eq!(write_failure(&refusal(tag)), Refusal::ChangedOnDisk);
+        }
+        for error in [
+            refusal("operation_failed"),
+            refusal("unknown"),
+            CommandError::Unreadable("bad reply".to_owned()),
+            CommandError::Unconfirmed("host".to_owned()),
+            CommandError::Stopped,
+        ] {
+            assert_eq!(write_failure(&error), Refusal::Failed(error.to_string()));
+        }
+        for error in [
+            refusal("workspace_path_outside_root"),
+            refusal("resolved_path_outside_root"),
+            CommandError::Busy,
+            CommandError::NotConnected("host".to_owned()),
+        ] {
+            assert_eq!(write_failure(&error), Refusal::Rejected(error.to_string()));
+        }
+        assert!(matches!(
+            write_failure(&CommandError::ConnectionLost),
+            Refusal::Unknown(_)
+        ));
+    }
+
+    #[test]
     fn turns_that_left_no_snapshot_are_not_offered() {
         let recorded = include_str!("../../tests/fixtures/thread-projection.json");
         let mut projection: serde_json::Value = serde_json::from_str(recorded).unwrap();
@@ -264,18 +315,55 @@ mod tests {
         assert_eq!(numbers, [3, 1]);
     }
 
+    fn source(diff: &str, truncated: bool) -> ReviewDiffPreviewSource {
+        serde_json::from_value(serde_json::json!({
+            "id": "working-tree", "kind": "working-tree", "title": "Changes",
+            "baseRef": null, "headRef": null, "diff": diff, "diffHash": "hash", "truncated": truncated,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_group_uses_every_returned_source_without_rereading_its_files() {
+        let mut diff = crate::files::diff::Diff::new(true, true, false);
+        diff.list(
+            ["a", "b", "c"]
+                .map(|path| Listed {
+                    path: path.to_owned(),
+                    added: 1,
+                    ..Listed::default()
+                })
+                .into(),
+        );
+        let groups = diff.reads(0);
+        assert_eq!(groups.len(), 1);
+        let sources = [
+            source("diff --git a/b b/b\n@@ -0,0 +1 @@\n+second\n", true),
+            source("diff --git a/a b/a\n@@ -0,0 +1 @@\n+first\n", false),
+            source("diff --git a/c b/c\n@@ -0,0 +1 @@\n+third\n", false),
+        ];
+        diff.answered(&groups[0], answers(&sources).unwrap());
+        assert!(diff.reads(0).is_empty());
+        assert_eq!(
+            [0, 1, 2].map(|i| diff.header(i).unwrap().cut),
+            [false, true, false]
+        );
+        assert!(diff.draw().contains("+third"));
+    }
+
     #[test]
     fn the_last_file_of_a_cut_patch_is_cut() {
         let patch =
             "diff --git a/a b/a\n@@ -1 +1 @@\n-x\n+y\ndiff --git a/b b/b\n@@ -1 +1 @@\n-x\n";
-        let cut: Vec<bool> = answers(patch, true)
+        let cut: Vec<bool> = answers(&[source(patch, true)])
             .unwrap()
             .iter()
             .map(|file| file.cut)
             .collect();
         assert_eq!(cut, [false, true]);
-        assert_eq!(answers("\n", false), Ok(Vec::new()));
-        assert!(answers("no diff", false).is_err());
+        assert_eq!(answers(&[]), Ok(Vec::new()));
+        assert_eq!(answers(&[source("\n", false)]), Ok(Vec::new()));
+        assert!(answers(&[source("no diff", false)]).is_err());
     }
 
     #[test]

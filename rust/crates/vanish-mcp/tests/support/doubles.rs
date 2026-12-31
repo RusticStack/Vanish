@@ -632,6 +632,9 @@ impl flows::Host for Double {
     fn interrupt_agent<'a>(&'a self, _: &'a flows::AgentTurn) -> flows::HostResult<'a, ()> {
         ready(Ok(()))
     }
+    fn cancel_launch<'a>(&'a self, _: &'a flows::AgentLaunch) -> flows::HostResult<'a, ()> {
+        not_in_a_test()
+    }
     fn notify(&self, _: flows::RunEvent) {}
 }
 

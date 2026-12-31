@@ -77,7 +77,7 @@ pub(super) enum Command {
         Answer<Box<OrchestrationV2ProviderThread>>,
     ),
     Close(Answer<()>),
-    Processes(Answer<Vec<u32>>),
+    Processes(Answer<Option<Vec<u32>>>),
     ReleaseContinuation(Answer<()>),
     StopTask(String, Answer<()>),
     StopSubagent(String, Option<DateTimeUtc>, Answer<Option<StoppedOutcome>>),
@@ -570,8 +570,9 @@ impl Actor {
             }
             Command::Processes(answer) => {
                 let query = self.query.as_ref();
-                let processes = query.map(|query| query.session.processes());
-                let _ = answer.send(Ok(processes.unwrap_or_default()));
+                let processes =
+                    query.map_or_else(|| Some(Vec::new()), |query| query.session.processes());
+                let _ = answer.send(Ok(processes));
             }
             Command::NeedsOwnTurn(text, answer) => {
                 let needed = self.turn.is_some() && self.names_skill(&text).await;

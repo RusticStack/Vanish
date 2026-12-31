@@ -1,6 +1,6 @@
 // Prices for models whose price is unknown or not the one that is paid.
 import { batch, computed, signal, Text, untracked, View } from "nsh";
-import { client, confirm } from "../../shell/api";
+import { client, confirm, localKey } from "../../shell/api";
 import { Button, Dialog, Input, Menu, ScrollArea, Select } from "../../ui";
 import { usage, type UsagePrice } from "./data";
 import { openPrices, source } from "./state";
@@ -33,7 +33,7 @@ function PriceTable(props: { model: string; close: () => void }) {
   let ids = 0;
   const line = (price: UsagePrice, known: boolean): Line => ({ id: (ids += 1), price, known, removed: false });
   const servers = () => client().connections();
-  const server = signal(untracked(servers)[0]?.server ?? "local");
+  const server = signal(untracked(servers)[0]?.server ?? localKey());
   const before = signal<readonly UsagePrice[]>([]);
   const lines = signal<readonly Line[]>([]);
   const failure = signal<string | null>(null);

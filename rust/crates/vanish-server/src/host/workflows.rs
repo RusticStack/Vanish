@@ -13,7 +13,7 @@ use vanish_contracts::{
     ScheduledTaskThreadMode, SecretRequestError, ThreadId,
 };
 use vanish_core::dispatch::launch::{InitialMessage, LaunchInput, Launches, WorkspaceStrategy};
-use vanish_core::model::SettingsSource as _;
+use vanish_core::model::{CommandReceipt, ReceiptStatus, SettingsSource as _};
 use vanish_core::pulls::{PullRequests, Reading};
 use vanish_core::react::NextRun;
 use vanish_core::store::reads;
@@ -22,8 +22,8 @@ use vanish_github::pull::PullRef;
 use vanish_github::repo;
 use vanish_peers::Directory;
 use vanish_workflows::host::{
-    AgentEnd, AgentStart, AgentTurn, Host, HostError, HostFuture, HostResult, Launch, Message,
-    Occurrence, Project, Repository, RunEvent, Settings, Thread, TurnChange,
+    AgentEnd, AgentLaunch, AgentStart, AgentTurn, Host, HostError, HostFuture, HostResult, Launch,
+    Message, Occurrence, Project, Repository, RunEvent, Settings, Thread, TurnChange,
 };
 use vanish_workflows::tasks::ScheduledTasks;
 use vanish_workspace::paths;
@@ -68,11 +68,24 @@ pub(crate) fn next_run(scheduled: ScheduledTasks) -> NextRun {
 }
 
 fn starting() -> HostError {
-    failed("The server is still starting.")
+    HostError::Starting
 }
 
 fn failed(error: impl std::fmt::Display) -> HostError {
     HostError::Failed(error.to_string())
+}
+
+fn accepted_thread(receipt: CommandReceipt) -> Result<ThreadId, HostError> {
+    match receipt.status {
+        ReceiptStatus::Accepted => receipt
+            .thread_id
+            .ok_or_else(|| failed("The command receipt has no thread.")),
+        ReceiptStatus::Rejected => Err(HostError::Rejected(
+            receipt
+                .error
+                .unwrap_or_else(|| "The command was rejected.".to_owned()),
+        )),
+    }
 }
 
 /// A plain folder without a repository cannot hold a worktree. Looked at when the task is due,
@@ -404,12 +417,10 @@ impl Host for WorkflowHost {
 
     fn command_thread<'a>(&'a self, command_id: &'a str) -> HostResult<'a, Option<ThreadId>> {
         Box::pin(async move {
-            let Ok(command) = CommandId::new(command_id) else {
-                return Ok(None);
-            };
+            let command = CommandId::new(command_id).map_err(failed)?;
             let read = move |conn: &_| reads::receipt(conn, &command);
             let receipt = self.records.store.read(read).await.map_err(failed)?;
-            Ok(receipt.and_then(|receipt| receipt.thread_id))
+            receipt.map(accepted_thread).transpose()
         })
     }
 
@@ -526,7 +537,44 @@ impl Host for WorkflowHost {
         })
     }
 
+    fn cancel_launch<'a>(&'a self, launch: &'a AgentLaunch) -> HostResult<'a, ()> {
+        Box::pin(async move {
+            match self.chats(launch.environment.as_deref())? {
+                Chats::Here(threads) => agents::cancel_launch(threads, launch).await,
+                Chats::There(there) => there.cancel_launch(launch).await,
+            }
+        })
+    }
+
     fn notify(&self, event: RunEvent) {
         tracing::debug!(?event, "a workflow has news");
     }
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn a_rejected_receipt_names_the_thread_that_refused_the_send() {
+    let receipt = CommandReceipt {
+        command_id: CommandId::new("send").expect("command"),
+        thread_id: Some(ThreadId::new("old-chat").expect("thread")),
+        project_id: None,
+        command_type: "message.dispatch".to_owned(),
+        accepted_at: DateTimeUtc::default(),
+        result_sequence: 0,
+        status: ReceiptStatus::Rejected,
+        error: Some("This thread is moving to B.".to_owned()),
+    };
+    assert!(matches!(
+        accepted_thread(receipt.clone()),
+        Err(HostError::Rejected(reason)) if reason == "This thread is moving to B."
+    ));
+    let mut accepted = receipt;
+    accepted.status = ReceiptStatus::Accepted;
+    accepted.error = None;
+    assert_eq!(accepted_thread(accepted.clone()).ok(), accepted.thread_id);
+    accepted.thread_id = None;
+    assert!(matches!(
+        accepted_thread(accepted),
+        Err(HostError::Failed(_))
+    ));
 }

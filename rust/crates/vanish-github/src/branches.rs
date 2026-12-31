@@ -1,9 +1,7 @@
 //! The pull requests of several branches, asked for together.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
-use tokio_util::sync::CancellationToken;
-use vanish_git::homes;
+use std::path::Path;
 
 use serde_json::{Map, Value};
 use tokio::sync::OwnedMutexGuard;
@@ -12,49 +10,75 @@ use vanish_git::status::ChangeRequestLookup;
 use crate::error::Result;
 use crate::pull::{self, PullRequest};
 use crate::repo::Locator;
-use crate::source::{Head, Lookup, SourceControl, of_head};
+use crate::source::{BranchCheckout, Head, Lookup, SourceControl, of_head};
 use crate::value::list;
 
 /// Branch names in one request. Each costs GitHub about as much as a request of its own would.
 const BATCH: usize = 10;
 
 /// A branch and the checkout that knows where it was pushed to.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct BranchOf {
-    pub cwd: PathBuf,
-    pub branch: String,
+pub struct BranchOf<'a> {
+    pub checkout: &'a BranchCheckout,
+    pub branch: &'a str,
 }
 
-/// The tracking of a branch, as `git for-each-ref` prints it.
+impl BranchOf<'_> {
+    fn key(&self) -> (&Path, u64, &str) {
+        (
+            &self.checkout.cwd,
+            self.checkout.selection.revision,
+            self.branch,
+        )
+    }
+}
+
+/// The tracking of a branch, as git for-each-ref prints it.
 #[derive(Debug, Default)]
 struct Tracking {
     upstream: Option<String>,
+    remote: Option<String>,
     default_branch: Option<String>,
 }
 
-fn tracking(printed: &str, primary: &str) -> Tracking {
+fn tracking<'a>(printed: &'a str, primary: &str) -> (Option<String>, BTreeMap<&'a str, Tracking>) {
     let prefix = format!("refs/remotes/{primary}/");
     let head = format!("{prefix}HEAD");
-    let short = |name: &str| {
-        let short = name
-            .strip_prefix("refs/remotes/")
-            .or_else(|| name.strip_prefix("refs/heads/"))
-            .unwrap_or(name);
-        (!short.is_empty()).then(|| short.to_owned())
-    };
-    let mut tracking = Tracking::default();
+    let mut default_branch = None;
+    let mut branches = BTreeMap::new();
     for line in printed.lines() {
-        let mut parts = line.split(' ');
-        let (name, upstream, symref) = (parts.next(), parts.next(), parts.next());
-        if name == Some(head.as_str()) {
-            tracking.default_branch = symref
-                .and_then(|name| name.strip_prefix(&prefix))
-                .map(str::to_owned);
-        } else {
-            tracking.upstream = upstream.and_then(short);
+        let mut parts = line.split('\t');
+        let Some(name) = parts.next() else { continue };
+        let upstream = parts.next().unwrap_or_default();
+        let symref = parts.next().unwrap_or_default();
+        if name == head {
+            default_branch = symref.strip_prefix(&prefix).map(str::to_owned);
+        } else if let Some(branch) = name.strip_prefix("refs/heads/") {
+            let remote = parts.next().filter(|name| !name.is_empty());
+            let merge = parts
+                .next()
+                .and_then(|name| name.strip_prefix("refs/heads/"));
+            let upstream = match (remote, merge) {
+                (Some(remote), Some(merge)) if remote != "." => Some(format!("{remote}/{merge}")),
+                _ if upstream.is_empty() => None,
+                _ => Some(
+                    upstream
+                        .strip_prefix("refs/remotes/")
+                        .or_else(|| upstream.strip_prefix("refs/heads/"))
+                        .unwrap_or(upstream)
+                        .to_owned(),
+                ),
+            };
+            branches.insert(
+                branch,
+                Tracking {
+                    upstream,
+                    remote: remote.map(str::to_owned),
+                    default_branch: None,
+                },
+            );
         }
     }
-    tracking
+    (default_branch, branches)
 }
 
 /// A head name to ask one repository for.
@@ -89,64 +113,79 @@ impl SourceControl {
     /// answer was that there is none.
     pub async fn branch_pull_requests(
         &self,
-        wanted: &[BranchOf],
+        wanted: &[BranchOf<'_>],
         refresh: bool,
     ) -> Vec<Result<Option<PullRequest>>> {
         let mut first = BTreeMap::new();
         for (i, of) in wanted.iter().enumerate() {
-            first.entry(of).or_insert(i);
+            first.entry(of.key()).or_insert(i);
         }
         let mut inputs: Vec<_> = wanted.iter().map(|_| Tracking::default()).collect();
-        let mut selections = BTreeMap::new();
-        for (&of, &i) in &first {
-            if !selections.contains_key(&of.cwd) {
-                let selection =
-                    homes::branch_selection(&self.git, &of.cwd, &CancellationToken::new())
-                        .await
-                        .map_err(|error| crate::Error::failed(error.to_string()));
-                selections.insert(of.cwd.clone(), selection);
+        let mut errors = BTreeMap::new();
+        // One exact ref listing per checkout, even when several chats name its branches.
+        let ordered: Vec<_> = first.values().copied().collect();
+        for group in ordered.chunk_by(|&a, &b| {
+            let (left, right) = (wanted[a].checkout, wanted[b].checkout);
+            left.cwd == right.cwd && left.selection.revision == right.selection.revision
+        }) {
+            let checkout = wanted[group[0]].checkout;
+            let primary = checkout.selection.primary.as_deref().unwrap_or("origin");
+            let mut args = vec![
+                "for-each-ref".to_owned(),
+                "--format=%(refname)\t%(upstream)\t%(symref)\t%(upstream:remotename)\t%(upstream:remoteref)".to_owned(),
+                format!("refs/remotes/{primary}/HEAD"),
+            ];
+            args.extend(
+                group
+                    .iter()
+                    .map(|&i| format!("refs/heads/{}", wanted[i].branch)),
+            );
+            let args: Vec<_> = args.iter().map(String::as_str).collect();
+            let printed = match self.checked_git(&checkout.cwd, &args, false).await {
+                Ok(printed) => printed,
+                Err(error) => {
+                    for &i in group {
+                        errors.insert(i, error.clone());
+                    }
+                    continue;
+                }
+            };
+            let (default, mut branches) = tracking(&printed, primary);
+            for &i in group {
+                // A prefix like feature can also match feature/child.
+                inputs[i] = branches.remove(wanted[i].branch).unwrap_or_default();
+                inputs[i].default_branch = default.clone();
             }
-            let primary = selections[&of.cwd]
-                .as_ref()
-                .ok()
-                .and_then(|selection| selection.primary.as_deref())
-                .unwrap_or("origin");
-            let printed = self
-                .read_git(
-                    &of.cwd,
-                    &[
-                        "for-each-ref",
-                        "--format=%(refname) %(upstream) %(symref)",
-                        &format!("refs/heads/{}", of.branch),
-                        &format!("refs/remotes/{primary}/HEAD"),
-                    ],
-                )
-                .await;
-            inputs[i] = tracking(&printed, primary);
         }
         let lookup_of = |i: usize| ChangeRequestLookup {
-            branch: &wanted[i].branch,
+            branch: wanted[i].branch,
             upstream_ref: inputs[i].upstream.as_deref(),
             default_branch: inputs[i].default_branch.as_deref(),
-            is_default_branch: inputs[i].default_branch.as_deref() == Some(&wanted[i].branch),
+            is_default_branch: inputs[i].default_branch.as_deref() == Some(wanted[i].branch),
             refresh_missing: refresh,
         };
         // Two overlapping batches can ask for the same branches in opposite order.
         // Lock each once, always in (checkout, branch) order, through the request.
         let mut slots: Vec<Option<OwnedMutexGuard<Lookup>>> = wanted.iter().map(|_| None).collect();
-        for (&of, &i) in &first {
-            if let Ok(selection) = &selections[&of.cwd] {
+        for &i in &ordered {
+            if !errors.contains_key(&i) {
+                let checkout = wanted[i].checkout;
                 slots[i] = Some(
-                    self.slot(&of.cwd, &lookup_of(i), selection.revision)
-                        .lock_owned()
-                        .await,
+                    self.slot(
+                        &checkout.cwd,
+                        &lookup_of(i),
+                        checkout.selection.revision,
+                        inputs[i].remote.as_deref(),
+                    )
+                    .lock_owned()
+                    .await,
                 );
             }
         }
         let mut heads: Vec<Option<Head>> = Vec::new();
         let mut asked = Vec::new();
         for (i, of) in wanted.iter().enumerate() {
-            let (Some(slot), Ok(selection)) = (&mut slots[i], &selections[&of.cwd]) else {
+            let Some(slot) = &mut slots[i] else {
                 heads.push(None);
                 continue;
             };
@@ -154,14 +193,14 @@ impl SourceControl {
             let mut head = None;
             if !slot.is_fresh(&input) {
                 match self
-                    .asked_head(&of.cwd, &input, selection.primary.as_deref())
+                    .asked_head(of.checkout, &input, inputs[i].remote.as_deref())
                     .await
                 {
-                    None => slot.take_in(Ok(None), &of.branch),
-                    Some((found, repository)) => {
+                    None => slot.take_in(Ok(None), of.branch),
+                    Some(found) => {
                         asked.extend(found.names.iter().map(|name| Asked {
                             of: i,
-                            repository: repository.clone(),
+                            repository: of.checkout.repository.clone(),
                             name: name.clone(),
                         }));
                         head = Some(found);
@@ -226,13 +265,13 @@ impl SourceControl {
         }
         for (i, answer) in answers.into_iter().enumerate() {
             if let (Some(slot), Some(head)) = (&mut slots[i], &heads[i]) {
-                slot.take_in(answer.map(|found| of_head(found, head)), &wanted[i].branch);
+                slot.take_in(answer.map(|found| of_head(found, head)), wanted[i].branch);
             }
         }
         (0..wanted.len())
             .map(|i| {
-                let first = first[&wanted[i]];
-                if let Err(error) = &selections[&wanted[i].cwd] {
+                let first = first[&wanted[i].key()];
+                if let Some(error) = errors.get(&first) {
                     return Err(error.clone());
                 }
                 match &slots[first] {
@@ -288,13 +327,16 @@ mod tests {
 
     #[test]
     fn reads_the_upstream_and_the_default_branch() {
-        let found = tracking(
-            "refs/heads/feature refs/remotes/origin/feature \nrefs/remotes/origin/HEAD  refs/remotes/origin/main\n",
+        let (default, branches) = tracking(
+            "refs/heads/feature\trefs/remotes/origin/feature\t\torigin\trefs/heads/feature\nrefs/remotes/origin/HEAD\t\trefs/remotes/origin/main\t\t\nrefs/heads/bare\t\t\t\t\n",
             "origin",
         );
-        assert_eq!(found.upstream.as_deref(), Some("origin/feature"));
-        assert_eq!(found.default_branch.as_deref(), Some("main"));
-        let bare = tracking("refs/heads/feature  \n", "origin");
-        assert!(bare.upstream.is_none() && bare.default_branch.is_none());
+        assert_eq!(
+            branches["feature"].upstream.as_deref(),
+            Some("origin/feature")
+        );
+        assert_eq!(branches["feature"].remote.as_deref(), Some("origin"));
+        assert_eq!(default.as_deref(), Some("main"));
+        assert!(branches["bare"].upstream.is_none());
     }
 }

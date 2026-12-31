@@ -10,6 +10,7 @@ fn recorded() -> ChatData {
 
 fn compact(data: &ChatData) -> ChatFile {
     ChatFile {
+        environment_id: Some(EnvironmentId::new("one").unwrap()),
         format: 1,
         rows: Some(data.rows.clone()),
         projection: data.records_for_cache(),
@@ -122,5 +123,78 @@ async fn cancelling_a_waiter_cannot_let_an_old_writer_replace_a_new_file() {
     let _guard = cache.lock().await;
     replace(&path, b"second", false).unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), b"second");
-    assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);
+    assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 2);
+    assert!(!root.path().join(DISPLAY_PARTIAL).exists());
+}
+
+#[test]
+fn an_inventory_reaps_only_an_abandoned_display_fragment() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let server = root.join("s-1");
+    let chat = server.join("t-one.json");
+    replace(&chat, b"saved", false).unwrap();
+    let other = root.join("s-2/t-two.json");
+    let partial = server.join(DISPLAY_PARTIAL);
+    let protected = [
+        root.join("pending/s-1.json"),
+        root.join("pending").join(DISPLAY_PARTIAL),
+        root.join("drafts").join(DISPLAY_PARTIAL),
+        server.join(".another.partial"),
+    ];
+    for path in &protected {
+        replace(path, b"keep", true).unwrap();
+    }
+
+    let writing = display_lock(&server).unwrap();
+    writing.lock().unwrap();
+    std::fs::write(&partial, b"writing").unwrap();
+    replace(&other, b"done", false).unwrap();
+    budget::Files::default().wrote(root, other.clone(), 4);
+    assert_eq!(std::fs::read(&partial).unwrap(), b"writing");
+
+    drop(writing);
+    budget::Files::default().wrote(root, other.clone(), 4);
+    assert!(!partial.exists());
+    assert_eq!(std::fs::read(&chat).unwrap(), b"saved");
+    assert_eq!(std::fs::read(other).unwrap(), b"done");
+    for path in &protected {
+        assert_eq!(std::fs::read(path).unwrap(), b"keep");
+    }
+    std::fs::write(&partial, b"abandoned").unwrap();
+    replace(&chat, b"new", false).unwrap();
+    assert!(!partial.exists());
+    assert_eq!(std::fs::read(chat).unwrap(), b"new");
+}
+
+#[tokio::test]
+async fn an_offline_chat_gets_the_next_free_reader_after_one_startup_waiter() {
+    let core = Core::new(
+        Arc::new(crate::core::Shared::new(Box::new(|| {}))),
+        crate::core::Settings {
+            cache_dir: None,
+            state_dir: None,
+            frame: Duration::ZERO,
+            creation_source: "web",
+            saves_power: || None,
+        },
+    );
+    let both = core.cache_reads.try_acquire_many(2).unwrap();
+    let (release, gate) = tokio::sync::oneshot::channel();
+    let opened = std::cell::Cell::new(false);
+    let first = async {
+        let _permit = startup_permit(&core).await.unwrap();
+        gate.await.unwrap();
+    };
+    let second = async {
+        let _permit = startup_permit(&core).await.unwrap();
+        assert!(opened.get());
+    };
+    let chat = async {
+        let _permit = core.cache_reads.clone().acquire_owned().await.unwrap();
+        opened.set(true);
+        release.send(()).unwrap();
+    };
+    tokio::join!(biased; first, second, chat, async { drop(both) });
+    assert_eq!(core.cache_reads.available_permits(), 2);
 }

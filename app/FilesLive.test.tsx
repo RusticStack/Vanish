@@ -189,11 +189,17 @@ live("500 files and 50,000 lines", async () => {
   });
   await timed("side by side", async () => {
     await app.press("label:Split diff view");
-    await app.wait(16);
+    expect(app.accessibility("label:Split diff view")?.selected).toBe(true);
   });
   await timed("tree", async () => {
     await app.press("label:Show file tree");
     await app.waitFor("role:treeitem[part0]", LONG);
+  });
+  await timed("find in every file", async () => {
+    await app.keyboard.press("ctrl+f");
+    await app.waitFor("label:Find", LONG);
+    await app.type("label:Find", "value + 59 + 1");
+    await app.waitFor("500 results", LONG);
   });
 });
 

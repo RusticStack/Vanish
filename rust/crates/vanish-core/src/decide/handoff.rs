@@ -53,24 +53,9 @@ fn projection_error(thread_id: &ThreadId, cause: impl ToString) -> Error {
     }
 }
 
-/// The thread's user messages: the rules about fresh contexts need the prompts.
-fn user_items(
-    view: &View<'_>,
-    thread_id: &ThreadId,
-) -> Result<Vec<OrchestrationV2TurnItem>, Error> {
-    view.turn_items_of_type(thread_id, "user_message")
-}
-
 /// The ordinal the thread's conversation starts at since its latest `/clear`, or 0.
-fn context_boundary(
-    view: &View<'_>,
-    thread_id: &ThreadId,
-    runs: &[OrchestrationV2Run],
-) -> Result<u64, Error> {
-    if !runs.iter().any(|run| run.fresh_context == Some(true)) {
-        return Ok(0);
-    }
-    let items = user_items(view, thread_id)?;
+fn context_boundary(view: &View<'_>, runs: &[OrchestrationV2Run]) -> Result<u64, Error> {
+    let items = view.context_prompts(runs.iter().filter(|run| run.fresh_context == Some(true)))?;
     Ok(thread_state::context_boundary_ordinal(runs, &items))
 }
 
@@ -351,7 +336,7 @@ pub(super) fn import_history_handoff(
     {
         return Ok(None);
     }
-    let boundary = context_boundary(plan.decision().view, thread_id, &runs)?;
+    let boundary = context_boundary(plan.decision().view, &runs)?;
     let items = imported_items(plan, &thread, boundary)?;
     if items.is_empty() {
         return Ok(None);
@@ -383,7 +368,7 @@ pub(super) fn restart_handoff(
     restart: &RestartHandoff<'_>,
 ) -> Result<Handoff, Error> {
     let runs = plan.runs(restart.thread_id)?;
-    let boundary = context_boundary(plan.decision().view, restart.thread_id, &runs)?;
+    let boundary = context_boundary(plan.decision().view, &runs)?;
     let run_ids: Option<Vec<Option<RunId>>> = (boundary != 0).then(|| {
         runs.iter()
             .filter(|run| run.ordinal >= boundary)
@@ -545,10 +530,18 @@ pub(super) fn start_run_with_context(
     let active = start.active_provider_thread.as_ref();
     let is_switch = active.is_some_and(|active| active.provider_instance_id != *instance);
     let can_resume = start.can_resume_across_instances;
+    let prompts = if runs.iter().any(|run| run.fresh_context == Some(true)) {
+        view.context_prompts(
+            runs.iter()
+                .filter(|run| run.fresh_context == Some(true) || run.ordinal == 1),
+        )?
+    } else {
+        Vec::new()
+    };
     let boundary = if fresh {
         ordinal
     } else {
-        context_boundary(plan.decision().view, thread_id, &runs)?
+        thread_state::context_boundary_ordinal(&runs, &prompts)
     };
     let latest_completed = runs
         .iter()
@@ -556,10 +549,15 @@ pub(super) fn start_run_with_context(
     let latest_handoff = runs
         .iter()
         .rfind(|run| thread_state::is_handoff_source_run(run));
-    let imported = imported_items(plan, &thread, boundary)?;
-
     let target = if is_switch && !can_resume {
-        resumable_thread(plan, thread_id, &provider_threads, &runs, instance)?
+        resumable_thread(
+            plan,
+            thread_id,
+            &provider_threads,
+            &runs,
+            &prompts,
+            instance,
+        )?
     } else {
         active.cloned()
     };
@@ -852,7 +850,7 @@ pub(super) fn start_run_with_context(
     if has_history && let Some(from_instance) = &switch_from {
         let mut items = inherited;
         if latest_completed.is_some() && needs_full {
-            items.extend(imported.iter().cloned());
+            items.extend(imported_items(plan, &thread, boundary)?);
         }
         if !covered_runs.is_empty() {
             let ids: Vec<Option<RunId>> = covered_runs
@@ -919,9 +917,11 @@ pub(super) fn start_run_with_context(
         && !can_resume
         && ensured.native_thread_ref.is_none()
         && latest_completed.is_none()
-        && !imported.is_empty()
     {
-        Some(prepare::imported_history(plan, &prepare, &imported)?)
+        let imported = imported_items(plan, &thread, boundary)?;
+        (!imported.is_empty())
+            .then(|| prepare::imported_history(plan, &prepare, &imported))
+            .transpose()?
     } else {
         None
     };
@@ -1036,6 +1036,7 @@ pub(super) fn start_run_with_context(
     let run = OrchestrationV2Run {
         id: run_id.clone(),
         thread_id: thread_id.clone(),
+        import_destination: start.import_destination.clone(),
         ordinal,
         provider_instance_id: instance.clone(),
         model_selection: selection.clone(),
@@ -1552,9 +1553,9 @@ fn resumable_thread(
     thread_id: &ThreadId,
     provider_threads: &[OrchestrationV2ProviderThread],
     runs: &[OrchestrationV2Run],
+    items: &[OrchestrationV2TurnItem],
     instance: &ProviderInstanceId,
 ) -> Result<Option<OrchestrationV2ProviderThread>, Error> {
-    let items = user_items(plan.decision().view, thread_id)?;
     // Only a thread that ran on several instances can hold a session another one compacted past.
     let instances: BTreeSet<&ProviderInstanceId> = provider_threads
         .iter()
@@ -1572,7 +1573,7 @@ fn resumable_thread(
             thread_id,
             provider_threads,
             runs,
-            &items,
+            items,
             &compactions,
         )
     } else {
@@ -1582,7 +1583,7 @@ fn resumable_thread(
         thread_id,
         provider_threads,
         runs,
-        &items,
+        items,
         instance,
         &retired,
     )
@@ -1611,6 +1612,7 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
         thread_id,
         expected,
         expected_handoff_id,
+        expected_instruction_revision,
         handoff,
         accept_request_id,
     } = command.as_ref()
@@ -1675,7 +1677,34 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
         if thread.archived_at.is_some() {
             return Err(refuse("Unarchive the thread to move it.".to_owned()));
         }
+        if matches!(thread.imported_turn, Some(Some(_))) {
+            return Err(refuse(
+                "Retry or replace the imported instruction before moving this chat again."
+                    .to_owned(),
+            ));
+        }
+        // Check every open rewind, including a retry that no longer has the latest request id.
+        if decision
+            .view
+            .conn()
+            .prepare_cached(
+                "SELECT 1 FROM outbox WHERE thread_id = ?1 AND status IN ('pending', 'running')
+             AND type = 'provider-thread.rollback'",
+            )?
+            .exists([thread_id.as_str()])?
+        {
+            return Err(refuse(
+                "Wait for the thread to finish rewinding before moving it.".to_owned(),
+            ));
+        }
         let ready = crate::store::moved::readiness(decision.view.conn(), thread_id)?;
+        if expected_instruction_revision
+            .is_some_and(|revision| revision != ready.instruction_revision)
+        {
+            return Err(refuse(
+                "The instructions changed. Review the thread before moving it.".to_owned(),
+            ));
+        }
         if let Some(Move::Pending(pending)) = next {
             ready
                 .schedule(pending)
@@ -1791,9 +1820,6 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
     }
     let mut updated = (*thread).clone();
     updated.handoff = next.cloned();
-    if next.is_some() && updated.imported_turn.is_some() {
-        updated.imported_turn = Some(None);
-    }
     updated.updated_at = now;
     let meta = plan.meta(thread_id)?.instance(&thread.provider_instance_id);
     plan.push(

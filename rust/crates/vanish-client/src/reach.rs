@@ -88,6 +88,8 @@ impl From<&io::Error> for Trouble {
 pub struct Found {
     /// The name the computer has given itself.
     pub label: String,
+    #[serde(default)]
+    pub environment_id: Option<vanish_contracts::EnvironmentId>,
 }
 
 /// Opens `authority`, a `host:port`, if it may be opened.
@@ -127,7 +129,8 @@ pub(crate) async fn look(
     target.reach = reach;
     let asked = async {
         let body = http::get(&target, "/.well-known/vanish/environment", &[]).await?;
-        serde_json::from_slice(&body).map_err(|_| HttpError::Body)
+        let text = std::str::from_utf8(&body).map_err(|_| HttpError::Body)?;
+        vanish_contracts::json::from_str(text).map_err(|_| HttpError::Body)
     };
     Ok(match tokio::time::timeout(PATIENCE, asked).await {
         Err(_) => Err(Trouble::Silent),

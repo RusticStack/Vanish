@@ -136,11 +136,14 @@ pub(crate) fn prune_pending(state: &mut State, key: &ChatKey) {
         return;
     };
     if pending
+        .visible
         .iter()
         .any(|message| data.messages.contains_key(&message.message_id))
     {
-        Arc::make_mut(pending).retain(|message| !data.messages.contains_key(&message.message_id));
-        if pending.is_empty() {
+        pending.sending.retain(|id| !data.messages.contains_key(id));
+        Arc::make_mut(&mut pending.visible)
+            .retain(|message| !data.messages.contains_key(&message.message_id));
+        if pending.visible.is_empty() {
             server.pending.remove(&key.thread);
         }
         state.changes.chat(key).status = true;
@@ -384,9 +387,9 @@ async fn follow(core: &Rc<Core>, key: &ChatKey, session: &Session, whole: bool) 
             continue;
         }
         let flow = core.with(|state| {
-            let flow = apply_batch(state, key, batch);
+            let flow = apply_batch(state, key, session, batch)?;
             prune_pending(state, key);
-            flow
+            Some(flow)
         });
         match flow {
             None => return Outcome::SessionEnded,
@@ -420,9 +423,19 @@ fn deletes(event: &Event) -> bool {
     matches!(event, Event::ThreadArchived(event) if event.r#type == ThreadEventType::ThreadDeleted)
 }
 
-/// Applies a run of stream items; `None` once the chat is gone.
-fn apply_batch(state: &mut State, key: &ChatKey, batch: Vec<Item>) -> Option<Flow> {
-    let (entry, changes) = state.chat(key)?;
+/// An old socket can still have a buffered completion marker when its route changes.
+fn apply_batch(
+    state: &mut State,
+    key: &ChatKey,
+    session: &Session,
+    batch: Vec<Item>,
+) -> Option<Flow> {
+    let server = state.servers.get_mut(&key.server)?;
+    if !server.is_current(session) {
+        return None;
+    }
+    let entry = server.chats.get_mut(&key.thread)?;
+    let changes = state.changes.chat(key);
     for item in batch {
         match apply_item(entry, item, changes) {
             Flow::Continue => {}
@@ -601,9 +614,7 @@ pub(crate) fn load_earlier(core: &Rc<Core>, key: &ChatKey, until: History) {
                         entry.cursor = last.next_cursor.clone().filter(|_| last.has_more_history);
                         entry.expanded = true;
                         let data = Arc::make_mut(data);
-                        for page in pages {
-                            history::merge(data, page);
-                        }
+                        history::merge(data, pages);
                         changes.timeline = true;
                         changes.activity = true;
                     }

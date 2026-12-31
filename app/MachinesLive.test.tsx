@@ -7,13 +7,9 @@ import { Live } from "vanish-native";
 const LONG = { timeout: 60_000 };
 const live = (name: string, body: () => Promise<void>) => (Live.fixtures() ? test.skip : test)(name, body, 240_000);
 
-async function chat(title: string, shelf?: string) {
+async function chat(title: string) {
   const storage = { "vanish.settings": JSON.stringify({ introSeen: true }) };
   const app = await open("./App.tsx", { platform: "windows", width: 1280, height: 860, storage, network: "live" });
-  if (shelf) {
-    await app.waitFor(`role:button[${shelf}]`, LONG);
-    await app.press(`role:button[${shelf}]`);
-  }
   await app.waitFor(`role:button[${title}]`, LONG);
   await app.press(`role:button[${title}]`);
   await app.waitFor(`role:header[${title}]`, LONG);
@@ -34,6 +30,10 @@ async function leave(title: string) {
   return app;
 }
 async function goOnThere(app: App) {
+  const move = "role:button[Move to Laptop]";
+  await app.waitFor(move, LONG);
+  await app.waitUntil(() => app.enabled(move), LONG);
+  await app.press(move);
   await app.waitFor("role:dialog", { state: "gone", ...LONG });
   await app.waitFor("Moving to Laptop", LONG);
   // Only the thread on the other computer says this.
@@ -48,15 +48,16 @@ async function goOnThere(app: App) {
 
 live("a chat goes on on the other computer, with what was typed and not sent", async () => {
   const app = await leave("Make the list faster");
-  await app.waitFor("role:button[Move to Laptop]", LONG);
-  await app.press("role:button[Move to Laptop]");
   await goOnThere(app);
 });
 
 live("a chat takes its project along to a computer that does not have it", async () => {
   const app = await leave("Plant another tree");
-  await app.waitFor("role:button[Add project and move]", LONG);
-  await app.press("role:button[Add project and move]");
+  const laptop = "role:radio[Laptop]";
+  await app.waitFor(laptop, LONG);
+  await app.waitUntil(() => app.enabled(laptop), LONG);
+  await app.press(laptop);
+  await app.press("role:button[Add project…]");
   const clone = "text:/^Clone to /";
   await app.waitFor(clone, LONG);
   await app.waitUntil(() => app.enabled(clone), LONG);
@@ -65,7 +66,7 @@ live("a chat takes its project along to a computer that does not have it", async
 });
 
 live("an agent on the other computer shows beside the chat that asked it, and opens", async () => {
-  const app = await chat("Give work away", "Working");
+  const app = await chat("Give work away");
   await app.waitFor("role:button[Count the orchards]", LONG);
   await app.waitFor("on Laptop", LONG);
   await app.press("role:button[Count the orchards]");

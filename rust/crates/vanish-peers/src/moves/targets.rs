@@ -35,10 +35,11 @@ fn identity(provider: &ServerProvider) -> Option<String> {
         return Some("replay".to_owned());
     }
     let auth = &provider.auth;
-    let email = auth
-        .email
-        .as_deref()
-        .map(|email| email.trim().to_lowercase());
+    // A plan name such as "Claude Pro" is shared by many different sign-ins.
+    let email = auth.email.as_deref()?.trim().to_lowercase();
+    if email.is_empty() || auth.endpoint_unknown == Some(true) {
+        return None;
+    }
     let public = serde_json::to_vec(&(
         &provider.driver,
         email,
@@ -51,21 +52,6 @@ fn identity(provider: &ServerProvider) -> Option<String> {
     .ok()?;
     let digest = Sha256::digest(public);
     Some(digest.iter().map(|byte| format!("{byte:02x}")).collect())
-}
-
-// A plan name, e.g. "Claude Pro", is shared by many different sign-ins.
-fn source_identity(provider: &ServerProvider) -> Option<String> {
-    if provider.driver.as_str() != "devReplay"
-        && (provider.auth.endpoint_unknown == Some(true)
-            || provider
-                .auth
-                .email
-                .as_deref()
-                .is_none_or(|email| email.trim().is_empty()))
-    {
-        return None;
-    }
-    identity(provider)
 }
 
 fn label(provider: &ServerProvider) -> String {
@@ -102,7 +88,7 @@ impl Question {
             .ok_or("The account of this thread is gone.")?;
         Ok(Self {
             driver: provider.driver.clone(),
-            source_identity: source_identity(provider),
+            source_identity: identity(provider),
             model: selection.model.clone(),
             runtime_mode: thread.runtime_mode,
             interaction_mode: thread.interaction_mode,
@@ -198,8 +184,11 @@ impl Question {
                     .supported_runtime_modes
                     .as_ref()
                     .is_some_and(|modes| !modes.is_empty() && !modes.contains(&self.runtime_mode));
+                let identity = identity(provider);
                 let reason = if let Some(reason) = blocked {
                     Some(reason.to_owned())
+                } else if identity.is_none() {
+                    Some("The provider has not confirmed which account is signed in.".to_owned())
                 } else if disabled || project_enabled == Some(false) {
                     Some("This account is disabled for this project.".to_owned())
                 } else if !model_available {
@@ -214,7 +203,7 @@ impl Question {
                     driver: self.driver.clone(),
                     instance_id: provider.instance_id.clone(),
                     label: label(provider),
-                    identity: identity(provider),
+                    identity,
                     model: self.model.clone(),
                     model_available,
                     runtime_mode: self.runtime_mode,
@@ -234,7 +223,11 @@ impl Prospect {
         if let Some(reason) = &self.refusal {
             return Err(reason.clone());
         }
-        if target.reason.is_some() || !target.model_available || !self.targets.contains(target) {
+        if target.identity.is_none()
+            || target.reason.is_some()
+            || !target.model_available
+            || !self.targets.contains(target)
+        {
             return Err(CHANGED.to_owned());
         }
         Ok(())
@@ -316,12 +309,14 @@ mod tests {
         let local = provider("codex", "user@example.test");
         let same_id = provider("codex", "another@example.test");
         let other_id = provider("office", "user@example.test");
-        let origin = source_identity(&local);
+        let origin = identity(&local);
         let remote = prospect(&[same_id.clone(), other_id.clone()]);
         let mut generic = local.clone();
         generic.auth.email = None;
         generic.auth.label = Some("Plan".to_owned());
-        assert!(source_identity(&generic).is_none());
+        assert!(identity(&generic).is_none());
+        let unchecked = prospect(&[generic]);
+        assert!(unchecked.verify(&unchecked.targets[0]).is_err());
         assert_eq!(
             suggested(&remote.targets, origin.as_deref()),
             Some(other_id.instance_id.clone())

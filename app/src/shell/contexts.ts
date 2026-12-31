@@ -125,7 +125,12 @@ export function restoreContexts(key: string, older: readonly DraftContext[]) {
 
 export function copyContexts(from: string, to: string) {
   const list = untracked(entry(from));
-  if (list.length) change(to, (current) => merged(current, list));
+  if (list.length) change(to, (current) => {
+    // A previous attempt may already have copied a comment that the user has since edited.
+    const known = new Set(current.map((item) => item.id));
+    const missing = list.filter((item) => !known.has(item.id));
+    return missing.length ? [...current, ...missing] : current;
+  });
   return () => {
     if (list.length) change(from, (current) => current.filter((item) => !list.includes(item)));
   };

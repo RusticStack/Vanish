@@ -266,7 +266,7 @@ impl State {
     ) -> Option<Records> {
         let item = request.item_id.as_deref().unwrap_or(&request.request_id);
         let turn = self.turns.get_mut(turn_id)?;
-        let session_id = turn.input.provider_thread.provider_session_id.clone()?;
+        let session_id = turn.provider_thread.provider_session_id.clone()?;
         let ordinal = turn
             .positions
             .get(&format!("{item}:approval:{}", request.request_id), now)
@@ -391,7 +391,7 @@ impl State {
         let driver = self.shared.driver.clone();
         let turn = self.turns.get_mut(turn_id)?;
         let capability = if live {
-            let session_id = turn.input.provider_thread.provider_session_id.clone()?;
+            let session_id = turn.provider_thread.provider_session_id.clone()?;
             json!({ "type": "live", "providerSessionId": session_id })
         } else {
             json!({ "type": "message" })

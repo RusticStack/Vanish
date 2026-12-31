@@ -1,12 +1,15 @@
 //! Ending a local web server with the job it belongs to.
 
 use std::collections::HashSet;
+use std::fs;
+use std::path::Path;
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Member {
     pub(super) pid: u32,
     pub(super) parent: u32,
     pub(super) group: u32,
+    pub(super) started: u64,
 }
 
 /// The process group to end for `pid`. Shells and agents give every job a group of its own, so the
@@ -34,17 +37,25 @@ pub(super) fn stoppable_group(table: &[Member], pid: u32, server: u32) -> Option
     members.find(is_guarded).is_none().then_some(group)
 }
 
-/// The command that a process with `environ` is, by `variable`: none when `parent` has the same
-/// value, so that it was only inherited.
-pub(super) fn own_command(environ: &[u8], parent: &[u8], variable: &str) -> Option<String> {
-    let value = |environ: &[u8]| {
-        let entries = environ.split(|byte| *byte == 0);
-        let value = entries
-            .filter_map(|entry| entry.strip_prefix(variable.as_bytes())?.strip_prefix(b"="))
-            .next()?;
-        Some(String::from_utf8_lossy(value).into_owned())
-    };
-    value(environ).filter(|command| !command.is_empty() && value(parent).as_ref() != Some(command))
+pub(super) fn stat(proc: &Path, pid: u32) -> Option<Member> {
+    let bytes = fs::read(proc.join(format!("{pid}/stat"))).ok()?;
+    let text = String::from_utf8_lossy(&bytes);
+    let mut fields = text.rsplit_once(')')?.1.split_whitespace();
+    let parent = fields.nth(1)?.parse().ok()?;
+    let group = fields.next()?.parse().ok()?;
+    let started = fields.nth(16)?.parse().ok()?;
+    Some(Member {
+        pid,
+        parent,
+        group,
+        started,
+    })
+}
+
+#[cfg(unix)]
+pub(super) fn unchanged(member: &Member) -> bool {
+    stat(Path::new("/proc"), member.pid)
+        .is_some_and(|now| now.started == member.started && now.group == member.group)
 }
 
 #[cfg(unix)]
@@ -74,20 +85,8 @@ mod unix {
             else {
                 continue;
             };
-            // One that ends meanwhile is simply not listed.
-            let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
-                continue;
-            };
-            let fields = stat
-                .rfind(')')
-                .and_then(|end| stat.get(end + 2..))
-                .unwrap_or_default();
-            let mut fields = fields
-                .split(' ')
-                .skip(1)
-                .map_while(|field| field.parse().ok());
-            if let (Some(parent), Some(group)) = (fields.next(), fields.next()) {
-                members.push(Member { pid, parent, group });
+            if let Some(member) = super::stat(std::path::Path::new("/proc"), pid) {
+                members.push(member);
             }
         }
         Ok(members)
@@ -114,14 +113,10 @@ mod unix {
     pub(crate) async fn finish(group: u32, before: &[Member]) -> io::Result<()> {
         // While one of the first members is still in the group, the id was not given away.
         let is_running = || {
-            table().is_ok_and(|now| {
-                let mut now = now.iter().filter(|member| member.group == group);
-                now.any(|member| {
-                    before
-                        .iter()
-                        .any(|b| b.group == group && b.pid == member.pid)
-                })
-            })
+            before
+                .iter()
+                .filter(|member| member.group == group)
+                .any(super::unchanged)
         };
         let deadline = Instant::now() + GRACE;
         while Instant::now() < deadline {
@@ -139,19 +134,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_command_is_named_by_its_own_variable_only() {
-        let command =
-            |environ: &str, parent: &str| own_command(environ.as_bytes(), parent.as_bytes(), "ID");
-        assert_eq!(command("A=1\0ID=7\0", "ID=6\0").as_deref(), Some("7"));
-        assert_eq!(command("ID=7\0", "A=1\0").as_deref(), Some("7"));
-        for (environ, parent) in [("ID=7\0", "ID=7\0"), ("ID=\0", ""), ("IDS=7\0", "")] {
-            assert_eq!(command(environ, parent), None, "{environ}");
-        }
-    }
-
-    #[test]
     fn a_group_with_an_agent_a_shell_or_the_server_is_never_ended() {
-        let member = |pid, parent, group| Member { pid, parent, group };
+        let member = |pid, parent, group| Member {
+            pid,
+            parent,
+            group,
+            started: 0,
+        };
         let table = [
             member(50, 1, 50),     // what started the server
             member(100, 50, 50),   // the server

@@ -278,6 +278,7 @@ fn file_failure(error: &FileError) -> FileFailure {
             failure.failure = ProjectFileFailure::ChangedOnDisk;
             failure.resolved_path = Some(resolved_path.clone());
         }
+        FileError::Moving => {}
         FileError::OutsideRoot(_) | FileError::UnknownWorkspace(_) => {
             failure.failure = ProjectFileFailure::WorkspacePathOutsideRoot;
         }
@@ -340,10 +341,14 @@ pub(super) async fn write(
                 let failure = file_failure(&error);
                 ProjectWriteFileError {
                     tag: Default::default(),
-                    message: format!(
-                        "Failed to write workspace file '{}' in '{}'.",
-                        input.relative_path, input.cwd
-                    ),
+                    message: if matches!(error, FileError::Moving) {
+                        error.to_string()
+                    } else {
+                        format!(
+                            "Failed to write workspace file '{}' in '{}'.",
+                            input.relative_path, input.cwd
+                        )
+                    },
                     cwd: Some(input.cwd.clone()),
                     relative_path: Some(input.relative_path.clone()),
                     failure: Some(failure.failure),

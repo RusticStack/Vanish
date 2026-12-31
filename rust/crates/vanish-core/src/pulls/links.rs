@@ -274,6 +274,10 @@ pub(super) fn snapshot(
     previous: Option<&ThreadPullRequestSnapshot>,
     now: DateTimeUtc,
 ) -> ThreadPullRequestSnapshot {
+    let head_sha = pull
+        .head_sha
+        .as_ref()
+        .filter(|_| pull.state == State::Open && vanish_github::repo::is_gitea(&pull.host));
     let mergeability = match pull.mergeability {
         Mergeability::Mergeable => PullRequestMergeability::Mergeable,
         Mergeability::Conflicting => PullRequestMergeability::Conflicting,
@@ -281,6 +285,7 @@ pub(super) fn snapshot(
             .filter(|previous| {
                 pull.state == State::Open
                     && previous.state == PullRequestState::Open
+                    && previous.head_sha.as_ref() == head_sha
                     && previous.updated_at.as_deref() == Some(pull.updated_at.as_str())
             })
             .and_then(|previous| previous.mergeability)
@@ -290,6 +295,7 @@ pub(super) fn snapshot(
         state: state(pull.state),
         title: pull.title.clone(),
         head_branch: pull.head_branch.clone(),
+        head_sha: head_sha.cloned(),
         base_branch: pull.base_branch.clone(),
         is_draft: pull.is_draft,
         updated_at: Some(pull.updated_at.clone()),
@@ -317,6 +323,36 @@ pub(super) fn snapshot(
         mergeability: Some(mergeability),
         rebase_required: None,
     }
+}
+
+/// A Gitea list never reports checks or a review decision. Keep them only
+/// for the same commit, and leave an older unversioned reading intact until
+/// the next full read. A full read with no checks still clears the badge.
+pub(super) fn branch_snapshot(
+    pull: &PullRequest,
+    previous: Option<&ThreadPullRequestSnapshot>,
+    now: DateTimeUtc,
+) -> ThreadPullRequestSnapshot {
+    let mut next = snapshot(pull, previous, now);
+    if vanish_github::repo::is_gitea(&pull.host)
+        && next.state == PullRequestState::Open
+        && let Some(previous) = previous.filter(|known| known.state == PullRequestState::Open)
+    {
+        match (&previous.head_sha, &next.head_sha) {
+            (Some(old), Some(new)) if old == new => {
+                next.checks_state = previous.checks_state;
+                next.review_decision = previous.review_decision;
+            }
+            (Some(_), Some(_)) => {}
+            _ if previous.checks_state.flatten().is_some()
+                || previous.review_decision.flatten().is_some() =>
+            {
+                return previous.clone();
+            }
+            _ => {}
+        }
+    }
+    next
 }
 
 /// What a reading has for a chat that sleeps since `since` until its pull request changes: what
@@ -408,6 +444,65 @@ mod tests {
     use crate::store::Store;
     use crate::testing::folder;
     use vanish_db::Database;
+
+    #[test]
+    fn gitea_discovery_cannot_clear_a_badge_or_wake_for_the_same_checks_twice() {
+        let now = DateTimeUtc::from_epoch_millis(1000).unwrap();
+        let mut full = PullRequest {
+            host: "https://git.example/Code".into(),
+            title: "Keep the last checks for the same commit".into(),
+            number: 7,
+            state: State::Open,
+            head_branch: "feature".into(),
+            base_branch: "main".into(),
+            head_sha: Some("aaaaaaa".into()),
+            updated_at: now.to_string(),
+            checks_state: Some(ChecksState::Passing),
+            mergeability: Mergeability::Conflicting,
+            review_decision: Some(ReviewDecision::Approved),
+            ..Default::default()
+        };
+        let list = PullRequest {
+            mergeability: Mergeability::Unknown,
+            checks_state: None,
+            review_decision: None,
+            ..full.clone()
+        };
+        let previous = snapshot(&full, None, now);
+        let same = branch_snapshot(&list, Some(&previous), now);
+        assert!(says_the_same(&previous, &same));
+        assert_eq!(news(&full, Some(&same), 0), None);
+        let cleared = snapshot(&list, Some(&previous), now);
+        assert!(cleared.checks_state.flatten().is_none());
+
+        // Two pushes can have the same timestamp and branch.
+        let mut pushed = list.clone();
+        pushed.head_sha = Some("bbbbbbb".into());
+        let next = branch_snapshot(&pushed, Some(&previous), now);
+        assert!(next.checks_state.flatten().is_none());
+        assert!(next.review_decision.flatten().is_none());
+        assert_eq!(next.mergeability, Some(PullRequestMergeability::Unknown));
+        assert!(!says_the_same(&same, &next));
+
+        let mut future = serde_json::json!(previous);
+        assert_eq!(future["headSha"], "aaaaaaa");
+        future["unknownField"] = serde_json::json!("old readers ignore extra keys");
+        assert_eq!(
+            serde_json::from_value::<ThreadPullRequestSnapshot>(future).unwrap(),
+            previous
+        );
+        let mut old = serde_json::json!(previous);
+        old.as_object_mut().unwrap().remove("headSha");
+        let before: ThreadPullRequestSnapshot = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!(serde_json::json!(before), old);
+        assert_eq!(branch_snapshot(&list, Some(&before), now), before);
+        full.host = "github.com".into();
+        assert!(
+            serde_json::json!(snapshot(&full, None, now))
+                .get("headSha")
+                .is_none()
+        );
+    }
 
     #[tokio::test]
     async fn every_read_uses_its_index() {

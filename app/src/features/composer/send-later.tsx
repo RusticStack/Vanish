@@ -2,7 +2,7 @@
 import { computed, effect, signal, untracked } from "nsh";
 import { toast } from "../../ui";
 import { composing } from "./data";
-import { contentsOf, forgetLater, sentLater, waitingAt, type Later } from "./later";
+import { forgetLater, recoverLater, sentLater, waitingAt, type Later } from "./later";
 import { outbox } from "./outbox";
 import { composerState } from "./state";
 
@@ -12,8 +12,17 @@ function Message(props: { item: Later }) {
   const state = composerState(key);
   const out = outbox({ target, data, state, question: () => null, approvals: () => [], textKey: () => key, files: data.attachments });
   const uploading = () => data.attachments().some((file) => file.state === "preparing" || file.state === "uploading");
-  const ready = computed(() => out.ready() && data.connected() && data.blocked() === null && !uploading());
+  const ready = computed(() => out.ready() && !out.busy() && (!props.item.confirmed || (data.connected() && data.blocked() === null && !uploading())));
   const tried = signal(false);
+  let recovering: Later | undefined;
+  const recover = (item: Later) => {
+    if (waitingAt(key) !== item) return;
+    recovering = item;
+    void recoverLater(item).then(
+      () => toast({ type: "warning", title: "Check the recovered draft before sending it again" }),
+      () => toast({ type: "error", title: "Could not recover a message to send later", actions: [{ label: "Retry", onPress: () => recover(item) }] }),
+    );
+  };
   effect(() => {
     // Sending takes it from the list, and with it this component, unless the computer went away again.
     if (tried()) return void (!out.busy() && tried.set(false));
@@ -21,12 +30,15 @@ function Message(props: { item: Later }) {
     untracked(() => {
       const item = waitingAt(key);
       if (!item || out.busy()) return;
-      if (!out.hasContent() || (item.contents !== undefined && item.contents !== contentsOf(key, data.attachments()))) {
-        forgetLater(key);
-        if (out.hasContent()) toast({ type: "warning", title: "Check the changed draft before sending it again" });
+      if (!item.confirmed) {
+        if (recovering !== item) recover(item);
         return;
       }
-      out.send("background");
+      if (!out.hasContent()) {
+        forgetLater(key);
+        return;
+      }
+      out.send("background", item.id);
       if (out.busy()) tried.set(true);
       else forgetLater(key);
     });

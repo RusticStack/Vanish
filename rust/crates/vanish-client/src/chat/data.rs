@@ -311,14 +311,19 @@ impl ChatData {
         }
     }
 
-    pub(crate) fn history_row(&self, row: OrchestrationV2ProjectedTurnItem) -> Row {
+    pub(crate) fn history_row(
+        &self,
+        row: OrchestrationV2ProjectedTurnItem,
+    ) -> (Row, Arc<TurnItem>) {
         let local = row.source_thread_id == self.thread.id;
-        Row {
+        let item = Arc::new(row.item);
+        let row = Row {
             visibility: row.visibility,
             source_thread: row.source_thread_id.as_str().into(),
             item_id: row.source_item_id.as_str().into(),
-            inherited: (!local).then(|| Arc::new(row.item)),
-        }
+            inherited: (!local).then(|| item.clone()),
+        };
+        (row, item)
     }
 
     /// A broken reference would change the timeline while keeping its resume cursor.

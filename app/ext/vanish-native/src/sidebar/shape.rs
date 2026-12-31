@@ -5,7 +5,7 @@ use vanish_client::contracts::{ProjectIconOverride, json};
 use vanish_client::sidebar::{self as side, drop, search, snooze};
 use vanish_client::{ChatKey, ServerKey};
 
-use crate::pictures::{self, Picture, Place};
+use crate::pictures::{self, Place};
 use crate::threads::{Checks, Provider, PullRequestStatus};
 
 #[allow(clippy::cast_precision_loss)]
@@ -49,6 +49,38 @@ impl From<&SidebarChat> for ChatKey {
     fn from(chat: &SidebarChat) -> Self {
         Self::new(ServerKey::new(chat.server.as_str()), chat.thread.as_str())
     }
+}
+
+/// A shortcut opens just one of these, without asking for the row to draw.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SidebarDestination {
+    pub chat: Option<SidebarChat>,
+    pub draft: Option<SharedString>,
+}
+
+impl SidebarDestination {
+    pub fn from_row(row: &side::Row) -> Option<Self> {
+        match &row.body {
+            side::RowBody::Thread(thread) => Some(Self {
+                chat: Some((&thread.chat).into()),
+                draft: None,
+            }),
+            side::RowBody::Draft(draft) => Some(Self {
+                chat: None,
+                draft: Some(draft.draft.clone().into()),
+            }),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum SidebarDirection {
+    Home,
+    End,
+    Up,
+    Down,
+    Parent,
 }
 
 /// A part of the list.
@@ -788,6 +820,9 @@ pub struct SidebarProject {
 
 /// Where a picture of the project may be.
 pub fn places(entry: &side::ProjectEntry) -> Vec<Place> {
+    if entry.icon.is_some() {
+        return Vec::new();
+    }
     let chosen = |member: &side::ProjectMember| {
         let favicon = entry.favicon.as_ref()?;
         (favicon.server == member.server && favicon.project == member.project)
@@ -803,13 +838,9 @@ pub fn places(entry: &side::ProjectEntry) -> Vec<Place> {
         .collect()
 }
 
-impl From<&side::ProjectEntry> for SidebarProject {
-    fn from(entry: &side::ProjectEntry) -> Self {
-        let picture = if entry.icon.is_some() {
-            Picture::default()
-        } else {
-            pictures::known(&places(entry))
-        };
+impl SidebarProject {
+    pub fn new(entry: &side::ProjectEntry, places: &[Place]) -> Self {
+        let picture = pictures::known(places);
         Self {
             key: entry.key.clone().into(),
             title: entry.title.clone().into(),

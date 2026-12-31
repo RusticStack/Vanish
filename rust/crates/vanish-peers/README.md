@@ -14,6 +14,8 @@ open between them: a server asks when somebody wants something of it.
   this computer.
 
 `peer_computers` remembers the names of those that answered, to say which one does not answer now.
+Concurrent lookups for offline computers share one completed scan. A new lookup can retry
+immediately, and an offer or withdrawal invalidates routes from an earlier scan.
 
 ## A chat moves
 
@@ -35,13 +37,16 @@ departed                                    landed
 - Resume pending moves and connection waits from storage. To go back after arrival, start a new
   move from the current owner. SSH alone supplies no reverse route.
 - The picker estimates changed file bytes and shows up to 32 untracked paths within 8 KiB.
-  The choice covers the entire list, including subagent worktrees. A new or missing path
-  requires another review. The continuation summary travels with pending and departing moves.
+  The choice covers the entire list, including subagent worktrees. A new or missing path or
+  a later instruction requires another review, even for an immediate move. A pending rewind
+  holds the move here. Once departure starts, the source cannot rewind.
 - Only one pack writes to the outgoing volume at a time. Reserve the source checkouts together
   against Git operations, turn starts and restores. Other active chats keep the move here.
   Use dedicated worktrees for parallel work. No project uploads use private copies of the
   allowed files. Check the source after packing and again after upload, before recording
-  `confirmingImport`. A changed checkout stays here for review.
+  `confirmingImport`. A changed checkout stays here for review. A Vanish save in progress
+  stops the final check. From that check through confirmation, overlapping editor saves
+  must be retried. Other programs can still edit the files.
 - Both the sidebar and the agent's request show the destination project, folder, account, instance
   and model. A matching public sign-in can be suggested only when unique. An instance id means
   something only on its own machine. Without a unique match, choose an account explicitly.
@@ -49,9 +54,11 @@ departed                                    landed
 - Both machines check the repository's current Git remote. Even a supplied project id has to match.
   A chat without a project keeps its own folder. The chosen account must be signed in, enabled for
   the project and offer the requested model. No other account or model takes its place.
-- Keep the confirmation in pending and departing moves and with the imported first instruction.
-  Check it again before packing, before and after checkout, and before sending that first instruction
-  on the other computer, including after a restart.
+- Keep the confirmation in pending and departing moves and with the imported first instruction
+  and its run. Check it before packing and before and after checkout. Under the workspace lease,
+  check the public account identity, project and actual checkout again before sending the
+  instruction, including on restart or retry. A refused instruction must be resolved before
+  moving the chat again.
 - Update the app and both servers before moving. An older peer cannot confirm the exact choice.
   A move without that confirmation must be started again unless it already reached the confirmation
   stage. In that case the sender still waits for the destination's receipt. If an older chat landed
@@ -59,6 +66,13 @@ departed                                    landed
 - `confirmingImport` is written before landing is asked for. From then on only the other computer
   knows whether the chat is there, so a lost answer is asked again and never answered by a guess.
 - The id of the move is the id of everything it makes there, so asking twice makes one chat.
+- A landing owns a newly created checkout only while its Git metadata still names that move.
+  Recovery also checks other committed chats and receipts. An older checkout without proof
+  stays in place for review. A No project folder must still have its original file identity
+  and the temporary marker of this particular move. Importing the chat retires the marker.
+- If a worker disappears before it records the outcome, the next landing or withdrawal checks
+  for the imported chat before taking anything back. A pending answer keeps the source read-only.
+  A quick reply without progress uses the same retry delay as an interrupted connection.
 - On restart, finish interrupted landings and clear abandoned files before writing new parcels
   or changing a receipt. Discovery and read-only status checks stay available during cleanup.
   An overlapping retry can replace only the upload it saw when it began. Once landing starts,
@@ -77,6 +91,11 @@ departed                                    landed
 - Here nothing is deleted, not even afterwards. No login and no folder of an account goes along: the
   chat goes on with the confirmed account there and starts a new session of its agent with
   the conversation as context.
+- The source keeps the full archive. Only conversation since the last effective `/clear` goes
+  along, including its files and subagent reports. A scheduled task's fresh session does not
+  clear the chat. A queued prompt cancelled before it ran and a rolled-back turn stay behind.
+  Turns the agent started still go along if they were interrupted. These rules apply before
+  the message and file limits and on each subsequent move.
 
 ### What a retry costs
 
@@ -90,6 +109,16 @@ the source stops the move before landing.
 An interrupted PUT leaves no reusable parts. A retry packs again and sends the whole body.
 For example, losing a 200 MiB upload after 1%, 50% or 95% repeats 2, 100 or 190 MiB respectively.
 Losing the reply to a landing request only repeats the status or landing request.
+
+Each upload writes a new private folder. The receipt selects it in one commit, so even a crash
+during replacement leaves the previous upload or the new one intact. Background tasks remove
+retired folders after the writer and the source checkout are free. Startup retries busy files.
+
+The receiver reserves space per destination volume. Overlapping copies share the unpromised
+space and leave at least 8 MiB for receipts and the database. Before writing permanent attachment
+bytes it records each newly created file's identity beside the upload manifest. Recovery checks
+the manifest, the original bytes and stored references before removing any uncommitted copy.
+An identical file already in place can be reused without reserving or copying its bytes again.
 
 Local debug logs group database, packing and upload times by move id. Packing includes the database
 read. The upload records total body bytes, bytes queued, time to the first queued chunk and whether

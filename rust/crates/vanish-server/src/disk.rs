@@ -97,7 +97,7 @@ impl Disk {
         ));
         Self {
             workspaces: Workspaces::new(Arc::clone(&runner), home),
-            files: Files::new(server_paths.clone()),
+            files: Files::with_leases(server_paths.clone(), leases.clone()),
             git,
             driver,
             status,

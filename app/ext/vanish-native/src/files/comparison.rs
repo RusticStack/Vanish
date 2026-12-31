@@ -295,6 +295,7 @@ pub struct Comparison(Rc<Shared>);
 
 impl Drop for Comparison {
     fn drop(&mut self) {
+        self.0.on_screen.set(false);
         self.0.cancel_find();
         self.0.work.end();
         self.0.touched.take();
@@ -465,16 +466,20 @@ impl Comparison {
 
     /// Says whether it is on screen: only then it follows what happens in the folder.
     pub fn watch(&self, on: bool) {
-        self.0.on_screen.set(on);
+        let visible = self.0.on_screen.replace(on);
         if !on {
             self.0.cancel_find();
             self.0.status.take();
             return;
         }
-        self.0.follow_status();
+        if !visible {
+            self.0.follow_status();
+        }
         let old = self.0.read_at.get().is_some_and(|at| at.elapsed() >= OLD);
-        if self.0.stale.take() || (old && self.0.moves()) {
+        if self.0.stale.take() || (old && self.0.moves() && !self.0.loading.get()) {
             self.0.load();
+        } else if !visible {
+            self.0.read_lines();
         }
     }
 
@@ -486,6 +491,9 @@ impl Comparison {
     /// Opens the file with a path, also one that is hidden, and gives its place.
     pub fn reveal(&self, path: String) -> Option<u32> {
         let index = self.0.diff.borrow_mut().reveal(&path);
+        if let Some(index) = index {
+            self.0.near.set(index);
+        }
         self.0.relist();
         index.map(small)
     }
@@ -493,6 +501,7 @@ impl Comparison {
     /// Reads a file again after it failed.
     pub fn retry(&self, index: u32) {
         self.0.diff.borrow_mut().retry(index as usize);
+        self.0.near.set(index as usize);
         self.0.redraw();
     }
 
@@ -789,6 +798,10 @@ impl Shared {
     }
 
     fn load(self: &Rc<Self>) {
+        if !self.on_screen.get() {
+            self.stale.set(true);
+            return;
+        }
         if self.loading.replace(true) {
             self.again.set(true);
             return;
@@ -804,6 +817,13 @@ impl Shared {
         self.post();
         let me = self.clone();
         self.work.start(async move {
+            if !me.on_screen.get() {
+                me.loading.set(false);
+                me.refreshing.set(false);
+                me.again.set(false);
+                me.stale.set(true);
+                return;
+            }
             let read = match me.input.kind {
                 ComparisonKind::Turn => me.read_turn().await,
                 ComparisonKind::ToolCall => me.read_step().await,
@@ -813,11 +833,13 @@ impl Shared {
             me.refreshing.set(false);
             me.read_at.set(Some(Instant::now()));
             // A comparison that could not be read again stays as it was.
-            if let Err(why) = read
-                && me.phase.get() == ComparisonPhase::Loading
-            {
-                me.message.replace(Some(why));
-                me.phase.set(ComparisonPhase::Failed);
+            if let Err(why) = read {
+                if me.phase.get() == ComparisonPhase::Loading {
+                    me.message.replace(Some(why));
+                    me.phase.set(ComparisonPhase::Failed);
+                } else {
+                    me.read_lines();
+                }
             }
             me.post();
             if me.again.take() {
@@ -894,6 +916,10 @@ impl Shared {
             self.diff.borrow_mut().list(tracked.clone());
             self.ready();
         }
+        if !self.on_screen.get() {
+            self.stale.set(true);
+            return Ok(());
+        }
         input.tracked_only = None;
         input.completion_token = Some(token);
         input.completion_delta = Some(true);
@@ -925,16 +951,32 @@ impl Shared {
 
     /// Asks for the lines that are needed next.
     fn read_lines(self: &Rc<Self>) {
+        if !self.on_screen.get()
+            || matches!(
+                self.input.kind,
+                ComparisonKind::Turn | ComparisonKind::ToolCall
+            )
+        {
+            return;
+        }
         let groups = self.diff.borrow_mut().reads(self.near.get());
         for group in groups {
             let me = self.clone();
             self.work.start(async move {
+                if !me.on_screen.get() {
+                    me.diff.borrow_mut().cancel(&group);
+                    return;
+                }
                 let answers = me.read_group(&group).await;
-                match answers {
+                let changed = match answers {
                     Ok(answers) => me.diff.borrow_mut().answered(&group, answers),
                     Err(why) => me.diff.borrow_mut().failed(&group, &why),
+                };
+                if changed {
+                    me.redraw();
+                } else {
+                    me.read_lines();
                 }
-                me.redraw();
             });
         }
     }
@@ -951,15 +993,13 @@ impl Shared {
             .and_then(|source| source.merge_base.clone());
         input.files = Some(
             group
+                .files()
                 .iter()
                 .map(|file| wire::wanted(file, self.source_kind()))
                 .collect(),
         );
-        let answer = self.ask_preview(&input).await?;
-        let Some(source) = answer.sources.into_iter().next() else {
-            return Ok(Vec::new());
-        };
-        let answers = blocking(move || wire::answers(&source.diff, source.truncated));
+        let sources = self.ask_preview(&input).await?.sources;
+        let answers = blocking(move || wire::answers(&sources));
         answers.await.map_err(|error| error.to_string())?
     }
 
@@ -1278,13 +1318,12 @@ fn millis(time: &str) -> f64 {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_context_match_is_drawn_twice_but_selected_on_its_navigation_side_only() {
-        let comparison = Comparison::new(ComparisonInput {
+    fn comparison(kind: ComparisonKind) -> Comparison {
+        Comparison::new(ComparisonInput {
             server: "local".to_owned(),
             folder: String::new(),
             thread: None,
-            kind: ComparisonKind::WorkingTree,
+            kind,
             base: None,
             commit: None,
             turn: None,
@@ -1293,7 +1332,61 @@ mod tests {
             ignore_whitespace: false,
             open: false,
             hide_tests: false,
-        });
+        })
+    }
+
+    #[tokio::test]
+    async fn a_hidden_refresh_waits_even_when_the_queued_work_runs_later() {
+        let comparison = comparison(ComparisonKind::Commit);
+        let me = &comparison.0;
+        comparison.refresh();
+        assert!(me.stale.get() && !me.loading.get());
+        comparison.watch(true);
+        assert!(me.loading.get());
+        comparison.watch(false);
+        me.work.end();
+        me.work.run().await;
+        assert!(me.stale.get() && !me.loading.get());
+    }
+
+    #[tokio::test]
+    async fn a_hidden_comparison_starts_no_reads_and_reopens_near_the_view() {
+        let comparison = comparison(ComparisonKind::Commit);
+        let me = &comparison.0;
+        me.diff.borrow_mut().list(
+            (0..10)
+                .map(|n| Listed {
+                    path: format!("f{n}"),
+                    added: 3_000,
+                    ..Listed::default()
+                })
+                .collect(),
+        );
+        comparison.set_all_open(true);
+        let held = me.diff.borrow_mut().reads(0);
+        assert_eq!(held.len(), 4);
+        comparison.set_near(7);
+        comparison.watch(true);
+        comparison.watch(false);
+        me.diff.borrow_mut().failed(&held[0], "gone");
+        me.redraw();
+        let available = me.diff.borrow_mut().reads(7);
+        assert_eq!(available.len(), 1);
+        assert_eq!(available[0].files()[0].path, "f7");
+        me.diff.borrow_mut().cancel(&available[0]);
+        comparison.watch(true);
+        assert!(me.diff.borrow_mut().reads(0).is_empty());
+        comparison.watch(false);
+        me.work.end();
+        me.work.run().await;
+        let resumed = me.diff.borrow_mut().reads(7);
+        assert_eq!(resumed.len(), 1);
+        assert_eq!(resumed[0].files()[0].path, "f7");
+    }
+
+    #[test]
+    fn a_context_match_is_drawn_twice_but_selected_on_its_navigation_side_only() {
+        let comparison = comparison(ComparisonKind::WorkingTree);
         let files = patch::read("diff --git a/a b/a\n@@ -3,2 +6,2 @@\n-x\n+x\n 🙂x\n").unwrap();
         comparison.0.diff.borrow_mut().whole(files);
         let query = Query {

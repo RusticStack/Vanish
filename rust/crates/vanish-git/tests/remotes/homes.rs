@@ -1,18 +1,17 @@
 //! Two local bare repositories, one shared choice, and a checkout cloned from the mirror.
 #![allow(clippy::unwrap_used, reason = "a failed fixture is a test failure")]
 
-mod support;
-
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use support::{commit_all, git, init, run, write};
 use tokio_util::sync::CancellationToken;
 use vanish_git::homes;
 use vanish_git::push::{PushState, PushStatus};
 use vanish_git::refs::ListRefsInput;
 use vanish_git::status::{LocalOptions, RemoteOptions, Status};
-use vanish_git::{CommitDriver, DriverPaths, GitDriver};
+use vanish_git::{CommitDriver, DriverPaths, Git, GitDriver, GitOptions};
+
+use crate::support::{self, commit_all, git, git_env, init, run, write};
 
 struct Pair {
     _temp: tempfile::TempDir,
@@ -212,6 +211,78 @@ async fn linked_worktrees_share_the_choice_and_status_uses_the_primary_immediate
             .iter()
             .any(|r| r.name == "factory/trunk" && r.is_default)
     );
+}
+
+#[tokio::test]
+async fn polls_resolve_the_recorded_base_against_the_current_primary() {
+    let pair = Pair::new();
+    let (repo, cancel) = (&pair.work, &pair.cancel);
+    run(repo, &["checkout", "-q", "-b", "feature"]);
+    pair.edit("feature");
+    let key = "branch.feature.vanish-merge-base-ref";
+    run(repo, &["config", key, "refs/remotes/origin/main"]);
+    let trace = pair.root.join("trace");
+    std::fs::create_dir(&trace).unwrap();
+    let mut env: Vec<_> = git_env().into_iter().map(|(k, v)| (k, Some(v))).collect();
+    env.push((
+        "GIT_TRACE2_EVENT".into(),
+        Some(trace.clone().into_os_string()),
+    ));
+    let counting = Status::new(
+        Git::new(GitOptions {
+            ceiling_directory: None,
+            env,
+        }),
+        Box::new(|| Duration::ZERO),
+    );
+    let calls = || std::fs::read_dir(&trace).unwrap().count();
+    let poll = || async {
+        let before = calls();
+        let poll = counting
+            .read_poll(repo, Some("feature"), false, cancel)
+            .await
+            .unwrap();
+        let count = calls() - before;
+        let full = Status::new(git(), Box::new(|| Duration::ZERO));
+        let options = RemoteOptions {
+            without_refresh: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            poll.details,
+            full.remote_details(repo, &options, cancel).await.unwrap()
+        );
+        (poll, count)
+    };
+    let (implicit, ordinary) = poll().await;
+    assert_eq!(implicit.details.ahead_count, 1);
+    run(repo, &["config", "vanish.primaryRemote", "origin"]);
+    let (explicit, same) = poll().await;
+    assert_eq!(implicit.details, explicit.details);
+    // The branch once came from the mirror. Both comparisons now use factory.
+    run(repo, &["update-ref", "refs/remotes/factory/main", "HEAD"]);
+    pair.select(repo).await;
+    let (switched, changed) = poll().await;
+    assert_eq!(switched.details.ahead_count, 0);
+    run(repo, &["branch", "factory/main"]);
+    let (aliased, _) = poll().await;
+    assert_ne!(switched.input_stamp, aliased.input_stamp);
+    // Recent Git rejects overlapping names in remote add, but still reads old configs.
+    run(repo, &["config", "remote.team.url", "../mirror.git"]);
+    run(repo, &["config", "remote.team/origin.url", "../mirror.git"]);
+    run(repo, &["config", key, "refs/remotes/team/origin/main"]);
+    let (slashed, nested) = poll().await;
+    assert_eq!(slashed.details.ahead_count, 0);
+    run(repo, &["update-ref", "-d", "refs/remotes/factory/main"]);
+    let (missing, _) = poll().await;
+    assert_eq!(missing.details.ahead_count, 1);
+    // The explicit choice needs one strict clone-local config read.
+    for selected in [same, changed, nested] {
+        assert!(
+            selected <= ordinary + 1,
+            "{selected} explicit vs {ordinary} implicit Git processes"
+        );
+    }
 }
 
 #[tokio::test]

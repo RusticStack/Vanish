@@ -150,7 +150,7 @@ impl MoveGit {
             return Err(MoveError::NotARepository { cwd: input.cwd });
         }
         let top_level = run.top_level(&input.cwd).await?;
-        let (files, checkout) = capture::record(run, &top_level).await?;
+        let (files, checkout, working) = capture::record(run, &top_level).await?;
         let mut captured = Capture {
             main: checkout,
             extras: Vec::new(),
@@ -166,6 +166,9 @@ impl MoveGit {
             .answer(&top_level, ["symbolic-ref", "--quiet", "HEAD"])
             .await?
             .and_then(|head| branch_name_from_head_ref(&head));
+        if tip != working.tip || branch.as_deref().unwrap_or("(detached)") != working.branch {
+            return Err(MoveError::Changed);
+        }
         let env = HookSwitches::read(run, &top_level)
             .await?
             .env(run, Vec::new(), &[]);
@@ -174,6 +177,7 @@ impl MoveGit {
             SnapshotInput {
                 top_level: &top_level,
                 tip: &tip,
+                working,
                 untracked: &captured.files.untracked,
                 index: scratch_index(&run.git_dir(&top_level).await?, &input.move_id),
                 message: &format!("Vanish handoff {}", input.move_id),
@@ -279,6 +283,63 @@ async fn has_commit(run: Run<'_>, cwd: &Path) -> Result<bool, MoveError> {
     }
 }
 
+/// Paths may contain newlines. Accept only an unambiguous three-line answer, otherwise
+/// ask separately as on older Git versions.
+fn child_paths(output: &str) -> Option<(PathBuf, PathBuf)> {
+    let mut fields = output.strip_suffix('\n')?.split('\n');
+    let root = Path::new(fields.next()?);
+    let common = Path::new(fields.next()?);
+    let tip = fields.next()?;
+    (fields.next().is_none()
+        && !output.contains('\r')
+        && root.is_absolute()
+        && common.is_absolute()
+        && matches!(tip.len(), 40 | 64)
+        && tip.bytes().all(|byte| byte.is_ascii_hexdigit()))
+    .then(|| (root.to_owned(), common.to_owned()))
+}
+
+pub(super) async fn child_checkout(
+    run: Run<'_>,
+    cwd: &Path,
+) -> Result<Option<(PathBuf, PathBuf)>, MoveError> {
+    if run.cancel.is_cancelled() {
+        return Err(MoveError::Cancelled);
+    }
+    if !tokio::fs::try_exists(cwd).await.unwrap_or(false) {
+        return Ok(None);
+    }
+    let probe = command(
+        cwd,
+        [
+            "rev-parse",
+            "--path-format=absolute",
+            "--show-toplevel",
+            "--git-common-dir",
+            "--verify",
+            "HEAD",
+        ],
+    )
+    .allow_failure();
+    match run.run(probe).await {
+        Ok(output)
+            if output.exit_code == 0 && !output.stdout_truncated && !output.stdout_invalid_utf8 =>
+        {
+            if let Some(paths) = child_paths(&output.stdout) {
+                return Ok(Some(paths));
+            }
+        }
+        Err(MoveError::Cancelled) => return Err(MoveError::Cancelled),
+        _ => {}
+    }
+    if !has_commit(run, cwd).await? {
+        return Ok(None);
+    }
+    let root = run.top_level(cwd).await?;
+    let common = run.common_dir(&root).await?;
+    Ok(Some((root, common)))
+}
+
 /// How many branches fit on the command line that joins them: Windows ends it at 32,767
 /// characters, and a SHA-256 id takes 68 of them.
 fn branch_limit(tip: &str) -> usize {
@@ -369,31 +430,34 @@ async fn pack_extra(
         }
         return Ok(packed);
     };
-    if !tokio::fs::try_exists(cwd).await.unwrap_or(false) || !has_commit(run, cwd).await? {
+    let Some((top_level, repository)) = child_checkout(run, cwd).await? else {
         return Ok(PackedExtra::left(
             extra,
             "The checkout is no longer available.",
         ));
-    }
-    let top_level = run.top_level(cwd).await?;
+    };
     if top_level == main.top_level {
         return Ok(PackedExtra::nothing(extra));
     }
-    if run.common_dir(&top_level).await? != main.repository {
+    if repository != main.repository {
         return Ok(PackedExtra::left(
             extra,
             "It is a checkout of another repository.",
         ));
     }
-    let (files, checkout) = capture::record(run, &top_level).await?;
+    let (files, checkout, working) = capture::record(run, &top_level).await?;
     captured.extras.push(checkout);
     let tip = run.text(&top_level, ["rev-parse", "HEAD"]).await?;
+    if tip != working.tip {
+        return Err(MoveError::Changed);
+    }
     let hooks = HookSwitches::read(run, &top_level).await?;
     let taken = snapshot::take(
         run,
         SnapshotInput {
             top_level: &top_level,
             tip: &tip,
+            working,
             untracked: &files.untracked,
             index: scratch_index(&run.git_dir(&top_level).await?, id),
             message: "Uncommitted work when its thread moved",
@@ -530,4 +594,21 @@ impl Bundle<'_> {
             .envs(&identity);
         Ok(run.run(commit).await?.stdout.trim().to_owned())
     }
+}
+
+#[test]
+fn child_probe_keeps_spaces_and_rejects_ambiguous_paths() {
+    let root = std::env::temp_dir().join("child tree ");
+    let common = root.join(".git");
+    let output = format!(
+        "{}\n{}\n{}\n",
+        root.display(),
+        common.display(),
+        "1".repeat(64)
+    );
+    assert_eq!(child_paths(&output), Some((root, common)));
+    assert!(child_paths(&output.replace("child", "child\nnext")).is_none());
+    assert!(child_paths(&output.replace("child", "child\r")).is_none());
+    assert!(child_paths(&output.replace(&"1".repeat(64), "HEAD")).is_none());
+    assert!(child_paths(&format!("--path-format=absolute\n{output}")).is_none());
 }

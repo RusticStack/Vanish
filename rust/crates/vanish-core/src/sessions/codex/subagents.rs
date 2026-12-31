@@ -24,6 +24,9 @@ use crate::sessions::bridge::{
 };
 use crate::sessions::notification::{Report, Work, background_work};
 
+#[cfg(test)]
+mod tests;
+
 /// What a child native thread is.
 pub(super) struct Child {
     pub session: u64,
@@ -78,10 +81,12 @@ impl Subagents {
             .map(|child| child.parent_turn.as_str())
     }
 
-    pub(super) fn is_parent(&self, turn_id: &str) -> bool {
+    pub(super) fn parents(&self, token: u64) -> HashSet<&str> {
         self.children
             .values()
-            .any(|child| child.parent_turn == turn_id)
+            .filter(|child| child.session == token)
+            .map(|child| child.parent_turn.as_str())
+            .collect()
     }
 
     pub(super) fn node_of(&self, thread_id: &str) -> Option<vanish_contracts::NodeId> {
@@ -94,6 +99,12 @@ impl Subagents {
         self.selections
             .get(thread_id)
             .map(|selection| selection.model.as_str())
+    }
+
+    pub(super) fn remove_thread(&mut self, thread: &str) {
+        self.pending.remove(thread);
+        self.selections.remove(thread);
+        self.rerouted.remove(thread);
     }
 
     pub(super) fn remove_session(&mut self, token: u64) {
@@ -357,15 +368,7 @@ impl State {
                 return;
             };
             // A child can message its root, which is never one of its subagents.
-            if resumed
-                && turn
-                    .input
-                    .provider_thread
-                    .native_thread_ref
-                    .as_ref()
-                    .and_then(|r| r.native_id.as_deref())
-                    == Some(thread.as_str())
-            {
+            if resumed && turn.root.native_thread_id.as_deref() == Some(thread.as_str()) {
                 return;
             }
             let root = turn.scope.root_node_id.clone();
@@ -503,7 +506,7 @@ impl State {
         let session = turn.session;
         let ordinal = turn.positions.get(&spawn.native_item_id, now).ordinal;
         let scope = turn.scope.clone();
-        let input = Arc::clone(&turn.input);
+        let root = Arc::clone(&turn.root);
         let parent_thread = Arc::clone(&turn.app_thread);
         let parent_provider_thread = turn.provider_thread.clone();
         let parent_native_thread = turn.native_thread_id.clone();
@@ -511,7 +514,7 @@ impl State {
         let child_root =
             ids::node_from_provider_item(&driver, &format!("{}:thread-root", spawn.native_item_id));
         let child_thread_id = ids::subagent_thread(&driver, None, &thread_id);
-        let instance = input.model_selection.instance_id.clone();
+        let instance = root.model_selection.instance_id.clone();
         let provider_thread = OrchestrationV2ProviderThread {
             id: ids::provider_thread(&driver, None, &thread_id),
             driver: driver.clone(),
@@ -549,7 +552,7 @@ impl State {
             .or_else(|| spawn.model.clone());
         // A child's effort can differ from the parent's: until Codex reports it, show none.
         let thread_selection = reported.clone().unwrap_or_else(|| {
-            let mut selection = input.model_selection.clone();
+            let mut selection = root.model_selection.clone();
             if let Some(model) = &model {
                 selection.model.clone_from(model);
             }
@@ -813,7 +816,7 @@ impl State {
             return;
         };
         let driver = parent.scope.driver.clone();
-        let input = Arc::clone(&parent.input);
+        let root = Arc::clone(&parent.root);
         child.last_ordinal += 1;
         let ordinal = child.last_ordinal;
         let node_id = if ordinal == 1 {
@@ -838,7 +841,7 @@ impl State {
             thread_id.to_owned(),
             turn_id.to_owned(),
             scope,
-            input,
+            root,
             Arc::clone(&child.app_thread),
             child.provider_thread.clone(),
             ordinal,

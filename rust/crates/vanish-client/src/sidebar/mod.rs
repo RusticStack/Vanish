@@ -13,6 +13,7 @@ mod list;
 mod menu;
 mod model;
 mod model_name;
+mod navigation;
 mod order_key;
 mod parking;
 mod pins;
@@ -37,8 +38,8 @@ pub use model::*;
 pub(crate) use model_name::{model_name, model_name_from_slug};
 pub use parking::after_parking;
 pub use projects::{Favicon, ProjectEntry, ProjectMember, entry_of, projects};
+pub(crate) use pull_requests::is_about;
 pub use pull_requests::{
     Checks as PullRequestChecks, ListedPullRequest, ThreadPullRequest, pull_request, pull_requests,
 };
-pub(crate) use pull_requests::{Key as PullRequestKey, is_about};
 pub use world::is_hidden;

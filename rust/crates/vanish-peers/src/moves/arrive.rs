@@ -1,6 +1,11 @@
 //! The computer a chat moves to: it takes the files, makes the checkout and the chat, and lets its
 //! agent go on. Every step may be cut off and asked for again.
 
+mod claim;
+mod copies;
+mod recovery;
+mod upload;
+
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -15,7 +20,6 @@ use tokio::io::AsyncWriteExt as _;
 use tokio::sync::{OnceCell, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
-use uuid::Uuid;
 use vanish_assets::Assets;
 use vanish_contracts::{
     ChatAttachment, CommandId, EnvironmentId, MessageId, OrchestrationV2Actor,
@@ -31,13 +35,15 @@ use vanish_db::rusqlite::{Connection, OptionalExtension as _, params};
 use vanish_git::moves::{Applied, AppliedBranch, ApplyInput, MAX_BUNDLE_BYTES, MoveGit};
 use vanish_http::{Body, empty};
 
+use super::space::{Reservation, Space, space_for};
 use super::{
     CHECK, Choice, Entry, GitWork, HOLD_SECONDS, MAX_ATTACHMENTS, MAX_FILES, MAX_MANIFEST,
-    MOVE_RESERVE, Manifest, Ownership, PATH, Prospect, Question, Source, Status, Target, What,
-    is_move_id, moved_thread_id, scratch, targets,
+    Manifest, Ownership, PATH, Prospect, Question, Source, Status, Target, What, is_move_id,
+    moved_thread_id, scratch, targets,
 };
 use crate::Host;
 use crate::http::{answer_json, read_json, refuse};
+use upload::{Upload, Version, upload_name};
 
 /// How long an upload may stand still.
 const STALLED: Duration = Duration::from_secs(60);
@@ -60,6 +66,7 @@ struct Inner {
     assets: Assets,
     git: MoveGit,
     landings: Mutex<HashMap<String, Landing>>,
+    space: Space,
     recovered: OnceCell<()>,
     tasks: TaskTracker,
     stop: CancellationToken,
@@ -75,12 +82,13 @@ struct Row {
     thread_id: Option<String>,
     message: Option<String>,
     updated_at: i64,
+    upload: Option<String>,
 }
 
 fn row(conn: &Connection, id: &str) -> Result<Option<Row>, Error> {
     let found = conn
         .prepare_cached(
-            "SELECT state, thread_id, message, updated_at FROM peer_moves WHERE id = ?1",
+            "SELECT state, thread_id, message, updated_at, upload FROM peer_moves WHERE id = ?1",
         )?
         .query_row([id], |row| {
             Ok(Row {
@@ -88,6 +96,7 @@ fn row(conn: &Connection, id: &str) -> Result<Option<Row>, Error> {
                 thread_id: row.get(1)?,
                 message: row.get(2)?,
                 updated_at: row.get(3)?,
+                upload: row.get(4)?,
             })
         })
         .optional()?;
@@ -118,7 +127,10 @@ fn retained_uploads(conn: &Connection, now: i64) -> Result<HashSet<String>, Erro
          WHERE state = 'received' AND updated_at < ?2",
         params![now, now - ABANDONED],
     )?;
-    let mut statement = conn.prepare("SELECT id FROM peer_moves WHERE state = 'received'")?;
+    let mut statement = conn.prepare(
+        "SELECT coalesce('part-' || upload, 'in-' || id) FROM peer_moves
+         WHERE state IN ('received', 'landing', 'imported')",
+    )?;
     let ids = statement.query_map([], |row| row.get::<_, String>(0))?;
     Ok(ids.collect::<Result<_, _>>()?)
 }
@@ -142,14 +154,14 @@ impl From<io::Error> for Trouble {
 
 enum Taken {
     Checkout(Box<Applied>),
-    Folder(PathBuf),
+    Folder(PathBuf, String),
 }
 
 /// What a landing made so far.
 #[derive(Default)]
 struct Made {
     workspace: Option<Taken>,
-    attachments: Vec<String>,
+    space: Vec<Reservation>,
 }
 
 /// The place a chat works in here.
@@ -288,24 +300,34 @@ fn attachment_size(attachment: &ChatAttachment) -> Option<u64> {
 struct Copies {
     folder: PathBuf,
     bytes: u64,
-    files: Vec<ChatAttachment>,
+    files: Vec<copies::Copy>,
 }
 
 fn attachment_copies(
     messages: &mut [MovedMessage],
-    destination: impl Fn(&ChatAttachment) -> Option<(ChatAttachment, PathBuf)>,
+    destination: impl Fn(&ChatAttachment) -> Option<(ChatAttachment, PathBuf, PathBuf)>,
 ) -> Result<Option<Copies>, Trouble> {
     let invalid = || Trouble("The move contains an invalid attachment.".to_owned());
     let mut names = HashSet::new();
     let mut files = Vec::new();
     let mut bytes = 0_u64;
     for attachment in messages.iter_mut().flat_map(|m| &mut m.attachments) {
-        let (taken, path) = destination(attachment).ok_or_else(invalid)?;
+        let (taken, path, source) = destination(attachment).ok_or_else(invalid)?;
         // Display names can differ between messages even when the bytes have one destination.
         let original = std::mem::replace(attachment, taken);
-        if names.insert(path) {
-            bytes = bytes.saturating_add(attachment_size(&original).ok_or_else(invalid)?);
-            files.push(original);
+        if names.insert(path.clone()) {
+            let size = attachment_size(&original).ok_or_else(invalid)?;
+            bytes = bytes.saturating_add(size);
+            files.push(copies::Copy {
+                id: path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .ok_or_else(invalid)?
+                    .to_owned(),
+                path,
+                source,
+                bytes: size,
+            });
             if bytes > MAX_ATTACHMENTS || files.len() > MAX_FILES {
                 return Err(invalid());
             }
@@ -320,19 +342,6 @@ fn attachment_copies(
         bytes,
         files,
     }))
-}
-
-/// A bundle's compressed size cannot predict a full checkout or its submodules.
-fn space_for(free: Option<u64>, required: u64) -> Result<(), &'static str> {
-    match free {
-        None => {
-            Err("The destination could not check free disk space. Check its storage and retry.")
-        }
-        Some(bytes) if bytes.saturating_sub(required) < MOVE_RESERVE => {
-            Err("The destination needs more free disk space for this move. Free space and retry.")
-        }
-        Some(_) => Ok(()),
-    }
 }
 
 fn internal(error: &Error) -> Response<Body> {
@@ -358,14 +367,18 @@ impl Arrivals {
             assets,
             git,
             landings,
+            space: Space::default(),
             recovered: OnceCell::new(),
             tasks,
             stop,
         }))
     }
 
-    fn folder(&self, id: &str) -> PathBuf {
-        self.0.host.moves_dir().join(format!("in-{id}"))
+    fn folder(&self, cut: &Cut) -> PathBuf {
+        self.0
+            .host
+            .moves_dir()
+            .join(upload_name(&cut.id, cut.upload.as_deref()))
     }
 
     async fn receipt(&self, id: &str) -> Result<Option<Row>, Error> {
@@ -579,6 +592,43 @@ impl Arrivals {
             .map_err(Trouble)
     }
 
+    pub(super) async fn check_destination(
+        &self,
+        thread: &vanish_contracts::OrchestrationV2AppThread,
+        destination: &vanish_contracts::OrchestrationV2ImportDestination,
+    ) -> Result<(), String> {
+        let target = &destination.target;
+        if thread.worktree_path.as_ref() != Some(&destination.worktree_path)
+            || thread.provider_instance_id != target.instance_id
+            || thread.model_selection.instance_id != target.instance_id
+            || thread.model_selection.model != target.model
+            || thread.runtime_mode != target.runtime_mode
+            || thread.interaction_mode != target.interaction_mode
+        {
+            return Err(targets::CHANGED.to_owned());
+        }
+        let host = &self.0.host;
+        let matches = match (&target.project, &target.repository) {
+            (Some(project), Some(repository)) => {
+                project.id == thread.project_id
+                    && host
+                        .repository(destination.worktree_path.clone())
+                        .await
+                        .as_ref()
+                        == Some(repository)
+            }
+            (None, None) => host.is_scratch_project(&thread.project_id).await,
+            _ => false,
+        };
+        if !matches {
+            return Err(
+                "The imported checkout changed. Review the folder and send a new instruction."
+                    .to_owned(),
+            );
+        }
+        self.validate(target).await.map_err(|error| error.0)
+    }
+
     pub(super) async fn check_import(&self, id: &ThreadId) -> Result<(), String> {
         let id = id.clone();
         let pending = self
@@ -605,18 +655,19 @@ impl Arrivals {
             Ok(row) => row,
             Err(error) => return internal(&error),
         };
-        let previous = receipt.as_ref().map(|row| row.updated_at);
+        let previous = receipt.as_ref().map(Version::of);
         match status_of(receipt) {
             Status::Unknown if previous.is_none() => {}
             Status::Received => {}
             Status::Cancelled => return refuse(StatusCode::CONFLICT, CANCELLED),
             status => return answer_json(&status),
         }
-        let part = self
-            .0
-            .host
-            .moves_dir()
-            .join(format!("part-{}", Uuid::new_v4().simple()));
+        let upload = match Upload::new(&self.0.host.moves_dir(), self.0.tasks.clone()).await {
+            Ok(upload) => upload,
+            Err(error) => {
+                return refuse(StatusCode::INTERNAL_SERVER_ERROR, &Trouble::from(error).0);
+            }
+        };
         let started = Instant::now();
         let mut reader = Reader {
             body,
@@ -624,7 +675,7 @@ impl Arrivals {
             received: 0,
             first: None,
         };
-        let received = self.store(id, previous, &part, &mut reader).await;
+        let received = self.store(id, previous, upload, &mut reader).await;
         tracing::debug!(
             move_id = id,
             elapsed = ?started.elapsed(),
@@ -634,12 +685,6 @@ impl Arrivals {
             "move reception ended"
         );
         drop(reader);
-        if !matches!(received, Ok(Ok(Status::Received)))
-            && let Err(error) = tokio::fs::remove_dir_all(&part).await
-            && error.kind() != io::ErrorKind::NotFound
-        {
-            tracing::warn!(%error, "could not remove the files of a move that broke off");
-        }
         match received {
             Ok(Ok(status)) => answer_json(&status),
             Ok(Err(message)) => refuse(StatusCode::BAD_REQUEST, message),
@@ -650,12 +695,12 @@ impl Arrivals {
     async fn store(
         &self,
         id: &str,
-        previous: Option<i64>,
-        part: &Path,
+        previous: Option<Version>,
+        upload: Upload,
         reader: &mut Reader,
     ) -> Result<Result<Status, &'static str>, Trouble> {
         const INVALID: &str = "The other computer could not read this move. Update Vanish on both.";
-        tokio::fs::create_dir_all(part).await?;
+        let part = &upload.path;
         let size = reader.exactly(4).await?;
         let size = <[u8; 4]>::try_from(size)
             .map(u32::from_be_bytes)
@@ -676,10 +721,15 @@ impl Arrivals {
         let required = manifest.files.iter().fold(u64::from(size), |bytes, file| {
             bytes.saturating_add(file.size)
         });
-        let staging = self.0.host.free_bytes(self.0.host.moves_dir()).await;
-        if let Err(message) = space_for(staging, required) {
-            return Ok(Err(message));
-        }
+        let reservation = match self
+            .0
+            .space
+            .reserve(&*self.0.host, self.0.host.moves_dir(), required)
+            .await
+        {
+            Ok(reservation) => reservation,
+            Err(message) => return Ok(Err(message)),
+        };
         tokio::fs::write(part.join("manifest.json"), text).await?;
         for (index, entry) in manifest.files.iter().enumerate() {
             if !matches!(entry.what, What::Folder { .. }) {
@@ -689,22 +739,9 @@ impl Arrivals {
             }
         }
 
-        let (id, part, folder) = (id.to_owned(), part.to_path_buf(), self.folder(id));
-        let source = manifest.source;
-        let store = &self.0.threads.env().store;
-        let status = store
-            .transact(move |tx| {
-                commit_upload(
-                    tx.conn(),
-                    &id,
-                    &source,
-                    &part,
-                    &folder,
-                    previous,
-                    crate::now().epoch_millis(),
-                )
-            })
-            .await??;
+        let status = upload
+            .commit(self, id, manifest.source, previous, reservation)
+            .await?;
         Ok(status.ok_or("Another upload of this move finished first. Try the move again."))
     }
 
@@ -714,20 +751,30 @@ impl Arrivals {
         if !matches!(status, Status::Received | Status::Landing) {
             return Ok(status);
         }
-        let mut landing = self.landing(id);
+        self.request(id, claim::Request::Land).await
+    }
+
+    async fn request(&self, id: &str, purpose: claim::Request) -> Result<Status, Error> {
+        let mut landing = self.landing(id, purpose);
+        if purpose == claim::Request::Withdraw {
+            landing.cancel.cancel();
+        }
         let held = Duration::from_secs(HOLD_SECONDS);
         let _ = tokio::time::timeout(held, landing.done.wait_for(|done| *done)).await;
         self.status(id).await
     }
 
     /// The landing under way, or a new one.
-    fn landing(&self, id: &str) -> Landing {
+    fn landing(&self, id: &str, purpose: claim::Request) -> Landing {
         let mut landings = self
             .0
             .landings
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if let Some(landing) = landings.get(id) {
+        // A panic or an aborted task also closes the sender. Its durable claim may remain.
+        if let Some(landing) = landings.get(id)
+            && landing.done.has_changed().is_ok()
+        {
             return landing.clone();
         }
         let (told, done) = watch::channel(false);
@@ -738,7 +785,7 @@ impl Arrivals {
         landings.insert(id.to_owned(), landing.clone());
         let (this, id, cancel) = (self.clone(), id.to_owned(), landing.cancel.clone());
         self.0.tasks.spawn(async move {
-            if let Err(error) = this.bring_down(&id, &cancel).await {
+            if let Err(error) = this.worker(&id, purpose, &cancel).await {
                 tracing::error!(%error, "the state of a move could not be written down");
             }
             let mut landings = this
@@ -753,29 +800,22 @@ impl Arrivals {
         landing
     }
 
-    async fn bring_down(&self, id: &str, cancel: &CancellationToken) -> Result<(), Error> {
-        let taken = self
-            .update(
-                id,
-                "state = 'received'",
-                "state = 'landing', message = NULL",
-                Vec::new(),
-            )
-            .await?;
-        if !taken {
-            return Ok(());
-        }
+    async fn bring_down(&self, cut: &Cut, cancel: &CancellationToken) -> Result<(), Error> {
+        let id = &cut.id;
         let mut made = Made::default();
-        let landed = self.make(id, cancel, &mut made).await;
+        let landed = self.make(cut, cancel, &mut made).await;
         let Err(Trouble(message)) = landed else {
-            self.forget_files(id).await;
+            self.forget_files(cut);
             return Ok(());
         };
+        // A lost database acknowledgement must never undo a committed import.
+        if self.status(id).await? != Status::Landing {
+            return Ok(());
+        }
         self.undo(made).await;
+        copies::undo(self, cut).await?;
         if self.0.stop.is_cancelled() {
-            // Not its failure: it is asked to land again once this server is back.
-            self.update(id, "state = 'landing'", "state = 'received'", Vec::new())
-                .await?;
+            self.release_claim(id, false).await?;
             return Ok(());
         }
         let set = if cancel.is_cancelled() {
@@ -785,7 +825,7 @@ impl Arrivals {
         };
         self.update(id, "state = 'landing'", set, vec![message])
             .await?;
-        self.forget_files(id).await;
+        self.forget_files(cut);
         Ok(())
     }
 
@@ -813,42 +853,37 @@ impl Arrivals {
             .await
     }
 
-    async fn forget_files(&self, id: &str) {
-        if let Err(error) = tokio::fs::remove_dir_all(self.folder(id)).await
-            && error.kind() != io::ErrorKind::NotFound
-        {
-            tracing::warn!(%error, "could not remove the files of a move");
-        }
+    fn forget_files(&self, cut: &Cut) {
+        super::retire(&self.0.tasks, self.folder(cut));
     }
 
     async fn undo(&self, made: Made) {
         match made.workspace {
             Some(Taken::Checkout(applied)) => applied.undo().await,
-            Some(Taken::Folder(folder)) => {
-                if let Err(error) = tokio::fs::remove_dir_all(&folder).await {
-                    tracing::warn!(%error, "could not remove the folder of a move that failed");
-                }
+            Some(Taken::Folder(folder, identity)) => {
+                recovery::finish_folder(folder, identity, false).await
             }
             None => {}
-        }
-        if let Err(error) = self.0.assets.remove_attachments(made.attachments).await {
-            tracing::warn!(%error, "could not remove the attachments of a move that failed");
         }
     }
 
     async fn make(
         &self,
-        id: &str,
+        cut: &Cut,
         cancel: &CancellationToken,
         made: &mut Made,
     ) -> Result<(), Trouble> {
+        let id = &cut.id;
         let started = Instant::now();
-        let folder = self.folder(id);
+        let folder = self.folder(cut);
         let text = tokio::fs::read(folder.join("manifest.json")).await?;
         let mut manifest = read_manifest(&text)?;
         let thread_id = moved_thread_id(&manifest.source, id)
             .ok_or_else(|| Trouble("The move has no valid id.".to_owned()))?;
-        if !matches_target(&manifest, &self.0.here) || !is_sensible(&manifest) {
+        if cut.thread_id.as_deref() != Some(thread_id.as_str())
+            || !matches_target(&manifest, &self.0.here)
+            || !is_sensible(&manifest)
+        {
             return Err(Trouble(targets::UPDATE.to_owned()));
         }
         let target = manifest
@@ -905,7 +940,7 @@ impl Arrivals {
             return Err(Trouble(CANCELLED.to_owned()));
         }
         drop(checkout);
-        self.take_attachments(&thread_id, &mut manifest, &files, made)
+        self.take_attachments(&thread_id, &mut manifest, folder, cancel, made)
             .await?;
         if cancel.is_cancelled() {
             return Err(Trouble(CANCELLED.to_owned()));
@@ -919,6 +954,7 @@ impl Arrivals {
         self.validate(target).await?;
         let chat = self.chat(manifest, thread_id.clone(), workspace)?;
         let row_id = id.to_owned();
+        let upload = cut.upload.clone();
         let thread = thread_id.as_str().to_owned();
         let created = self
             .0
@@ -928,16 +964,28 @@ impl Arrivals {
             .transact(move |tx| {
                 let now = crate::now();
                 let created = tx.import_moved(chat, now)?;
-                tx.conn().execute(
+                let saved = tx.conn().execute(
                     "UPDATE peer_moves SET state = 'imported', thread_id = ?2, updated_at = ?3,
                        turn_saved = 1
-                     WHERE id = ?1",
-                    params![row_id, thread, now.epoch_millis()],
+                     WHERE id = ?1 AND state = 'landing' AND upload IS ?4",
+                    params![row_id, thread, now.epoch_millis(), upload],
                 )?;
+                if saved != 1 {
+                    return Err(crate::invalid("the move no longer owns this upload"));
+                }
                 Ok(created)
             })
             .await?;
-        if !created {
+        made.space.clear();
+        if created {
+            match made.workspace.take() {
+                Some(Taken::Checkout(applied)) => applied.accept().await,
+                Some(Taken::Folder(folder, identity)) => {
+                    recovery::finish_folder(folder, identity, true).await;
+                }
+                None => {}
+            }
+        } else {
             // An earlier try made the chat, with a checkout of its own.
             self.undo(std::mem::take(made)).await;
         }
@@ -966,32 +1014,23 @@ impl Arrivals {
         let repo_root = PathBuf::from(&project.workspace_root);
         let bundle = files.iter().find(|(what, _)| *what == What::Bundle);
         let bundle_path = bundle.map(|(_, path)| path.clone()).unwrap_or_default();
-        // Worktree paths are stored trimmed, so the folder must not end in a space the branch has.
-        // A branch that trims to "." would name the parent itself.
-        let name = work.branch.as_deref().unwrap_or_default().replace('/', "-");
-        let name = match name.trim() {
-            "" | "." | ".." => format!("handoff-{id}"),
-            name => name.to_owned(),
-        };
         let parent = directory.join(repo_root.file_name().unwrap_or_default());
-        let preferred = parent.join(&name);
-        // An earlier move of the same branch may still have its checkout there.
-        let worktree_path = if tokio::fs::symlink_metadata(&preferred).await.is_ok() {
-            parent.join(format!("{name}-{}", &id[..8]))
-        } else {
-            preferred
-        };
+        let worktree_path = parent.join(checkout_name(work.branch.as_deref(), id));
         let available = self.0.host.free_bytes(parent).await;
         space_for(available, 0).map_err(|why| Trouble(why.to_owned()))?;
         let path = worktree_path.to_string_lossy().into_owned();
         let places = vec![project.workspace_root.clone(), path.clone()];
-        self.update(
-            id,
-            "state = 'landing'",
-            "repo_root = ?3, worktree = ?4",
-            places,
-        )
-        .await?;
+        if !self
+            .update(
+                id,
+                "state = 'landing'",
+                "repo_root = ?3, worktree = ?4",
+                places,
+            )
+            .await?
+        {
+            return Err(Trouble(CANCELLED.to_owned()));
+        }
         let input = ApplyInput {
             repo_root,
             worktree_path,
@@ -1010,15 +1049,27 @@ impl Arrivals {
                 })
                 .collect(),
         };
+        let permits = Arc::new(Mutex::new(Vec::new()));
         let applied = self
             .0
             .git
             .apply_with_space(input, cancel, |folder, bytes| {
+                let permits = Arc::clone(&permits);
                 let host = Arc::clone(&self.0.host);
-                async move { space_for(host.free_bytes(folder).await, bytes) }
+                let space = self.0.space.clone();
+                async move {
+                    let reservation = space.reserve(&*host, folder, bytes).await?;
+                    permits
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push(reservation);
+                    Ok(())
+                }
             })
             .await
             .map_err(|error| Trouble(error.to_string()))?;
+        made.space
+            .append(&mut permits.lock().unwrap_or_else(PoisonError::into_inner));
         let branch = applied.branch.clone();
         made.workspace = Some(Taken::Checkout(Box::new(applied)));
         Ok(Workspace {
@@ -1044,18 +1095,31 @@ impl Arrivals {
             .await
             .map_err(Trouble)?
             .ok_or_else(|| Trouble("Could not create a No project folder.".to_owned()))?;
-        made.workspace = Some(Taken::Folder(PathBuf::from(&folder)));
-        let free = host.free_bytes(PathBuf::from(&folder)).await;
-        space_for(free, scratch_bytes).map_err(|why| Trouble(why.to_owned()))?;
-        self.update(
-            id,
-            "state = 'landing'",
-            "worktree = ?3",
-            vec![folder.clone()],
-        )
-        .await?;
+        let path = PathBuf::from(&folder);
+        let (identity, marker) = tokio::task::spawn_blocking(move || recovery::claim_folder(&path))
+            .await
+            .map_err(|error| Trouble(error.to_string()))??;
+        made.workspace = Some(Taken::Folder(PathBuf::from(&folder), identity.clone()));
+        made.space.push(
+            self.0
+                .space
+                .reserve(&**host, PathBuf::from(&folder), scratch_bytes)
+                .await
+                .map_err(|why| Trouble(why.to_owned()))?,
+        );
+        if !self
+            .update(
+                id,
+                "state = 'landing'",
+                "worktree = ?3, checkout_identity = ?4",
+                vec![folder.clone(), identity],
+            )
+            .await?
+        {
+            return Err(Trouble(CANCELLED.to_owned()));
+        }
         let place = PathBuf::from(&folder);
-        tokio::task::spawn_blocking(move || scratch::place(&place, &files))
+        tokio::task::spawn_blocking(move || scratch::place(&place, &files, Some(&marker)))
             .await
             .map_err(|error| Trouble(error.to_string()))?
             .map_err(Trouble)?;
@@ -1071,7 +1135,8 @@ impl Arrivals {
         &self,
         thread_id: &ThreadId,
         manifest: &mut Manifest,
-        files: &[(What, PathBuf)],
+        folder: PathBuf,
+        cancel: &CancellationToken,
         made: &mut Made,
     ) -> Result<(), Trouble> {
         if manifest.messages.iter().all(|m| m.attachments.is_empty()) {
@@ -1080,38 +1145,37 @@ impl Arrivals {
         let assets = self.0.assets.clone();
         let thread = thread_id.clone();
         let mut messages = std::mem::take(&mut manifest.messages);
-        let (messages, copies) = tokio::task::spawn_blocking(move || {
-            let copies = attachment_copies(&mut messages, |attachment| {
-                assets.received_attachment(&thread, attachment)
-            })?;
-            Ok::<_, Trouble>((messages, copies))
+        let files = std::mem::take(&mut manifest.files);
+        let (messages, copies, folder) = tokio::task::spawn_blocking(move || {
+            let mut copies = copies::plan(&assets, &thread, &folder, &files, &mut messages)?;
+            if let Some(copies) = &mut copies {
+                let mut missing = Vec::new();
+                for copy in copies.files.drain(..) {
+                    if copy.missing()? {
+                        missing.push(copy);
+                    } else {
+                        copies.bytes -= copy.bytes;
+                    }
+                }
+                copies.files = missing;
+            }
+            Ok::<_, Trouble>((messages, copies, folder))
         })
         .await
         .map_err(|error| Trouble(error.to_string()))??;
         manifest.messages = messages;
-        let Some(copies) = copies else {
-            return Ok(());
-        };
-        // The staging files still exist and the asset store may be on another volume.
-        let available = self.0.host.free_bytes(copies.folder).await;
-        space_for(available, copies.bytes).map_err(|why| Trouble(why.to_owned()))?;
-        let stored: HashMap<&str, &PathBuf> = files
-            .iter()
-            .filter_map(|(what, path)| match what {
-                What::Attachment { id } => Some((id.as_str(), path)),
-                _ => None,
-            })
-            .collect();
-        let invalid = || Trouble("The move contains an invalid attachment.".to_owned());
-        for original in copies.files {
-            let from = *stored.get(id_of(&original)).ok_or_else(invalid)?;
-            let taken = self
+        if let Some(copies) = copies.filter(|copies| !copies.files.is_empty()) {
+            let reservation = self
                 .0
-                .assets
-                .receive(thread_id, original, from.clone())
-                .await?
-                .ok_or_else(invalid)?;
-            made.attachments.push(id_of(&taken).to_owned());
+                .space
+                .reserve(&*self.0.host, copies.folder.clone(), copies.bytes)
+                .await
+                .map_err(|why| Trouble(why.to_owned()))?;
+            made.space.push(reservation);
+            let cancel = cancel.clone();
+            tokio::task::spawn_blocking(move || copies::save(&folder, &copies, &cancel))
+                .await
+                .map_err(|error| Trouble(error.to_string()))??;
         }
         Ok(())
     }
@@ -1135,7 +1199,7 @@ impl Arrivals {
             .project_id
             .ok_or_else(|| Trouble("The move has no project.".to_owned()))?;
         Ok(MovedChat {
-            continuation: continuation(&manifest),
+            continuation: continuation(&manifest, workspace.path.clone()),
             create: OrchestrationV2CommandThreadCreate {
                 r#type: Default::default(),
                 created_by: OrchestrationV2Actor::Agent,
@@ -1283,43 +1347,7 @@ impl Arrivals {
 
     /// Stops a move wherever it is. One that has landed stays: the answer says so.
     async fn cancel(&self, id: &str) -> Result<Status, Error> {
-        let store = &self.0.threads.env().store;
-        loop {
-            let landing = {
-                let landings = self
-                    .0
-                    .landings
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner);
-                landings.get(id).cloned()
-            };
-            if let Some(mut landing) = landing {
-                landing.cancel.cancel();
-                let _ = landing.done.wait_for(|done| *done).await;
-            }
-            let row_id = id.to_owned();
-            // Also when nothing is known of it: an upload still on its way is refused then.
-            let status = store
-                .transact(move |tx| {
-                    tx.conn().execute(
-                        "INSERT INTO peer_moves
-                           (id, source_environment, source_thread, state, updated_at)
-                         VALUES (?1, '', '', 'cancelled', ?2)
-                         ON CONFLICT (id) DO UPDATE SET state = 'cancelled', updated_at = ?2
-                           WHERE state IN ('received', 'failed')",
-                        params![row_id, crate::now().epoch_millis()],
-                    )?;
-                    Ok(status_of(row(tx.conn(), &row_id)?))
-                })
-                .await?;
-            if status == Status::Cancelled {
-                self.forget_files(id).await;
-            }
-            // Another request may have begun to land it in between.
-            if status != Status::Landing || self.0.stop.is_cancelled() {
-                return Ok(status);
-            }
-        }
+        self.request(id, claim::Request::Withdraw).await
     }
 
     /// Peer requests can arrive before the background task runs. Only transfers that can
@@ -1328,55 +1356,30 @@ impl Arrivals {
         if self.0.recovered.get().is_some() {
             return Ok(());
         }
-        sweep_once(&self.0.recovered, Box::pin(self.interrupted())).await
-    }
-
-    async fn interrupted(&self) -> Result<(PathBuf, HashSet<String>), Error> {
-        let store = &self.0.threads.env().store;
-        let open = store
-            .read(|conn| {
-                let mut statement = conn.prepare(
-                    "SELECT id, state, thread_id, repo_root, worktree, turn_saved = 0 FROM peer_moves
-                     WHERE state IN ('landing', 'imported')",
-                )?;
-                let rows = statement.query_map([], |row| {
-                    Ok(Cut {
-                        id: row.get(0)?,
-                        imported: row.get::<_, String>(1)? == "imported",
-                        thread_id: row.get(2)?,
-                        repo_root: row.get(3)?,
-                        worktree: row.get(4)?,
-                        legacy: row.get(5)?,
-                    })
-                })?;
-                Ok(rows.collect::<Result<Vec<_>, _>>()?)
-            })
-            .await?;
-        for cut in open {
-            if cut.imported {
-                self.finish(&cut).await?;
-            } else {
-                self.take_back(&cut).await?;
-            }
-        }
-        let now = crate::now().epoch_millis();
-        let known = store
-            .transact(move |tx| retained_uploads(tx.conn(), now))
-            .await?;
-        Ok((self.0.host.moves_dir(), known))
+        // The first caller can be a short-lived request. Its disconnect must not release
+        // the gate while a blocking removal or an import transaction is still in flight.
+        let this = self.clone();
+        self.0
+            .tasks
+            .spawn(async move { sweep_once(&this.0.recovered, Box::pin(this.interrupted())).await })
+            .await
+            .map_err(crate::invalid)?
     }
 
     async fn finish(&self, cut: &Cut) -> Result<(), Error> {
         let Some(Ok(thread_id)) = cut.thread_id.clone().map(ThreadId::new) else {
             return Ok(());
         };
+        if let (None, Some(path), Some(identity)) = (&cut.repo_root, &cut.worktree, &cut.identity) {
+            recovery::finish_folder(PathBuf::from(path), identity.clone(), true).await;
+        }
         if cut.legacy {
-            let path = self.folder(&cut.id).join("manifest.json");
+            let path = self.folder(cut).join("manifest.json");
             if let Ok(bytes) = tokio::fs::read(path).await
                 && let Ok(manifest) = read_manifest(&bytes)
                 && moved_thread_id(&manifest.source, &cut.id).as_ref() == Some(&thread_id)
             {
-                let pending = continuation(&manifest);
+                let pending = continuation(&manifest, None);
                 let (thread, id) = (thread_id.clone(), cut.id.clone());
                 self.0
                     .threads
@@ -1392,30 +1395,7 @@ impl Arrivals {
             }
         }
         self.go_on(&cut.id, thread_id).await;
-        self.forget_files(&cut.id).await;
-        Ok(())
-    }
-
-    async fn take_back(&self, cut: &Cut) -> Result<(), Error> {
-        match (&cut.repo_root, &cut.worktree) {
-            (Some(root), Some(worktree)) => {
-                self.0
-                    .git
-                    .discard(Path::new(root), Path::new(worktree), &cut.id)
-                    .await;
-            }
-            (None, Some(folder)) => {
-                if let Err(error) = tokio::fs::remove_dir_all(folder).await
-                    && error.kind() != io::ErrorKind::NotFound
-                {
-                    tracing::warn!(%error, "could not remove the folder of a move that was cut off");
-                }
-            }
-            _ => {}
-        }
-        let set = "state = 'received', repo_root = NULL, worktree = NULL";
-        self.update(&cut.id, "state = 'landing'", set, Vec::new())
-            .await?;
+        self.forget_files(cut);
         Ok(())
     }
 }
@@ -1436,11 +1416,17 @@ async fn sweep_once(
             };
             while let Some(folder) = folders.next_entry().await.map_err(crate::invalid)? {
                 let name = folder.file_name();
-                let id = name.to_str().and_then(|name| name.strip_prefix("in-"));
-                if id.is_some_and(|id| known.contains(id)) {
+                let Some(name) = name.to_str() else { continue };
+                if known.contains(name)
+                    || !["in-", "out-", "part-"]
+                        .iter()
+                        .any(|&prefix| name.starts_with(prefix))
+                {
                     continue;
                 }
-                if let Err(error) = tokio::fs::remove_dir_all(folder.path()).await {
+                if let Err(error) = tokio::fs::remove_dir_all(folder.path()).await
+                    && error.kind() != io::ErrorKind::NotFound
+                {
                     tracing::warn!(%error, "could not remove files left of a move");
                 }
             }
@@ -1450,9 +1436,10 @@ async fn sweep_once(
         .copied()
 }
 
-fn continuation(manifest: &Manifest) -> OrchestrationV2ImportedTurn {
+fn continuation(manifest: &Manifest, worktree_path: Option<String>) -> OrchestrationV2ImportedTurn {
     OrchestrationV2ImportedTurn {
         target: manifest.target.clone(),
+        worktree_path,
         sender: OrchestrationV2LinkedSender {
             environment_id: manifest.source.environment_id.clone(),
             thread_id: manifest.source.thread_id.clone(),
@@ -1467,7 +1454,8 @@ fn continuation(manifest: &Manifest) -> OrchestrationV2ImportedTurn {
 /// A landing that a stop cut off.
 struct Cut {
     id: String,
-    imported: bool,
+    upload: Option<String>,
+    identity: Option<String>,
     // A previous server stored the instruction only in the upload folder.
     legacy: bool,
     thread_id: Option<String>,
@@ -1475,51 +1463,22 @@ struct Cut {
     worktree: Option<String>,
 }
 
-/// Run inside the write transaction. Only acknowledge the exact body that won the race.
-/// A landing that already started must still return its ownership receipt to the sender.
-fn commit_upload(
-    conn: &Connection,
-    id: &str,
-    source: &Source,
-    part: &Path,
-    folder: &Path,
-    previous: Option<i64>,
-    now: i64,
-) -> Result<io::Result<Option<Status>>, Error> {
-    let receipt = row(conn, id)?;
-    let current = receipt.as_ref().map(|row| row.updated_at);
-    let status = status_of(receipt);
-    if current.is_some() && status != Status::Received {
-        return Ok(Ok(Some(status)));
-    }
-    if current != previous {
-        return Ok(Ok(None));
-    }
-    // Two uploads may finish in one millisecond or across a clock adjustment.
-    let stamp = current.map_or(now, |old| now.max(old.saturating_add(1)));
-    if let Err(error) = replace(part, folder) {
-        return Ok(Err(error));
-    }
-    conn.execute(
-        "INSERT OR REPLACE INTO peer_moves
-           (id, source_environment, source_thread, state, updated_at)
-         VALUES (?1, ?2, ?3, 'received', ?4)",
-        params![
-            id,
-            source.environment_id.as_str(),
-            source.thread_id.as_str(),
-            stamp
-        ],
-    )?;
-    Ok(Ok(Some(Status::Received)))
-}
-
-fn replace(part: &Path, folder: &Path) -> io::Result<()> {
-    match std::fs::remove_dir_all(folder) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-        _ => {}
-    }
-    std::fs::rename(part, folder)
+fn checkout_name(branch: Option<&str>, id: &str) -> String {
+    // Distinct branches can have the same display name, especially on Windows.
+    let name: String = branch
+        .unwrap_or("handoff")
+        .trim()
+        .chars()
+        .take(48)
+        .map(|c| {
+            if c.is_alphanumeric() || matches!(c, '-' | '_') {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    format!("{name}-{id}")
 }
 
 fn id_of(attachment: &ChatAttachment) -> &str {
@@ -1542,8 +1501,24 @@ pub(super) fn provider_name(driver: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
+    use super::super::MOVE_RESERVE;
     use super::*;
     use vanish_contracts::ChatFileAttachment;
+
+    #[test]
+    fn slashed_branches_do_not_share_a_checkout() {
+        let one = "0123456789abcdef0123456789abcdef";
+        let two = "0123456789abcdef0123456789abcde0";
+        let name = checkout_name(Some("feature/x"), one);
+        assert_ne!(name, checkout_name(Some("feature-x"), two));
+        assert_ne!(name, checkout_name(Some("feature/x"), two));
+        for branch in [None, Some(".."), Some("a/.."), Some("C:\\work")] {
+            assert_eq!(
+                Path::new(&checkout_name(branch, one)).components().count(),
+                1
+            );
+        }
+    }
 
     #[tokio::test]
     async fn a_transfer_during_restart_keeps_its_parcels() -> Result<(), Box<dyn std::error::Error>>
@@ -1561,14 +1536,14 @@ mod tests {
             .await
             .is_err()
         );
-        for name in ["part-stale", "out-stale", "in-stale", "in-keep"] {
+        for name in ["part-stale", "out-stale", "in-stale", "in-keep", "other"] {
             std::fs::create_dir(root.join(name))?;
         }
 
         let (upload, waiting) = tokio::sync::oneshot::channel();
         let restart = sweep_once(&recovered, async {
             waiting.await.map_err(crate::invalid)?;
-            Ok((root.to_owned(), HashSet::from(["keep".to_owned()])))
+            Ok((root.to_owned(), HashSet::from(["in-keep".to_owned()])))
         });
         let transfer = async {
             let _ = upload.send(());
@@ -1585,7 +1560,7 @@ mod tests {
         for name in ["part-stale", "out-stale", "in-stale"] {
             assert!(!root.join(name).exists(), "{name}");
         }
-        for name in ["in-keep", "part-new", "in-new", "out-new"] {
+        for name in ["in-keep", "part-new", "in-new", "out-new", "other"] {
             assert!(root.join(name).is_dir(), "{name}");
         }
         Ok(())
@@ -1604,15 +1579,15 @@ mod tests {
             thread_id: ThreadId::new("thread-one").map_err(crate::invalid)?,
         };
         let directory = tempfile::tempdir()?;
-        let folder = directory.path().join("in-move");
-        let upload = |name: &str, previous, now| -> Result<_, Box<dyn std::error::Error>> {
-            let part = directory.path().join(name);
-            std::fs::create_dir(&part)?;
-            std::fs::write(part.join("manifest.json"), name)?;
-            Ok(commit_upload(
-                &conn, "move", &source, &part, &folder, previous, now,
-            )??)
-        };
+        let upload =
+            |name: &str, previous: Option<i64>, now| -> Result<_, Box<dyn std::error::Error>> {
+                let part = directory.path().join(format!("part-{name}"));
+                std::fs::create_dir(&part)?;
+                std::fs::write(part.join("manifest.json"), name)?;
+                let generation = row(&conn, "move")?.and_then(|row| row.upload);
+                let previous = previous.map(|stamp| Version { stamp, generation });
+                Ok(upload::commit_upload(&conn, "move", &source, name, previous, now)?.0)
+            };
         assert_eq!(upload("first", None, 100)?, Some(Status::Received));
         assert_eq!(upload("late", None, 101)?, None);
         assert_eq!(upload("retry", Some(100), 100)?, Some(Status::Received));
@@ -1620,6 +1595,14 @@ mod tests {
         assert_eq!(upload("latest", Some(101), 50)?, Some(Status::Received));
         assert_eq!(upload("older", Some(101), 103)?, None);
         assert_eq!(row(&conn, "move")?.map(|row| row.updated_at), Some(102));
+        let stale = Version {
+            stamp: 102,
+            generation: Some("first".to_owned()),
+        };
+        assert_eq!(
+            upload::commit_upload(&conn, "move", &source, "stale", Some(stale), 103)?,
+            (None, None)
+        );
         conn.execute("UPDATE peer_moves SET state = 'landing'", [])?;
         assert_eq!(
             upload("while landing", Some(101), 104)?,
@@ -1633,6 +1616,10 @@ mod tests {
             upload("after commit", Some(102), 105)?,
             Some(Status::Landed { thread_id }) if thread_id.as_str() == "there"
         ));
+        let entry = row(&conn, "move")?.ok_or("lost receipt")?;
+        let folder = directory
+            .path()
+            .join(upload_name("move", entry.upload.as_deref()));
         assert_eq!(
             std::fs::read_to_string(folder.join("manifest.json"))?,
             "latest"
@@ -1687,6 +1674,7 @@ mod tests {
             Some((
                 ChatAttachment::File(file),
                 PathBuf::from("assets/local.txt"),
+                PathBuf::from("staging/0"),
             ))
         })
         .map_err(|why| why.0)?
@@ -1720,7 +1708,7 @@ mod tests {
         )?;
         assert_eq!(
             retained_uploads(&conn, now)?,
-            HashSet::from(["new".to_owned()])
+            HashSet::from(["in-new".to_owned()])
         );
         assert_eq!(status_of(row(&conn, "new")?), Status::Received);
         assert!(retained_uploads(&conn, now + 1)?.is_empty());

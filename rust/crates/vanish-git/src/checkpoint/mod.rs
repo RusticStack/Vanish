@@ -27,7 +27,7 @@ pub use capture::{CaptureInput, PrepareObjects};
 pub use diff::{
     AuthoredPathsInput, DiffFormat, DiffInput, FileSummary, is_git_import, parse_numstat,
 };
-pub use restore::RestoreInput;
+pub use restore::{RestoreInput, RestorePlan};
 
 use index_cache::IndexCache;
 

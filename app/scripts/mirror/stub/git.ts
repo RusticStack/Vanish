@@ -217,8 +217,8 @@ export class GitRemotes {
     const panel = panels.get(this.key);
     if (panel && --panel.count === 0) panels.delete(this.key);
   }
-  onChange(listener: (state: GitRemoteState) => void): () => void {
-    const stop = watch(() => this.now(), listener);
+  onChange(listener: () => void): () => void {
+    const stop = watch(() => this.now(), () => listener());
     this.stops.push(stop);
     return stop;
   }

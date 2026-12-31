@@ -10,7 +10,37 @@ On desktop or phone, open the thread menu while the agent is working. Choose **M
 
 The thread shows the destination. Use **Cancel move** there to keep working on this computer. Cancelling a move won’t restart a stopped turn. A new message, queued instruction, unanswered question or unfinished background task can prevent departure. Check the message in the thread before trying again.
 
+The device keeps a copy of each submitted continuation note. If a move stops, reopen the picker and choose **Use saved note** to restore one. The editor saves any newer text before switching. **Discard saved note** removes just the selected copy.
+
+The destination checks the account and checkout again before giving the first instruction to the agent. If it cannot start, review the account and folder, then retry or send a replacement instruction before moving the thread again.
+
 After arrival the original stays readable. To move back, start another move from the new owner. It needs a route to the original computer. An SSH connection in the other direction alone won’t provide one.
+
+## Unsent messages
+
+Starting another chat keeps the current draft in the sidebar with its attachments, tabs and terminals. A draft with only open tabs or a terminal appears as **Tabs and terminals**. Restoring a prompt from the stash keeps the original there until the draft and its attachments have been saved. If saving fails, take it back again in the same draft.
+
+On a phone, sending while offline keeps the selected model, modes and fresh-session choice. Vanish checks the draft and its attachments again before sending when the computer reconnects. A changed draft, a missing file or an older queued message without those choices needs review. Decline a request after reconnecting. A reason typed offline stays in the field.
+
+After a lost reply, retrying the same message uses its original ID. **Discard draft** starts over, and **Undo** brings the attempt back.
+
+## When an address starts reaching a different computer
+
+Vanish checks the server id before resuming chats, notifications or offline commands. A
+different address or label for the same server keeps the connection's history. If the server
+id changes, restore the original address or SSH alias to deliver any waiting changes.
+
+To use the new server, remove the old connection and add it again. On a phone, use the
+computer's menu. For a failed WSL or Tailscale connection, choose **Forget connection**
+in **Settings → Environments**, then switch it on again. Leave the program installed when
+you only want to change the connection. The new connection gets a fresh key. Offline changes
+stay with the old one. Reconnect to the original server before removing the connection
+if you need to deliver those changes.
+
+If you intentionally replaced the server data on this computer, choose **Use replacement**
+under **Settings → Environments → This computer**. Check the id, confirm, then quit
+and reopen Vanish. Each local server has its own chats, drafts and pending changes.
+If you later restore the original server data, choose it the same way to resume its work.
 
 ## Before building
 
@@ -44,9 +74,17 @@ GitHub runs the tests of a push to `main` and of a pull request, on Windows and 
 
 Changes to the binding, its Rust dependencies, its callers or the tests of that boundary also run `--native`. It checks the generated declarations against the stand-in in `scripts/mirror/bindings.ts`, starts with a fresh home and tests recovery after an interrupted run, a long chat, attachment chips and a search reply that arrives after changing chats. It also exercises the long composer, folded diffs, background rules, move review and the Git remotes and large files panels on desktop and phone. GitHub runs `--native --check` and `--native --host-only` in separate checkouts so the Windows host can build alongside the type check. The host test prints timings and saves pictures in `.nsh/test`. GitHub keeps those pictures for one day in `native-screens`.
 
-Run the **Startup** workflow by hand to measure a Windows release copy on a hosted machine with an invented local server. It takes 30 samples each with an empty cache, a warm cache, a disconnected server and an interrupted previous run. For each launch it records the first picture, a visible thread title, a one-letter edit in the composer and, when connected, a fresh title. These are frame estimates. The `startup` artifact also includes 30-second samples at idle with 10 and 2,000 chats and with three streams. Six typing runs insert 512 characters each into an empty or a 20,001-character draft, with no streams or three streams requesting 30 or 200 pieces per second each. The app records the editor callback and the first two frame callbacks, checks the text after each change and counts how often the end was in view. These times omit hardware input and display latency. See `scripts/measure/run.ps1` for the same measurements on a dedicated machine.
+## Windows measurements
 
-For a comparison, check **Time the original desktop**. The workflow builds revision `2cc72c6c` and the selected revision with the same probes. Each uses the same invented server in separate profiles. Startup runs alternate in groups of five, six groups per case. The results for the original have the prefix `before-`. Check all 30 observations together. The other cases run once per version and alternate the order between cases.
+Changes to **Startup**, its scripts and the source locations it instruments run the quick `harness` job in **Test**. It checks which jobs run, both versions of the probes, the seed, split log entries and sample counts. From the repository root, with commit `2cc72c6c` available locally, run `node --test .github/affected.test.mjs app/scripts/measure/copy.test.mjs` and `pwsh -NoProfile -File app/scripts/measure/test.ps1`.
+
+Run **Startup** by hand to package a Windows copy with the shipping runner profile. Check **Time the original desktop** for a comparison with `2cc72c6c`. Both versions use the same probes and invented server on one hosted machine, with separate profiles. In the `startup` artifact, `summary.json` combines the launches by case, with package time and peak working sets. The build files record the effective runner flags and `identities.json` records commits and executable hashes. Results for the original have the prefix `before-`. Its build runs second and can reuse compiled dependencies.
+
+Each version gets 30 launches with each of four starting conditions. An empty cache starts cold. A warm cache, a disconnected server and an interrupted previous run all start with a saved list and open chat. The app must read a recorded message through the chat timeline. On reconnect the harness checks the saved resume cursor and the fixture sends no replacement chat. The first picture, visible thread title, one-letter edit in the composer and fresh title when connected are frame estimates. In a comparison, launches alternate in six groups of five per case. Check all 30 observations together.
+
+Idle with 10 or 2,000 chats and streaming with 2,000 chats each get four independent 30-second windows after 10 seconds to settle. In a pair each build goes first twice. CPU percentages use the measured duration for each process. The fixture writes to three chats during streaming. `activeStreams` counts chats with deltas sent to a subscriber during the sample, normally just the open chat.
+
+Six typing runs insert 512 characters each into an empty or a 20,001-character draft, with no writers or three requesting 30 or 200 pieces per second each. The app records the editor callback and the first two frame callbacks, checks the text after each change and counts how often the end was in view. These times omit hardware input and display latency. See `scripts/measure/run.ps1` to repeat the measurements on a dedicated machine.
 
 ## Package
 

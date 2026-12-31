@@ -24,6 +24,11 @@ pub struct NextPrompt {
 impl NextPrompt {
     pub fn stop(&mut self) {
         self.feed = None;
+        self.said = None;
+    }
+
+    pub(super) fn has_dismissal(&self) -> bool {
+        self.dismissed.is_some()
     }
 
     /// Takes what arrived. True when there was something.
@@ -66,7 +71,7 @@ impl Shared {
         let Some(data) = data else {
             next.stop();
             drop(local);
-            self.parts.next_prompt.set(None);
+            self.parts().next_prompt.set(None);
             return;
         };
         if next.feed.is_none()
@@ -79,7 +84,7 @@ impl Shared {
         }
         let offered = next.offered(data);
         drop(local);
-        self.parts.next_prompt.set(offered);
+        self.parts().next_prompt.set(offered);
     }
 
     pub fn dismiss_next_prompt(self: &Rc<Self>) {

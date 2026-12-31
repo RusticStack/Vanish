@@ -26,6 +26,10 @@ Before a deferred stop or update, and when deciding whether to keep the computer
 server checks live runs and outstanding provider tasks. An awaited command can outlive its turn.
 Waiting for an answer from a person alone permits sleep. A failed read is retried before stopping.
 
+A config subscription sends the server identity and settings first. Clients share the checks
+for installed editors, scratch folders and SSH reachability. A second snapshot supplies anything
+that was still missing. Scratch chats stay unavailable until Git has answered.
+
 ## Work while idle
 
 The app and the server use the same Rust rules for **Settings → Maintenance → Background activity**.
@@ -38,7 +42,10 @@ The app and the server use the same Rust rules for **Settings → Maintenance �
 
 Custom rules inherit the chosen profile. Zero disables timed checks of that kind. A zero Git
 interval also skips the initial project lookup and automatic pulls, even for projects that opt in.
-Manual actions, initial account discovery and opening an existing status still work.
+Opening a Git status still reads the checkout and its known upstream. Once that read succeeds,
+disabled fetches have no timer. Changing the interval reschedules open checkouts. A quiet
+checkout waits up to five minutes between fetches, or longer if the chosen interval is longer.
+Manual actions and initial account discovery still work.
 
 The clock waits for the next due job. Account checks need a current client activity report.
 Balanced and Battery saver also require focus or recent interaction. Optional deadlines within
@@ -63,9 +70,10 @@ to the config stream.
 This server setting is off by default. Turn it on in **Settings → Maintenance** for the computer
 that needs room. During sustained CPU, memory, I/O or disk space pressure, the server spaces new
 agent delegations ten seconds apart, admits one background checkout or move pack at a time,
-keeps the initial thread title and defers automatic pulls and provider updates. The next check
-for deferred maintenance is five minutes later. Account checks, scheduled tasks, user turns,
-manual title changes, approvals and cancellations remain available.
+keeps the initial thread title and defers automatic pulls and provider updates. The clock
+rechecks deferred maintenance five minutes later. An open Git status can still show incoming
+commits and tries again at its next fetch. Manual pulls, account checks, scheduled tasks,
+user turns, manual title changes, approvals and cancellations remain available.
 
 Running work stays where it is. To offload a thread, choose **Continue on another machine…**
 in its menu. Turning the setting off releases waiting work. The setting does not change sign-in,
@@ -119,7 +127,10 @@ needs the user, so that a phone hears it over the one connection it has.
 
 An agent step of a workflow that names another computer goes to `/api/peer/steps` there
 (`host/steps_elsewhere.rs`): that server starts the turn, waits for it and stops it as for its own
-workflows, and the run stays on the server that asks.
+workflows, and the run stays on the server that asks. That server keeps a cancellation until its
+peer confirms it. Before the start reply arrives, the peer uses the start's command id to reject
+a late delivery or find and stop just the turn it already created. If that reply was lost and
+the peer predates cancellation by command id, the stop stays pending until the peer is updated.
 
 `GET /api/ports/<port>` with `Upgrade: vanish-port` passes bytes on to a dev server of this computer.
 Only ports in the list of `subscribeDiscoveredLocalServers` answer.

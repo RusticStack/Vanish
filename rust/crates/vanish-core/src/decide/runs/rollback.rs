@@ -130,6 +130,7 @@ pub(super) fn request(
     let Some(thread) = plan.thread(thread_id)? else {
         return Err(policy::thread_not_found(thread_id));
     };
+    thread_state::ensure_not_moved(&thread, command_id)?;
     if thread.deleted_at.is_some() {
         return Err(refused(format!("Thread {thread_id} is deleted.")));
     }

@@ -11,6 +11,7 @@ use support::{FakeClock, Hang, StandIn};
 use tokio::sync::Notify;
 use vanish_contracts as wire;
 use vanish_db::Database;
+use vanish_workflows::host::HostError;
 use vanish_workflows::tasks::{Delivered, HookCall, ScheduledTasks};
 use wire::ScheduledTaskRunStatus as Ran;
 
@@ -35,6 +36,10 @@ impl Home {
 
     async fn open(&self) -> ScheduledTasks {
         let db = Database::open(self.dir.path().join("state.sqlite")).unwrap();
+        self.open_on(db).await
+    }
+
+    async fn open_on(&self, db: Database) -> ScheduledTasks {
         ScheduledTasks::open(
             db,
             self.host.clone(),
@@ -123,6 +128,122 @@ fn an_interval_runs_once_per_slot_across_restarts() {
     });
 }
 
+#[tokio::test(start_paused = true)]
+async fn the_clock_guard_uses_the_known_deadline_until_an_earlier_task_arrives() {
+    use vanish_workflows::time::{self, Clock};
+    use vanish_workflows::workflow::{Config, Workflows};
+
+    struct Day {
+        start: tokio::time::Instant,
+        at: jiff::Timestamp,
+        tomorrow: Notify,
+    }
+
+    impl Clock for Day {
+        fn now(&self) -> jiff::ZonedDateTime {
+            let mut elapsed = self.start.elapsed();
+            if elapsed >= Duration::from_secs(86_400) {
+                self.tomorrow.notify_one();
+                // The wall clock was put back while the timer was waiting.
+                elapsed -= Duration::from_secs(3_600);
+            }
+            time::after(self.at, elapsed)
+                .in_tz("Europe/Berlin")
+                .unwrap()
+        }
+    }
+
+    let home = Home::new();
+    let db = Database::open(home.dir.path().join("state.sqlite")).unwrap();
+    let clock = Arc::new(Day {
+        start: tokio::time::Instant::now(),
+        at: home.clock.now().timestamp(),
+        tomorrow: Notify::new(),
+    });
+    let wake = home.wake.clone();
+    let workflows = Workflows::open(
+        db.clone(),
+        home.host.clone(),
+        clock.clone(),
+        wake.clone(),
+        Config {
+            directory: home.dir.path().join("workflows"),
+        },
+    )
+    .await
+    .unwrap();
+    let tasks = ScheduledTasks::open(db, home.host.clone(), clock.clone(), wake.clone())
+        .await
+        .unwrap();
+    let once = |at: &str| upsert(json!({ "type": "once", "runAt": at }), json!({}));
+    tasks.upsert(once("2026-07-14T12:30:00Z")).await.unwrap();
+    wake.notified().await;
+    let reads = home.host.seen.lock().unwrap().settings_reads;
+    let timer = tokio::spawn(vanish_workflows::run_timer(
+        tasks.clone(),
+        workflows,
+        clock.clone(),
+        wake,
+    ));
+    clock.tomorrow.notified().await;
+    assert_eq!(home.host.seen.lock().unwrap().settings_reads, reads + 1);
+    assert_eq!(home.launches(), 0);
+    let earlier = time::iso(time::after(
+        clock.now().timestamp(),
+        Duration::from_secs(120),
+    ));
+    tasks.upsert(once(&earlier)).await.unwrap();
+    home.host.launched.notified().await;
+    timer.abort();
+    assert_eq!(home.launches(), 1);
+    assert!(clock.start.elapsed() < Duration::from_secs(2 * 86_400));
+}
+
+#[tokio::test]
+async fn pausing_editing_and_removing_a_task_change_the_next_deadline() {
+    let home = Home::new();
+    let tasks = home.open().await;
+    let once = |at: &str| json!({ "type": "once", "runAt": at });
+    let due = |at: &str| Some(at.parse().unwrap());
+    let first = "2026-07-01T10:30:00Z";
+    let second = "2026-07-01T11:00:00Z";
+    let last = "2026-07-07T10:00:00Z";
+    let earlier = tasks
+        .upsert(upsert(once(first), json!({})))
+        .await
+        .unwrap()
+        .task;
+    let later = tasks
+        .upsert(upsert(once(second), json!({})))
+        .await
+        .unwrap()
+        .task;
+    assert_eq!(tasks.run_due().await, due(first));
+    tasks
+        .set_enabled(support::input(
+            json!({ "id": earlier.id, "enabled": false }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(tasks.run_due().await, due(second));
+    tasks
+        .upsert(upsert(once(last), json!({ "id": earlier.id })))
+        .await
+        .unwrap();
+    assert_eq!(tasks.run_due().await, due(second));
+    tasks
+        .delete(support::input(json!({ "id": later.id })))
+        .await
+        .unwrap();
+    assert_eq!(tasks.run_due().await, due(last));
+    tasks
+        .delete(support::input(json!({ "id": earlier.id })))
+        .await
+        .unwrap();
+    assert_eq!(tasks.run_due().await, None);
+    assert_eq!(home.launches(), 0);
+}
+
 fn interrupted(hang: Hang, schedule: Value) -> Home {
     let home = Home::new();
     home.host.seen.lock().unwrap().hang = Some(hang);
@@ -132,11 +253,7 @@ fn interrupted(hang: Hang, schedule: Value) -> Home {
         tasks.upsert(upsert(schedule, json!({}))).await.unwrap();
         home.clock.set("2026-07-01T11:00:00Z");
         tasks.run_due().await;
-        let started = Instant::now();
-        while home.launches() == 0 {
-            assert!(started.elapsed() < Duration::from_secs(10));
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+        home.host.launched.notified().await;
     });
     drop(first);
     home.host.seen.lock().unwrap().hang = None;
@@ -153,11 +270,8 @@ fn a_run_cut_off_before_it_was_sent_is_sent_after_the_restart() {
         runtime().block_on(async {
             let tasks = home.open().await;
             tasks.run_due().await;
-            let started = Instant::now();
-            while home.launches() < 2 {
-                assert!(started.elapsed() < Duration::from_secs(10), "{schedule}");
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
+            home.host.launched.notified().await;
+            assert_eq!(home.launches(), 2, "{schedule}");
         });
     }
 }
@@ -171,10 +285,124 @@ fn a_run_cut_off_after_it_was_sent_is_not_sent_again() {
         runtime().block_on(async {
             let tasks = home.open().await;
             tasks.run_due().await;
-            tokio::time::sleep(Duration::from_millis(300)).await;
             assert_eq!(home.launches(), 1, "{schedule}");
         });
     }
+}
+
+#[tokio::test]
+async fn only_an_accepted_receipt_can_retire_a_scheduled_send() {
+    for reason in [
+        Some("This thread is moving to B."),
+        Some("This thread moved to B. Continue it there."),
+        None,
+    ] {
+        let home = Home::new();
+        let tasks = home.open().await;
+        {
+            let mut seen = home.host.seen.lock().unwrap();
+            seen.lost_reply = true;
+            seen.receipt_error = reason.map(|s| HostError::Rejected(s.to_owned()));
+        }
+        let once = json!({ "type": "once", "runAt": "2026-07-01T10:30:00Z" });
+        tasks
+            .upsert(upsert(once, json!({ "threadId": "old-chat" })))
+            .await
+            .unwrap();
+        home.clock.set("2026-07-01T10:30:00Z");
+        tasks.run_due().await;
+        if let Some(reason) = reason {
+            until(&tasks, "the refusal", |t| {
+                t[0].last_run_status == Ran::Failed
+            })
+            .await;
+            let task = only(&tasks).await;
+            assert_eq!(task.last_run_error.as_deref(), Some(reason));
+            assert_eq!(task.run_count, 1);
+            assert!(task.last_run_in_progress.is_none());
+            assert!(task.next_run_at.is_none());
+        } else {
+            until(&tasks, "the accepted send", |t| t.is_empty()).await;
+        }
+        assert_eq!(tasks.run_due().await, None);
+        assert_eq!(home.launches(), 0);
+        assert_eq!(home.host.seen.lock().unwrap().messages.len(), 1);
+    }
+}
+
+#[test]
+fn an_unreadable_receipt_stays_pending_under_its_command_across_restarts() {
+    let home = Home::new();
+    {
+        let mut seen = home.host.seen.lock().unwrap();
+        seen.lost_reply = true;
+        seen.receipt_error = Some(HostError::Failed("Cannot read the receipt.".to_owned()));
+    }
+    runtime().block_on(async {
+        let tasks = home.open().await;
+        let once = json!({ "type": "once", "runAt": "2026-07-01T10:30:00Z" });
+        tasks.upsert(upsert(once, json!({}))).await.unwrap();
+        home.clock.set("2026-07-01T10:30:00Z");
+        tasks.run_due().await;
+        home.host.looked_up.notified().await;
+    });
+    home.clock.advance(Duration::from_secs(90));
+    runtime().block_on(async {
+        let tasks = home.open().await;
+        assert!(tasks.run_due().await.is_some());
+        let pending = only(&tasks).await;
+        assert_eq!(pending.last_run_status, Ran::Running);
+        assert_eq!(pending.run_count, 0);
+        home.host.seen.lock().unwrap().receipt_error = None;
+        home.clock.advance(Duration::from_secs(60));
+        tasks.run_due().await;
+        until(&tasks, "the accepted delivery", |t| t.is_empty()).await;
+        let seen = home.host.seen.lock().unwrap();
+        assert_eq!(seen.launches.len(), 1);
+        assert!(
+            seen.lookups
+                .iter()
+                .all(|id| id == &seen.launches[0].command_id)
+        );
+    });
+}
+
+#[test]
+fn a_refusal_found_after_restart_stays_on_the_schedule() {
+    let once = json!({ "type": "once", "runAt": "2026-07-01T10:30:00Z" });
+    let home = interrupted(Hang::BeforeAccepting, once);
+    let reason = "This thread moved to B. Continue it there.";
+    home.host.seen.lock().unwrap().receipt_error = Some(HostError::Rejected(reason.to_owned()));
+    runtime().block_on(async {
+        let tasks = home.open().await;
+        assert_eq!(tasks.run_due().await, None);
+        let task = only(&tasks).await;
+        assert_eq!(task.last_run_status, Ran::Failed);
+        assert_eq!(task.last_run_error.as_deref(), Some(reason));
+        assert_eq!(task.run_count, 1);
+        assert_eq!(home.launches(), 1);
+    });
+}
+
+#[test]
+fn an_absent_receipt_after_a_read_error_retries_the_original_command() {
+    let once = json!({ "type": "once", "runAt": "2026-07-01T10:30:00Z" });
+    let home = interrupted(Hang::BeforeAccepting, once);
+    home.host.seen.lock().unwrap().receipt_error =
+        Some(HostError::Failed("Unavailable.".to_owned()));
+    runtime().block_on(async {
+        let tasks = home.open().await;
+        assert!(tasks.run_due().await.is_some());
+        assert_eq!(home.launches(), 1);
+        home.host.seen.lock().unwrap().receipt_error = None;
+        home.clock.advance(Duration::from_secs(60));
+        tasks.run_due().await;
+        tasks.run_due().await;
+        until(&tasks, "the only send", |t| t.is_empty()).await;
+        let seen = home.host.seen.lock().unwrap();
+        assert_eq!(seen.launches.len(), 2);
+        assert_eq!(seen.launches[0].command_id, seen.launches[1].command_id);
+    });
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -328,6 +556,7 @@ async fn a_webhook_task_sends_the_rendered_prompt_once_per_delivery() {
     let filtered = send(closed, &signature(closed), "d2").await.unwrap();
     assert_eq!(outcome(&again), "duplicate", "{first:?}");
     assert_eq!(outcome(&filtered), "filtered");
+    tasks.run_due().await;
     until(&tasks, "the run", |t| {
         t[0].last_run_status == Ran::Succeeded
     })
@@ -336,6 +565,180 @@ async fn a_webhook_task_sends_the_rendered_prompt_once_per_delivery() {
     let prompt = home.host.seen.lock().unwrap().launches[0].prompt.clone();
     assert!(prompt.starts_with("Triage <webhook-data-"), "{prompt}");
     assert!(prompt.contains(">Crash</webhook-data-"), "{prompt}");
+}
+
+#[test]
+fn an_immediate_and_an_expired_delivery_wait_for_the_first_ready_timer_pass() {
+    let home = Home::new();
+    home.host.seen.lock().unwrap().starting = true;
+    let mut keys = runtime().block_on(async {
+        let tasks = home.open().await;
+        let mut keys = Vec::new();
+        for dedupe in [
+            json!(null),
+            json!({
+                "coalesceKey": "{{body.k}}", "coalesceWindowSeconds": 60
+            }),
+        ] {
+            let webhook = json!({ "type": "webhook", "signature": null, "dedupe": dedupe });
+            let task = tasks.upsert(upsert(webhook, json!({}))).await.unwrap().task;
+            let received = tasks
+                .trigger_webhook(call(&hooked(&task), r#"{"k":"one"}"#, &[]))
+                .await
+                .unwrap();
+            let Delivered::Accepted { delivery_id, .. } = received else {
+                panic!("no delivery")
+            };
+            keys.push(format!("scheduled-task:{}:webhook:{delivery_id}", task.id));
+        }
+        keys
+    });
+    home.clock.advance(Duration::from_secs(61));
+    runtime().block_on(async {
+        let db = Database::open(home.dir.path().join("state.sqlite")).unwrap();
+        let tasks = home.open_on(db.clone()).await;
+        assert!(
+            tasks
+                .list()
+                .await
+                .unwrap()
+                .tasks
+                .iter()
+                .all(|t| t.run_count == 0)
+        );
+        assert_eq!(home.launches(), 0);
+        home.host.seen.lock().unwrap().starting = false;
+        let workflows = vanish_workflows::workflow::Workflows::open(
+            db,
+            home.host.clone(),
+            Arc::new(home.clock.clone()),
+            home.wake.clone(),
+            vanish_workflows::workflow::Config {
+                directory: home.dir.path().join("workflows"),
+            },
+        )
+        .await
+        .unwrap();
+        let timer = tokio::spawn(vanish_workflows::run_timer(
+            tasks.clone(),
+            workflows,
+            Arc::new(home.clock.clone()),
+            home.wake.clone(),
+        ));
+        until(&tasks, "both deliveries", |tasks| {
+            tasks.len() == 2
+                && tasks.iter().all(|task| {
+                    task.last_run_status == Ran::Succeeded && task.last_run_in_progress.is_none()
+                })
+        })
+        .await;
+        timer.abort();
+    });
+    runtime().block_on(async {
+        let tasks = home.open().await;
+        assert_eq!(tasks.run_due().await, None);
+        assert!(
+            tasks
+                .list()
+                .await
+                .unwrap()
+                .tasks
+                .iter()
+                .all(|t| t.run_count == 1)
+        );
+        let mut launched: Vec<_> = home
+            .host
+            .seen
+            .lock()
+            .unwrap()
+            .launches
+            .iter()
+            .map(|launch| launch.command_id.clone())
+            .collect();
+        launched.sort();
+        keys.sort();
+        assert_eq!(launched, keys);
+    });
+}
+
+#[test]
+fn a_transient_launch_error_keeps_the_webhook_key() {
+    let home = Home::new();
+    home.host.seen.lock().unwrap().starting = true;
+    runtime().block_on(async {
+        let tasks = home.open().await;
+        let webhook = json!({ "type": "webhook", "signature": null });
+        let task = tasks.upsert(upsert(webhook, json!({}))).await.unwrap().task;
+        tasks
+            .trigger_webhook(call(&hooked(&task), "{}", &[]))
+            .await
+            .unwrap();
+        tasks.run_due().await;
+        home.host.launched.notified().await;
+        assert_eq!(only(&tasks).await.run_count, 0);
+    });
+    home.host.seen.lock().unwrap().starting = false;
+    runtime().block_on(async {
+        let tasks = home.open().await;
+        tasks.run_due().await;
+        until(&tasks, "the retry", |t| {
+            t[0].last_run_status == Ran::Succeeded
+        })
+        .await;
+        let seen = home.host.seen.lock().unwrap();
+        assert_eq!(seen.launches.len(), 2);
+        assert_eq!(seen.launches[0].command_id, seen.launches[1].command_id);
+    });
+}
+
+#[test]
+fn a_webhook_with_an_unreadable_receipt_keeps_its_place_in_the_queue() {
+    let home = Home::new();
+    {
+        let mut seen = home.host.seen.lock().unwrap();
+        seen.lost_reply = true;
+        seen.receipt_error = Some(HostError::Failed("Cannot read the receipt.".to_owned()));
+    }
+    runtime().block_on(async {
+        let tasks = home.open().await;
+        let webhook = json!({ "type": "webhook", "signature": null });
+        let task = tasks
+            .upsert(upsert(webhook, json!({ "prompt": "{{body.id}}" })))
+            .await
+            .unwrap()
+            .task;
+        for id in ["first", "next"] {
+            let body = json!({ "id": id }).to_string();
+            tasks
+                .trigger_webhook(call(&hooked(&task), &body, &[]))
+                .await
+                .unwrap();
+        }
+        tasks.run_due().await;
+        home.host.looked_up.notified().await;
+    });
+    home.clock.advance(Duration::from_secs(90));
+    runtime().block_on(async {
+        let tasks = home.open().await;
+        assert!(tasks.run_due().await.is_some());
+        let task = only(&tasks).await;
+        assert_eq!(task.last_run_status, Ran::Running);
+        assert_eq!(task.run_count, 0);
+        {
+            let mut seen = home.host.seen.lock().unwrap();
+            assert_eq!(seen.launches.len(), 1);
+            assert!(seen.launches[0].prompt.contains(">first<"));
+            seen.lost_reply = false;
+            seen.receipt_error = None;
+        }
+        home.clock.advance(Duration::from_secs(60));
+        tasks.run_due().await;
+        tasks.run_due().await;
+        until(&tasks, "the second delivery", |t| t[0].run_count == 2).await;
+        let seen = home.host.seen.lock().unwrap();
+        assert_eq!(seen.launches.len(), 2);
+        assert!(seen.launches[1].prompt.contains(">next<"));
+    });
 }
 
 #[test]

@@ -4,7 +4,7 @@ import { signal, untracked } from "nsh";
 import { Application, currentWindow, Window, windows } from "nsh/desktop";
 import type { QuitEffects } from "vanish-native";
 import { Button, Dialog, dismissToast, toast } from "../ui";
-import { client } from "./client";
+import { client, localKey } from "./client";
 import { noteQuitReason } from "./session";
 import { setting } from "./settings";
 
@@ -16,7 +16,7 @@ let finishing = false;
 async function effects(): Promise<readonly QuitEffects[]> {
   const all = await client().quitEffects();
   const known = all.some((ends) => !ends.distribution);
-  const seen = { server: "local", unknown: false, service: false, schedules: 0, workflows: 0, watches: 0, devices: 0 };
+  const seen = { server: localKey(), unknown: false, service: false, schedules: 0, workflows: 0, watches: 0, devices: 0 };
   const servers = known ? all : [{ ...seen, agents: untracked(() => client().working()) }, ...all];
   // The system started a service, not the app.
   return servers.filter((ends) => !ends.service);

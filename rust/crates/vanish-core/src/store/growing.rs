@@ -66,7 +66,7 @@ pub(super) fn encode(event: &mut DomainEvent) -> Result<String, Error> {
 }
 
 /// Gives an event that was read the text it was stored without: all there is of it by now.
-pub(super) fn fill(conn: &Connection, event: &mut DomainEvent) -> Result<(), Error> {
+pub(crate) fn fill(conn: &Connection, event: &mut DomainEvent) -> Result<(), Error> {
     if text(event).is_none_or(|text| !text.is_empty()) {
         return Ok(());
     }

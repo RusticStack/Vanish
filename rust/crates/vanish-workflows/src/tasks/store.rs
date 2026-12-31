@@ -7,6 +7,7 @@ use vanish_db::rusqlite::{Connection, OptionalExtension as _, Transaction, param
 
 use super::TaskError;
 use crate::hook::encode_component;
+use crate::time;
 
 pub const SCHEMA: Schema = Schema {
     owner: "scheduled-tasks",
@@ -57,6 +58,16 @@ pub struct Record {
     pub pending_outcome: Option<(wire::ThreadId, String)>,
     /// The delivery the last run was for.
     pub delivery_id: Option<String>,
+    /// Which command key to look up if a timed or manual send loses its reply.
+    /// Older rows have to try both keys.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub command: Option<RunKey>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct RunKey {
+    pub millis: i64,
+    pub scheduled: bool,
 }
 
 impl Record {
@@ -105,6 +116,45 @@ pub fn all(c: &Connection) -> Result<Vec<Record>, TaskError> {
         }
     }
     Ok(records)
+}
+
+/// Only current starts and due tasks need their full record. Deadlines are written
+/// with `time::iso`, so SQLite can pick the next one without loading future prompts.
+pub fn due(
+    c: &Connection,
+    now: jiff::Timestamp,
+) -> Result<(Vec<Record>, Option<jiff::Timestamp>), TaskError> {
+    let mut statement = c.prepare_cached(
+        "WITH times AS (
+             SELECT id, CASE WHEN record ->> '$.task.lastRunStatus' = 'running' THEN ''
+                        WHEN record ->> '$.task.enabled' THEN record ->> '$.task.nextRunAt' END AS at
+             FROM scheduled_tasks WHERE json_valid(record)
+         )
+         SELECT record, NULL, created_at, id FROM times JOIN scheduled_tasks USING (id)
+         WHERE at <= ?1
+         UNION ALL
+         SELECT NULL, MIN(at), NULL, NULL FROM times WHERE at > ?1
+         ORDER BY created_at DESC, id ASC",
+    )?;
+    let mut rows = statement.query([time::iso(now)])?;
+    let mut records = Vec::new();
+    let mut next = None;
+    while let Some(row) = rows.next()? {
+        if let Some(text) = row.get::<_, Option<String>>(0)? {
+            match decode(&text) {
+                Ok(record) => records.push(record),
+                Err(error) => tracing::warn!(%error, "skipping a schedule task"),
+            }
+        } else {
+            let value = row.get::<_, Option<String>>(1)?;
+            next = value.as_deref().and_then(time::parse);
+            if value.is_some() && next.is_none() {
+                // A damaged deadline cannot hide the next valid one.
+                return Ok((all(c)?, None));
+            }
+        }
+    }
+    Ok((records, next))
 }
 
 pub fn save(tx: &Transaction<'_>, record: &Record) -> Result<(), TaskError> {

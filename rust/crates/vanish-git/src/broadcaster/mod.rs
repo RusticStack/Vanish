@@ -8,7 +8,7 @@ mod subscribe;
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
 use tokio::sync::watch;
@@ -120,7 +120,7 @@ impl State {
 
     fn note_activity(&self, cwd: &Path) {
         if let Some(poller) = self.pollers.get(cwd) {
-            poller.changes.fetch_add(1, Ordering::Relaxed);
+            poller.changes.send_modify(|count| *count += 1);
         }
     }
 }
@@ -148,6 +148,7 @@ struct Inner<H> {
     /// fresher pull request with its older answer.
     remote_locks: KeyedLocks,
     watch_ids: AtomicU64,
+    poll_settings: watch::Sender<()>,
     /// Ends the work the broadcaster owns.
     shutdown: CancellationToken,
 }
@@ -181,6 +182,7 @@ impl<H: StatusHost> Broadcaster<H> {
                 local_locks: KeyedLocks::default(),
                 remote_locks: KeyedLocks::default(),
                 watch_ids: AtomicU64::new(0),
+                poll_settings: watch::Sender::default(),
                 shutdown: CancellationToken::new(),
             }),
         }
@@ -189,6 +191,11 @@ impl<H: StatusHost> Broadcaster<H> {
     #[must_use]
     pub fn workflow(&self) -> &StatusWorkflow<H> {
         &self.inner.workflow
+    }
+
+    /// Recompute outstanding deadlines, including for checkouts whose fetches were off.
+    pub fn settings_changed(&self) {
+        self.inner.poll_settings.send_replace(());
     }
 
     /// Ends every poll, watch and subscription.

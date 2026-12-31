@@ -44,7 +44,13 @@ public final class KeepAliveService extends Service implements Application.Activ
     private static volatile boolean running;
 
     /** Starts the client if there is none, and words the notification. */
-    private static native void nativeStart(Context app, boolean network);
+    private static native boolean nativeStart(Context app, boolean network);
+
+    private static native void nativeStop();
+
+    static boolean allowed(Context context) {
+        return context.getSystemService(NotificationManager.class).areNotificationsEnabled();
+    }
 
     /** Whether a network that is not a tunnel is there; Tailscale coming or going calls it too. */
     private static native void nativeNetwork(boolean network);
@@ -96,10 +102,15 @@ public final class KeepAliveService extends Service implements Application.Activ
         nativeNetwork(reported ? !networks.isEmpty() : assumed);
     }
 
-    private final BroadcastReceiver screenOn = new BroadcastReceiver() {
+    private final BroadcastReceiver changes = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            nativeScreenOn();
+            if (!allowed(context)) {
+                nativeStop();
+                stopSelf();
+            } else if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) {
+                nativeScreenOn();
+            }
         }
     };
 
@@ -118,13 +129,20 @@ public final class KeepAliveService extends Service implements Application.Activ
         connectivity = manager;
         assumed = manager.getActiveNetwork() != null;
         // Only Rust words the notification from here on, so that an older state never overwrites a newer one.
-        nativeStart(getApplicationContext(), assumed);
+        if (!allowed(this) || !nativeStart(getApplicationContext(), assumed)) {
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
         if (!watching) {
             watching = true;
             // Tunnels too: Tailscale coming or going is what matters most.
             NetworkRequest all = new NetworkRequest.Builder().removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build();
             manager.registerNetworkCallback(all, watcher);
-            registerReceiver(screenOn, new IntentFilter(Intent.ACTION_SCREEN_ON));
+            IntentFilter events = new IntentFilter(Intent.ACTION_SCREEN_ON);
+            if (Build.VERSION.SDK_INT >= 28) {
+                events.addAction(NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED);
+            }
+            registerReceiver(changes, events);
             getApplication().registerActivityLifecycleCallbacks(this);
         }
         return START_STICKY;
@@ -133,12 +151,13 @@ public final class KeepAliveService extends Service implements Application.Activ
     @Override
     public void onDestroy() {
         running = false;
+        nativeStop();
         if (watching) {
             ConnectivityManager manager = connectivity != null
                     ? connectivity
                     : getSystemService(ConnectivityManager.class);
             manager.unregisterNetworkCallback(watcher);
-            unregisterReceiver(screenOn);
+            unregisterReceiver(changes);
             getApplication().unregisterActivityLifecycleCallbacks(this);
             watching = false;
         }
@@ -287,7 +306,7 @@ public final class KeepAliveService extends Service implements Application.Activ
         @Override
         public void onReceive(Context context, Intent intent) {
             File kept = new File(context.getFilesDir(), "background");
-            if (new File(kept, "background").exists()) {
+            if (new File(kept, "background").exists() && allowed(context)) {
                 context.startForegroundService(new Intent(context, KeepAliveService.class));
             }
         }

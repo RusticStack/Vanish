@@ -149,6 +149,17 @@ pub fn subagent(
     )
 }
 
+/// Session membership without decoding every historical session record.
+pub(crate) fn bound_session_ids(
+    conn: &Connection,
+    thread_id: &ThreadId,
+) -> Result<std::collections::HashSet<String>, Error> {
+    let mut statement =
+        conn.prepare_cached("SELECT session_id FROM session_threads WHERE thread_id = ?1")?;
+    let rows = statement.query_map([thread_id.as_str()], |row| row.get::<_, String>(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 /// Those bound to the thread.
 pub fn provider_sessions(
     conn: &Connection,
@@ -269,6 +280,37 @@ pub fn message(
         "SELECT body FROM messages WHERE id = ?1",
         [message_id.as_str()],
     )
+}
+
+/// Follow just the requested ids. A caller looking for the first ordinary prompt
+/// can stop as soon as it has one.
+pub(crate) fn visit_messages(
+    conn: &Connection,
+    thread_id: &ThreadId,
+    ids: &[&MessageId],
+    mut visit: impl FnMut(OrchestrationV2ConversationMessage) -> bool,
+) -> Result<(), Error> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let mut statement = conn.prepare_cached(
+        "SELECT m.body FROM json_each(?1) wanted CROSS JOIN messages AS m
+         WHERE m.id = wanted.value AND m.thread_id = ?2",
+    )?;
+    let mut found = statement.query(params![
+        rows::encode("message ids", ids)?,
+        thread_id.as_str()
+    ])?;
+    while let Some(row) = found.next()? {
+        let body = row
+            .get_ref(0)?
+            .as_str()
+            .map_err(vanish_db::rusqlite::Error::from)?;
+        if !visit(rows::decode("message", body)?) {
+            break;
+        }
+    }
+    Ok(())
 }
 
 /// By id.
@@ -575,10 +617,10 @@ pub fn receipt(conn: &Connection, command_id: &CommandId) -> Result<Option<Comma
         command_type,
         accepted_at: rows::time(accepted_at)?,
         result_sequence: rows::unsigned(result_sequence),
-        status: if status == "rejected" {
-            ReceiptStatus::Rejected
-        } else {
-            ReceiptStatus::Accepted
+        status: match status.as_str() {
+            "accepted" => ReceiptStatus::Accepted,
+            "rejected" => ReceiptStatus::Rejected,
+            _ => return Err(invalid(format!("unknown receipt status {status:?}"))),
         },
         error,
     }))
@@ -644,6 +686,32 @@ pub fn latest_sequence(conn: &Connection, thread_id: Option<&ThreadId>) -> Resul
     Ok(found.map_or(0, rows::unsigned))
 }
 
+const THREAD_EVENTS: &str = "SELECT seq, command_id, body FROM events
+    WHERE thread_id = ?1 AND seq > ?2 AND seq <= ?3 ORDER BY seq LIMIT ?4";
+
+/// Replay coalesces the stored events before recovering the growing texts that survive.
+pub(crate) fn for_replay(
+    conn: &Connection,
+    thread_id: &ThreadId,
+    after: u64,
+    through: u64,
+    limit: usize,
+    mut take: impl FnMut(StoredEvent),
+) -> Result<(), Error> {
+    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    let mut statement = conn.prepare_cached(THREAD_EVENTS)?;
+    let mut events = statement.query(params![
+        thread_id.as_str(),
+        rows::int(after),
+        rows::int(through),
+        limit
+    ])?;
+    while let Some(row) = events.next()? {
+        take(stored_event(row)?);
+    }
+    Ok(())
+}
+
 /// In order.
 pub fn events_after(
     conn: &Connection,
@@ -658,8 +726,7 @@ pub fn events_after(
     match thread_id {
         Some(thread_id) => stored_events(
             conn,
-            "SELECT seq, command_id, body FROM events
-             WHERE thread_id = ?1 AND seq > ?2 AND seq <= ?3 ORDER BY seq LIMIT ?4",
+            THREAD_EVENTS,
             params![thread_id.as_str(), after, through, limit],
         ),
         None => stored_events(

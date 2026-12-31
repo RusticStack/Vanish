@@ -1461,6 +1461,69 @@ mod tests {
     }
 
     #[test]
+    fn jumps_cycle_through_drafts_and_threads_but_arrows_stop_at_the_ends() {
+        let server = app(&[("a", made(1)), ("b", made(2))]);
+        let options = ListOptions {
+            now: NOW,
+            open_draft: Some("new".into()),
+            drafts: vec![Draft {
+                key: "new".into(),
+                server: server.key.clone(),
+                project: Some("app".into()),
+                place: DraftPlace::Project,
+                preview: "1 attachment".into(),
+                created_at: NOW,
+            }],
+            ..Default::default()
+        };
+        let list = build(&[server], &options);
+        let draft = list.jump(1).unwrap();
+        let first = list.jump(2).unwrap();
+        let last = list.jump(3).unwrap();
+        assert!(list.jump(4).is_none());
+        assert_eq!(&*draft.key, "draft:new");
+        let open = list.rows.iter().position(Row::open_chat);
+        assert_eq!(list.step(open, false), Some(first));
+        assert_eq!(list.step(open, true), Some(last));
+        assert_eq!(list.step(None, false), Some(draft));
+        assert_eq!(list.adjacent(open, true), Some(draft));
+        assert_eq!(list.adjacent(open, false), Some(first), "skip the divider");
+        assert!(list.thread_range(None, 0).next().is_none());
+    }
+
+    #[test]
+    fn keyboard_navigation_and_ranges_follow_folding_and_the_current_row_order() {
+        let servers = [app(&[("a", made(1)), ("b", made(2)), ("c", made(3))])];
+        let mut options = as_folders();
+        options.open = Some(chat("b"));
+        let list = build(&servers, &options);
+        assert!(matches!(
+            list.adjacent(None, false).unwrap().body,
+            RowBody::Folder(_)
+        ));
+        let at = list.rows.iter().position(Row::open_chat).unwrap();
+        let heading = list.parent(at).unwrap();
+        let RowBody::Fold(fold) = &heading.body else {
+            panic!("no heading")
+        };
+        let first = at - 1;
+        let last = at + 1;
+        let keys = list
+            .thread_range(Some(last), first)
+            .map(|row| row.key.as_ref())
+            .collect::<Vec<_>>();
+        assert_eq!(keys, ["home:a", "home:b", "home:c"]);
+        assert_eq!(list.thread_range(Some(0), last).count(), 1);
+        options.toggled_groups.insert(fold.collapse_key.clone());
+        let folded = build(&servers, &options);
+        let open = folded.rows.iter().position(Row::open_chat).unwrap();
+        assert_eq!(folded.step(Some(open), false), folded.jump(1));
+        assert!(folded.jump(2).is_none());
+        assert_eq!(folded.thread_range(None, open).count(), 1);
+        assert_eq!(folded.thread_range(Some(open), usize::MAX).count(), 0);
+    }
+
+    #[test]
     fn an_unsent_chat_stands_where_it_will_work() {
         let server = app(&[("one", in_worktree("a", "vanish/one", 3))]);
         let draft = |name: &str, place: DraftPlace| Draft {

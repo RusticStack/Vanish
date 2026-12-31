@@ -20,7 +20,7 @@ export function HandoffCard(props: RequestCardProps) {
     if (available) machine.set(available.environmentId);
   });
   const { chat, id } = props.request;
-  const choice = moveTarget(place, review, JSON.stringify([chat.server, chat.thread, id]));
+  const choice = moveTarget(place, review, chat, id);
   const refresh = () => {
     choice.reset();
     props.data.refreshHandoff(props.request);
@@ -35,10 +35,10 @@ export function HandoffCard(props: RequestCardProps) {
       return;
     }
     const selection = choice.account()?.selection;
-    if (selection) void answerOnce(props.state, props.request, async () => {
-      const note = choice.take();
-      await props.data.answerHandoff(props.request, selection, note.prompt, note.revision);
-      note.done();
+    const { request, data } = props;
+    if (selection) void answerOnce(props.state, request, async () => {
+      const note = await choice.take();
+      await data.answerHandoff(request, selection, note.prompt, note.revision);
     });
   };
   const decline = () => void answerOnce(props.state, props.request, () => props.data.answerHandoff(props.request, null));

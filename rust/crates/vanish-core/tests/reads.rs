@@ -45,6 +45,32 @@ fn thread_id(id: &str) -> ThreadId {
     ThreadId::new(id).unwrap()
 }
 
+#[tokio::test]
+async fn an_unknown_receipt_status_cannot_confirm_a_send() {
+    let store = common::empty_store().await;
+    let error = store
+        .transact(|tx| {
+            tx.conn().execute(
+                "INSERT INTO receipts (command_id, thread_id, type, accepted_at, result_seq, status)
+                 VALUES ('send', 'chat', 'message.dispatch', 0, 0, 'unknown')",
+                [],
+            )?;
+            vanish_core::store::reads::receipt(
+                tx.conn(),
+                &vanish_contracts::CommandId::new("send").unwrap(),
+            )
+        })
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        vanish_core::model::Error::StoredRecord {
+            table: "receipt",
+            ..
+        }
+    ));
+}
+
 #[test]
 fn recorded_reads() {
     let fixture = Fixture::load("projections").unwrap();

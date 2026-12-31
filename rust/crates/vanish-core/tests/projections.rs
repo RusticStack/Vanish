@@ -1,5 +1,5 @@
 //! The applying half of the recorded projections: after the same event batches, every read of a
-//! thread gives what was recorded.
+//! thread gives what was recorded. Then prune idle steps and check what stays.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeMap;
@@ -187,9 +187,11 @@ fn normalize(key: &str, value: &Value) -> Value {
 fn recorded_batches_give_the_recorded_threads() {
     let fixture = Fixture::load("projections").unwrap();
     let dir = folder().unwrap();
+    let long_ago = DateTimeUtc::parse("1970-01-01T00:00:00.000Z").unwrap();
+    let later = DateTimeUtc::parse("2100-01-01T00:00:00.000Z").unwrap();
     let cases: Vec<_> = fixture.cases.iter().enumerate().collect();
-    // How many threads a case has, and what differs, by key.
     let replayed = on_all_cores(&cases, async |&(index, case)| {
+        let name = format!("case {index} {}", case["test"]);
         let mut threads = 0;
         let mut found: Vec<(&str, String)> = Vec::new();
         let db = Database::open(dir.join(format!("{index}.sqlite"))).unwrap();
@@ -219,10 +221,7 @@ fn recorded_batches_give_the_recorded_threads() {
                 let sequence = sequences.get(&sequence);
                 found.push((
                     "snapshotSequence",
-                    format!(
-                        "case {index} {}: {sequence:?}, recorded {recorded:?}",
-                        case["test"]
-                    ),
+                    format!("{name}: {sequence:?}, recorded {recorded:?}"),
                 ));
             }
             for key in COMPARED {
@@ -231,26 +230,28 @@ fn recorded_batches_give_the_recorded_threads() {
                 as_stored(key, &mut expected);
                 as_stored(key, &mut actual);
                 if let Some(difference) = diff(&expected, &actual, &[]) {
-                    found.push((
-                        key,
-                        format!("case {index} {} {id}: {difference}", case["test"]),
-                    ));
+                    found.push((key, format!("{name} {id}: {difference}")));
                 }
             }
         }
-        (threads, found)
+        let removed = check_pruning(&store, &name, long_ago, later)
+            .await
+            .unwrap_or_else(|error| panic!("pruning {name}: {error}"));
+        (threads, found, removed)
     });
     // So that one kind of difference is shown once.
     let mut failures: BTreeMap<&str, (usize, String)> = BTreeMap::new();
     let mut threads = 0;
-    for (count, found) in replayed.unwrap() {
+    let mut pruned = 0;
+    for (count, found, removed) in replayed.unwrap() {
         threads += count;
+        pruned += removed;
         for (key, difference) in found {
             failures.entry(key).or_insert((0, difference)).0 += 1;
         }
     }
     println!(
-        "{threads} threads compared over {} cases",
+        "{threads} threads compared over {} cases, {pruned} idle steps pruned",
         fixture.cases.len()
     );
     assert!(
@@ -265,6 +266,7 @@ fn recorded_batches_give_the_recorded_threads() {
             .collect::<Vec<_>>()
             .join("\n")
     );
+    assert!(pruned > 100, "pruned only {pruned} idle steps");
 }
 
 /// Rows of the thread: its messages, its items that are no steps, and the steps that may go.
@@ -284,75 +286,63 @@ fn kept_and_foldable(conn: &Connection, id: &ThreadId) -> Result<(i64, i64, i64)
     ))
 }
 
-#[test]
-fn the_steps_of_idle_threads_go_and_what_was_said_stays() {
-    let fixture = Fixture::load("projections").unwrap();
-    let dir = folder().unwrap();
-    let (long_ago, later) = (
-        DateTimeUtc::parse("1970-01-01T00:00:00.000Z").unwrap(),
-        DateTimeUtc::parse("2100-01-01T00:00:00.000Z").unwrap(),
-    );
-    let cases: Vec<_> = fixture.cases.iter().enumerate().collect();
-    let gone = on_all_cores(&cases, async |&(index, case)| {
-        let mut gone = 0;
-        let db = Database::open(dir.join(format!("{index}.sqlite"))).unwrap();
-        let store = Store::open(db).await.unwrap();
-        for batch in case["batches"].as_array().unwrap() {
-            apply(&store, batch).await;
-        }
-        let idle = |now| store.read(move |conn| threads_with_old_steps(conn, now));
-        assert_eq!(idle(long_ago).await.unwrap(), [], "case {index}");
-        for id in idle(later).await.unwrap() {
+async fn check_pruning(
+    store: &Store,
+    name: &str,
+    long_ago: DateTimeUtc,
+    later: DateTimeUtc,
+) -> Result<i64, Error> {
+    let mut gone = 0;
+    let idle = |now| store.read(move |conn| threads_with_old_steps(conn, now));
+    assert_eq!(idle(long_ago).await?, [], "pruning {name}");
+    for id in idle(later).await? {
+        let thread = id.clone();
+        let before = store
+            .read(move |conn| kept_and_foldable(conn, &thread))
+            .await?;
+        let thread = id.clone();
+        let early = store
+            .transact(move |tx| tx.prune_steps(&thread, long_ago))
+            .await?;
+        assert_eq!(early, 0, "pruning {name} {id}: used since");
+        let mut removed = 0;
+        loop {
             let thread = id.clone();
-            let before = store
-                .read(move |conn| kept_and_foldable(conn, &thread))
-                .await
-                .unwrap();
-            let thread = id.clone();
-            let early = store
-                .transact(move |tx| tx.prune_steps(&thread, long_ago))
-                .await;
-            assert_eq!(early.unwrap(), 0, "case {index} {id}: used since");
-            let mut removed = 0;
-            loop {
-                let thread = id.clone();
-                let batch = store
-                    .transact(move |tx| tx.prune_steps(&thread, later))
-                    .await;
-                let batch = batch.unwrap();
-                removed += i64::try_from(batch).unwrap();
-                if batch < STEPS_AT_ONCE {
-                    break;
-                }
+            let batch = store
+                .transact(move |tx| tx.prune_steps(&thread, later))
+                .await?;
+            removed += i64::try_from(batch).unwrap();
+            if batch < STEPS_AT_ONCE {
+                break;
             }
-            let thread = id.clone();
-            let (after, shown) = store
-                .read(move |conn| {
-                    let shown = conn.query_row(
-                        "SELECT items FROM shell WHERE thread_id = ?1",
-                        [thread.as_str()],
-                        |row| row.get::<_, i64>(0),
-                    )?;
-                    projection(conn, &thread)?;
-                    Ok((kept_and_foldable(conn, &thread)?, shown))
-                })
-                .await
-                .unwrap();
-            assert_eq!(
-                after,
-                (before.0, before.1, before.2 - removed),
-                "case {index} {id}"
-            );
-            // The row leaves out what was rewound.
-            assert!(
-                shown <= after.1 + after.2,
-                "case {index} {id}: {shown} of {after:?}"
-            );
-            assert!(after.2 == 0 || removed > 0, "case {index} {id}: {after:?}");
-            gone += removed;
         }
-        gone
-    });
-    let gone: i64 = gone.unwrap().into_iter().sum();
-    assert!(gone > 100, "{gone}");
+        let thread = id.clone();
+        let (after, shown) = store
+            .read(move |conn| {
+                let shown = conn.query_row(
+                    "SELECT items FROM shell WHERE thread_id = ?1",
+                    [thread.as_str()],
+                    |row| row.get::<_, i64>(0),
+                )?;
+                projection(conn, &thread)?;
+                Ok((kept_and_foldable(conn, &thread)?, shown))
+            })
+            .await?;
+        assert_eq!(
+            after,
+            (before.0, before.1, before.2 - removed),
+            "pruning {name} {id}"
+        );
+        // The row leaves out what was rewound.
+        assert!(
+            shown <= after.1 + after.2,
+            "pruning {name} {id}: {shown} of {after:?}"
+        );
+        assert!(
+            after.2 == 0 || removed > 0,
+            "pruning {name} {id}: {after:?}"
+        );
+        gone += removed;
+    }
+    Ok(gone)
 }

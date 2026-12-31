@@ -534,6 +534,8 @@ impl<H: StatusHost> Broadcaster<H> {
         if !enabled {
             return Ok(None);
         }
+        // A pressure check can need a second reading. Show incoming commits while it runs.
+        self.update_remote(cwd, Some(read.clone()), true);
         let pulled = async {
             let result = workflow
                 .host()

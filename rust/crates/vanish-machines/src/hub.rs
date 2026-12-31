@@ -1,6 +1,6 @@
 //! The state on the thread, and what each command does to it.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -23,6 +23,8 @@ use crate::{
     Way,
 };
 
+#[cfg(test)]
+mod tests;
 mod updates;
 mod worker;
 
@@ -38,6 +40,7 @@ const CLOSING: Duration = Duration::from_secs(1);
 /// The way to one SSH server.
 struct Link {
     task: AbortHandle,
+    generation: u64,
     retry: Arc<Notify>,
     way: Way,
     connection: Option<Connection>,
@@ -53,9 +56,15 @@ impl Drop for Link {
 }
 
 struct Seen {
+    id: String,
     peer: Peer,
     /// None while it is off or did not answer as Vanish.
     environment: Option<Environment>,
+}
+
+struct Distribution {
+    id: String,
+    name: String,
 }
 
 struct Asked {
@@ -68,11 +77,12 @@ struct State {
     /// The list could not be read: nothing may overwrite it.
     error: Option<String>,
     links: HashMap<String, Link>,
+    opened: u64,
     updates: updates::Updates,
     tailnet: Option<Tailnet>,
     seen: Vec<Seen>,
     /// The WSL distributions of this computer.
-    distributions: Vec<String>,
+    distributions: Vec<Distribution>,
     prompts: Vec<Asked>,
     asked: u64,
     probing: Option<AbortHandle>,
@@ -84,6 +94,8 @@ pub(crate) struct Hub {
     on_change: Box<dyn Fn() + Send + Sync>,
     ssh: SshServers,
     file: PathBuf,
+    writer: Arc<tokio::sync::Mutex<()>>,
+    port_waiting: Cell<bool>,
     home: Option<PathBuf>,
     tailscale: Option<PathBuf>,
     wsl: bool,
@@ -146,6 +158,7 @@ impl Hub {
                 saved,
                 error,
                 links: HashMap::new(),
+                opened: 0,
                 updates: updates::Updates::default(),
                 tailnet: None,
                 seen: Vec::new(),
@@ -158,6 +171,8 @@ impl Hub {
             on_change: options.on_change,
             ssh,
             file: options.file,
+            writer: Arc::default(),
+            port_waiting: Cell::new(false),
             home: options.home,
             tailscale: options.tailscale,
             wsl: options.wsl,
@@ -186,8 +201,8 @@ impl Hub {
             state
                 .distributions
                 .iter()
-                .filter(|name| !is_saved(&state.saved, name))
-                .map(|name| self.row(&state, &untouched_distribution(name))),
+                .filter(|row| !is_saved(&state.saved, &row.name))
+                .map(|row| self.row(&state, &untouched_distribution(row))),
         );
         machines.extend(
             state
@@ -195,8 +210,7 @@ impl Hub {
                 .iter()
                 .filter(|seen| saved_peer(&state.saved, &seen.peer.name).is_none())
                 .map(|seen| {
-                    let mut machine =
-                        SavedMachine::new(peer_id(&seen.peer.name), kind_of(&seen.peer));
+                    let mut machine = SavedMachine::new(seen.id.clone(), kind_of(&seen.peer));
                     machine.enabled = false;
                     self.row(&state, &machine)
                 }),
@@ -228,6 +242,7 @@ impl Hub {
         };
         let row = Machine {
             id: saved.id.clone(),
+            environment_id: saved.environment_id.clone(),
             kind: MachineKind::Local,
             label: named("This computer"),
             address: String::new(),
@@ -236,6 +251,7 @@ impl Hub {
             weight: saved.weight,
             way: if saved.enabled { Way::Open } else { Way::Off },
             url: None,
+            link_generation: 0,
             version: Some(self.app_version.clone()),
             managed: false,
             sending_claude: false,
@@ -283,8 +299,10 @@ impl Hub {
                     address,
                     way: link.map_or(Way::Off, |link| link.way.clone()),
                     url: link
+                        .filter(|link| link.way == Way::Open)
                         .and_then(|link| link.connection.as_ref())
                         .map(Connection::ws_base_url),
+                    link_generation: link.map_or(0, |link| link.generation),
                     version: link.and_then(|link| link.version.clone()),
                     managed: link.is_some_and(|link| link.managed),
                     sending_claude: link.is_some_and(|link| link.claude.sending()),
@@ -302,18 +320,16 @@ impl Hub {
         if let Some(saved) = state.saved.machines.iter().find(|machine| machine.id == id) {
             return Ok(saved.clone());
         }
-        let mut distributions = state.distributions.iter();
-        if let Some(name) = distributions.find(|name| distribution_id(name) == id) {
-            return Ok(untouched_distribution(name));
+        if let Some(row) = state.distributions.iter().find(|row| row.id == id) {
+            return Ok(untouched_distribution(row));
         }
-        let seen = state
-            .seen
-            .iter()
-            .find(|seen| peer_id(&seen.peer.name) == id);
-        let mut machine = SavedMachine::new(
-            id.to_owned(),
-            kind_of(&seen.ok_or(MachineError::Gone)?.peer),
-        );
+        let seen = state.seen.iter().find(|seen| seen.id == id);
+        let seen = seen.ok_or(MachineError::Gone)?;
+        let mut machine = SavedMachine::new(id.to_owned(), kind_of(&seen.peer));
+        machine.environment_id = seen
+            .environment
+            .as_ref()
+            .and_then(|env| env.environment_id.clone());
         machine.enabled = false;
         Ok(machine)
     }
@@ -324,6 +340,16 @@ impl Hub {
     }
 
     async fn save(&self) -> Result<(), MachineError> {
+        self.write(false).await
+    }
+
+    async fn write(&self, port_only: bool) -> Result<(), MachineError> {
+        // Select the latest list only when its writer is free. Even a cancelled waiter
+        // cannot let a second write pass a rename still running on a worker.
+        let guard = self.writer.clone().lock_owned().await;
+        if !self.port_waiting.replace(false) && port_only {
+            return Ok(());
+        }
         let saved = {
             let state = self.state.borrow();
             if let Some(error) = &state.error {
@@ -332,10 +358,13 @@ impl Hub {
             state.saved.clone()
         };
         let file = self.file.clone();
-        spawn_blocking(move || saved::write(&file, &saved))
-            .await
-            .map_err(|error| MachineError::Save(std::io::Error::other(error)))?
-            .map_err(MachineError::Save)
+        spawn_blocking(move || {
+            let _guard = guard;
+            saved::write(&file, &saved)
+        })
+        .await
+        .map_err(|error| MachineError::Save(std::io::Error::other(error)))?
+        .map_err(MachineError::Save)
     }
 
     fn link(&self, id: &str, change: impl FnOnce(&mut Link)) {
@@ -402,27 +431,25 @@ fn ws_url(address: &str) -> String {
     }
 }
 
-fn peer_id(name: &str) -> String {
-    format!("tailscale-{name}")
+/// Removing and choosing a computer again must not give it the old server's pending work.
+fn fresh_id(kind: &str) -> String {
+    format!("{kind}-{}", uuid::Uuid::new_v4().simple())
 }
 
-fn distribution_id(name: &str) -> String {
-    format!("wsl-{name}")
-}
-
-fn untouched_distribution(name: &str) -> SavedMachine {
+fn untouched_distribution(row: &Distribution) -> SavedMachine {
     let kind = Kind::Wsl {
-        distribution: name.to_owned(),
+        distribution: row.name.clone(),
         port: None,
     };
-    let mut machine = SavedMachine::new(distribution_id(name), kind);
+    let mut machine = SavedMachine::new(row.id.clone(), kind);
     machine.enabled = false;
     machine
 }
 
 fn is_saved(saved: &Saved, name: &str) -> bool {
-    let id = distribution_id(name);
-    saved.machines.iter().any(|machine| machine.id == id)
+    saved.machines.iter().any(
+        |machine| matches!(&machine.kind, Kind::Wsl { distribution, .. } if distribution == name),
+    )
 }
 
 fn kind_of(peer: &Peer) -> Kind {
@@ -547,6 +574,7 @@ fn open(hub: &Rc<Hub>, id: String, target: SshTarget, port: Option<u16>) {
             id,
             Link {
                 task: task.abort_handle(),
+                generation: 0,
                 retry,
                 way: Way::Connecting,
                 connection: None,
@@ -586,7 +614,7 @@ async fn follow(
         let error = match hub.ssh.connect(&target).await {
             Ok(connection) => {
                 failures = 0;
-                remember_port(&hub, &id, connection.local_port()).await;
+                let local = connection.local_port();
                 let mut states = connection.state();
                 hub.link(&id, |link| {
                     link.connection = Some(connection);
@@ -595,14 +623,20 @@ async fn follow(
                 let ended = loop {
                     let state = states.borrow_and_update().clone();
                     match state {
-                        TunnelState::Connected(server) => hub.link(&id, |link| {
-                            if link.way != Way::Open || link.version != server.version {
+                        TunnelState::Connected(server) => {
+                            hub.with(|state| {
+                                let Some(link) = state.links.get_mut(&id) else {
+                                    return;
+                                };
+                                state.opened += 1;
+                                link.generation = state.opened;
                                 link.claude = Worker::Unknown;
-                            }
-                            link.way = Way::Open;
-                            link.managed = server.managed();
-                            link.version = server.version;
-                        }),
+                                link.way = Way::Open;
+                                link.managed = server.managed();
+                                link.version = server.version;
+                            });
+                            remember_port(&hub, &id, local);
+                        }
                         TunnelState::Reconnecting { attempt, error } => {
                             let diagnosis = explain(&error);
                             hub.link(&id, |link| {
@@ -661,24 +695,28 @@ async fn follow(
 }
 
 /// Addresses kept for this server, such as those of pictures, stay valid across restarts.
-async fn remember_port(hub: &Hub, id: &str, local: u16) {
-    let changed = hub.with(|state| {
-        let machine = state
-            .saved
-            .machines
-            .iter_mut()
-            .find(|machine| machine.id == id)?;
-        match &mut machine.kind {
-            Kind::Ssh { port, .. } | Kind::Wsl { port, .. } if *port != Some(local) => {
-                *port = Some(local);
-            }
-            _ => return None,
+fn remember_port(hub: &Rc<Hub>, id: &str, local: u16) {
+    let mut state = hub.state.borrow_mut();
+    let Some(machine) = state
+        .saved
+        .machines
+        .iter_mut()
+        .find(|m| m.id == id && m.enabled)
+    else {
+        return;
+    };
+    match &mut machine.kind {
+        Kind::Ssh { port, .. } | Kind::Wsl { port, .. } if *port != Some(local) => {
+            *port = Some(local);
         }
-        Some(())
-    });
-    if changed.is_some() {
-        // Without it the next start only uses another port.
-        let _ = hub.save().await;
+        _ => return,
+    }
+    if !hub.port_waiting.replace(true) {
+        let hub = hub.clone();
+        spawn_local(async move {
+            // Without the hint the next start only uses another port.
+            let _ = hub.write(true).await;
+        });
     }
 }
 
@@ -699,7 +737,19 @@ async fn look_for_distributions(hub: &Hub) {
         return;
     }
     let found = vanish_ssh::distributions().await;
-    hub.with(|state| state.distributions = found);
+    hub.with(|state| {
+        state.distributions = found
+            .into_iter()
+            .map(|name| {
+                let id = state
+                    .distributions
+                    .iter()
+                    .find(|old| old.name == name)
+                    .map_or_else(|| fresh_id("wsl"), |row| row.id.clone());
+                Distribution { id, name }
+            })
+            .collect();
+    });
 }
 
 pub(crate) async fn refresh(hub: Rc<Hub>) -> Result<(), MachineError> {
@@ -723,7 +773,11 @@ pub(crate) async fn refresh(hub: Rc<Hub>) -> Result<(), MachineError> {
                 } else {
                     None
                 };
-                Seen { peer, environment }
+                Seen {
+                    id: fresh_id("tailscale"),
+                    peer,
+                    environment,
+                }
             })
         })
         .collect();
@@ -733,7 +787,14 @@ pub(crate) async fn refresh(hub: Rc<Hub>) -> Result<(), MachineError> {
     }
     let moved = hub.with(|state| {
         let mut moved = false;
-        for seen in &seen {
+        for seen in &mut seen {
+            if let Some(prior) = state
+                .seen
+                .iter()
+                .find(|old| old.peer.name == seen.peer.name)
+            {
+                seen.id.clone_from(&prior.id);
+            }
             for machine in &mut state.saved.machines {
                 if let Kind::Tailscale { name, address, .. } = &mut machine.kind
                     && *name == seen.peer.name
@@ -802,7 +863,7 @@ pub(crate) async fn add_ssh(
     };
     let connection = cancellable(&hub, work).await?;
     let port = Some(connection.local_port());
-    let id = format!("ssh-{}", uuid::Uuid::new_v4().simple());
+    let id = fresh_id("ssh");
     let mut machine = SavedMachine::new(
         id.clone(),
         Kind::Ssh {
@@ -861,7 +922,7 @@ pub(crate) async fn save_ssh(
     if let Some(id) = known {
         return Ok((id, false));
     }
-    let id = format!("ssh-{}", uuid::Uuid::new_v4().simple());
+    let id = fresh_id("ssh");
     let mut machine = SavedMachine::new(id.clone(), Kind::Ssh { target, port: None });
     machine.enabled = false;
     label.trim().clone_into(&mut machine.label);
@@ -893,25 +954,51 @@ pub(crate) async fn set_enabled(
     enabled: bool,
 ) -> Result<(), MachineError> {
     if !enabled {
-        hub.state.borrow_mut().updates.cancel(&id);
+        let mut state = hub.state.borrow_mut();
+        state.updates.cancel(&id);
+        state.links.remove(&id);
     }
-    change(hub.clone(), id.clone(), move |machine| {
+    let saved = change(hub.clone(), id.clone(), move |machine| {
         // This computer is always there.
         machine.enabled = enabled || machine.id == LOCAL;
     })
-    .await?;
-    let Some((target, port)) = hub.find(&id)?.kind.target() else {
-        return Ok(());
+    .await;
+    let Ok(machine) = hub.find(&id) else {
+        return saved;
+    };
+    if machine.enabled != enabled {
+        return saved;
+    }
+    let Some((target, port)) = machine.kind.target() else {
+        return saved;
     };
     if enabled {
-        if !hub.state.borrow().links.contains_key(&id) {
+        if saved.is_ok() && !hub.state.borrow().links.contains_key(&id) {
             open(&hub, id, target, port);
         }
     } else {
-        hub.with(|state| state.links.remove(&id));
         hub.ssh.disconnect(&target).await;
     }
-    Ok(())
+    saved
+}
+
+pub(crate) async fn remember_environment(
+    hub: Rc<Hub>,
+    id: String,
+    environment: String,
+) -> Result<(), MachineError> {
+    let changed = hub.with(|state| {
+        let machine = state.saved.machines.iter_mut().find(|machine| {
+            machine.id == id && machine.enabled && machine.environment_id.is_none()
+        })?;
+        machine.environment_id = Some(environment);
+        Some(())
+    });
+    if changed.is_some() {
+        hub.save().await
+    } else {
+        Ok(())
+    }
 }
 
 pub(crate) async fn set_load_balancing(hub: Rc<Hub>, enabled: bool) -> Result<(), MachineError> {
@@ -1012,6 +1099,12 @@ pub(crate) async fn remove(hub: Rc<Hub>, id: String, uninstall: bool) -> Result<
     hub.with(|state| {
         state.links.remove(&id);
         state.saved.machines.retain(|machine| machine.id != id);
+        if let Some(row) = state.distributions.iter_mut().find(|row| row.id == id) {
+            row.id = fresh_id("wsl");
+        }
+        if let Some(row) = state.seen.iter_mut().find(|row| row.id == id) {
+            row.id = fresh_id("tailscale");
+        }
     });
     hub.save().await
 }

@@ -14,6 +14,8 @@ pub enum Mode {
     /// A phone in the background: one quiet connection per server that only receives
     /// notifications. Nothing wakes the client but that connection.
     Background(Quiet),
+    /// A hidden phone with no notification service. Keep the local state and drop every socket.
+    Parked,
 }
 
 /// The timing of the background connection, set by the platform.
@@ -54,13 +56,17 @@ impl Mode {
 
     /// Whether notifications are wanted: nobody is looking.
     pub(crate) fn notifies(&self) -> bool {
-        !self.is_foreground()
+        matches!(self, Self::Minimized | Self::Background(_))
+    }
+
+    pub(crate) fn accepts_socket(&self, quiet: Option<&Quiet>) -> bool {
+        *self != Self::Parked && self.quiet() == quiet
     }
 
     pub(crate) fn quiet(&self) -> Option<&Quiet> {
         match self {
             Self::Background(quiet) => Some(quiet),
-            Self::Foreground | Self::Minimized => None,
+            Self::Foreground | Self::Minimized | Self::Parked => None,
         }
     }
 }

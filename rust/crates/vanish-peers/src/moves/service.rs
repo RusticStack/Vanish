@@ -122,6 +122,7 @@ fn state_name(handoff: &Handoff) -> &'static str {
 struct Change<'a> {
     thread_id: &'a ThreadId,
     expected: Option<&'static str>,
+    expected_instruction_revision: Option<i64>,
     next: Option<Handoff>,
     /// The move it is about, so that the same step of a later one is its own command.
     move_id: &'a str,
@@ -133,6 +134,7 @@ async fn change(threads: &Threads, change: Change<'_>) -> Result<(), Error> {
     let Change {
         thread_id,
         expected,
+        expected_instruction_revision,
         next,
         move_id,
         step,
@@ -143,6 +145,7 @@ async fn change(threads: &Threads, change: Change<'_>) -> Result<(), Error> {
         command_id: command_id.map_err(invalid)?,
         thread_id: thread_id.clone(),
         expected: expected.map(str::to_owned),
+        expected_instruction_revision,
         expected_handoff_id: (matches!(expected, Some("pending" | "departing"))
             || (expected == Some("failed") && next.is_none()))
         .then(|| move_id.to_owned()),
@@ -169,6 +172,7 @@ impl Recorder {
             Change {
                 thread_id: &self.thread_id,
                 expected: Some("departing"),
+                expected_instruction_revision: None,
                 next: Some(Handoff::Departing(Box::new(next.clone()))),
                 move_id: &next.handoff_id,
                 step,
@@ -233,6 +237,7 @@ impl Moves {
             directory,
             git: MoveGit::new(host.git()),
             packing: tokio::sync::Mutex::new(()),
+            tasks: tasks.clone(),
             stop: stop.clone(),
         };
         let arrivals = Arrivals::new(
@@ -263,6 +268,22 @@ impl Moves {
     /// When the destination account or project no longer matches.
     pub async fn check_import(&self, id: &ThreadId) -> Result<(), String> {
         self.0.arrivals.check_import(id).await
+    }
+
+    /// Confirms both the project and its landed checkout under the turn's workspace lease.
+    ///
+    /// # Errors
+    /// When the chat moved or the reviewed destination cannot be confirmed.
+    pub async fn check_destination(
+        &self,
+        id: &ThreadId,
+        destination: &vanish_contracts::OrchestrationV2ImportDestination,
+    ) -> Result<(), String> {
+        let thread = self.thread(id).await.map_err(|error| error.message)?;
+        self.0
+            .arrivals
+            .check_destination(&thread, destination)
+            .await
     }
 
     async fn thread(&self, id: &ThreadId) -> Result<OrchestrationV2AppThread, ThreadHandoffError> {
@@ -378,7 +399,7 @@ impl Moves {
                 _ => self
                     .0
                     .departures
-                    .preview(&thread, kind == Kind::Scratch)
+                    .preview(&thread, kind == Kind::Scratch, ready.instruction_revision)
                     .await
                     .map(Some)
                     .map_err(refused),
@@ -524,6 +545,11 @@ impl Moves {
     ) -> Result<Option<&'static str>, ThreadHandoffError> {
         if thread.archived_at.is_some() {
             return Err(refused(ARCHIVED));
+        }
+        if matches!(thread.imported_turn, Some(Some(_))) {
+            return Err(refused(
+                "Retry or replace the imported instruction before moving this chat again.",
+            ));
         }
         match &thread.handoff {
             Some(
@@ -729,6 +755,7 @@ impl Moves {
             Change {
                 thread_id,
                 expected: current,
+                expected_instruction_revision: Some(ready.instruction_revision),
                 next: Some(next),
                 move_id: &handoff_id,
                 step,
@@ -831,6 +858,7 @@ impl Moves {
         let clear = Change {
             thread_id,
             expected: Some(expected),
+            expected_instruction_revision: None,
             next: None,
             move_id,
             step,
@@ -983,6 +1011,7 @@ impl Moves {
         let end = Change {
             thread_id: id,
             expected: Some("departing"),
+            expected_instruction_revision: None,
             next,
             move_id: &handoff_id,
             step,
@@ -1002,6 +1031,7 @@ impl Moves {
         let end = Change {
             thread_id: id,
             expected: Some(expected),
+            expected_instruction_revision: None,
             next: Some(Handoff::Failed(failed)),
             move_id: &move_id,
             step: if expected == "pending" {
@@ -1109,6 +1139,7 @@ impl Moves {
         let next = Change {
             thread_id: id,
             expected: Some("pending"),
+            expected_instruction_revision: None,
             next: Some(Handoff::Departing(Box::new(departing))),
             move_id: &pending.handoff_id,
             step: "departing",

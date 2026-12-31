@@ -3,7 +3,7 @@
 // It needs a development build and Windows: the agents are the stand-ins of vanish-server's tests,
 // which only such a build starts. ONLY names the test to run.
 import assert from "node:assert/strict";
-import { readFile, writeFileSync } from "node:fs";
+import { readFile, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +12,7 @@ import { serve, test, world } from "./live-world.mjs";
 const [program, folder] = process.argv.slice(2);
 if (!program || !folder) throw new Error("machines-live.mjs <vanish program> <empty folder>");
 const ORIGIN = "https://git.example.invalid/acme/harbor.git";
+const codex = { account: "codex", model: "gpt-test" };
 const standIns = fileURLToPath(new URL("../../rust/crates/vanish-server/tests/fake/", import.meta.url));
 
 /** A computer whose agents are stand-ins and that finds the others in a file. */
@@ -22,6 +23,7 @@ function computer(name) {
   const start = (agent) => `@"${process.execPath}" "${standIns}vendors.mjs" "${log}" ${agent} %*\r\n`;
   put(at(), {
     "agents.log": "",
+    "home/.codex/fake.json": JSON.stringify({ models: [codex.model] }),
     "codex.cmd": start("codex"),
     "claude.cmd": start("claude"),
     "agy.cmd": start("agy"),
@@ -44,7 +46,12 @@ desk.git(harbor, "switch", "-qc", "faster");
 desk.put(harbor, { "src/b.ts": "not pushed\n" });
 desk.git(harbor, "add", ".");
 desk.git(harbor, "commit", "-qm", "Not pushed");
+desk.put(harbor, { "src/a.ts": "one\ntwo\nonly in the index\n" });
+desk.git(harbor, "add", "src/a.ts");
 desk.put(harbor, { "src/a.ts": "one\ntwo\nthree\n", "src/new.ts": "new\n" });
+// The delegation stays active during the move and must not own the checkout being moved.
+const counting = desk.at("work", "counting");
+desk.git(harbor, "worktree", "add", "-q", "-b", "counting", counting, "main");
 laptop.put(laptop.at("page"), {
   "serve.cjs": "require('http').createServer((q, r) => r.end('from the laptop')).listen(0, '127.0.0.1');\n",
   "serve.cmd": `@"${process.execPath}" "%~dp0serve.cjs"\r\n`,
@@ -75,14 +82,17 @@ const until = async (what, look) => {
 const heard = (chat) => chat.turnItems.filter((item) => item.type === "assistant_message").map((item) => item.text);
 const state = (dir) => ({
   branch: desk.git(dir, "branch", "--show-current"),
-  commits: desk.git(dir, "log", "--format=%s").split("\n"),
-  changes: desk.git(dir, "status", "--short", "--untracked-files=all").split("\n").map((line) => line.trim()),
+  head: desk.git(dir, "rev-parse", "HEAD"),
+  index: desk.git(dir, "ls-files", "--stage", "-z"),
+  untracked: desk.git(dir, "ls-files", "--others", "--exclude-standard", "-z").split("\0").filter(Boolean)
+    .map((path) => [path, readFileSync(join(dir, path))]),
   diff: desk.git(dir, "diff"),
 });
 
 /** What a test of the app left on both computers. */
 async function looksRight(here, away, thread, expected) {
   const stayed = await read(here, thread);
+  if (process.env.ONLY && !stayed.thread.handoff) return;
   assert.equal(stayed.thread.handoff?.state, "departed");
   const moved = await read(away, stayed.thread.handoff.threadId);
   assert.ok(!heard(stayed).some((text) => text.includes("Go on there")), "Desk took the message after the move");
@@ -98,7 +108,6 @@ try {
   const [here, away] = servers;
   const other = JSON.stringify([{ name: "laptop", host: "127.0.0.1", port: Number(new URL(away.url).port) }]);
   writeFileSync(desk.at("others.json"), other);
-  const codex = { account: "codex", model: "gpt-test" };
   await here.project("harbor", harbor);
   await away.project("harbor", there);
   const rests = (server, thread) => async () => (await read(server, thread)).runs.some((run) => run.status === "completed");
@@ -113,7 +122,7 @@ try {
   await until("The second answer", rests(here, "travels"));
 
   const { environment } = await away.call("server.getConfig", {});
-  await here.chat("gives", "harbor", "Give work away", codex);
+  await here.chat("gives", "harbor", "Give work away", { ...codex, branch: "counting", worktree: counting });
   const task = { task: "Hold on", title: "Count the orchards", target: { environmentId: environment.environmentId } };
   await here.say("gives", `Use delegate_task ${JSON.stringify(task)}`);
   await until("The task", async () => (await read(here, "gives")).subagents.length > 0);
@@ -121,6 +130,8 @@ try {
   await away.chat("serves", "harbor", "Look at the page", codex);
   await away.call("terminal.open", { threadId: "serves", terminalId: "default", cwd: there });
   await away.call("terminal.write", { threadId: "serves", terminalId: "default", data: "..\\..\\page\\serve.cmd\r" });
+
+  const before = { harbor: state(harbor), orchard: state(orchard) };
 
   // The host of the tests has no network of its own, so this looks at the opened port for them.
   const looked = new Set();
@@ -139,10 +150,10 @@ try {
   code = await test("MachinesLive.test.tsx", { url: `${here.url},${away.url}`, env }, process.env.ONLY ? ["--filter", process.env.ONLY] : []);
   clearInterval(look);
 
-  if (code === 0 && !process.env.ONLY) {
-    await looksRight(here, away, "moves", state(harbor));
+  if (code === 0) {
+    await looksRight(here, away, "moves", before.harbor);
     // The new clone itself has main checked out, so the worktree of the thread is on no branch.
-    await looksRight(here, away, "travels", { ...state(orchard), branch: "" });
+    await looksRight(here, away, "travels", { ...before.orchard, branch: "" });
   }
 } finally {
   hub.close();

@@ -1,7 +1,7 @@
 // The first start after the intro: agents, what Orca has, a first project. Each step can be
 // skipped, and all of it is in the settings later.
 import { computed, signal, Text, untracked, View } from "nsh";
-import { client, navigate, setSetting, type Provider } from "../../../shell/api";
+import { client, localKey, navigate, setSetting, type Provider } from "../../../shell/api";
 import { AddProjectDialog } from "../../../shell/projects";
 import { Button, Checkbox, Dialog, Icon, Progress, ProviderIcon, ScrollArea, SettingsRow, Spinner, type IconName } from "../../../ui";
 import type { Account } from "../accounts/data";
@@ -147,7 +147,7 @@ export function FirstRun() {
   /** What the dialog for a project opens with, while it is open. */
   const adding = signal<"folder" | "clone" | null>(null);
 
-  const server = () => client().connections()[0]?.server ?? "local";
+  const server = () => client().connections()[0]?.server ?? localKey();
   const orcaKnown = computed(() => orca.phase() !== "unknown" && orca.phase() !== "looking");
   /** Chats that are old, or cannot be taken, are no reason for a step. */
   const nothing = computed(() => {

@@ -11,12 +11,14 @@ mod drive;
 mod files;
 mod hooks;
 mod signals;
+mod stops;
 mod store;
 mod timer;
 mod view;
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 
 use serde_json::Value;
@@ -110,13 +112,20 @@ struct RunningCommand {
     task: JoinHandle<()>,
 }
 
+struct RunningAgent {
+    task: AbortHandle,
+    cancelled: Arc<AtomicBool>,
+}
+
 /// What a restart may forget.
 #[derive(Default)]
 struct Memory {
     closed: bool,
-    /// Commands must give back their files before a restart can repeat the step.
+    /// Commands whose results the server is still waiting for.
     commands: HashMap<(String, String), RunningCommand>,
-    agents: HashMap<(String, String), AbortHandle>,
+    agents: HashMap<(String, String), RunningAgent>,
+    stopping: HashMap<String, stops::Stopping>,
+    stops_on_restart: Vec<stops::Stop>,
     /// Files kept for runs whose workflow has changed, by their hash.
     kept: HashMap<String, Arc<Definition>>,
     /// The tasks of open waits on a pull request, by run and step.
@@ -150,6 +159,14 @@ impl Workflows {
                 memory: Mutex::default(),
             }),
         };
+        let stamp = workflows.stamp();
+        let (paused, stops) = workflows
+            .write(move |tx| Ok((commands::recover(tx, &stamp)?, stops::pending(tx)?)))
+            .await?;
+        for (run, reason) in paused {
+            workflows.notify(&run, RunEventKind::Paused { reason });
+        }
+        workflows.memory().stops_on_restart = stops;
         workflows.reload().await?;
         Ok(workflows)
     }
@@ -376,30 +393,51 @@ impl Workflows {
 
     async fn resume_locked(&self, run_id: &str) -> Result<(), Error> {
         let id = run_id.to_owned();
+        let now = self.now_ms();
         let resumed = self
             .write(move |tx| {
                 let mut run = store::require(tx, &id)?;
                 if run.status != Status::Paused {
                     return Ok(None);
                 }
-                run.status = Status::Running;
+                let cancelled = run
+                    .ending
+                    .as_ref()
+                    .is_some_and(|e| e.status == Status::Cancelled);
+                run.status = if cancelled {
+                    Status::Cancelled
+                } else {
+                    Status::Running
+                };
                 run.detail = None;
                 run.resumes_at = None;
                 for mut step in store::steps(tx, &id)? {
-                    if step.status != wire::WorkflowStepStatus::Failed {
+                    if step.status != wire::WorkflowStepStatus::Failed
+                        || run.ending.is_some() && step.name != commands::END_STEP
+                    {
                         continue;
                     }
                     match &mut step.state {
-                        store::State::Command => step.attempts = 1,
+                        store::State::Command => {
+                            // An allowed failure already counted as a finished step.
+                            if step.detail.is_none() {
+                                continue;
+                            }
+                            step.attempts = 1;
+                            // Ready, but not yet handed to the operating system.
+                            step.due_at = Some(now);
+                        }
                         store::State::Agent {
                             round,
                             correction,
+                            launch,
                             turn,
                             brief,
                             deadline,
                         } => {
                             *round += 1;
                             *correction = 0;
+                            *launch = None;
                             *turn = None;
                             *brief = None;
                             *deadline = None;
@@ -452,14 +490,20 @@ impl Workflows {
         };
         let has_end = definition.is_ok_and(|d| d.on_end.is_some());
         let (id, stamp) = (run_id.to_owned(), self.stamp());
-        let (run, open, children, waiting) = self
+        let (run, questions, stops, children, waiting) = self
             .write(move |tx| {
                 let mut run = store::require(tx, &id)?;
-                let mut open = Vec::new();
+                let mut questions = Vec::new();
+                let mut stops = Vec::new();
                 for mut step in store::steps(tx, &id)? {
                     // A command runs on to its end; everything else stops waiting.
                     if step.open() && !matches!(step.state, store::State::Command) {
-                        open.push(step.clone());
+                        if let Some(stop) = stops::request(tx, &id, &step)? {
+                            stops.push((step.name.clone(), stop));
+                        }
+                        if matches!(step.state, store::State::Ask { .. }) {
+                            questions.push(step.name.clone());
+                        }
                         step.complete("cancelled", Value::Null, &stamp);
                         step.status = wire::WorkflowStepStatus::Failed;
                         store::save_step(tx, &id, &mut step)?;
@@ -470,7 +514,9 @@ impl Workflows {
                 run.resumes_at = None;
                 run.updated_at.clone_from(&stamp);
                 run.ended_at = Some(stamp.clone());
-                run.ending = has_end.then(|| Ending {
+                // Cancelling a paused cleanup abandons it, without launching it again.
+                let cleaning = run.ending.as_ref().is_some_and(|e| e.status == Status::Cancelled);
+                run.ending = (has_end && !cleaning).then(|| Ending {
                     status: Status::Cancelled,
                     detail: reason.clone(),
                 });
@@ -481,30 +527,26 @@ impl Workflows {
                     [&id],
                 )?;
                 let waiting = store::leave_places(tx, &id, None)?;
-                Ok((run, open, children, waiting))
+                Ok((run, questions, stops, children, waiting))
             })
             .await?;
         self.changed();
-        for step in open {
-            match step.state {
-                store::State::Agent { turn, .. } => {
-                    let key = (run_id.to_owned(), step.name);
-                    if let Some(task) = self.memory().agents.remove(&key) {
-                        task.abort();
-                    }
-                    if let Some(turn) = turn {
-                        self.stop_turn(turn);
-                    }
-                }
-                store::State::Ask { .. } => self.notify(
-                    &run,
-                    RunEventKind::InputResolved {
-                        step: step.name,
-                        resolution: "cancelled",
-                    },
-                ),
-                _ => {}
-            }
+        for (name, stop) in stops {
+            let follower = self.memory().agents.remove(&(run_id.to_owned(), name));
+            let follower = follower.map(|agent| {
+                agent.cancelled.store(true, Ordering::Release);
+                agent.task
+            });
+            self.stop_agent(stop, follower);
+        }
+        for step in questions {
+            self.notify(
+                &run,
+                RunEventKind::InputResolved {
+                    step,
+                    resolution: "cancelled",
+                },
+            );
         }
         self.notify(
             &run,
@@ -532,13 +574,14 @@ impl Workflows {
         self.inner.wake.notify_one();
     }
 
-    /// Stops background work and waits for interrupted commands to release their files.
+    /// Stops background work and waits for the command runners to finish.
     pub async fn close(&self) {
         let commands = {
             let mut memory = self.memory();
             memory.closed = true;
-            for (_, task) in memory.agents.drain() {
-                task.abort();
+            memory.stopping.clear();
+            for (_, agent) in memory.agents.drain() {
+                agent.task.abort();
             }
             for (_, task) in memory.following.drain() {
                 task.abort();

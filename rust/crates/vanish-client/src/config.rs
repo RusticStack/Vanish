@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use vanish_contracts::{
-    DateTimeUtc, ExecutionEnvironmentDescriptor, ServerConfigStreamEvent as Event,
+    DateTimeUtc, EnvironmentId, ExecutionEnvironmentDescriptor, ServerConfigStreamEvent as Event,
 };
 use vanish_rpc::Json;
 
@@ -28,8 +28,84 @@ fn decode(events: &[Json]) -> Option<Vec<Event>> {
         .collect()
 }
 
+fn check(expected: Option<&str>, actual: &EnvironmentId) -> Result<(), Failure> {
+    if let Some(expected) = expected
+        && actual.as_str() != expected
+    {
+        let mut failure = Failure::new(
+            FailureReason::Configuration,
+            format!(
+                "This address now runs a different Vanish server ({actual}, previously {expected}). \
+                 Reconnect to the original server to send any waiting changes. \
+                 Review the connection in Settings to use a different server."
+            ),
+        );
+        failure.replacement = Some(actual.to_string());
+        return Err(failure);
+    }
+    Ok(())
+}
+
+/// No list, chat, notification or command may use this socket until the saved key is bound.
+pub(crate) async fn confirm(
+    core: &Rc<Core>,
+    key: &ServerKey,
+    target: &ServerTarget,
+    actual: &EnvironmentId,
+) -> Result<(), Failure> {
+    check(target.environment_id.as_deref(), actual)?;
+    let replaced = || Failure::new(FailureReason::Transport, "The connection changed.");
+    let generation = core.with(|state| {
+        let server = state.servers.get_mut(key).ok_or_else(replaced)?;
+        if !server.target.same_route(target) {
+            return Err(replaced());
+        }
+        check(server.target.environment_id.as_deref(), actual)?;
+        if let Some(why) = &server.later_error {
+            let mut failure = Failure::new(
+                FailureReason::Configuration,
+                format!("Could not restore offline changes. {why}"),
+            );
+            // There is no remove-and-add action for this computer. An unidentified
+            // old journal must stay on the original key, even after an explicit choice.
+            if target.this_machine && target.environment_id.is_none() && server.bound.is_none() {
+                failure.replacement = Some(actual.to_string());
+            }
+            return Err(failure);
+        }
+        check(server.bound.as_ref().map(|id| id.as_str()), actual)?;
+        if server.bound.is_none() {
+            server.bound = Some(actual.clone());
+            server.later_dirty = core.settings.state_dir.is_some();
+        }
+        Ok(server.list_unsaved.clone())
+    })?;
+    crate::later::save(core, key)
+        .await
+        .map_err(|why| Failure::new(FailureReason::Configuration, why.to_string()))?;
+    core.with(|state| {
+        let server = state.servers.get(key).ok_or_else(replaced)?;
+        if !Rc::ptr_eq(&server.list_unsaved, &generation) || !server.target.same_route(target) {
+            return Err(replaced());
+        }
+        check(server.target.environment_id.as_deref(), actual)
+    })
+}
+
+fn check_snapshots(events: &[Event], expected: &EnvironmentId) -> Result<(), Failure> {
+    for event in events {
+        if let Event::Snapshot(snapshot) = event {
+            check(
+                Some(expected.as_str()),
+                &snapshot.config.environment.environment_id,
+            )?;
+        }
+    }
+    Ok(())
+}
+
 /// Takes the first events of a session, which carry the whole config.
-pub(crate) fn first(
+pub(crate) async fn first(
     core: &Rc<Core>,
     key: &ServerKey,
     target: &ServerTarget,
@@ -54,23 +130,13 @@ pub(crate) fn first(
             _ => None,
         })
         .ok_or_else(incompatible)?;
-    if let Some(expected) = &target.environment_id
-        && environment.environment_id.as_str() != expected
-    {
-        return Err(Failure::new(
-            FailureReason::Configuration,
-            format!(
-                "This address now runs a different Vanish server ({}, not {expected}). \
-                 Remove this connection and add it again.",
-                environment.environment_id.as_str()
-            ),
-        ));
-    }
+    check_snapshots(&events, &environment.environment_id)?;
     let read_at = events.iter().find_map(|event| match event {
         Event::Snapshot(snapshot) => snapshot.config.server_time.as_deref()?.parse().ok(),
         _ => None,
     });
     let ahead = read_at.map_or(0, |at| ahead(at, asked, time::now()));
+    confirm(core, key, target, &environment.environment_id).await?;
     core.with(|state| {
         if let Some((server, changes)) = state.server(key)
             && server.clock_ahead != ahead
@@ -103,6 +169,13 @@ pub(crate) fn apply(
             format!("{label} sent a server configuration update this client could not read."),
         )
     })?;
+    core.with(|state| {
+        state
+            .servers
+            .get(key)
+            .and_then(|server| server.bound.as_ref())
+            .map_or(Ok(()), |expected| check_snapshots(&events, expected))
+    })?;
     store(core, key, events);
     Ok(())
 }
@@ -114,8 +187,12 @@ fn store(core: &Rc<Core>, key: &ServerKey, events: Vec<Event>) {
         };
         let was = crate::cache::under_pressure(server);
         for event in events {
+            let persistent = !matches!(event, Event::HostPressureUpdated(_));
             if project(&mut server.config, event) {
                 changes.config = true;
+                if persistent && server.shell.held && core.settings.cache_dir.is_some() {
+                    server.list_unsaved.notify_one();
+                }
             }
         }
         !was && crate::cache::under_pressure(server)

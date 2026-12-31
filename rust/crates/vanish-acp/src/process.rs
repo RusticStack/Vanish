@@ -100,7 +100,7 @@ pub(crate) fn spawn(launch: &Launch) -> Result<Spawned, Error> {
 }
 
 impl Process {
-    pub(crate) fn pids(&self) -> Vec<u32> {
+    pub(crate) fn pids(&self) -> Option<Vec<u32>> {
         self.0.members().pids()
     }
 

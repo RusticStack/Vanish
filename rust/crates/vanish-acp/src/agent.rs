@@ -49,8 +49,10 @@ impl Agent {
 
     /// The processes of the program, see [`vanish_terminal::process::Members::pids`].
     #[must_use]
-    pub fn processes(&self) -> Vec<u32> {
-        self.process.as_ref().map(Process::pids).unwrap_or_default()
+    pub fn processes(&self) -> Option<Vec<u32>> {
+        self.process
+            .as_ref()
+            .map_or_else(|| Some(Vec::new()), Process::pids)
     }
 
     /// Opens a session with an agent that is already there: one that lives in this process.

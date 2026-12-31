@@ -21,6 +21,15 @@ pub(crate) struct Computer {
 pub(crate) struct Stops(pub(crate) Providers);
 
 impl CommandStops for Stops {
+    #[cfg(unix)]
+    fn identify<'a>(
+        &'a self,
+        launcher: u32,
+        script: &'a str,
+    ) -> BoxFuture<'a, Option<(ThreadId, String)>> {
+        Box::pin(self.0.command_at(launcher, script))
+    }
+
     fn stopped<'a>(&'a self, command: &'a str) -> BoxFuture<'a, ()> {
         Box::pin(self.0.command_stopped(command))
     }

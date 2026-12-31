@@ -19,6 +19,10 @@ A command takes this way: `dispatch` checks its receipt, takes the thread's lock
 - A text that still grows is stored with every piece of it. `store/growing.rs` keeps the cost of
   each time at a few pages: its events are stored without the text and read with what the row holds
   by then. `tests/disk.rs` counts the pages.
+- A delivered handoff stays on record. Starting another turn reads earlier prompts only for
+  fresh sessions, pending context, a resend or a check for an empty `/compact`. An import reads
+  its conversation in order. A bounded handoff selects the rows it can use before reading their
+  bodies.
 
 ## Sessions (`sessions`)
 
@@ -47,6 +51,18 @@ The server builds `Sessions::new(env, live, adapters)` and then calls:
 
 A command or effect that writes a thread's records first awaits `barrier(thread)`: provider
 snapshots that are still queued come before it.
+
+A rewind with files first checks each target and its populated submodules under the checkout
+lease. A missing local Git LFS object stops it before the provider changes. If a later restore
+fails after the provider has rewound, the server records the new conversation and lists the
+unrestored folders in `rollbackUnrestored`. It keeps the old checkpoint refs for recovery.
+
+Visits, pins and other metadata changes need no live work report. A command that needs one
+checks the thread's open sessions, including other threads sharing their session ids. They have
+five seconds between them. A session that could not be checked counts as busy.
+
+Codex can start another turn on a finished child. After retries and stops finish, the parent
+keeps the child's route and item positions and lets go of its input, including the prompt.
 
 A bridge answers `ProviderSession::work` in one read without waiting for its update channel.
 An absent field means the bridge cannot report that kind of work. An absent answer means the
@@ -83,7 +99,9 @@ and `ANY_ORDER` name what is not compared and why.
 
 No agent program outlives the server. After a crash, a power cut or a restart the database still
 says that turns run; `recovery::at_start` brings that right before anything else starts. It reads
-only threads with unfinished work, one transaction each, and a second run changes nothing.
+only threads with unfinished work. Threads that share a live session recover in one transaction
+so another crash cannot leave a sibling with a stopped session and no continuation. An
+unreadable thread is left alone and the others are retried together. A second run changes nothing.
 
 | What the crash left | What brings it right |
 |---|---|
@@ -179,11 +197,14 @@ reactions after the recovery; dropping the future stops it. It finds the pull re
 branch, links those an agent creates, keeps their state on the chat, and tells an agent what
 happened to one it watches: checks, comments and reviews, conflicts, the end.
 
-One loop serves both sites. GitHub reads up to 25 in a request. Gitea reads a list per instance
-and repository. Watches and workflows share the readings, including checks when requested.
+One loop serves both sites. GitHub reads up to 25 in a request. Gitea lists pull requests for
+branch discovery. Each active Gitea pull request gets its own detail and, while open, checks.
+Watches and workflows share the result as soon as it arrives. A closed view drops its read
+unless another viewer, watch, snooze or workflow still needs it.
 
-An agent turn gets the primary's CLI and repository when known. A session can reuse the lookup
-while the clone's config stamp matches. A pull request created with `gh pr create` or `gt pr create`
+An agent turn gets the primary's CLI and repository when known. Turns in one checkout share
+Git reads while its configuration and branch stay the same, for up to 30 seconds. Each turn
+checks the current Gitea catalog. A pull request created with `gh pr create` or `gt pr create`
 can be linked from the command's output. A merge or close refreshes the link. A bare number
 alone cannot distinguish Gitea instances.
 
@@ -197,8 +218,13 @@ alone cannot distinguish Gitea instances.
 | Anything else, or a settled chat | never |
 
 With nothing open and nothing watched there is no timer and no request. A failed read waits 60 s,
-doubling to 15 min; a rate limit pauses its host. A branch is looked up when a chat gets one, when
-its run ends, and on a look for a pull request that somebody else opened.
+doubling to 15 min. A rate limit pauses its host. Two failed Gitea reads release the awake
+hold until checks can be confirmed again. A missing CLI or signed-out account releases it
+immediately and ends the watch after eight attempts.
+
+A branch is looked up when a chat gets one, when its run ends, when somebody opens it and
+on a look for a pull request opened elsewhere. View-only requests are dropped if the chat
+has closed before the lookup starts.
 
 - `somebody_looks()`: call it whenever a client reports that it is in front. It is cheap.
 - `refresh(pulls)`: read these soon. `read(pull)`: the state now, for a caller who waits.
@@ -225,7 +251,7 @@ looks at is read every 15 min; a closed one is read again only on a look; stacks
 only; the state of a branch's pull request is stored with it (`branchPullRequest.snapshot`), so
 settling needs no request; no lines added and deleted, no author picture.
 
-Proof: `tests/pulls.rs` and `tests/settling.rs` with a fake `gh` and a clock the tests move, and the
+Proof: `tests/pulls.rs` and `tests/settling.rs` with fake `gh` and `gt` and a clock the tests move, and the
 rules in `settling/rules.rs`. 30 open GitHub pull requests of 4 repositories in 50 chats take 2 requests.
 
 ## Starts of delegated turns (`effects::launches`)
@@ -250,11 +276,20 @@ index, so the thread list is read, not computed.
 and use its `pacing`. It answers the subscriptions (shell, thread, command output, prompt
 suggestion, attention) and the reads that answer once (projection, one item, search, archived,
 family, titles). `Live` is the same `Arc` the provider sessions write into. The HTTP history page
-is `read::history_page`, errors have the tags clients know.
+is `read::history_page`, errors have the tags clients know. For ordinary local pages it
+seeks backwards from the oldest item by ordinal and id and keeps one extra row. A fork,
+a missing anchor or a stop that needs an earlier request can require the full timeline.
 
 Nothing runs for a thread nobody looks at: no task, no timer, no memory. A subscription reads the
 table it needs and then follows the publications of the store; one that falls more than 1,000
-events or 8 MiB behind fails and the client subscribes again with its sequence.
+events or 8 MiB behind fails and the client subscribes again with its sequence. Shell and thread
+subscriptions release the opening JSON after sending it. A thread resume takes at most 128 events
+and 1 MiB, measured on stored and expanded events. It coalesces updates before reading growing
+texts in the same database snapshot. A larger replay gets a snapshot instead.
+
+A shell reads repository identities from memory. Opening the list, a project change or a remote
+edit starts discovery. The server publishes the results together. A missing `repositoryIdentity`
+means the lookup is pending. A confirmed absence clears the old identity with `null`.
 
 **Attention**, for notifications of an app in the background: the commit that changes a run or a
 request also writes the row, so nothing is lost between commit and send. A subscription with no
@@ -264,8 +299,7 @@ subscriber has. The table keeps 1,000 rows and 30 days; an older cursor gets a `
 Differences from the original:
 
 - Not here: deferred work and turn folding, the detached prompt of a history gap, history anchors,
-  `omitOlderSettled` and `omitIdleSubagents`, repository identities pushed after the fact.
-- `repositoryIdentity` is absent, not `null`, for a folder without one.
+  `omitOlderSettled` and `omitIdleSubagents`.
 - A shell snapshot's sequence may be higher than the original's for the same rows.
 - Find matches what a chat shows, except labels of file links, skill names and themed images
   beyond bare paths.

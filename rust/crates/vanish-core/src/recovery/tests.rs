@@ -29,31 +29,111 @@ async fn summary(env: &Env) -> BTreeMap<String, i64> {
         .unwrap()
 }
 
-/// Reconciles the first `count` unfinished threads and stops, as a crash in the middle does.
-async fn cut_recovery(env: &Env, count: usize) {
-    let ids = env
-        .store
-        .read(|conn| reads::thread_ids(conn, reads::UNFINISHED))
-        .await
-        .unwrap();
-    for thread_id in ids.into_iter().take(count) {
+/// A crash after `count` threads also rolls back any siblings in the same transaction.
+async fn cut_recovery(env: &Env, mut count: usize) {
+    let groups = env.store.read(|conn| reads::groups(conn, 1)).await.unwrap();
+    for group in groups {
+        if count == 0 {
+            break;
+        }
+        let size = group.len();
         let env_in = env.clone();
-        env.store
+        let result = env
+            .store
             .transact(move |tx| {
                 let settings = env_in.settings.settings();
                 let now = env_in.clock.now();
-                reconcile::thread(
-                    tx,
-                    &*env_in.ids,
-                    &settings,
-                    &thread_id,
-                    Trigger::Startup,
-                    &mut HashMap::new(),
-                    now,
-                )
+                let mut stopped = HashMap::new();
+                for thread_id in group.iter().take(count) {
+                    reconcile::thread(
+                        tx,
+                        &*env_in.ids,
+                        &settings,
+                        thread_id,
+                        Trigger::Startup,
+                        &mut stopped,
+                        now,
+                    )?;
+                }
+                if count < size {
+                    return Err(Error::StoredRecord {
+                        table: "cut",
+                        cause: String::new(),
+                    });
+                }
+                Ok(())
             })
-            .await
-            .unwrap();
+            .await;
+        if count < size {
+            assert!(matches!(
+                result,
+                Err(Error::StoredRecord { table: "cut", .. })
+            ));
+            break;
+        }
+        result.unwrap();
+        count -= size;
+    }
+}
+
+#[tokio::test]
+async fn a_crash_while_recovering_a_shared_session_preserves_each_continuation() {
+    let fixture = Fixture::load("recovery").unwrap();
+    let shared = case(&fixture, "sessions: one shared by three threads / crash");
+    for (done, stopped, damaged) in [
+        (1, false, false),
+        (2, false, false),
+        (3, false, false),
+        (0, true, false),
+        (0, false, true),
+    ] {
+        let dir = folder().unwrap();
+        let (env, clock) = lost_process(&dir, shared).await.unwrap();
+        if stopped || damaged {
+            env.store
+                .transact(move |tx| {
+                    if stopped {
+                        tx.conn().execute(
+                            "UPDATE provider_sessions SET status = 'stopped',
+                               body = json_set(body, '$.status', 'stopped') WHERE id = 'shared'",
+                            [],
+                        )?;
+                    } else {
+                        tx.conn()
+                            .execute("UPDATE runs SET body = '{}' WHERE id = 'run:b:1'", [])?;
+                    }
+                    Ok(())
+                })
+                .await
+                .unwrap();
+        }
+        cut_recovery(&env, done).await;
+        for pass in 1..=2 {
+            clock.advance(1000);
+            let recovered = at_start(&env).await.unwrap();
+            if pass == 1 {
+                assert_eq!(recovered.unreadable, usize::from(damaged), "{recovered:?}");
+            }
+            let continued = env.store.read(|conn| {
+                let mut statement = conn.prepare(
+                    "SELECT thread_id FROM outbox WHERE status = 'pending'
+                       AND json_extract(body, '$.type') = 'provider-runtime.continue' ORDER BY thread_id",
+                )?;
+                let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+                Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            }).await.unwrap();
+            let expected: &[&str] = if stopped {
+                &[]
+            } else if damaged {
+                &["c"]
+            } else {
+                &["b", "c"]
+            };
+            assert_eq!(
+                continued, expected,
+                "after {done}, stopped={stopped}, damaged={damaged}, pass={pass}: {recovered:?}"
+            );
+        }
     }
 }
 

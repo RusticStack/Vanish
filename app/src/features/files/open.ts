@@ -1,7 +1,7 @@
 // The way every part of the app opens a file, shows it in the file manager or hands it to an editor.
 import { Clipboard, openUrl, signal, untracked, type Signal } from "nsh";
 import { ChatFolder, Editors, Files, type ChatFolderState, type EditorChoice } from "vanish-native";
-import { attempt, findThread, openSurface, route, saveAs, setting, shareAs, type ChatRef } from "../../shell/api";
+import { attempt, findThread, localKey, openSurface, route, saveAs, setting, shareAs, type ChatRef } from "../../shell/api";
 import { openServerFile } from "../../shell/browser";
 import { onPhone, toast, type MenuEntry } from "../../ui";
 import { fileName, insideOf, isAbsolute, wholePath } from "./paths";
@@ -34,7 +34,7 @@ export interface Workspace {
 export function workspaceOf(chat: ChatRef | null): Workspace {
   if (chat) return { server: chat.server, chat, projectId: findThread(chat)?.projectId ?? null };
   const at = untracked(route);
-  return at.name === "draft" ? { server: at.server, chat: null, projectId: at.projectId } : { server: "local", chat: null, projectId: null };
+  return at.name === "draft" ? { server: at.server, chat: null, projectId: at.projectId } : { server: localKey(), chat: null, projectId: null };
 }
 
 export function folderNow(at: Workspace): ChatFolderState {

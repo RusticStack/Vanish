@@ -9,7 +9,7 @@ use vanish_contracts::{
     OrchestrationV2RunStatus as RunStatus, OrchestrationV2ThreadHistoryPage as Page,
 };
 
-use super::data::{ChatData, Message, Row};
+use super::data::{ChatData, Message, Row, Subagent};
 use super::items::{TurnItem, TurnItemExt};
 use super::visibility;
 use crate::Id;
@@ -25,23 +25,116 @@ fn rolled_back(data: &ChatData, run: Option<&str>) -> bool {
         .is_some_and(|run| run.status == RunStatus::RolledBack)
 }
 
-/// Merges one older page. Records already held are newer and stay.
-pub(crate) fn merge(data: &mut ChatData, page: Page) {
-    let own_thread = Id::from(data.thread.id.as_str());
-    let held: HashMap<Key, usize> = data
+/// Pages arrive newest first. Shared rows (including interrupt requests carried across a
+/// boundary) need the anchors of each intermediate window. Rewinds can also move an anchor.
+pub(crate) fn merge(data: &mut ChatData, pages: Vec<Page>) {
+    if pages.len() < 2 {
+        for page in pages {
+            merge_one(data, page);
+        }
+        return;
+    }
+    let anchors = shared_pages(data, &pages);
+    let mut parts = Vec::new();
+    for (page, shared) in pages.into_iter().zip(anchors) {
+        if shared {
+            prepend_parts(data, std::mem::take(&mut parts));
+            merge_one(data, page);
+        } else {
+            parts.push(collect(data, page, None));
+        }
+    }
+    prepend_parts(data, parts);
+}
+
+fn prepend_parts(data: &mut ChatData, mut parts: Vec<Part>) {
+    if parts.is_empty() {
+        return;
+    }
+    // Insert local records newest page first, just as on separate fetches. Display order is
+    // the opposite. Message ordinals are local to a thread and can restart at a fork.
+    parts.reverse();
+    let mut rows =
+        Vec::with_capacity(data.rows.len() + parts.iter().map(|p| p.rows.len()).sum::<usize>());
+    let mut messages = Vec::with_capacity(parts.iter().map(|p| p.messages.len()).sum());
+    let mut agents = Vec::with_capacity(parts.iter().map(|p| p.agents.len()).sum());
+    for part in parts {
+        rows.extend(part.rows);
+        messages.extend(part.messages);
+        agents.extend(part.agents);
+    }
+    if !rows.is_empty() {
+        rows.extend_from_slice(&data.rows);
+        data.rows = Arc::new(rows);
+    }
+    prepend(&mut data.subagents, agents, |agent| {
+        agent.id.as_str().into()
+    });
+    prepend(data.messages.merged(), messages, |m| m.id.as_str().into());
+}
+
+fn shared_pages(data: &ChatData, pages: &[Page]) -> Vec<bool> {
+    let count = pages.iter().map(|page| page.items.len()).sum::<usize>();
+    let mut keys = HashSet::with_capacity(count + data.rows.len());
+    keys.extend(
+        data.rows
+            .iter()
+            .map(|row| (&*row.source_thread, &*row.item_id)),
+    );
+    let mut messages = HashSet::new();
+    let mut agents = HashSet::new();
+    let mut sequence = 0;
+    let mut shared = Vec::with_capacity(pages.len());
+    for page in pages {
+        let mut overlap = page.snapshot_sequence < sequence;
+        sequence = page.snapshot_sequence;
+        for row in &page.items {
+            overlap |= !keys.insert((row.source_thread_id.as_str(), row.source_item_id.as_str()));
+            overlap |= message_id(&row.item).is_some_and(|id| !messages.insert(id));
+        }
+        for agent in page.subagents.iter().flatten() {
+            overlap |= !agents.insert(agent.id.as_str());
+        }
+        shared.push(overlap);
+    }
+    shared
+}
+
+struct Part {
+    rows: Vec<Row>,
+    messages: Vec<Message>,
+    agents: Vec<Subagent>,
+}
+
+fn merge_one(data: &mut ChatData, page: Page) {
+    let held = data
         .rows
         .iter()
         .enumerate()
         .map(|(index, row)| (key(row), index))
         .collect();
+    let part = collect(data, page, Some(&held));
+    if !part.rows.is_empty() {
+        data.rows = Arc::new(interleave(&data.rows, part.rows, &held));
+    }
+    prepend(&mut data.subagents, part.agents, |agent| {
+        agent.id.as_str().into()
+    });
+    prepend(data.messages.merged(), part.messages, |m| {
+        m.id.as_str().into()
+    });
+}
+
+/// Records already held are newer and stay.
+fn collect(data: &mut ChatData, page: Page, held: Option<&HashMap<Key, usize>>) -> Part {
+    let own_thread = Id::from(data.thread.id.as_str());
     let mut seen = HashSet::new();
     let mut rows = Vec::with_capacity(page.items.len());
-    let mut items = Vec::new();
+    let mut messages = Vec::new();
     for paged in page.items {
-        let item = paged.item.clone();
-        let mut row = data.history_row(paged);
+        let (mut row, item) = data.history_row(paged);
         let own = row.visibility == Visibility::Local || row.source_thread == own_thread;
-        if let Some(&index) = held.get(&key(&row)) {
+        if let Some(&index) = held.and_then(|held| held.get(&key(&row))) {
             row = data.rows[index].clone();
         } else if own {
             // Hidden live items stay hidden; request cards kept outside the window show again.
@@ -60,30 +153,20 @@ pub(crate) fn merge(data: &mut ChatData, page: Page) {
                 continue;
             }
         }
-        if !seen.insert(key(&row)) {
+        if held.is_some() && !seen.insert(key(&row)) {
             continue;
         }
-        if own && !data.turn_items.contains_key(&row.item_id) {
-            Arc::make_mut(data.turn_items.merged())
-                .insert(row.item_id.clone(), Arc::new(item.clone()));
+        if !rolled_back(data, item.run_id())
+            && let Some(message) = message_of(&item)
+        {
+            messages.push((item.ordinal(), message));
         }
-        items.push(item);
+        if own && !data.turn_items.contains_key(&row.item_id) {
+            Arc::make_mut(data.turn_items.merged()).insert(row.item_id.clone(), item);
+        }
         rows.push(row);
     }
 
-    if !rows.is_empty() {
-        data.rows = Arc::new(interleave(&data.rows, rows, &held));
-    }
-    if let Some(subagents) = page.subagents {
-        prepend(&mut data.subagents, subagents, |agent| {
-            agent.id.as_str().into()
-        });
-    }
-    let mut messages: Vec<(u64, Message)> = items
-        .iter()
-        .filter(|item| !rolled_back(data, item.run_id()))
-        .filter_map(|item| Some((item.ordinal(), message_of(item)?)))
-        .collect();
     messages.sort_by(|(left_ordinal, left), (right_ordinal, right)| {
         (left_ordinal, left.created_at, left.id.as_str()).cmp(&(
             right_ordinal,
@@ -91,15 +174,18 @@ pub(crate) fn merge(data: &mut ChatData, page: Page) {
             right.id.as_str(),
         ))
     });
-    prepend(
-        data.messages.merged(),
-        messages.into_iter().map(|(_, message)| message).collect(),
-        |message| message.id.as_str().into(),
-    );
+    Part {
+        rows,
+        messages: messages.into_iter().map(|(_, m)| m).collect(),
+        agents: page.subagents.unwrap_or_default(),
+    }
 }
 
 /// Puts the values not held yet in front.
 fn prepend<T>(records: &mut super::data::Records<T>, older: Vec<T>, id: impl Fn(&T) -> Id) {
+    if older.is_empty() {
+        return;
+    }
     let mut next = indexmap::IndexMap::with_capacity(records.len() + older.len());
     for value in older {
         let id = id(&value);
@@ -217,5 +303,117 @@ fn message_of(item: &TurnItem) -> Option<Message> {
             delegated_completion: None,
         }),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use contracts::{MessageId, OrchestrationV2ThreadProjection, ThreadId, TurnItemId};
+
+    fn history(count: u64, width: u64) -> (ChatData, Vec<Page>) {
+        let mut projection: OrchestrationV2ThreadProjection =
+            contracts::json::from_str(include_str!("../../tests/fixtures/thread-projection.json"))
+                .unwrap();
+        let examples = std::mem::take(&mut projection.visible_turn_items);
+        projection.turn_items.clear();
+        projection.messages.clear();
+        let user = examples
+            .iter()
+            .find(|r| matches!(r.item, TurnItem::UserMessage(_)))
+            .unwrap();
+        let assistant = examples
+            .iter()
+            .find(|r| matches!(r.item, TurnItem::AssistantMessage(_)))
+            .unwrap();
+        let row = |index: u64| {
+            let mut row = if index.is_multiple_of(2) {
+                user
+            } else {
+                assistant
+            }
+            .clone();
+            row.source_item_id = TurnItemId::new(format!("item-{index}")).unwrap();
+            let message = MessageId::new(format!("message-{index}")).unwrap();
+            match &mut row.item {
+                TurnItem::UserMessage(item) => {
+                    item.id = row.source_item_id.clone();
+                    item.message_id = message;
+                    item.ordinal = index;
+                }
+                TurnItem::AssistantMessage(item) => {
+                    item.id = row.source_item_id.clone();
+                    item.message_id = message;
+                    item.ordinal = index;
+                }
+                _ => unreachable!(),
+            }
+            row
+        };
+        let latest = count * width;
+        projection.visible_turn_items = (latest..latest + 20).map(row).collect();
+        let pages = (0..count)
+            .rev()
+            .map(|n| Page {
+                snapshot_sequence: count - n,
+                items: (n * width..(n + 1) * width).map(row).collect(),
+                next_cursor: None,
+                has_more_history: n != 0,
+                has_earlier_user_message: None,
+                id_table: None,
+                subagents: None,
+            })
+            .collect();
+        (ChatData::from_projection(projection), pages)
+    }
+
+    fn compare(mut data: ChatData, pages: Vec<Page>) {
+        let mut reference = data.clone();
+        let mut visited = 0;
+        for page in &pages {
+            visited += reference.rows.len();
+            merge_one(&mut reference, page.clone());
+        }
+        let held = data.rows.len();
+        let count = pages.len();
+        merge(&mut data, pages);
+        fn shown(data: &ChatData) -> impl Iterator<Item = (Visibility, &Id, &Id, &TurnItem)> {
+            data.timeline()
+                .map(|(row, item)| (row.visibility, &row.source_thread, &row.item_id, item))
+        }
+        assert!(shown(&reference).eq(shown(&data)));
+        assert!(reference.turn_items.iter().eq(data.turn_items.iter()));
+        assert!(reference.messages.iter().eq(data.messages.iter()));
+        assert!(reference.subagents.iter().eq(data.subagents.iter()));
+        println!("{count} pages, {held} existing rows, {visited} existing keys in separate merges");
+    }
+
+    #[test]
+    fn a_jump_matches_separate_pages_while_the_stream_advances() {
+        let (data, pages) = history(100, 80);
+        assert!(!shared_pages(&data, &pages).contains(&true));
+        compare(data, pages);
+    }
+
+    #[test]
+    fn inherited_rows_rollbacks_and_shared_anchors_match_separate_pages() {
+        let (mut data, mut pages) = history(3, 4);
+        for row in &mut pages[2].items {
+            row.source_thread_id = ThreadId::new("source").unwrap();
+            row.visibility = Visibility::Inherited;
+        }
+        assert!(!shared_pages(&data, &pages).contains(&true));
+        compare(data.clone(), pages.clone());
+        let mut overlap = pages.clone();
+        let anchor = pages[1].items[1].clone();
+        overlap[0].items.insert(0, anchor);
+        assert_eq!(shared_pages(&data, &overlap), [false, true, false]);
+        compare(data.clone(), overlap);
+        let mut rewind = pages.clone();
+        rewind[1].snapshot_sequence = 0;
+        assert_eq!(shared_pages(&data, &rewind), [false, true, false]);
+        compare(data.clone(), rewind);
+        Arc::make_mut(&mut Arc::make_mut(&mut data.runs)[0]).status = RunStatus::RolledBack;
+        compare(data, pages);
     }
 }

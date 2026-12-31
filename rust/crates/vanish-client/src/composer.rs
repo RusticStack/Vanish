@@ -45,14 +45,16 @@ pub use context::{
 };
 pub use files::{
     CapturedWindow, FileKind, FileText, Intake, MAX_ATTACHMENTS, MAX_PICTURES, NewFile, Prepared,
-    ServerPlace, discard, file_text, prepare,
+    Preparing, SavedInput, ServerPlace, discard, file_text, prepare, save_inputs,
 };
 pub(crate) use folder::{Folders, keep as keep_folders};
 pub use folder::{ShownFolder, folder_read_at};
 pub(crate) use goal::token_text;
 pub use goal::{Goal, goal};
 pub use history::written_before;
-pub use kept::{Destination, Kept, PendingSend, Unsent, read_kept, write_kept};
+pub use kept::{
+    Destination, Kept, PendingSend, SendIntent, SendTiming, Unsent, read_kept, write_kept,
+};
 pub(crate) use links::without_context_links;
 pub use machines::{Machine, Placement, least_busy, machines};
 pub use models::{
@@ -82,7 +84,7 @@ pub use send::{
     edit_queued, fork, implement_plan, implement_plan_in_new_chat, keep_secret, resume,
     secure_text, send, send_queued, set_selection, start_side_chat, waits_for,
 };
-pub use stash::{Stashed, put_aside, read_stash, take_back};
+pub use stash::{Stashed, TakenBack, put_aside, read_stash, remove_stashed, take_back};
 pub use suggest::{
     AppAction, MAX_FILES, Marker, Place, Suggestion, SuggestionKind, skill_file, suggest,
     suggest_files, suggest_models, suggest_projects, suggest_threads,

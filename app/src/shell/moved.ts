@@ -4,6 +4,7 @@ import { toast } from "../ui";
 import { chatKey, client, findThread, sameChat, type ChatRef } from "./client";
 import { currentChat, navigate, replace } from "./navigation";
 import { moveMessage } from "./unsent";
+import { takeMoveNotes } from "./move-notes";
 
 export interface MoveChoice {
   chat: ChatRef;
@@ -28,7 +29,8 @@ function takeAlong(from: ChatRef, to: ChatRef) {
   const key = chatKey(from);
   const active = moving.get(key);
   if (active) return active;
-  const transfer = moveMessage(place(from), place(to), "message").finally(() => moving.delete(key));
+  const transfer = Promise.all([moveMessage(place(from), place(to), "message"), takeMoveNotes(from, to)])
+    .then(() => {}).finally(() => moving.delete(key));
   moving.set(key, transfer);
   return transfer;
 }

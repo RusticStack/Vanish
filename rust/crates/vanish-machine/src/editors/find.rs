@@ -1,5 +1,6 @@
 //! Which editors are installed, and the program that starts each. Blocking.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -17,21 +18,41 @@ pub(crate) struct Program {
     pub(crate) args: &'static [&'static str],
 }
 
-pub(crate) fn find(editor: &Editor, env: &HostEnv) -> Option<Program> {
-    if editor.commands.is_empty() {
-        return None;
+/// One installation scan. A missing folder need not be opened again for each editor.
+#[derive(Default)]
+pub(super) struct Scan {
+    listings: HashMap<PathBuf, Vec<String>>,
+}
+
+impl Scan {
+    fn entries(&mut self, folder: &Path) -> &[String] {
+        self.listings.entry(folder.to_owned()).or_insert_with(|| {
+            let mut names: Vec<String> = std::fs::read_dir(folder)
+                .into_iter()
+                .flatten()
+                .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+                .collect();
+            names.sort();
+            names
+        })
     }
-    let path = if cfg!(windows) {
-        windows(editor, env)
-    } else {
-        linux(editor, env)
-    }?;
-    let args = if editor.id == EditorId::Kiro && is_ide_launcher(&path) {
-        &[]
-    } else {
-        editor.args
-    };
-    Some(Program { path, args })
+
+    pub(super) fn find(&mut self, editor: &Editor, env: &HostEnv) -> Option<Program> {
+        if editor.commands.is_empty() {
+            return None;
+        }
+        let path = if cfg!(windows) {
+            windows(editor, env, self)
+        } else {
+            linux(editor, env, self)
+        }?;
+        let args = if editor.id == EditorId::Kiro && is_ide_launcher(&path) {
+            &[]
+        } else {
+            editor.args
+        };
+        Some(Program { path, args })
+    }
 }
 
 fn lower_name(path: &Path) -> String {
@@ -81,7 +102,7 @@ fn jetbrains_program(launcher: PathBuf, command: &str) -> PathBuf {
         .unwrap_or(launcher)
 }
 
-fn windows(editor: &Editor, env: &HostEnv) -> Option<PathBuf> {
+fn windows(editor: &Editor, env: &HostEnv, scan: &mut Scan) -> Option<PathBuf> {
     let on_path = || {
         editor
             .commands
@@ -100,13 +121,13 @@ fn windows(editor: &Editor, env: &HostEnv) -> Option<PathBuf> {
         _ => editor.commands.iter().find_map(|command| env.find(command)),
     };
     found.or_else(|| {
-        windows_installs(editor, env)
+        windows_installs(editor, env, scan)
             .into_iter()
             .find(|path| path.is_file())
     })
 }
 
-fn windows_installs(editor: &Editor, env: &HostEnv) -> Vec<PathBuf> {
+fn windows_installs(editor: &Editor, env: &HostEnv, scan: &mut Scan) -> Vec<PathBuf> {
     let Some(command) = editor.commands.first() else {
         return Vec::new();
     };
@@ -130,21 +151,21 @@ fn windows_installs(editor: &Editor, env: &HostEnv) -> Vec<PathBuf> {
             .iter()
             .flat_map(|root| [root.clone(), root.join("JetBrains")])
         {
-            for entry in entries(&folder) {
+            for entry in scan.entries(&folder) {
                 let versioned = |name: &&str| {
                     entry
                         .strip_prefix(*name)
                         .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
                 };
                 if editor.folders.iter().any(versioned) {
-                    let bin = folder.join(&entry).join("bin");
+                    let bin = folder.join(entry).join("bin");
                     candidates.push(bin.join(format!("{command}64.exe")));
                     candidates.push(bin.join(format!("{command}.exe")));
                 }
             }
         }
         if let Some(toolbox) = toolbox {
-            candidates.extend(numbered_scripts(&toolbox, command, ".cmd"));
+            candidates.extend(numbered_scripts(scan, &toolbox, command, ".cmd"));
         }
         return candidates;
     }
@@ -164,30 +185,23 @@ fn windows_installs(editor: &Editor, env: &HostEnv) -> Vec<PathBuf> {
     candidates
 }
 
-fn entries(folder: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(folder)
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-        .collect();
-    names.sort();
-    names
-}
-
 /// The Toolbox names a script `idea1` while `idea` is taken and keeps that name afterwards.
-fn numbered_scripts(folder: &Path, command: &str, suffix: &str) -> Vec<PathBuf> {
-    let mut names = entries(folder);
-    names.retain(|name| {
-        let number = name
-            .strip_prefix(command)
-            .and_then(|rest| rest.strip_suffix(suffix));
-        number.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-    });
-    names.sort_by_key(String::len);
-    names.iter().map(|name| folder.join(name)).collect()
+fn numbered_scripts(scan: &mut Scan, folder: &Path, command: &str, suffix: &str) -> Vec<PathBuf> {
+    let mut names: Vec<_> = scan
+        .entries(folder)
+        .iter()
+        .filter(|name| {
+            let number = name
+                .strip_prefix(command)
+                .and_then(|rest| rest.strip_suffix(suffix));
+            number.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        })
+        .collect();
+    names.sort_by_key(|name| name.len());
+    names.into_iter().map(|name| folder.join(name)).collect()
 }
 
-fn linux(editor: &Editor, env: &HostEnv) -> Option<PathBuf> {
+fn linux(editor: &Editor, env: &HostEnv, scan: &mut Scan) -> Option<PathBuf> {
     let home = env.home();
     let mut folders: Vec<PathBuf> = home.iter().map(|home| home.join(".local/bin")).collect();
     folders.extend(["/usr/local/bin", "/usr/bin", "/snap/bin"].map(PathBuf::from));
@@ -233,7 +247,7 @@ fn linux(editor: &Editor, env: &HostEnv) -> Option<PathBuf> {
                 .iter()
                 .find_map(|command| in_folders(command, &folders).into_iter().next())
                 .or_else(|| {
-                    let scripts = numbered_scripts(toolbox.as_ref()?, command, "");
+                    let scripts = numbered_scripts(scan, toolbox.as_ref()?, command, "");
                     scripts
                         .iter()
                         .find_map(|path| env.find(&path.to_string_lossy()))
@@ -326,13 +340,47 @@ mod tests {
 
     fn found(id: EditorId, env: &HostEnv) -> Option<PathBuf> {
         let same = |path: PathBuf| path.to_string_lossy().replace('/', "\\").to_lowercase();
-        find(table::get(id).unwrap(), env).map(|p| PathBuf::from(same(p.path)))
+        Scan::default()
+            .find(table::get(id).unwrap(), env)
+            .map(|p| PathBuf::from(same(p.path)))
     }
 
     fn lower(path: PathBuf) -> Option<PathBuf> {
         Some(PathBuf::from(
             path.to_string_lossy().replace('/', "\\").to_lowercase(),
         ))
+    }
+
+    #[test]
+    fn one_scan_visits_each_install_folder_once_including_misses() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut env = env(root, &[]);
+        for name in ["ProgramFiles(x86)", "ProgramW6432"] {
+            env.0
+                .insert(name.into(), root.join(name).to_string_lossy().into_owned());
+        }
+        let scripts = "local/JetBrains/Toolbox/scripts";
+        put(root, &format!("{scripts}/idea12.cmd"));
+        let first = put(root, &format!("{scripts}/idea3.cmd"));
+        let mut scan = Scan::default();
+        let mut separate = 0;
+        for editor in table::EDITORS
+            .iter()
+            .filter(|e| e.style == Style::JetBrains)
+        {
+            let mut single = Scan::default();
+            let expected = single.find(editor, &env);
+            separate += single.listings.len();
+            assert_eq!(scan.find(editor, &env), expected);
+        }
+        let idea = table::get(EditorId::Idea).unwrap();
+        assert_eq!(scan.find(idea, &env).unwrap().path, first);
+        println!("Directory reads: {separate} -> {}", scan.listings.len());
+        assert_eq!(scan.listings.len(), 9);
+        let installed = put(root, "ProgramW6432/JetBrains/IntelliJ IDEA/bin/idea64.exe");
+        assert_eq!(scan.find(idea, &env).unwrap().path, first);
+        assert_eq!(Scan::default().find(idea, &env).unwrap().path, installed);
     }
 
     #[test]
@@ -373,7 +421,8 @@ mod tests {
         put(root, "cli/kiro.exe");
         put(root, "ide/resources/app/bin/kiro.cmd");
         let args = |path: &str| {
-            find(table::get(EditorId::Kiro).unwrap(), &env(root, &[path]))
+            Scan::default()
+                .find(table::get(EditorId::Kiro).unwrap(), &env(root, &[path]))
                 .unwrap()
                 .args
         };

@@ -6,9 +6,11 @@ import { APP_KEYBINDINGS } from "./keys/defaults";
 import { liveList, liveValue } from "./live";
 
 export function nativeClient(): Client {
+  const localKey = LocalServer.key();
   void LocalServer.keep();
   const shortcuts = liveValue({ now: Keybindings.inUse, onChange: Keybindings.onInUse });
   return {
+    localKey,
     connections: liveValue(Connections),
     projects: liveValue(Projects),
     threads: liveList(Threads),
@@ -26,7 +28,7 @@ export function nativeClient(): Client {
     deleteThread: ({ server, thread }) => Threads.delete(server, thread),
     retryLocalServer: () => LocalServer.retry(),
     updateServer: (server) => Connections.update(server),
-    endServer: (server) => (server === "local" ? LocalServer.stop() : Machines.end(server)),
+    endServer: (server) => (server === localKey ? LocalServer.stop() : Machines.end(server)),
     quitEffects: () => LocalServer.quitEffects(),
   };
 }

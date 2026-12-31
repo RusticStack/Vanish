@@ -2,12 +2,12 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 use tokio::task::AbortHandle;
+use tokio::time::Instant;
 
 use super::head_watch::WatchHandle;
 use super::refresh::TotalsDemand;
@@ -17,7 +17,6 @@ use crate::status::{
     lock,
 };
 
-const DEFAULT_FETCH_INTERVAL: Duration = Duration::from_secs(30);
 const FAILURE_BASE_DELAY: Duration = Duration::from_secs(30);
 const FAILURE_MAX_DELAY: Duration = Duration::from_secs(15 * 60);
 const IDLE_POLL_MAX_DELAY: Duration = Duration::from_secs(5 * 60);
@@ -111,7 +110,7 @@ pub(super) struct Poller {
     /// and pull policies.
     demand: Arc<Mutex<HashMap<PathBuf, usize>>>,
     /// Published changes, so an idle poll can tell nothing moved.
-    pub changes: Arc<AtomicU64>,
+    pub changes: watch::Sender<u64>,
 }
 
 struct PollerHandle<H> {
@@ -228,17 +227,69 @@ fn failure_delay(failures: u32, interval: Duration) -> Duration {
         .max(interval)
 }
 
-/// What one poller remembers between ticks.
+/// What one poller remembers between reads.
 #[derive(Default)]
 struct PollMemory {
     failures: u32,
     needs_initial: bool,
+    /// The last deadline passed while the client or computer was inactive.
+    skipped: bool,
     inputs_at_local_read: Option<String>,
     /// Intervals in a row that found nothing new.
     streak: u32,
-    /// Intervals since the last poll.
-    ticks: u32,
     changes_seen: u64,
+}
+
+impl PollMemory {
+    /// Time from the end of the last read. A failed initial read still needs a retry
+    /// even when the user has turned off fetching.
+    fn delay(&self, interval: Duration) -> Option<Duration> {
+        if self.needs_initial && self.failures == 0 {
+            return Some(Duration::ZERO);
+        }
+        if !self.needs_initial && interval.is_zero() {
+            return None;
+        }
+        if self.skipped {
+            return Some(interval);
+        }
+        if self.failures > 0 {
+            return Some(failure_delay(self.failures, interval));
+        }
+        let max_idle = u32::try_from(IDLE_POLL_MAX_DELAY.as_millis() / interval.as_millis().max(1))
+            .unwrap_or(u32::MAX)
+            .max(1);
+        Some(interval.saturating_mul(2_u32.saturating_pow(self.streak).min(max_idle)))
+    }
+
+    async fn wait(
+        &mut self,
+        interval: impl Fn() -> Duration,
+        settings: &mut watch::Receiver<()>,
+        changes: &mut watch::Receiver<u64>,
+    ) -> Duration {
+        let ended = Instant::now();
+        loop {
+            settings.borrow_and_update();
+            let interval = interval();
+            let Some(at) = self
+                .delay(interval)
+                .and_then(|delay| ended.checked_add(delay))
+            else {
+                let _ = settings.changed().await;
+                continue;
+            };
+            if at <= Instant::now() {
+                return interval;
+            }
+            tokio::select! {
+                biased;
+                _ = settings.changed() => {}
+                _ = changes.changed(), if self.streak > 0 => self.streak = 0,
+                () = tokio::time::sleep_until(at) => return interval,
+            }
+        }
+    }
 }
 
 impl<H: StatusHost> Broadcaster<H> {
@@ -304,11 +355,11 @@ impl<H: StatusHost> Broadcaster<H> {
             }
             None => {
                 let demand = Arc::new(Mutex::new(HashMap::from([(demand_cwd.to_path_buf(), 1)])));
-                let changes = Arc::new(AtomicU64::new(0));
+                let (changes, activity) = watch::channel(0);
                 let task = tokio::spawn(self.clone().poll_loop(
                     cwd.to_path_buf(),
                     Arc::clone(&demand),
-                    Arc::clone(&changes),
+                    activity,
                     refresh_now,
                 ));
                 state.pollers.insert(
@@ -329,71 +380,48 @@ impl<H: StatusHost> Broadcaster<H> {
         }
     }
 
-    fn interval(&self) -> (Duration, bool) {
-        let configured = self.inner.workflow.status().fetch_interval();
-        if configured.is_zero() {
-            (DEFAULT_FETCH_INTERVAL, false)
-        } else {
-            (configured, true)
-        }
-    }
-
     async fn poll_loop(
         self,
         cwd: PathBuf,
         demand: Arc<Mutex<HashMap<PathBuf, usize>>>,
-        changes: Arc<AtomicU64>,
+        mut changes: watch::Receiver<u64>,
         refresh_now: bool,
     ) {
+        let mut settings = self.inner.poll_settings.subscribe();
         let mut memory = PollMemory {
             needs_initial: refresh_now,
             ..PollMemory::default()
         };
-        if !refresh_now {
-            tokio::time::sleep(self.interval().0).await;
-        }
+        let interval = || self.inner.workflow.status().fetch_interval();
         loop {
-            let delay = self.tick(&cwd, &demand, &changes, &mut memory).await;
-            tokio::time::sleep(delay).await;
+            let interval = memory.wait(interval, &mut settings, &mut changes).await;
+            self.poll_if_wanted(&cwd, &demand, &mut changes, interval, &mut memory)
+                .await;
         }
     }
 
-    /// One interval of a poller, answering how long to wait for the next.
-    async fn tick(
+    async fn poll_if_wanted(
         &self,
         cwd: &Path,
         demand: &Mutex<HashMap<PathBuf, usize>>,
-        changes: &AtomicU64,
+        changes: &mut watch::Receiver<u64>,
+        interval: Duration,
         memory: &mut PollMemory,
-    ) -> Duration {
-        let (interval, fetch) = self.interval();
-        let initial = memory.needs_initial;
-        if !fetch && !initial {
-            return interval;
-        }
-        memory.ticks = memory.ticks.saturating_add(1);
-        let max_idle = u32::try_from(IDLE_POLL_MAX_DELAY.as_millis() / interval.as_millis().max(1))
-            .unwrap_or(u32::MAX)
-            .max(1);
-        // A repository where nothing happens is polled ever less often.
-        if !initial
-            && changes.load(Ordering::Relaxed) == memory.changes_seen
-            && memory.ticks < 2_u32.saturating_pow(memory.streak).min(max_idle)
-        {
-            return interval;
-        }
+    ) {
         let demand_cwds: Vec<PathBuf> = lock(demand).keys().cloned().collect();
-        let mut should_run = initial;
+        let mut should_run = memory.needs_initial;
         for demand_cwd in &demand_cwds {
             should_run = should_run || self.inner.workflow.host().should_poll(demand_cwd).await;
         }
+        memory.skipped = !should_run;
         if !should_run {
-            return interval;
+            return;
         }
+        let fetch = !interval.is_zero();
         let outcome = self
             .poll_remote(cwd, fetch, &demand_cwds, &mut memory.inputs_at_local_read)
             .await;
-        let seen = changes.load(Ordering::Relaxed);
+        let seen = *changes.borrow_and_update();
         match outcome {
             Ok(()) => {
                 memory.needs_initial = false;
@@ -403,13 +431,10 @@ impl<H: StatusHost> Broadcaster<H> {
                 } else {
                     0
                 };
-                memory.ticks = 0;
                 memory.changes_seen = seen;
-                interval
             }
             Err(error) => {
                 memory.streak = 0;
-                memory.ticks = 0;
                 memory.changes_seen = seen;
                 memory.failures += 1;
                 let delay = failure_delay(memory.failures, interval);
@@ -419,7 +444,6 @@ impl<H: StatusHost> Broadcaster<H> {
                     ?delay,
                     "remote status refresh failed"
                 );
-                delay
             }
         }
     }
@@ -456,6 +480,72 @@ mod tests {
             Some(StatusEvent::LocalUpdated { local: local(20) })
         );
         assert!(lock(&mailbox.queue).pending.is_empty());
+    }
+
+    #[test]
+    fn only_a_missing_initial_read_retries_when_fetch_is_off() {
+        let mut memory = PollMemory {
+            needs_initial: true,
+            ..PollMemory::default()
+        };
+        assert_eq!(memory.delay(Duration::ZERO), Some(Duration::ZERO));
+        memory.failures = 2;
+        assert_eq!(memory.delay(Duration::ZERO), Some(2 * FAILURE_BASE_DELAY));
+        memory.needs_initial = false;
+        assert_eq!(memory.delay(Duration::ZERO), None);
+        assert_eq!(memory.delay(IDLE_POLL_MAX_DELAY), Some(IDLE_POLL_MAX_DELAY));
+        memory.skipped = true;
+        assert_eq!(memory.delay(Duration::ZERO), None);
+        assert_eq!(memory.delay(FAILURE_BASE_DELAY), Some(FAILURE_BASE_DELAY));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn quiet_checkouts_wait_once_and_activity_restores_the_original_deadline() {
+        let mut memory = PollMemory {
+            streak: 6,
+            ..PollMemory::default()
+        };
+        let (_settings, mut settings) = watch::channel(());
+        let (activity, mut changes) = watch::channel(0);
+        let reads = std::cell::Cell::new(0);
+        let interval = || {
+            reads.set(reads.get() + 1);
+            Duration::from_secs(30)
+        };
+        let started = Instant::now();
+        memory.wait(interval, &mut settings, &mut changes).await;
+        assert_eq!(started.elapsed(), IDLE_POLL_MAX_DELAY);
+        assert_eq!(reads.get(), 1);
+
+        let started = Instant::now();
+        let mut due = std::pin::pin!(memory.wait(interval, &mut settings, &mut changes));
+        assert!(
+            tokio::time::timeout(Duration::from_secs(10), &mut due)
+                .await
+                .is_err()
+        );
+        activity.send_replace(1);
+        due.await;
+        assert_eq!(started.elapsed(), Duration::from_secs(30));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn settings_reschedule_a_pending_fetch_from_the_last_read() {
+        let mut memory = PollMemory::default();
+        let (changed, mut settings) = watch::channel(());
+        let (_activity, mut changes) = watch::channel(0);
+        let interval = std::cell::Cell::new(Duration::from_secs(3600));
+        let started = Instant::now();
+        let mut due = std::pin::pin!(memory.wait(|| interval.get(), &mut settings, &mut changes));
+        let ten = Duration::from_secs(10);
+        assert!(tokio::time::timeout(ten, &mut due).await.is_err());
+        interval.set(Duration::ZERO);
+        changed.send_replace(());
+        assert!(tokio::time::timeout(ten, &mut due).await.is_err());
+        interval.set(3 * ten);
+        changed.send_replace(());
+        assert_eq!(due.await, 3 * ten);
+        assert_eq!(started.elapsed(), 3 * ten);
     }
 
     #[test]

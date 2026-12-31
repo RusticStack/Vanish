@@ -26,6 +26,32 @@ fn write(files: &Files, cwd: &str, path: &str, contents: &str) -> Result<bool, F
 }
 
 #[test]
+fn move_confirmation_refuses_only_saves_inside_the_real_checkout() {
+    let project = temp();
+    let root = &project.path;
+    let checkout = mkdir(root, "dir with spaces");
+    let file = put(&checkout, "notes/file", "first");
+    link_dir(&checkout, &at(root, "alias"));
+    let leases = vanish_workspace::lease::Leases::default();
+    let files = Files::with_leases(ServerPaths::default(), leases.clone());
+    let mut snapshot = leases.try_snapshot(&[checkout]).unwrap();
+    write(&files, root, "alias/notes/file", "reviewed").unwrap();
+    assert!(snapshot.try_block_saves());
+    for path in ["alias/notes/file", "dir with spaces/new/file"] {
+        assert!(matches!(
+            write(&files, root, path, "edit"),
+            Err(FileError::Moving)
+        ));
+    }
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "reviewed");
+    assert!(!std::path::Path::new(&at(root, "dir with spaces/new")).exists());
+    write(&files, root, "another/file", "elsewhere").unwrap();
+    drop(snapshot);
+    write(&files, root, "alias/notes/file", "edit").unwrap();
+    assert_eq!(std::fs::read_to_string(file).unwrap(), "edit");
+}
+
+#[test]
 fn metadata_describes_files_and_folders_and_nothing_else() {
     let project = temp();
     let p = &project.path;

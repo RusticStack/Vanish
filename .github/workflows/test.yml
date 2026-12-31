@@ -1,5 +1,5 @@
 # Tests what a push or a pull request changed, and what uses it: .github/affected.mjs decides. Everything
-# runs by hand with "all", before a release, and when the workflow, the toolchain or a dependency changed.
+# runs by hand with "all", before a release, and when shared test machinery or the toolchain changed.
 name: Test
 
 on:
@@ -56,6 +56,7 @@ jobs:
       hosted: ${{ steps.affected.outputs.hosted }}
       screens: ${{ steps.affected.outputs.screens }}
       setup: ${{ steps.affected.outputs.setup }}
+      harness: ${{ steps.affected.outputs.harness }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,6 +78,18 @@ jobs:
         env:
           ALL: ${{ inputs.all }}
           GH_TOKEN: ${{ github.token }}
+
+  harness:
+    needs: affected
+    if: needs.affected.outputs.harness == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Check both sets of source markers. Packaging remains an explicit Startup run.
+      - run: git fetch --quiet --depth=1 origin 2cc72c6c88ae9efc2c00d390b8b7d05c36927e73
+      - run: node --check app/scripts/package.mjs && node --check app/scripts/measure/build.mjs
+      - run: node --test .github/affected.test.mjs app/scripts/measure/copy.test.mjs
+      - run: pwsh -NoProfile -File app/scripts/measure/test.ps1
 
   rust:
     name: ${{ matrix.name }} (${{ matrix.os }})
@@ -110,8 +123,9 @@ jobs:
             Windows) printf 'TMP=%s\nTEMP=%s\n' "$RUNNER_TEMP" "$RUNNER_TEMP" ;;
             *) echo TMPDIR=/dev/shm ;;
           esac >>"$GITHUB_ENV"
+      # Only the vanish-claude host test needs the SDK. Other jobs exercise their stand-ins.
       - run: npm ci --no-audit --no-fund
-        if: matrix.part != 'git'
+        if: matrix.claude
         working-directory: rust/crates/vanish-claude/worker
       # On a cold Windows runner these builds take several minutes. Keep the dependencies even
       # if a test fails. Nextest uses the same binaries and Cargo graph without a second build.

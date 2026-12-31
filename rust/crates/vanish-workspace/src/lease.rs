@@ -14,6 +14,7 @@ enum Lane {
     Checkout,
     Terminal,
     TurnStart,
+    Editor,
 }
 
 const EXCLUSIVE: u32 = u32::MAX;
@@ -53,6 +54,33 @@ enum Held {
 pub struct Lease {
     shared: Arc<Shared>,
     held: Vec<Held>,
+}
+
+impl Lease {
+    /// Just before the last source read, exclude editor saves under every root of this
+    /// snapshot until confirmation is durable. A save already in progress wins.
+    #[must_use]
+    pub fn try_block_saves(&mut self) -> bool {
+        let roots: Vec<_> = self
+            .held
+            .iter()
+            .filter_map(|held| match held {
+                Held::Lane(Lane::Workspace, root, EXCLUSIVE) => Some(root.clone()),
+                _ => None,
+            })
+            .collect();
+        let mut state = self.shared.lock();
+        if state.held.iter().any(|(lane, path, _)| {
+            *lane == Lane::Editor && roots.iter().any(|root| Path::new(path).starts_with(root))
+        }) {
+            return false;
+        }
+        for root in roots {
+            state.held.push((Lane::Editor, root.clone(), EXCLUSIVE));
+            self.held.push(Held::Lane(Lane::Editor, root, EXCLUSIVE));
+        }
+        true
+    }
 }
 
 impl Drop for Lease {
@@ -158,6 +186,22 @@ impl Leases {
         let mut lease = self.lease();
         self.take(&mut lease, Lane::Workspace, &key(cwd), EXCLUSIVE);
         lease
+    }
+
+    /// `file` is the editor's resolved, case-normalized path, including any new tail.
+    pub(crate) fn try_save(&self, file: &str) -> Option<Lease> {
+        let mut state = self.0.lock();
+        if state.held.iter().any(|(lane, root, weight)| {
+            *lane == Lane::Editor && *weight == EXCLUSIVE && Path::new(file).starts_with(root)
+        }) {
+            return None;
+        }
+        let mut lease = self.lease();
+        state.held.push((Lane::Editor, file.to_owned(), SHARED));
+        lease
+            .held
+            .push(Held::Lane(Lane::Editor, file.to_owned(), SHARED));
+        Some(lease)
     }
 
     /// Reserve every checkout of a move together, or leave them all free. A restore may
@@ -356,6 +400,24 @@ mod tests {
         assert!(leases.try_snapshot(&["/work/ab".into()]).is_some());
         drop(snapshot);
         assert!(leases.try_snapshot(&roots).is_some());
+    }
+
+    #[test]
+    fn a_save_in_progress_stops_the_final_check_without_blocking_other_saves() {
+        let leases = Leases::default();
+        let roots = ["/work/a".to_owned(), "/work/b".to_owned()];
+        let mut snapshot = leases.try_snapshot(&roots).unwrap();
+        let file = key("/work/b/notes/draft");
+        let save = leases.try_save(&file).unwrap();
+        assert!(!snapshot.try_block_saves());
+        assert!(leases.try_save(&key("/work/a/other")).is_some());
+        drop(save);
+        assert!(snapshot.try_block_saves());
+        assert!(leases.try_save(&file).is_none());
+        assert!(leases.try_save(&key("/work/a/other")).is_none());
+        assert!(leases.try_save(&key("/work/ab/other")).is_some());
+        drop(snapshot);
+        assert!(leases.try_save(&file).is_some());
     }
 
     #[test]

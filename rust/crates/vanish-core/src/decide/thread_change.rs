@@ -11,7 +11,7 @@ use vanish_contracts::{
     OrchestrationV2CommandMessageDispatchDispatchModeQueueAfterActive as QueueAfterActive,
     OrchestrationV2CreationSource, OrchestrationV2DomainEventThreadArchivedType as ThreadEvent,
     OrchestrationV2ProviderSession, OrchestrationV2ProviderSessionDetached,
-    OrchestrationV2ProviderSessionStatus, OrchestrationV2ThreadHandoff, ThreadId, lit,
+    OrchestrationV2ProviderSessionStatus, ThreadId, lit,
 };
 
 use super::{PlanBuilder, policy};
@@ -87,17 +87,7 @@ impl Change {
 
     /// A thread that moves or moved to another machine goes on there.
     pub fn ensure_not_moved(&self) -> Result<(), Error> {
-        let (label, departed) = match &self.thread.handoff {
-            Some(OrchestrationV2ThreadHandoff::Departing(handoff)) => (&handoff.label, false),
-            Some(OrchestrationV2ThreadHandoff::Departed(handoff)) => (&handoff.label, true),
-            _ => return Ok(()),
-        };
-        Err(Error::ThreadMoved {
-            command_id: self.command_id.clone(),
-            thread_id: self.thread_id.clone(),
-            label: label.clone(),
-            departed,
-        })
+        super::thread_state::ensure_not_moved(&self.thread, &self.command_id)
     }
 
     /// The event with the changed thread.

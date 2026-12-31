@@ -569,7 +569,11 @@ fn tcp_table<Row: Copy>(family: u16) -> io::Result<Vec<Row>> {
         let (Some(&count), Some(rows)) = (buffer.first(), buffer.get(1..)) else {
             break;
         };
-        let count = (count as usize).min(size_of_val(rows) / size_of::<Row>());
+        let count = count as usize;
+        let available = (bytes as usize).min(size_of_val(buffer.as_slice()));
+        if count > available.saturating_sub(size_of::<u32>()) / size_of::<Row>() {
+            return Err(io::Error::other("incomplete TCP listener table"));
+        }
         // SAFETY: both row types consist of u32 and byte fields, so a u32 buffer aligns them, and
         // the count is limited to the buffer.
         return Ok(

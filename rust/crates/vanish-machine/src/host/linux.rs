@@ -4,9 +4,9 @@ use std::fs::read_to_string;
 use std::sync::OnceLock;
 use std::time::Instant;
 
-use super::AgentGroups;
 use super::cpu::{Limit, Reading};
 use super::pressure::{SHORT_MEMORY_SHARE, Sample};
+use super::{AgentGroups, headroom};
 
 fn read(path: &str) -> String {
     read_to_string(path).unwrap_or_default()
@@ -50,13 +50,7 @@ fn own_groups() -> Vec<String> {
     let Some(path) = groups.lines().find_map(|line| line.strip_prefix("0::")) else {
         return Vec::new();
     };
-    let mut path = path.trim_end_matches('/');
-    let mut paths = vec![format!("{}{path}", root())];
-    while let Some((parent, _)) = path.rsplit_once('/') {
-        path = parent;
-        paths.push(format!("{}{path}", root()));
-    }
-    paths
+    headroom::hierarchy(root(), path).unwrap_or_default()
 }
 
 fn cpu_limit(group: &str) -> Option<Limit> {
@@ -130,25 +124,21 @@ pub(crate) fn cpu() -> Option<Reading> {
     (reading.count > 0).then_some(reading)
 }
 
-/// Total and available bytes for this server and its agents.
-pub(super) fn memory(agents: Option<&AgentGroups>) -> Option<(u64, u64)> {
-    let meminfo = read("/proc/meminfo");
-    let mut total = number(&meminfo, "MemTotal")? * 1024;
-    let mut available = number(&meminfo, "MemAvailable")? * 1024;
-    let groups = own_groups();
-    if let Some(own) = groups.first() {
-        // Agents in a slice outside this server's group are not held by its limit.
-        let agents_are_outside = agents.is_some_and(|agents| {
-            !format!("{}{}/", root(), agents.slice).starts_with(&format!("{own}/"))
-        });
-        let limit = single(&format!("{own}/memory.max")).filter(|_| !agents_are_outside);
-        // Without the usage, a small total would read as an empty group.
-        if let (Some(limit), Some(used)) = (limit, single(&format!("{own}/memory.current"))) {
-            total = total.min(limit);
-            available = available.min(limit.saturating_sub(used.saturating_sub(file_cache(own))));
+/// Total and available bytes at the location of the next agent.
+pub(super) fn memory(slice: Option<&str>) -> Option<(u64, u64)> {
+    let meminfo = read_to_string("/proc/meminfo").ok()?;
+    let total = number(&meminfo, "MemTotal")?.checked_mul(1024)?;
+    let available = number(&meminfo, "MemAvailable")?.checked_mul(1024)?;
+    let groups = if let Some(slice) = slice {
+        headroom::hierarchy(root(), slice)?
+    } else {
+        let groups = read_to_string("/proc/self/cgroup").ok()?;
+        match groups.lines().find_map(|line| line.strip_prefix("0::")) {
+            Some(path) => headroom::hierarchy(root(), path)?,
+            None => Vec::new(),
         }
-    }
-    Some((total, available.min(total)))
+    };
+    headroom::capacity(total, available, &groups)
 }
 
 /// File cache that the kernel takes back before it enforces a limit.
@@ -233,9 +223,13 @@ pub(super) fn stalls(agents: Option<&AgentGroups>, protected: bool) -> Sample {
     let mut groups = own;
     let mut io_full = stall(&io, "full", "avg60");
     if protected {
-        if let Some(slice) = &slice {
+        if let Some(agents) = agents {
             groups = own_groups();
-            groups.push(slice.clone());
+            for path in headroom::hierarchy(root(), &agents.slice).unwrap_or_default() {
+                if !groups.contains(&path) {
+                    groups.push(path);
+                }
+            }
         }
         let host_io = stall(&read("/proc/pressure/io"), "full", "avg10");
         io_full = host_io.into_iter().chain(io_full).reduce(f64::max);

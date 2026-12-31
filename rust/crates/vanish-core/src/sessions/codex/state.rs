@@ -162,10 +162,17 @@ impl State {
 
     /// Ends a session. True when the process has nothing left to serve.
     pub(super) fn remove_session(&mut self, token: u64) -> bool {
-        if let Some(session) = self.sessions.remove(&token) {
-            self.threads.retain(|_, owner| *owner != token);
+        if self.sessions.remove(&token).is_some() {
+            self.threads.retain(|thread, owner| {
+                if *owner != token {
+                    return true;
+                }
+                self.usage.remove(thread);
+                self.compacted.remove(thread);
+                self.subagents.remove_thread(thread);
+                false
+            });
             self.turns.retain(|_, turn| turn.session != token);
-            self.usage.remove(&session.native_id);
             self.subagents.remove_session(token);
         }
         self.idle()

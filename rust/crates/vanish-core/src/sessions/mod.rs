@@ -51,6 +51,7 @@ use self::release::Reason;
 use self::run::{Deps, Run};
 use self::shared::{Account, Entry, Key, Shared};
 use crate::Env;
+use crate::decide::FactScope;
 use crate::effects::Launches;
 #[cfg(doc)]
 use crate::model::ProviderErrorKind;
@@ -330,6 +331,19 @@ impl Sessions {
         BTreeMap<ProviderInstanceId, ProviderFacts>,
         BTreeMap<ProviderSessionId, SessionFacts>,
     ) {
+        self.facts_for(FactScope::All).await
+    }
+
+    pub(crate) async fn facts_for(
+        &self,
+        scope: FactScope<'_>,
+    ) -> (
+        BTreeMap<ProviderInstanceId, ProviderFacts>,
+        BTreeMap<ProviderSessionId, SessionFacts>,
+    ) {
+        if matches!(scope, FactScope::Stored) {
+            return Default::default();
+        }
         let providers = self
             .adapters()
             .iter()
@@ -345,41 +359,80 @@ impl Sessions {
                 (id.clone(), facts)
             })
             .collect();
-        let open: Vec<(
-            ProviderSessionId,
-            ProviderDriverKind,
-            Box<_>,
-            Arc<dyn ProviderSession>,
-        )> = self
-            .shared
-            .registry()
-            .sessions
-            .iter()
-            .map(|(key, entry)| {
-                (
-                    key.0.clone(),
-                    entry.driver.clone(),
-                    entry.record.clone(),
-                    Arc::clone(&entry.session),
-                )
-            })
-            .collect();
+        if matches!(scope, FactScope::Providers) {
+            return (providers, BTreeMap::new());
+        }
         let mut sessions: BTreeMap<ProviderSessionId, SessionFacts> = BTreeMap::new();
-        for (session_id, driver, record, session) in open {
-            // A probe that does not answer counts as work.
-            let work = work_within(session.as_ref(), PROBE).await;
-            let facts = sessions.entry(session_id).or_insert_with(|| SessionFacts {
+        // After a restart a peer can already be live while this thread has yet to reopen.
+        // If membership cannot be read, check all live sessions as before.
+        let selected = if let FactScope::Thread(thread) = scope {
+            let peers = self
+                .shared
+                .registry()
+                .sessions
+                .keys()
+                .any(|(_, owner)| owner != thread);
+            if peers {
+                let id = thread.clone();
+                self.shared
+                    .env
+                    .store
+                    .read(move |conn| reads::bound_session_ids(conn, &id))
+                    .await
+                    .ok()
+            } else {
+                Some(Default::default())
+            }
+        } else {
+            None
+        };
+        let open = {
+            let registry = self.shared.registry();
+            // A provider can have many native threads sharing the same session record.
+            let mut open = BTreeMap::new();
+            for ((id, owner), entry) in &registry.sessions {
+                if let (FactScope::Thread(thread), Some(selected)) = (scope, &selected)
+                    && owner != thread
+                    && !selected.contains(id.as_str())
+                {
+                    continue;
+                }
+                let (_, _, peers) = open
+                    .entry(id.clone())
+                    .or_insert_with(|| (entry.driver.clone(), entry.record.clone(), Vec::new()));
+                peers.push(Arc::clone(&entry.session));
+            }
+            open
+        };
+        let deadline = tokio::time::Instant::now() + PROBE;
+        for (session_id, (driver, record, peers)) in open {
+            let Some(first) = peers.first() else {
+                continue;
+            };
+            let mut facts = SessionFacts {
                 provider_session: record,
-                background_tasks_end_with_process: session.background_tasks_end_with_process(),
-                idle_timeout: session.idle_timeout(),
+                background_tasks_end_with_process: first.background_tasks_end_with_process(),
+                idle_timeout: first.idle_timeout(),
                 running_detached_command: None,
                 has_background_work: false,
                 reports_steer_acceptance: matches!(driver.as_str(), "claudeAgent" | "codex"),
-            });
-            facts.has_background_work |= work.is_none_or(|work| work.background == Some(true));
-            facts.running_detached_command = facts
-                .running_detached_command
-                .max(work.and_then(|work| work.detached));
+            };
+            for peer in peers {
+                // One budget for the decision. An unasked or unresponsive peer counts as busy.
+                if tokio::time::Instant::now() >= deadline {
+                    facts.has_background_work = true;
+                    break;
+                }
+                let work = tokio::time::timeout_at(deadline, peer.work())
+                    .await
+                    .ok()
+                    .flatten();
+                facts.has_background_work |= work.is_none_or(|work| work.background == Some(true));
+                facts.running_detached_command = facts
+                    .running_detached_command
+                    .max(work.and_then(|work| work.detached));
+            }
+            sessions.insert(session_id, facts);
         }
         (providers, sessions)
     }
@@ -489,7 +542,6 @@ impl Sessions {
                 instance_id: instance_id.clone(),
                 driver: adapter.driver().clone(),
                 cwd,
-                primary: None,
                 record: provider_session.clone(),
                 provider_thread: provider_thread.clone(),
                 holds: Arc::new(()),
@@ -763,7 +815,6 @@ impl Sessions {
         ))
     }
 
-    /// A reused session picks up changes to the common Git config on the next turn.
     /// Never resolve a host for an idle session or a replay.
     async fn primary_repository(
         &self,
@@ -771,30 +822,17 @@ impl Sessions {
         turn: &TurnInput,
     ) -> Option<Locator> {
         let source = self.source.get()?;
-        let git = self.shared.deps.git.get()?;
         let cwd = Path::new(turn.runtime_policy.cwd.as_deref()?);
-        let key = key(session_id, &turn.app_thread.id);
-        let cached = {
+        {
             let registry = self.shared.registry();
-            let entry = registry.sessions.get(&key)?;
+            let entry = registry
+                .sessions
+                .get(&key(session_id, &turn.app_thread.id))?;
             if entry.driver.as_str() == "devReplay" {
                 return None;
             }
-            entry.primary.clone()
-        };
-        let stamp = vanish_git::homes::checkout_config_stamp(git, cwd).await?;
-        if let Some((known, repository)) = cached
-            && known == stamp
-        {
-            return Some(repository);
         }
-        let repository = source.repository(cwd, None).await?;
-        if let Some(entry) = self.shared.registry().sessions.get_mut(&key)
-            && entry.cwd == turn.runtime_policy.cwd
-        {
-            entry.primary = Some((stamp, repository.clone()));
-        }
-        Some(repository)
+        source.turn_repository(cwd).await
     }
 
     /// Starts a turn on an open session and ingests its updates from then on. The run, attempt

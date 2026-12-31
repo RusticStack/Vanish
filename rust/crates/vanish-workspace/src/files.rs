@@ -2,15 +2,16 @@
 
 use std::collections::HashMap;
 use std::fs::{self, File};
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, Write};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use sha2::{Digest, Sha256};
 
-use crate::blocking;
+use crate::blocking::{self, Access};
 use crate::git::Git;
 use crate::known::{self, KnownRoots, UnknownWorkspace};
+use crate::lease::Leases;
 use crate::media::{extension, header_mime_type};
 use crate::paths::{self, ServerPaths};
 use crate::root::{PathOutsideRoot, Resolved, resolve_within};
@@ -67,6 +68,8 @@ pub enum FileError {
         cwd: String,
         resolved_path: String,
     },
+    #[error("A move is checking this folder. Save again when it finishes.")]
+    Moving,
     #[error(transparent)]
     OutsideRoot(#[from] PathOutsideRoot),
     #[error(transparent)]
@@ -133,13 +136,13 @@ fn open_for_read(path: &str) -> io::Result<File> {
 }
 
 /// Opens the target itself: a link put there since it was resolved is not followed.
-fn write_without_following(path: &str, contents: &[u8]) -> io::Result<()> {
+fn open_for_write(path: &str, guarded: bool) -> io::Result<File> {
     let mut options = fs::OpenOptions::new();
-    options.write(true).create(true);
+    options.write(true).read(guarded).create(!guarded);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW);
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
     #[cfg(windows)]
     {
@@ -147,13 +150,12 @@ fn write_without_following(path: &str, contents: &[u8]) -> io::Result<()> {
         const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
         options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
     }
-    let mut file = options.open(path)?;
+    let file = options.open(path)?;
     let info = file.metadata()?;
-    if info.file_type().is_symlink() {
-        return Err(io::Error::other("the target became a link"));
+    if info.file_type().is_symlink() || !info.is_file() {
+        return Err(io::Error::other("the target is no longer a file"));
     }
-    file.set_len(0)?;
-    file.write_all(contents)
+    Ok(file)
 }
 
 fn read_up_to(path: &str, limit: u64) -> io::Result<Vec<u8>> {
@@ -257,6 +259,18 @@ pub struct Written {
     pub created: bool,
 }
 
+/// Use the same lexical name as `resolve_within` before either worker starts. On Linux
+/// translating a Windows drive path can start `wslpath`, so that stays inside the worker.
+fn read_path(cwd: &str, path: &str, home: &str) -> String {
+    let root = paths::absolute(cwd).unwrap_or_else(|_| cwd.to_owned());
+    if path.starts_with("~/") || path.starts_with("~\\") {
+        return paths::resolve(&root, &paths::expand_home(path, home));
+    }
+    #[cfg(windows)]
+    let path = &paths::to_host_path(path);
+    paths::resolve(&root, path)
+}
+
 /// Every call on a client's path runs under a time limit (see `blocking`).
 #[derive(Default)]
 pub struct Files {
@@ -264,15 +278,27 @@ pub struct Files {
     writing: Arc<Writing>,
 }
 
-/// One lock per file being written.
-type Writing = Mutex<HashMap<String, Arc<Mutex<()>>>>;
+#[derive(Default)]
+struct Writing {
+    /// One lock per file being written.
+    locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    leases: Leases,
+}
 
 impl Files {
     #[must_use]
     pub fn new(server: ServerPaths) -> Self {
+        Self::with_leases(server, Leases::default())
+    }
+
+    #[must_use]
+    pub fn with_leases(server: ServerPaths, leases: Leases) -> Self {
         Self {
             server: Arc::new(server),
-            writing: Arc::default(),
+            writing: Arc::new(Writing {
+                locks: Mutex::default(),
+                leases,
+            }),
         }
     }
 
@@ -313,10 +339,10 @@ impl Files {
         relative_path: &str,
         allow_missing: bool,
     ) -> Result<FileContents, FileError> {
-        let disk = paths::resolve(cwd, &paths::expand_home(relative_path, &self.server.home));
+        let disk = read_path(cwd, relative_path, &self.server.home);
         let server = Arc::clone(&self.server);
         let (root, path) = (cwd.to_owned(), relative_path.to_owned());
-        blocking::run(&disk, move || {
+        blocking::run_within(&disk, Access::Read, blocking::TIMEOUT, move || {
             read_file(&server, &root, &path, allow_missing)
         })
         .unwrap_or_else(|source| Err(timed_out("read", cwd, relative_path, &disk, source)))
@@ -340,7 +366,7 @@ impl Files {
         let (root, path) = (cwd.to_owned(), relative_path.to_owned());
         let contents = contents.to_owned();
         let if_revisions = if_revisions.map(<[String]>::to_vec);
-        blocking::run(&disk, move || {
+        blocking::run_within(&disk, Access::Write, blocking::TIMEOUT, move || {
             known::assert_contains(&roots, &*git, &root)?;
             let request = Request {
                 cwd: &root,
@@ -391,8 +417,11 @@ fn write_file(
     } else {
         real.clone()
     };
+    // Keep this inside the disk worker. It may still be writing after the caller times out.
+    let _save = writing.leases.try_save(&key).ok_or(FileError::Moving)?;
     let lock = Arc::clone(
         writing
+            .locks
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .entry(key.clone())
@@ -402,7 +431,7 @@ fn write_file(
         let _writing = lock.lock().unwrap_or_else(PoisonError::into_inner);
         write_target(request, target, &real, contents, if_revisions)
     };
-    let mut writing = writing.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut writing = writing.locks.lock().unwrap_or_else(PoisonError::into_inner);
     // The map and this call hold the only two references when nobody else waits.
     if Arc::strong_count(&lock) == 2 {
         writing.remove(&key);
@@ -614,40 +643,155 @@ fn write_target(
     contents: &str,
     if_revisions: Option<&[String]>,
 ) -> Result<Written, FileError> {
+    let created = write_contents(request, real, contents, if_revisions, File::write_all)?;
+    Ok(Written {
+        relative_path: target.relative.clone(),
+        created,
+    })
+}
+
+fn write_contents(
+    request: &Request<'_>,
+    real: &str,
+    contents: &str,
+    if_revisions: Option<&[String]>,
+    write: impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
+) -> Result<bool, FileError> {
     let changed = || FileError::Changed {
         relative_path: request.relative_path.to_owned(),
         cwd: request.cwd.to_owned(),
         resolved_path: real.to_owned(),
     };
-    let existed = Path::new(real).exists();
-    if let Some(accepted) = if_revisions {
-        let bytes = match read_up_to(real, COMPARE_MAX_BYTES + 1) {
-            Ok(bytes) => bytes,
+    let failed = |error| request.operation("write-file", real, error);
+    let (mut file, created, marked) = if let Some(accepted) = if_revisions {
+        // Check the handle we will write. A guarded save must never recreate a missing file.
+        let mut file = match open_for_write(real, true) {
+            Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(changed()),
-            Err(error) => return Err(request.operation("read", real, error)),
+            Err(error) => return Err(failed(error)),
         };
+        let mut bytes = Vec::new();
+        (&mut file)
+            .take(COMPARE_MAX_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|error| request.operation("read", real, error))?;
         if bytes.len() as u64 > COMPARE_MAX_BYTES {
             return Err(changed());
         }
-        let current = content_revision(&decode(&bytes, false).ok_or_else(changed)?);
-        if current != content_revision(contents) && !accepted.contains(&current) {
+        let current = decode(&bytes, false).ok_or_else(changed)?;
+        if current == contents {
+            return Ok(false);
+        }
+        if !accepted.contains(&content_revision(&current)) {
             return Err(changed());
         }
+        file.rewind().map_err(failed)?;
+        (file, false, bytes.starts_with(BOM.as_bytes()))
+    } else {
+        let existed = Path::new(real).exists();
+        let marked = existed && read_up_to(real, 3).is_ok_and(|head| head == BOM.as_bytes());
+        let parent = paths::parent(real);
+        fs::create_dir_all(&parent).map_err(|e| request.operation("make-directory", &parent, e))?;
+        (
+            open_for_write(real, false).map_err(failed)?,
+            !existed,
+            marked,
+        )
+    };
+    // Keep ownership, permissions and hard links. Don't truncate before the first byte
+    // succeeds: a disk-full error can still leave a partial write for the editor to verify.
+    let with_mark;
+    let data = if marked && !contents.starts_with(BOM) {
+        with_mark = format!("{BOM}{contents}");
+        with_mark.as_bytes()
+    } else {
+        contents.as_bytes()
+    };
+    write(&mut file, data).map_err(failed)?;
+    file.set_len(data.len() as u64).map_err(failed)?;
+    Ok(created)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn equivalent_read_names_wait_for_the_same_write() {
+        let root = "a relative folder";
+        let path = resolve_within(root, "docs/page.md").unwrap().absolute;
+        let absolute = paths::absolute(root).unwrap();
+        for cwd in [root, &absolute] {
+            assert_eq!(read_path(cwd, "docs/./page.md", ""), path);
+            assert_eq!(read_path(cwd, &path, ""), path);
+            assert_eq!(read_path(cwd, "~/docs/page.md", &absolute), path);
+            #[cfg(windows)]
+            {
+                assert_eq!(read_path(cwd, r"docs\page.md", ""), path);
+                assert_eq!(read_path(cwd, &path.replace('\\', "/"), ""), path);
+            }
+        }
     }
-    // A file saved with a byte order mark keeps it.
-    let keeps_mark = !contents.starts_with(BOM)
-        && existed
-        && read_up_to(real, 3).is_ok_and(|head| head == BOM.as_bytes());
-    let mut data = Vec::with_capacity(contents.len() + 3);
-    if keeps_mark {
-        data.extend_from_slice(BOM.as_bytes());
+
+    #[test]
+    fn a_short_write_is_visible_to_a_guarded_retry() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("short write.txt");
+        let real = path.to_str().unwrap();
+        let request = Request {
+            cwd: folder.path().to_str().unwrap(),
+            relative_path: "short write.txt",
+            resolved: real.to_owned(),
+        };
+        let accepted = [content_revision("original"), content_revision("updated")];
+        for (written, expected) in [(0, "original"), (2, "upiginal")] {
+            fs::write(real, "original").unwrap();
+            let result =
+                write_contents(&request, real, "updated", Some(&accepted), |file, data| {
+                    file.write_all(&data[..written])?;
+                    Err(io::Error::other("disk full"))
+                });
+            assert!(matches!(
+                result,
+                Err(FileError::Operation {
+                    operation: "write-file",
+                    ..
+                })
+            ));
+            assert_eq!(fs::read_to_string(real).unwrap(), expected);
+            let undo = write_contents(&request, real, "original", Some(&accepted), File::write_all);
+            if written == 0 {
+                assert!(!undo.unwrap());
+            } else {
+                assert!(matches!(undo, Err(FileError::Changed { .. })));
+            }
+            assert_eq!(fs::read_to_string(real).unwrap(), expected);
+        }
     }
-    data.extend_from_slice(contents.as_bytes());
-    let parent = paths::parent(real);
-    fs::create_dir_all(&parent).map_err(|e| request.operation("make-directory", &parent, e))?;
-    write_without_following(real, &data).map_err(|e| request.operation("write-file", real, e))?;
-    Ok(Written {
-        relative_path: target.relative.clone(),
-        created: !existed,
-    })
+
+    #[test]
+    fn a_guarded_save_preserves_the_link_and_mark_and_a_lost_reply_costs_no_second_write() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.txt");
+        let other = folder.path().join("b.txt");
+        let real = path.to_str().unwrap();
+        let request = Request {
+            cwd: folder.path().to_str().unwrap(),
+            relative_path: "a.txt",
+            resolved: real.to_owned(),
+        };
+        fs::write(real, format!("{BOM}original\r\n")).unwrap();
+        fs::hard_link(real, &other).unwrap();
+        let accepted = [content_revision("original\r\n")];
+        write_contents(&request, real, "new\r\n", Some(&accepted), File::write_all).unwrap();
+        assert_eq!(fs::read_to_string(&other).unwrap(), format!("{BOM}new\r\n"));
+        let repeated = write_contents(&request, real, "new\r\n", Some(&accepted), |_, _| {
+            Err(io::Error::other("unexpected second write"))
+        });
+        assert!(!repeated.unwrap());
+        fs::write(&other, "external").unwrap();
+        let stale = write_contents(&request, real, "next", Some(&accepted), File::write_all);
+        assert!(matches!(stale, Err(FileError::Changed { .. })));
+        assert_eq!(fs::read_to_string(real).unwrap(), "external");
+    }
 }

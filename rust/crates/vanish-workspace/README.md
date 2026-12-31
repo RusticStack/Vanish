@@ -26,11 +26,16 @@ Wire shapes are those of `vanish-contracts`.
 - `managed::ProjectHost`. Recording an approval stores `taskfolders::command_hash`.
 - For vanish-terminal's `workspace_lease` hook: `lease::Leases::workspace` or `terminal`
   on a blocking thread; the returned `Lease` is `Send` and releases on drop.
+- Give `Files::with_leases` the same leases used by moves. A snapshot can exclude editor
+  saves for its final source check. A save holds its path until its disk worker finishes.
 
 ## Limits
 
 Disk calls made for a request give up after 10 s (8 at once per volume, 64 in all), so a
 hung share does not stall other folders. A write that timed out may still land later.
+A read or retry of that path waits for the worker to finish, with its own time limit.
+Guarded saves check the same file handle they write, leave matching contents alone and
+preserve hard links. An interrupted write can leave partial contents.
 Content search returns pages (250 ms each, 5 s while first reading a tree), reads with at
 most 8 threads and stops on `types::Cancel`.
 
@@ -44,7 +49,9 @@ most 8 threads and stops on `types::Cancel`.
 - Task folder creation is cancelled between steps (through `Worktrees::create_worktree` too).
 - Repository identity follows the clone's chosen primary. A cached identity lasts up to
   15 minutes while the shared Git config stamp matches. A missing identity lasts up to
-  a minute. The picker reuses results for at most 10 seconds with a matching stamp.
+  a minute. Open projects keep their last published answer while Git refreshes it. The
+  512-entry limit applies to other folders. The picker reuses results for at most 10
+  seconds with a matching stamp.
 - Windows: reserved names, streams and names ending in dots or spaces are refused;
   `\??\` paths count as network paths. Links in a plain project's task folder need the
   symlink right.

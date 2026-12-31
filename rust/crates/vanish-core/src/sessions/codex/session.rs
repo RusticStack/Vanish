@@ -2056,7 +2056,7 @@ impl State {
             .turns
             .values()
             .filter(|turn| turn.session == token)
-            .map(|turn| (turn.native_id.clone(), turn.input.attempt_id.clone()))
+            .map(|turn| (turn.native_id.clone(), turn.root.attempt_id.clone()))
             .collect();
         Ok(Step::Send(previous))
     }
@@ -2072,7 +2072,7 @@ impl State {
         let turn_id = turn.id.as_str();
         let attempt = previous
             .get(turn_id)
-            .or_else(|| self.turns.get(turn_id).map(|turn| &turn.input.attempt_id));
+            .or_else(|| self.turns.get(turn_id).map(|turn| &turn.root.attempt_id));
         if attempt.is_some_and(|attempt| *attempt != input.attempt_id) {
             return Err(
                 "Codex returned a turn belonging to an earlier run. Stop the existing turn \
@@ -2160,19 +2160,14 @@ impl State {
             parent_node_id: input.root_node_id.clone(),
             root_node_id: input.root_node_id.clone(),
         };
-        let mut turn = Turn::new(
+        let mut turn = Turn::for_root(
             token,
             session.native_id.clone(),
             native_id.clone(),
             scope.clone(),
             Arc::clone(&input),
-            Arc::new((*input.app_thread).clone()),
-            (*input.provider_thread).clone(),
-            input.provider_turn_ordinal,
-            input.root_node_id.clone(),
             now,
         );
-        turn.attempt_id = Some(input.attempt_id.clone());
         let mut record = turn.record(TurnStatus::Running);
         record.native_turn_ref = None;
         record.token_usage = None;
@@ -2243,7 +2238,7 @@ impl State {
             model: turn
                 .rerouted_model
                 .clone()
-                .unwrap_or_else(|| turn.input.model_selection.model.clone()),
+                .unwrap_or_else(|| turn.root.model_selection.model.clone()),
             turn_id,
         })
     }
@@ -2363,7 +2358,7 @@ impl State {
         let mut targets: Vec<String> = self
             .turns
             .values()
-            .filter(|turn| turn.session == token && turn.phase != Phase::Released)
+            .filter(|turn| turn.session == token && turn.is_routable())
             .filter(|turn| {
                 (restart && turn.phase == Phase::Settled && turn.native_thread_id == native_id)
                     || roots.iter().any(|root| {
@@ -2513,7 +2508,7 @@ impl State {
     fn running_work(&self, token: u64) -> Vec<Work> {
         self.turns
             .values()
-            .filter(|turn| turn.session == token && turn.phase != Phase::Released)
+            .filter(|turn| turn.session == token && turn.is_routable())
             .map(work)
             .collect()
     }
@@ -2906,7 +2901,7 @@ impl ProviderSession for CodexSession {
     /// Those of all chats of the account: they share the app-server.
     fn processes(&self) -> BoxFuture<'_, Option<Vec<u32>>> {
         let codex = self.process.codex();
-        Box::pin(async move { codex.ok().map(|codex| codex.processes()) })
+        Box::pin(async move { codex.ok().and_then(|codex| codex.processes()) })
     }
 
     fn background_tasks_end_with_process(&self) -> bool {

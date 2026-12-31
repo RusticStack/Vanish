@@ -23,8 +23,8 @@ function ComputerDialog(props: { computer: Computer | null; onClose: () => void 
   const [host = "", port] = props.computer ? split(props.computer.address) : [];
   const save = (found: Reached) =>
     attempt("The computer was not saved", (async () => {
-      if (props.computer) Computers.edit(props.computer.id, found.host, found.port, found.name);
-      else Computers.add(found.host, found.port, found.name);
+      if (props.computer) Computers.edit(props.computer.id, found.host, found.port, found.name, found.environmentId);
+      else Computers.add(found.host, found.port, found.name, found.environmentId);
       props.onClose();
     })()).then(() => undefined);
   return (
@@ -41,7 +41,7 @@ function split(address: string): [string, string | undefined] {
 
 function Row(props: { computer: Computer; onEdit: () => void }) {
   const remove = async () => {
-    const sure = await confirm({ title: `Remove ${props.computer.label}?`, description: "Its chats leave this phone. They stay on the computer.", confirmLabel: "Remove", destructive: true });
+    const sure = await confirm({ title: `Remove ${props.computer.label}?`, description: "Its chats leave this phone. They stay on the computer. To send any waiting changes, reconnect to the original computer first.", confirmLabel: "Remove", destructive: true });
     if (sure) void attempt("The computer was not removed", (async () => Computers.remove(props.computer.id))());
   };
   const away = () => props.computer.phase === "failed" || props.computer.phase === "reconnecting";

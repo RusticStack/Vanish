@@ -15,7 +15,9 @@ use std::ptr::{null, null_mut};
 use std::sync::{Mutex, Once, PoisonError};
 use std::time::Instant;
 
-use windows_sys::Win32::Foundation::{FILETIME, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
+use windows_sys::Win32::Foundation::{
+    ERROR_NO_MORE_FILES, FILETIME, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
+};
 use windows_sys::Win32::System::Console::{
     COORD, ClosePseudoConsole, CreatePseudoConsole, HPCON, ResizePseudoConsole,
     SetConsoleCtrlHandler,
@@ -112,12 +114,13 @@ impl Job {
     }
 
     /// Tokio already holds the program's handle. Keep the others before terminating the job.
-    pub(crate) fn retain_others(&self, program: Option<u32>) -> Vec<OwnedHandle> {
-        self.pids()
+    pub(crate) fn retain_others(&self, program: Option<u32>) -> io::Result<Vec<OwnedHandle>> {
+        Ok(self
+            .pids()?
             .into_iter()
             .filter(|pid| Some(*pid) != program)
             .filter_map(|pid| self.member(pid, PROCESS_SYNCHRONIZE).ok())
-            .collect()
+            .collect())
     }
 
     /// A job inside this one, for a process of this one and what it starts from now on.
@@ -130,7 +133,7 @@ impl Job {
     }
 
     /// The processes in the job now.
-    pub(crate) fn pids(&self) -> Vec<u32> {
+    pub(crate) fn pids(&self) -> io::Result<Vec<u32>> {
         let mut capacity = 64usize;
         while capacity <= 65_536 {
             // Two u32 counts, then pointer-sized process ids.
@@ -154,20 +157,43 @@ impl Job {
                 capacity = assigned;
                 continue;
             }
-            if ok == 0 || listed > capacity {
-                break;
+            if ok == 0 {
+                return Err(io::Error::last_os_error());
             }
             let first = std::mem::offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList)
                 / size_of::<usize>();
-            return buffer
-                .iter()
-                .skip(first)
-                .take(listed)
-                .filter_map(|&pid| u32::try_from(pid).ok())
-                .collect();
+            return job_pids(assigned, listed, &buffer[first..]);
         }
-        Vec::new()
+        Err(io::Error::other("too many processes in the job"))
     }
+}
+
+fn job_pids(assigned: usize, listed: usize, entries: &[usize]) -> io::Result<Vec<u32>> {
+    let incomplete = || io::Error::other("incomplete job process list");
+    if assigned != listed {
+        return Err(incomplete());
+    }
+    entries
+        .get(..listed)
+        .ok_or_else(incomplete)?
+        .iter()
+        .map(|&pid| {
+            u32::try_from(pid)
+                .ok()
+                .filter(|pid| *pid != 0)
+                .ok_or_else(incomplete)
+        })
+        .collect()
+}
+
+#[test]
+fn an_incomplete_job_is_not_an_empty_one() {
+    assert!(job_pids(1, 0, &[]).is_err());
+    assert!(job_pids(2, 1, &[19]).is_err());
+    assert!(job_pids(2, 2, &[19]).is_err());
+    assert!(job_pids(1, 1, &[0]).is_err());
+    assert_eq!(job_pids(0, 0, &[]).unwrap(), Vec::<u32>::new());
+    assert_eq!(job_pids(2, 2, &[11, 12, 0]).unwrap(), vec![11, 12]);
 }
 
 fn snapshot(flags: u32) -> io::Result<OwnedHandle> {
@@ -196,8 +222,11 @@ pub(crate) fn process_table() -> io::Result<Vec<(u32, u32, String)>> {
         // SAFETY: see the module comment.
         more = unsafe { Process32NextW(raw(&snapshot), &mut entry) };
     }
-    if processes.is_empty() {
-        return Err(io::Error::last_os_error());
+    let error = io::Error::last_os_error();
+    if processes.is_empty()
+        || error.raw_os_error().map(|code| code as u32) != Some(ERROR_NO_MORE_FILES)
+    {
+        return Err(error);
     }
     Ok(processes)
 }

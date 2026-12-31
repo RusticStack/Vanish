@@ -31,9 +31,10 @@ use vanish_contracts::{
     OrchestrationV2DelegatedCompletionCohortDisposition as Disposition,
     OrchestrationV2DomainEventThreadArchivedType as ThreadEvent, OrchestrationV2ExecutionNode,
     OrchestrationV2ExecutionNodeKind, OrchestrationV2ExecutionNodeStatus as NodeStatus,
-    OrchestrationV2IdleCompaction, OrchestrationV2LatestVisibleMessageSummaryRole,
-    OrchestrationV2ModelSwitch, OrchestrationV2Notification, OrchestrationV2NotificationSource,
-    OrchestrationV2PlanArtifact, OrchestrationV2PlanArtifactProposedPlan,
+    OrchestrationV2IdleCompaction, OrchestrationV2ImportDestination,
+    OrchestrationV2LatestVisibleMessageSummaryRole, OrchestrationV2ModelSwitch,
+    OrchestrationV2Notification, OrchestrationV2NotificationSource, OrchestrationV2PlanArtifact,
+    OrchestrationV2PlanArtifactProposedPlan,
     OrchestrationV2PlanArtifactProposedPlanStatus as PlanStatus,
     OrchestrationV2ProviderCapabilities, OrchestrationV2ProviderFailureClass,
     OrchestrationV2ProviderSession, OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn,
@@ -42,12 +43,11 @@ use vanish_contracts::{
     OrchestrationV2RunAttemptStatus as AttemptStatus, OrchestrationV2RunModes,
     OrchestrationV2RunSourcePlanRef, OrchestrationV2RunStatus as RunStatus,
     OrchestrationV2RuntimeRequest, OrchestrationV2RuntimeRequestStatus as RequestStatus,
-    OrchestrationV2Subagent, OrchestrationV2ThreadHandoff,
-    OrchestrationV2ThreadLaunchWorkspaceStrategy as WorkspaceStrategy, OrchestrationV2TurnItem,
-    OrchestrationV2TurnItemStatus as ItemStatus, OrchestrationV2TurnItemUserMessage,
-    OrchestrationV2UserMessageInputIntent as Intent, ProviderDriverKind, ProviderInstanceId,
-    ProviderSessionId, ProviderThreadId, RunAttemptId, RunId, SystemNotificationSource, ThreadId,
-    TurnItemId, lit,
+    OrchestrationV2Subagent, OrchestrationV2ThreadLaunchWorkspaceStrategy as WorkspaceStrategy,
+    OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus as ItemStatus,
+    OrchestrationV2TurnItemUserMessage, OrchestrationV2UserMessageInputIntent as Intent,
+    ProviderDriverKind, ProviderInstanceId, ProviderSessionId, ProviderThreadId, RunAttemptId,
+    RunId, SystemNotificationSource, ThreadId, TurnItemId, lit,
 };
 
 use super::metadata::resume_watches;
@@ -71,6 +71,7 @@ const COMMAND: &str = "message.dispatch";
 /// attempt, root node, message and turn item, transfers, session detaches and start effect.
 pub struct ContextStart<'c> {
     pub command: &'c MessageDispatch,
+    pub import_destination: Option<Box<OrchestrationV2ImportDestination>>,
     pub model_selection: ModelSelection,
     pub modes: Option<OrchestrationV2RunModes>,
     pub ordinal: u64,
@@ -133,6 +134,7 @@ struct QueuedRunStop {
 /// A message on its way to a run of its own, queued or starting.
 struct Outgoing<'c> {
     command: &'c MessageDispatch,
+    import_destination: Option<Box<OrchestrationV2ImportDestination>>,
     /// As the events planned so far leave it.
     thread: OrchestrationV2AppThread,
     /// [`View::run_window`] before the dispatch changed anything.
@@ -198,20 +200,7 @@ fn refuse_read_only(plan: &PlanBuilder<'_>, command: &MessageDispatch) -> Result
             thread_id: command.thread_id.clone(),
         });
     }
-    let moved = match &thread.handoff {
-        Some(OrchestrationV2ThreadHandoff::Departing(handoff)) => Some((&handoff.label, false)),
-        Some(OrchestrationV2ThreadHandoff::Departed(handoff)) => Some((&handoff.label, true)),
-        _ => None,
-    };
-    match moved {
-        Some((label, departed)) => Err(Error::ThreadMoved {
-            command_id: command.command_id.clone(),
-            thread_id: command.thread_id.clone(),
-            label: label.clone(),
-            departed,
-        }),
-        None => Ok(()),
-    }
+    thread_state::ensure_not_moved(&thread, &command.command_id)
 }
 
 fn refused(command: &MessageDispatch, cause: impl Into<String>) -> Error {
@@ -1185,6 +1174,7 @@ fn new_run(
     OrchestrationV2Run {
         id: run_id.clone(),
         thread_id: command.thread_id.clone(),
+        import_destination: message.import_destination.clone(),
         ordinal,
         provider_instance_id: message.model_selection.instance_id.clone(),
         model_selection: message.model_selection.clone(),

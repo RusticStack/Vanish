@@ -13,6 +13,7 @@ use vanish_contracts::{
 
 use super::command::Waiting;
 use super::{Dispatcher, Rewind, StartQueued};
+use crate::decide::FactScope;
 use crate::decide::delegation::is_unread_steer;
 use crate::decide::items::TurnItemExt;
 use crate::decide::queue::start::{self, QueueStart, QueueStep};
@@ -20,7 +21,7 @@ use crate::decide::{Decision, View};
 use crate::ids;
 use crate::model::{
     BoxFuture, Command, DecideContext, DispatchOptions, DomainEvent, EffectRequest, Error,
-    EventBody, EventMeta, IdRequest, Plan, Write,
+    EventBody, EventMeta, Facts, IdRequest, Plan, Write,
 };
 use crate::store::{Tx, reads};
 
@@ -72,12 +73,22 @@ impl Dispatcher {
         thread_id: &ThreadId,
         why: StartQueued,
     ) -> Result<(), Error> {
+        let facts = self.facts(FactScope::Thread(thread_id)).await;
+        self.start_queued_with(thread_id, why, facts).await
+    }
+
+    pub(super) async fn start_queued_with(
+        &self,
+        thread_id: &ThreadId,
+        why: StartQueued,
+        facts: Facts,
+    ) -> Result<(), Error> {
         let start = QueueStart {
             queued_run_id: why.queued_run_id.clone(),
             latest_run_ended: why.latest_run_ended,
             user_started: why.user_started,
         };
-        match self.run_queue(thread_id, why, start).await {
+        match self.run_queue(thread_id, why, start, facts).await {
             Ok(()) => Ok(()),
             Err((queued_run_id, error)) => {
                 tracing::warn!(thread = %thread_id, %error, "queued run could not start");
@@ -92,9 +103,9 @@ impl Dispatcher {
         thread_id: &ThreadId,
         why: StartQueued,
         start: QueueStart,
+        facts: Facts,
     ) -> Result<(), (Option<RunId>, Error)> {
         let named = start.queued_run_id.clone();
-        let facts = self.facts().await;
         let env = self.env.clone();
         let deferred_start = self
             .rewinds()
@@ -214,7 +225,7 @@ impl Dispatcher {
         queued_run_id: Option<RunId>,
         cause: Error,
     ) -> Result<(), Error> {
-        let facts = self.facts().await;
+        let facts = self.facts(FactScope::Stored).await;
         let env = self.env.clone();
         let id = thread_id.clone();
         self.env

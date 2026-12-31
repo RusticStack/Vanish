@@ -6,10 +6,10 @@ use vanish_client::contracts::{
     ProjectSearchContentsInput, ProjectSearchEntriesInput, methods,
 };
 use vanish_client::files::order::natural;
-use vanish_client::files::{diagram, picture, search, wire};
+use vanish_client::files::{picture, search, wire};
 use vanish_client::{FeedEvent, SaveStep, ServerKey};
 
-use super::{Wanted, locate, resource, shared, small};
+use super::{Wanted, diagram, locate, resource, shared, small};
 use crate::ask::ask;
 use crate::live;
 
@@ -264,7 +264,9 @@ impl Files {
         let bytes = bytes.ok_or("This image is too large to copy.")?;
         let kind = picture::clipboard_kind(&bytes)
             .ok_or("Only PNG, JPEG, GIF and WebP pictures can be copied.")?;
-        Ok(super::as_url(kind, &bytes))
+        blocking(move || super::as_url(kind, &bytes))
+            .await
+            .map_err(|error| error.to_string())
     }
 
     /// Puts a file of this computer on the clipboard: the file itself, not its path or its text.
@@ -275,8 +277,8 @@ impl Files {
 
     /// A Mermaid diagram as an image. The error says why there is none.
     pub async fn diagram(source: String) -> Result<String, String> {
-        let drawn = blocking(move || diagram::draw(&source)).await;
-        let svg = drawn.map_err(|error| error.to_string())??;
-        Ok(super::as_url("image/svg+xml", svg.as_bytes()))
+        blocking(move || diagram::draw(&source))
+            .await
+            .map_err(|error| error.to_string())?
     }
 }

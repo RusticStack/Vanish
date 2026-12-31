@@ -5,6 +5,7 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -21,6 +22,14 @@ pub type HostResult<'a, T> = HostFuture<'a, Result<T, HostError>>;
 pub enum HostError {
     #[error("{0}")]
     Failed(String),
+    #[error("The server is still starting.")]
+    Starting,
+    /// A durable refusal under this command ID.
+    #[error("{0}")]
+    Rejected(String),
+    /// The peer may have started the agent even though no reply arrived.
+    #[error("{0}")]
+    Unconfirmed(String),
 }
 
 #[derive(Debug, Clone)]
@@ -124,6 +133,9 @@ pub struct AgentStart {
     /// Shown on the chat the step starts.
     #[serde(default)]
     pub origin: Option<AgentOrigin>,
+    /// Do not send another start once cancelled. A reply already on its way is still useful.
+    #[serde(skip)]
+    pub cancelled: Arc<AtomicBool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -131,6 +143,14 @@ pub struct AgentOrigin {
     pub run_id: String,
     pub workflow: String,
     pub step: String,
+}
+
+/// Enough to cancel the exact start even if its answer never arrived.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentLaunch {
+    pub key: String,
+    pub environment: Option<String>,
+    pub thread_id: Option<ThreadId>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -217,7 +237,8 @@ pub trait Host: std::marker::Send + Sync + 'static {
     fn launch_thread(&self, launch: Launch) -> HostResult<'_, ThreadId>;
     /// Gives back whether the message joined the queue instead of a running turn.
     fn send_message(&self, message: Message) -> HostResult<'_, bool>;
-    /// The thread an already accepted launch or send went to.
+    /// The thread of an accepted launch or send. A stored refusal gives
+    /// [`HostError::Rejected`]. Only a successful lookup can establish absence.
     fn command_thread<'a>(&'a self, command_id: &'a str) -> HostResult<'a, Option<ThreadId>>;
     /// Whether a steering message is still waiting to be read by the running turn.
     fn unread_steer<'a>(
@@ -261,6 +282,8 @@ pub trait Host: std::marker::Send + Sync + 'static {
         quiet: Option<Duration>,
     ) -> HostFuture<'a, AgentEnd>;
     fn interrupt_agent<'a>(&'a self, turn: &'a AgentTurn) -> HostResult<'a, ()>;
+    /// Reject a late start or interrupt only the turn its command already created.
+    fn cancel_launch<'a>(&'a self, launch: &'a AgentLaunch) -> HostResult<'a, ()>;
 
     fn notify(&self, event: RunEvent);
 }

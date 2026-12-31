@@ -27,6 +27,7 @@ use vanish_git::status::{
 use vanish_git::{CommitDriver, DriverError, Git, GitCommandError, GitDriver};
 use vanish_github::Providers as SourceProviders;
 use vanish_github::source::SourceControl;
+use vanish_machine::HostResources;
 use vanish_workspace::lease::{Lease, Leases};
 use vanish_workspace::paths;
 use vanish_workspace::taskfolders::TaskFolders;
@@ -55,6 +56,7 @@ impl Source {
         disk: &Disk,
         records: &Records,
         background: Arc<Background>,
+        resources: HostResources,
         state_dir: &Path,
         secrets_dir: &Path,
     ) -> Self {
@@ -62,6 +64,7 @@ impl Source {
         let host = Arc::new(GitHost {
             records: records.clone(),
             background,
+            resources,
             control: control.clone(),
             driver: disk.driver.clone(),
             status: disk.status.clone(),
@@ -156,6 +159,7 @@ impl BaseBranches for Bases {
 pub(crate) struct GitHost {
     records: Records,
     background: Arc<Background>,
+    resources: HostResources,
     control: SourceControl,
     driver: GitDriver,
     status: Status,
@@ -476,11 +480,11 @@ impl StatusHost for GitHost {
         self.control.forget_branches(cwd);
     }
 
-    async fn auto_pull_default_branch(
-        &self,
-        cwd: &Path,
-        branch: &str,
-    ) -> Result<AutoPull, StatusError> {
+    async fn defer_auto_pull(&self) -> bool {
+        self.resources.background_busy().await || self.status.fetch_interval().is_zero()
+    }
+
+    async fn pull_if_clean(&self, cwd: &Path, branch: &str) -> Result<AutoPull, StatusError> {
         let cancel = CancellationToken::new();
         let _lease = self.checkout_lease(&cwd.to_string_lossy()).await;
         if let Some(blocker) = auto_pull_blocker(&self.status, cwd, branch, &cancel).await? {

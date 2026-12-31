@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use vanish_contracts::{OrchestrationV2TurnItem, RunId, ThreadId, TurnItemId};
-use vanish_db::rusqlite::{Connection, params_from_iter, types::Value};
+use vanish_db::rusqlite::{Connection, Row, params_from_iter, types::Value};
 
 use super::super::items::TurnItemExt;
 use super::super::text::{utf16_len, utf16_prefix, utf16_suffix};
@@ -92,6 +92,16 @@ struct Key {
     ordinal: i64,
 }
 
+fn history_item(row: &Row<'_>, column: usize) -> Result<HistoryItem, Error> {
+    let text = row
+        .get_ref(column)?
+        .as_str()
+        .map_err(vanish_db::rusqlite::Error::from)?;
+    let mut item = crate::store::decode("items", text)?;
+    compact(&mut item);
+    Ok(HistoryItem::Item(Box::new(item)))
+}
+
 /// The thread's rows by position. `run_ids` picks runs, `None` among them meaning the rows of no
 /// run; without it every row is read.
 pub(crate) fn history_items(
@@ -103,48 +113,86 @@ pub(crate) fn history_items(
     if run_ids.is_some_and(<[_]>::is_empty) {
         return Ok(Vec::new());
     }
-    let keys = keys(conn, thread_id, run_ids)?;
-    let past = if mode == ReadMode::All {
-        BTreeSet::new()
-    } else {
-        past_handoff(&keys)
-    };
-    let mut body = conn.prepare_cached("SELECT body FROM items WHERE row = ?1")?;
+    if mode == ReadMode::All {
+        // A union of run and runless rows needs both ordering columns in its projection.
+        return ordered(conn, thread_id, run_ids, "body, ordinal, id", |row| {
+            history_item(row, 0)
+        });
+    }
+    let keys = ordered(
+        conn,
+        thread_id,
+        run_ids,
+        "row, id, run_id, type, ordinal",
+        |row| {
+            Ok(Key {
+                row: row.get(0)?,
+                id: row.get(1)?,
+                run_id: row.get(2)?,
+                item_type: row.get(3)?,
+                ordinal: row.get(4)?,
+            })
+        },
+    )?;
+    let past = past_handoff(&keys);
+    let mut wanted = Vec::new();
     let mut items = Vec::with_capacity(keys.len());
     for (index, key) in keys.into_iter().enumerate() {
-        if mode == ReadMode::Switch && !HANDOFF_ITEM_TYPES.contains(&key.item_type.as_str()) {
-            items.push(HistoryItem::Skipped {
-                id: TurnItemId::new(key.id).map_err(invalid)?,
-            });
-        } else if past.contains(&index) {
-            items.push(HistoryItem::Unread {
-                id: TurnItemId::new(key.id).map_err(invalid)?,
-                run_id: key.run_id.map(RunId::new).transpose().map_err(invalid)?,
-                ordinal: u64::try_from(key.ordinal).unwrap_or_default(),
-            });
-        } else {
-            let text: String = body.query_row([key.row], |row| row.get(0))?;
-            let mut item: OrchestrationV2TurnItem =
-                serde_json::from_str(&text).map_err(|error| Error::StoredRecord {
-                    table: "items",
+        let item =
+            if mode == ReadMode::Switch && !HANDOFF_ITEM_TYPES.contains(&key.item_type.as_str()) {
+                Some(HistoryItem::Skipped {
+                    id: TurnItemId::new(key.id).map_err(invalid)?,
+                })
+            } else if past.contains(&index) {
+                Some(HistoryItem::Unread {
+                    id: TurnItemId::new(key.id).map_err(invalid)?,
+                    run_id: key.run_id.map(RunId::new).transpose().map_err(invalid)?,
+                    ordinal: u64::try_from(key.ordinal).unwrap_or_default(),
+                })
+            } else {
+                wanted.push((index, key.row));
+                None
+            };
+        items.push(item);
+    }
+    // Keep order by slot instead of sorting potentially large tool bodies in SQLite.
+    if !wanted.is_empty() {
+        let wanted = serde_json::to_string(&wanted).map_err(|error| Error::StoredRecord {
+            table: "history rows",
+            cause: error.to_string(),
+        })?;
+        let mut statement = conn.prepare_cached(
+            "SELECT json_extract(wanted.value, '$[0]'), i.body
+             FROM json_each(?1) wanted CROSS JOIN items AS i
+             WHERE i.row = json_extract(wanted.value, '$[1]')",
+        )?;
+        let mut rows = statement.query([wanted])?;
+        while let Some(row) = rows.next()? {
+            let index =
+                usize::try_from(row.get::<_, i64>(0)?).map_err(|error| Error::StoredRecord {
+                    table: "history rows",
                     cause: error.to_string(),
                 })?;
-            compact(&mut item);
-            items.push(HistoryItem::Item(Box::new(item)));
+            items[index] = Some(history_item(row, 1)?);
         }
     }
-    Ok(items)
+    items
+        .into_iter()
+        .collect::<Option<_>>()
+        .ok_or_else(|| vanish_db::rusqlite::Error::QueryReturnedNoRows.into())
 }
 
-fn keys(
+fn ordered<T>(
     conn: &Connection,
     thread_id: &ThreadId,
     run_ids: Option<&[Option<RunId>]>,
-) -> Result<Vec<Key>, Error> {
-    const COLUMNS: &str = "SELECT row, id, run_id, type, ordinal FROM items";
+    columns: &str,
+    mut read: impl FnMut(&Row<'_>) -> Result<T, Error>,
+) -> Result<Vec<T>, Error> {
+    let select = format!("SELECT {columns} FROM items");
     let mut params = vec![Value::Text(thread_id.as_str().to_owned())];
     let sql = match run_ids {
-        None => format!("{COLUMNS} WHERE thread_id = ?1 ORDER BY ordinal, id"),
+        None => format!("{select} WHERE thread_id = ?1 ORDER BY ordinal, id"),
         Some(run_ids) => {
             let ids: Vec<&str> = run_ids.iter().flatten().map(RunId::as_str).collect();
             let mut parts = Vec::new();
@@ -152,28 +200,22 @@ fn keys(
                 params.push(Value::Text(serde_json::Value::from(ids).to_string()));
                 // `+` keeps SQLite on the run index instead of walking the whole thread.
                 parts.push(format!(
-                    "{COLUMNS} WHERE run_id IN (SELECT value FROM json_each(?2)) AND +thread_id = ?1"
+                    "{select} WHERE run_id IN (SELECT value FROM json_each(?2)) AND +thread_id = ?1"
                 ));
             }
             if run_ids.iter().any(Option::is_none) {
-                parts.push(format!("{COLUMNS} WHERE thread_id = ?1 AND run_id IS NULL"));
+                parts.push(format!("{select} WHERE thread_id = ?1 AND run_id IS NULL"));
             }
             format!("{} ORDER BY ordinal, id", parts.join(" UNION ALL "))
         }
     };
     let mut statement = conn.prepare_cached(&sql)?;
     let mut rows = statement.query(params_from_iter(params))?;
-    let mut keys = Vec::new();
+    let mut values = Vec::new();
     while let Some(row) = rows.next()? {
-        keys.push(Key {
-            row: row.get(0)?,
-            id: row.get(1)?,
-            run_id: row.get(2)?,
-            item_type: row.get(3)?,
-            ordinal: row.get(4)?,
-        });
+        values.push(read(row)?);
     }
-    Ok(keys)
+    Ok(values)
 }
 
 /// The newest rows of the given types in the given runs, newest first, from before `before`.

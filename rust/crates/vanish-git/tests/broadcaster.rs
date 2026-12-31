@@ -31,6 +31,9 @@ struct Host {
     polled: Notify,
     lookups: AtomicUsize,
     pulls: AtomicUsize,
+    busy: AtomicBool,
+    measuring: AtomicBool,
+    measured: Notify,
     auto_pull: AtomicBool,
     has_change_request: AtomicBool,
 }
@@ -74,7 +77,14 @@ impl StatusHost for Host {
         }
     }
 
-    async fn auto_pull_default_branch(&self, cwd: &Path, _: &str) -> Result<AutoPull, StatusError> {
+    async fn defer_auto_pull(&self) -> bool {
+        if self.measuring.swap(false, Ordering::SeqCst) {
+            self.measured.notified().await;
+        }
+        self.busy.load(Ordering::SeqCst)
+    }
+
+    async fn pull_if_clean(&self, cwd: &Path, _: &str) -> Result<AutoPull, StatusError> {
         self.pulls.fetch_add(1, Ordering::SeqCst);
         run(cwd, &["pull", "-q", "--ff-only"]);
         Ok(AutoPull::Pulled)
@@ -98,13 +108,17 @@ impl Drop for Fixture {
 impl Fixture {
     /// `repo` cloned from the bare `origin.git`. A zero interval never fetches.
     fn new(interval: Duration) -> Self {
+        Self::with_interval(Box::new(move || interval))
+    }
+
+    fn with_interval(interval: vanish_git::status::FetchInterval) -> Self {
         let temporary = tempfile::tempdir().unwrap();
         let root = dunce::canonicalize(temporary.path()).unwrap();
         init(&root.join("seed"), &[("a.txt", "one\n")]);
         run(&root, &["clone", "-q", "--bare", "seed", "origin.git"]);
         run(&root, &["clone", "-q", "origin.git", "repo"]);
         let host = Arc::new(Host::default());
-        let status = Status::new(git(), Box::new(move || interval));
+        let status = Status::new(git(), interval);
         let broadcaster = Broadcaster::new(StatusWorkflow::new(status, Arc::clone(&host)));
         Self {
             _temporary: temporary,
@@ -298,6 +312,74 @@ async fn a_checkout_publishes_the_new_branch_before_returning() {
 }
 
 #[tokio::test]
+async fn disabled_fetch_reads_the_initial_remote_then_stays_asleep() {
+    let reads = Arc::new(AtomicUsize::new(0));
+    let enabled = Arc::new(AtomicBool::new(false));
+    let fixture = Fixture::with_interval(Box::new({
+        let reads = Arc::clone(&reads);
+        let enabled = Arc::clone(&enabled);
+        move || {
+            reads.fetch_add(1, Ordering::SeqCst);
+            if enabled.load(Ordering::SeqCst) {
+                Duration::from_secs(30)
+            } else {
+                Duration::ZERO
+            }
+        }
+    }));
+    let mut watching = fixture.subscribe(true).await;
+    until(&mut watching, "the first remote", |event| {
+        matches!(event, StatusEvent::RemoteUpdated { remote: Some(r) } if r.behind_count == 0)
+    })
+    .await;
+
+    tokio::time::pause();
+    reads.store(0, Ordering::SeqCst);
+    let hour = Duration::from_secs(3601);
+    assert!(
+        tokio::time::timeout(hour, fixture.host.polled.notified())
+            .await
+            .is_err()
+    );
+    assert_eq!(reads.load(Ordering::SeqCst), 0);
+
+    tokio::time::resume();
+    drop(watching);
+    fixture.push_elsewhere();
+    let other = SubscriptionInput {
+        cwd: fixture.root.join("other").to_string_lossy().into_owned(),
+        ..fixture.input(true, false)
+    };
+    let mut switched = fixture.broadcaster.stream_status(&other).await.unwrap();
+    until(&mut switched, "the other checkout", |event| {
+        matches!(event, StatusEvent::RemoteUpdated { remote: Some(_) })
+    })
+    .await;
+    drop(switched);
+    let mut watching = fixture.subscribe(true).await;
+    assert!(
+        matches!(watching.next().await, Some(StatusEvent::Snapshot { remote: Some(r), .. }) if r.behind_count == 0)
+    );
+
+    tokio::time::pause();
+    assert!(
+        tokio::time::timeout(hour, fixture.host.polled.notified())
+            .await
+            .is_err()
+    );
+    let poll = fixture.host.polled.notified();
+    enabled.store(true, Ordering::SeqCst);
+    fixture.broadcaster.settings_changed();
+    tokio::time::timeout(Duration::from_secs(1), poll)
+        .await
+        .expect("the fetch is already due");
+    tokio::time::resume();
+    until(&mut watching, "a fetch after changing settings", |event| {
+        matches!(event, StatusEvent::RemoteUpdated { remote: Some(r) } if r.behind_count == 1)
+    }).await;
+}
+
+#[tokio::test]
 async fn polls_the_remote_only_while_a_subscriber_takes_it() {
     let fixture = Fixture::new(Duration::from_secs(1));
     let mut passive = fixture.subscribe(false).await;
@@ -352,6 +434,76 @@ async fn an_enabled_clean_default_branch_is_pulled_when_behind() {
     assert_eq!(fixture.host.pulls.load(Ordering::SeqCst), 1);
     assert_eq!(refreshed.status.remote.behind_count, 0);
     assert!(fixture.repo().join("theirs.txt").is_file());
+}
+
+#[tokio::test]
+async fn pressure_leaves_incoming_commits_visible_and_the_next_poll_can_pull() {
+    let fixture = Fixture::new(Duration::from_secs(30));
+    let host = &fixture.host;
+    host.auto_pull.store(true, Ordering::SeqCst);
+    host.busy.store(true, Ordering::SeqCst);
+    host.measuring.store(true, Ordering::SeqCst);
+    fixture.push_elsewhere();
+    fixture
+        .broadcaster
+        .workflow()
+        .status()
+        .refresh_upstream(&fixture.repo(), true, &Default::default())
+        .await;
+
+    let mut watching = fixture.subscribe(true).await;
+    until(&mut watching, "incoming commits before the pressure reading", |event| {
+        matches!(event, StatusEvent::RemoteUpdated { remote: Some(r) } if r.behind_count == 1)
+    }).await;
+    host.measured.notify_one();
+    let refreshed = fixture
+        .broadcaster
+        .refresh_status(&fixture.cwd(), false)
+        .await
+        .unwrap();
+    assert_eq!(refreshed.status.remote.behind_count, 1);
+    assert_eq!(host.pulls.load(Ordering::SeqCst), 0);
+    assert!(!fixture.repo().join("theirs.txt").exists());
+
+    host.busy.store(false, Ordering::SeqCst);
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(60)).await;
+    tokio::time::resume();
+    until(&mut watching, "the pull after recovery", |event| {
+        matches!(event, StatusEvent::RemoteUpdated { remote: Some(r) } if r.behind_count == 0)
+    }).await;
+    assert_eq!(host.pulls.load(Ordering::SeqCst), 1);
+    assert!(fixture.repo().join("theirs.txt").is_file());
+}
+
+#[tokio::test]
+async fn pressure_defers_an_unwatched_checkout_but_allows_manual_pull() {
+    let fixture = Fixture::new(Duration::from_secs(30));
+    fixture.host.busy.store(true, Ordering::SeqCst);
+    fixture.push_elsewhere();
+    let repo = fixture.repo();
+    run(&repo, &["fetch", "-q", "origin"]);
+    assert_eq!(
+        fixture
+            .host
+            .auto_pull_default_branch(&repo, "main")
+            .await
+            .unwrap(),
+        AutoPull::Deferred
+    );
+    assert_eq!(fixture.host.pulls.load(Ordering::SeqCst), 0);
+    let driver = vanish_git::GitDriver::new(
+        git(),
+        vanish_git::DriverPaths {
+            home_dir: fixture.root.clone(),
+            worktrees_dir: fixture.root.join("worktrees"),
+        },
+    );
+    driver
+        .pull_current_branch(&repo, &Default::default())
+        .await
+        .unwrap();
+    assert!(repo.join("theirs.txt").is_file());
 }
 
 #[tokio::test(flavor = "multi_thread")]

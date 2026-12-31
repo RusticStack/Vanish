@@ -12,7 +12,6 @@ mod fakes;
 #[path = "common/peer.rs"]
 mod peer;
 
-use std::collections::HashMap;
 use std::io::copy;
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt as _;
@@ -25,6 +24,7 @@ use common::{Folders, Program};
 use peer::Peer;
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
+use vanish_client::contracts::methods::ServerGetConfig;
 
 fn wait<T>(what: &str, limit: Duration, mut look: impl FnMut() -> Option<T>) -> T {
     let began = Instant::now();
@@ -147,15 +147,6 @@ fn an_agent_behind_a_socket_file_uses_the_tools_and_sigterm_leaves_nothing() {
     assert_eq!(processes_of(folders.root.path()), Vec::<String>::new());
 }
 
-fn environment(pid: u32) -> HashMap<String, String> {
-    let text = std::fs::read(format!("/proc/{pid}/environ")).unwrap_or_default();
-    String::from_utf8_lossy(&text)
-        .split('\0')
-        .filter_map(|entry| entry.split_once('='))
-        .map(|(name, value)| (name.to_owned(), value.to_owned()))
-        .collect()
-}
-
 /// As systemd or a desktop starts it, with a profile that prints, leaves a program running that
 /// holds the output open, and ends early for shells without a person.
 #[test]
@@ -166,11 +157,11 @@ fn a_server_gets_what_the_login_shell_knows() {
     std::fs::create_dir(&tools).unwrap();
     std::fs::write(home.join(".bash_profile"), ". ~/.bashrc\n").unwrap();
     let profile = "case $- in *i*) ;; *) return ;; esac\necho Welcome\nsleep 5 &\n\
-        export PATH=\"$HOME/tools:$PATH\" NOTES_TOKEN='a b' LANG=changed\n";
+        export PATH=\"$HOME/tools:$PATH\" VANISH_ENVIRONMENT_LABEL='a b' LANG=changed\n";
     std::fs::write(home.join(".bashrc"), profile).unwrap();
     let link = folders.path("vanish by another name");
     std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_vanish"), &link).unwrap();
-    let mut child = Command::new(&link)
+    let child = Command::new(&link)
         .args(["serve", "--port", "0", "--stop-with-parent", "--base-dir"])
         .arg(folders.path("data"))
         .env_clear()
@@ -194,21 +185,26 @@ fn a_server_gets_what_the_login_shell_knows() {
         serde_json::from_str::<Value>(&text).ok()
     });
     assert_eq!(state["pid"], pid, "it goes on as the same process");
-    let found = environment(pid);
-    let folders_found: Vec<&str> = found["PATH"].split(':').collect();
-    assert_eq!(folders_found[0], tools.to_str().unwrap());
-    assert!(folders_found.contains(&"/mine"), "{folders_found:?}");
-    assert_eq!(found["NOTES_TOKEN"], "a b");
-    assert_eq!(found["LANG"], "C.UTF-8", "what was set already stays");
+    let mut program = Program {
+        child,
+        port: u16::try_from(state["port"].as_u64().unwrap()).unwrap(),
+        started_in: Duration::ZERO,
+    };
+    // Observe the profile through the name the server gives to an app. Path merging and
+    // keeping existing variables are covered by login::tests::what_is_set_stays_and_paths_are_joined.
+    let config = Peer::connect(&program)
+        .call::<ServerGetConfig>(json!({}))
+        .unwrap();
+    assert_eq!(config["environment"]["label"], "a b");
     // vanish-ssh finds its server by the name it was started with.
     let line = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap();
     assert!(line.starts_with(format!("{}\0serve\0", link.display()).as_bytes()));
 
-    assert!(child.try_wait().unwrap().is_none());
-    drop(child.stdin.take());
+    assert!(program.child.try_wait().unwrap().is_none());
+    drop(program.child.stdin.take());
     wait(
         "its standard input was lost",
         Duration::from_secs(20),
-        || child.try_wait().unwrap(),
+        || program.child.try_wait().unwrap(),
     );
 }

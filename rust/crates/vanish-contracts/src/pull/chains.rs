@@ -2,18 +2,17 @@
 
 use std::collections::{HashMap, HashSet};
 
-use vanish_contracts::{DateTimeUtc, PullRequestState, ThreadPullRequestLink as Link};
+use crate::{DateTimeUtc, PullRequestState, ThreadPullRequestLink as Link};
 
-/// Names one pull request, whatever the casing of its link.
+/// Repository names are case insensitive. Gitea installation paths are case sensitive.
 pub type Key = (String, u64);
 
 #[must_use]
 pub fn key(host: &str, repository: &str, number: u64) -> Key {
-    let name = format!(
-        "{}/{}",
-        vanish_github::repo::host_key(host.trim()),
-        repository.trim().to_lowercase()
-    );
+    let repository = repository.trim();
+    let mut name = super::host_key_with_capacity(host, repository.len() + 1);
+    name.push('/');
+    name.extend(repository.chars().flat_map(char::to_lowercase));
     (name, number)
 }
 
@@ -29,7 +28,8 @@ pub struct Chain<'a> {
     pub layers: Vec<(&'a Link, usize)>,
 }
 
-fn is_open(link: &Link) -> bool {
+#[must_use]
+pub fn is_open(link: &Link) -> bool {
     link.snapshot
         .as_ref()
         .is_none_or(|snapshot| snapshot.state == PullRequestState::Open)
@@ -161,4 +161,88 @@ pub fn chains<'a>(links: &[&'a Link]) -> Vec<Chain<'a>> {
         }
     }
     chains
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn link(number: u64, head: &str, base: &str, state: &str) -> serde_json::Result<Link> {
+        serde_json::from_value(json!({
+            "host": "https://git.example/Code", "repository": "a/b", "number": number,
+            "url": format!("https://git.example/Code/a/b/pulls/{number}"),
+            "source": "agent", "linkedAt": "2026-01-02T00:00:00Z",
+            "snapshot": {
+                "state": state, "title": head, "headBranch": head, "baseBranch": base,
+                "isDraft": false, "updatedAt": null, "syncedAt": "2026-01-04T00:00:00Z",
+            },
+            "stack": null,
+        }))
+    }
+
+    fn layers(chains: &[Chain<'_>]) -> Vec<Vec<(u64, usize)>> {
+        chains
+            .iter()
+            .map(|chain| {
+                chain
+                    .layers
+                    .iter()
+                    .map(|(link, depth)| (link.number, *depth))
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn only_the_reopened_parent_on_this_instance_counts() -> serde_json::Result<()> {
+        let old = link(1, "base", "main", "closed")?;
+        let base = link(2, "base", "main", "open")?;
+        let mut child = link(3, "feature", "base", "open")?;
+        child.host.push('/');
+        let mut other = link(4, "feature", "base", "open")?;
+        other.host = "https://git.example/code".into();
+        let mut earlier = link(5, "old", "base", "merged")?;
+        if let Some(snapshot) = &mut earlier.snapshot {
+            snapshot.merged_at = Some(Some("2026-01-01T00:00:00Z".into()));
+        }
+        let graph = chains(&[&old, &base, &child, &child, &other, &earlier]);
+        assert_eq!(
+            layers(&graph),
+            [
+                vec![(1, 0)],
+                vec![(2, 0), (3, 1)],
+                vec![(4, 0)],
+                vec![(5, 0)]
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn native_stack_ties_keep_the_first_order_and_cycles_stand_alone() -> serde_json::Result<()> {
+        let mut first = link(1, "one", "main", "open")?;
+        let mut second = link(2, "two", "main", "open")?;
+        let a = link(3, "a", "b", "open")?;
+        let b = link(4, "b", "a", "open")?;
+        let stack = |order: [u64; 2]| {
+            serde_json::from_value(json!({
+                "kind": "native", "number": 1, "id": "stack", "base": "main", "url": first.url,
+                "layers": order.map(|number| json!({"number": number, "headBranch": "branch", "state": "open"}))
+            }))
+        };
+        first.stack = Some(stack([2, 1])?);
+        second.stack = Some(stack([1, 2])?);
+        let graph = chains(&[&first, &second, &a, &b]);
+        assert_eq!(
+            layers(&graph),
+            [vec![(2, 0), (1, 1)], vec![(3, 0)], vec![(4, 0)]]
+        );
+        assert_eq!(
+            graph.iter().map(|chain| chain.native).collect::<Vec<_>>(),
+            [true, false, false]
+        );
+        Ok(())
+    }
 }

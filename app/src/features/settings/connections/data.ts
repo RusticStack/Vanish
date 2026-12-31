@@ -29,6 +29,7 @@ export interface Machine {
   attempt: number;
   retryAt: number | null;
   diagnosis: Diagnosis | null;
+  replacement?: string | null;
   version: string | null;
   /** Older than this app, and Vanish can put the new one there. */
   updateAvailable: boolean;
@@ -111,6 +112,7 @@ export interface ConnectionsData {
   addSsh(target: SshTarget, label: string): Promise<string>;
   cancelProbe(): void;
   setEnabled(id: string, enabled: boolean): Promise<void>;
+  selectLocalServer(environmentId: string): Promise<void>;
   setPinned(id: string, pinned: boolean): Promise<void>;
   /** For this computer the name is kept by its server, for all devices; for others only here. Empty: its own name. */
   rename(id: string, label: string): Promise<void>;

@@ -32,6 +32,8 @@ fn a_client_works_with_files_settings_and_stays_out_of_what_is_missing() {
     let config = peer.call::<m::ServerGetConfig>(json!({})).unwrap();
     let id = config["environment"]["environmentId"].clone();
     assert!(id.is_string());
+    let probe = peer.call::<m::ServerProbe>(json!({})).unwrap();
+    assert_eq!(probe["environmentId"], id);
     // Where chats without a project and new projects live.
     assert!(config["scratchWorkspaceRoot"].is_string(), "{config:#}");
     assert!(config["newProjectsRoot"].is_string());

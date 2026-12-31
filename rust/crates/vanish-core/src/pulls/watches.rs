@@ -261,11 +261,17 @@ impl PullRequests {
 
     /// Too many reads in a row failed for a reason that does not pass.
     pub(super) async fn give_up(&self, target: &Target, error: &vanish_github::Error) {
-        use vanish_github::Error::{Authentication, CliMissing, NotSignedIn};
+        use vanish_github::Error::{
+            Authentication, CliMissing, GiteaCliMissing, GiteaNotSignedIn, NotSignedIn,
+        };
         let (number, url) = (target.pull.number, &target.link.url);
         let unusable = matches!(
             error,
-            CliMissing { .. } | NotSignedIn { .. } | Authentication { .. }
+            CliMissing { .. }
+                | NotSignedIn { .. }
+                | Authentication { .. }
+                | GiteaCliMissing
+                | GiteaNotSignedIn
         );
         let wake = if unusable {
             Wake {

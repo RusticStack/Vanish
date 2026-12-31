@@ -124,7 +124,7 @@ function save(key: string): Promise<boolean> {
 /** Read the latest value after any pending load, including changes made during the load. */
 export function writePart(key: string, value: Write) {
   dirty.set(key, value);
-  void save(key);
+  return save(key);
 }
 
 export async function flushParts() {

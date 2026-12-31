@@ -14,12 +14,13 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use vanish_contracts::EnvironmentId;
 
 use crate::chat::{ChatData, Row};
 use crate::chat_sync;
 use crate::core::Core;
-use crate::later::Later;
-use crate::shell::{ProjectShell, ThreadShell};
+use crate::later::{Later, Saved};
+use crate::shell::{ProjectShell, Projects, ThreadShell};
 use crate::{ChatKey, ServerConfig, ServerKey, SyncStatus};
 
 /// Rows older than this are shown but asked for again in full.
@@ -30,6 +31,8 @@ const SAVE_EVERY: Duration = Duration::from_secs(10);
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ListFile<T = ThreadShell, P = ProjectShell> {
+    #[serde(default)]
+    environment_id: Option<EnvironmentId>,
     saved_at: i64,
     server_version: String,
     sequence: u64,
@@ -42,6 +45,8 @@ struct ListFile<T = ThreadShell, P = ProjectShell> {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ChatFile {
+    #[serde(default)]
+    environment_id: Option<EnvironmentId>,
     #[serde(default)]
     format: u8,
     server_version: String,
@@ -59,7 +64,15 @@ struct ChatFile {
 #[derive(Default)]
 pub(crate) struct DiskCache {
     chats: budget::Files,
-    lists: HashMap<ServerKey, (u64, Weak<ServerConfig>)>,
+    configs: HashMap<ServerKey, Weak<ServerConfig>>,
+    lists: HashMap<ServerKey, SavedList>,
+}
+
+struct SavedList {
+    version: String,
+    sequence: u64,
+    // Resolving a repository can replace projects without advancing the sequence.
+    projects: Weak<Projects>,
 }
 
 fn server_dir(root: &Path, key: &ServerKey) -> PathBuf {
@@ -70,12 +83,19 @@ fn chat_path(root: &Path, key: &ChatKey) -> PathBuf {
     server_dir(root, &key.server).join(format!("t-{}.json", crate::http::encode(&key.thread)))
 }
 
+/// Only one startup read can queue ahead of a newly opened chat. Once admitted, the
+/// worker holds just its permit, so two reads can still run together.
+async fn startup_permit(core: &Core) -> Option<tokio::sync::OwnedSemaphorePermit> {
+    let _waiting = core.cache_queue.lock().await;
+    core.cache_reads.clone().acquire_owned().await.ok()
+}
+
 async fn read<T: serde::de::DeserializeOwned + Send + 'static>(
     core: &Core,
     path: PathBuf,
 ) -> Option<T> {
     // A missing or unreadable file only means there is nothing to show yet.
-    let permit = core.cache_reads.clone().acquire_owned().await.ok()?;
+    let permit = startup_permit(core).await?;
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         let text = std::fs::read_to_string(path).ok()?;
@@ -86,8 +106,18 @@ async fn read<T: serde::de::DeserializeOwned + Send + 'static>(
     .flatten()
 }
 
-/// Use a fresh name even if a cancelled writer outlives its caller. The user's offline
-/// commands are synced before acknowledgement. Display caches only need atomic replacement.
+const DISPLAY_PARTIAL: &str = ".vanish-display.partial";
+
+fn display_lock(parent: &Path) -> io::Result<std::fs::File> {
+    std::fs::File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(parent.join(".vanish-display.lock"))
+}
+
+/// A killed writer can leave one display fragment per server. The lock covers creation through
+/// rename, even when a blocking worker outlives its caller. Pending changes use their own files.
 pub(crate) fn replace(path: &Path, bytes: &[u8], durable: bool) -> std::io::Result<()> {
     use std::io::Write as _;
 
@@ -95,8 +125,21 @@ pub(crate) fn replace(path: &Path, bytes: &[u8], durable: bool) -> std::io::Resu
         .parent()
         .ok_or_else(|| std::io::Error::other("missing parent"))?;
     std::fs::create_dir_all(parent)?;
-    let partial = parent.join(format!(".{}.partial", crate::new_id()));
-    let mut file = std::fs::File::create_new(&partial)?;
+    let lock;
+    let partial = if durable {
+        parent.join(format!(".{}.partial", crate::new_id()))
+    } else {
+        lock = display_lock(parent)?;
+        lock.lock()?;
+        parent.join(DISPLAY_PARTIAL)
+    };
+    let mut file = match std::fs::File::create_new(&partial) {
+        Err(error) if !durable && error.kind() == io::ErrorKind::AlreadyExists => {
+            remove(&partial)?;
+            std::fs::File::create_new(&partial)?
+        }
+        result => result?,
+    };
     let result = (|| {
         file.write_all(bytes)?;
         if durable {
@@ -146,11 +189,7 @@ pub(crate) async fn restore_server(core: &Rc<Core>, key: &ServerKey) -> bool {
         ))
     };
     let (display, saved) = tokio::join!(display, crate::later::load(core, key));
-    let (config, mut list, cursor) = display.unwrap_or_default();
-    let legacy = list
-        .as_mut()
-        .map(|list| std::mem::take(&mut list.later))
-        .unwrap_or_default();
+    let (config, list, cursor) = display.unwrap_or_default();
     let current = core.with(|state| {
         let Some((server, changes)) = state.server(key) else {
             return false;
@@ -158,11 +197,42 @@ pub(crate) async fn restore_server(core: &Rc<Core>, key: &ServerKey) -> bool {
         if !Rc::ptr_eq(&server.list_unsaved, &generation) {
             return false;
         }
+        let cached = config.as_ref().map(|c| &c.environment.environment_id);
+        let journal = match &saved {
+            Ok(Some(Saved::Bound(journal))) => Some(&journal.environment_id),
+            _ => None,
+        };
+        // A pre-binding list beside its old config may be shown offline, never resumed.
+        // An address or a version alone cannot identify any rows or wishes.
+        let listed = list.as_ref().and_then(|list| list.environment_id.as_ref());
+        let bound = journal
+            .or(server.bound.as_ref())
+            .or(cached)
+            .or(listed)
+            .cloned();
+        let embedded = list.as_ref().is_some_and(|list| !list.later.is_empty());
+        let mut list = list.filter(|list| {
+            bound.is_some()
+                && (list.environment_id == bound
+                    || (list.environment_id.is_none() && cached == bound.as_ref()))
+        });
+        let legacy = list
+            .as_mut()
+            .map(|list| std::mem::take(&mut list.later))
+            .unwrap_or_default();
+        let needs_binding = journal.is_none() && bound.is_some();
+        let config = config.filter(|c| Some(&c.environment.environment_id) == bound.as_ref());
+        let cursor = cursor.filter(|cursor| bound.as_ref() == Some(&cursor.environment_id));
+        server.bound = bound;
         // What was on screen or already notified needs no notification.
         server.attention_cursor = server
             .attention_cursor
             .max(cursor.map(|cursor| cursor.sequence))
-            .max(list.as_ref().map(|list| list.sequence));
+            .max(
+                list.as_ref()
+                    .filter(|list| list.environment_id.is_some())
+                    .map(|list| list.sequence),
+            );
         if server.config.is_none()
             && let Some(mut config) = config
         {
@@ -173,7 +243,8 @@ pub(crate) async fn restore_server(core: &Rc<Core>, key: &ServerKey) -> bool {
         if !server.shell.held
             && let Some(list) = list
         {
-            let fresh = crate::time::now().epoch_millis() - list.saved_at < RESUME_WITHIN_MILLIS;
+            let fresh = list.environment_id.is_some()
+                && crate::time::now().epoch_millis() - list.saved_at < RESUME_WITHIN_MILLIS;
             server.shell.cached_version = Some(list.server_version);
             server
                 .shell
@@ -183,11 +254,23 @@ pub(crate) async fn restore_server(core: &Rc<Core>, key: &ServerKey) -> bool {
             server.shell.current_at = list.saved_at;
         }
         if !server.later_dirty {
-            match saved {
-                Ok(Some(later)) => server.restore_later(later, changes),
-                Ok(None) => {
-                    server.later_dirty = !legacy.is_empty();
-                    server.restore_later(legacy, changes);
+            let later = saved.and_then(|saved| match saved {
+                Some(Saved::Bound(journal)) => Ok(journal.later),
+                Some(Saved::Legacy(later)) if server.bound.is_none() && !later.is_empty() => Err(
+                    "The old file does not identify its server. The changes remain on this device."
+                        .to_owned(),
+                ),
+                Some(Saved::Legacy(later)) => Ok(later),
+                None if embedded && legacy.is_empty() => Err(
+                    "The old list does not identify its server. The changes remain on this device."
+                        .to_owned(),
+                ),
+                None => Ok(legacy),
+            });
+            match later {
+                Ok(later) => {
+                    server.later_dirty = needs_binding && core.settings.state_dir.is_some();
+                    server.restore_later(later, changes);
                 }
                 Err(error) => {
                     server.shell.set_error(
@@ -224,49 +307,83 @@ pub(crate) async fn save_server(core: &Rc<Core>, key: &ServerKey) {
     let snapshot = core.with(|state| {
         let server = state.servers.get(key)?;
         let config = server.config.as_ref()?;
-        let sequence = server.shell.view.sequence;
         // Leave an older list intact until its pending choices have safely migrated.
         if !server.shell.held
             || server.later_dirty
             || server.later_error.is_some()
-            || disk.lists.get(key).is_some_and(|(last, kept)| {
-                *last == sequence && kept.ptr_eq(&Arc::downgrade(config))
-            })
+            || server
+                .shell
+                .cached_version
+                .as_ref()
+                .is_some_and(|v| v != &config.environment.server_version)
         {
             return None;
         }
-        Some((
-            config.clone(),
-            server.shell.current_at,
-            sequence,
-            server.shell.base().clone(),
-            server.shell.view.projects.clone(),
-        ))
+        let write_config = disk
+            .configs
+            .get(key)
+            .is_none_or(|saved| !saved.ptr_eq(&Arc::downgrade(config)));
+        let view = &server.shell.view;
+        let version = &config.environment.server_version;
+        let write_list = !disk.lists.get(key).is_some_and(|saved| {
+            saved.sequence == view.sequence
+                && &saved.version == version
+                && saved.projects.ptr_eq(&Arc::downgrade(&view.projects))
+        });
+        (write_config || write_list).then(|| {
+            (
+                config.clone(),
+                write_config,
+                write_list.then(|| {
+                    (
+                        server.shell.current_at,
+                        view.sequence,
+                        server.shell.base().clone(),
+                        view.projects.clone(),
+                    )
+                }),
+            )
+        })
     });
-    let Some((config, saved_at, sequence, threads, projects)) = snapshot else {
+    let Some((config, write_config, list)) = snapshot else {
         return;
     };
     let dir = server_dir(root, key);
     let key = key.clone();
     writing(move || {
-        let mut kept = ServerConfig::clone(&config);
-        kept.host_pressure = None;
-        let list = ListFile {
-            saved_at,
-            server_version: kept.environment.server_version.clone(),
-            sequence,
-            threads: threads.values().map(Arc::as_ref).collect(),
-            projects: projects.values().map(Arc::as_ref).collect(),
-            later: Vec::new(),
+        let config_result = if write_config {
+            let mut kept = ServerConfig::clone(&config);
+            kept.host_pressure = None;
+            encode(&kept)
+                .and_then(|bytes| replace(&dir.join("config.json"), &bytes, false))
+                .map(|()| {
+                    disk.configs.insert(key.clone(), Arc::downgrade(&config));
+                })
+        } else {
+            Ok(())
         };
-        let config_bytes = encode(&kept)?;
-        let list_bytes = encode(&list)?;
-        drop(threads);
-        drop(projects);
-        replace(&dir.join("config.json"), &config_bytes, false)?;
-        replace(&dir.join("shell.json"), &list_bytes, false)?;
-        disk.lists.insert(key, (sequence, Arc::downgrade(&config)));
-        Ok(())
+        if let Some((saved_at, sequence, threads, projects)) = list {
+            let revision = SavedList {
+                version: config.environment.server_version.clone(),
+                sequence,
+                projects: Arc::downgrade(&projects),
+            };
+            let list = ListFile {
+                environment_id: Some(config.environment.environment_id.clone()),
+                saved_at,
+                server_version: revision.version.clone(),
+                sequence,
+                threads: threads.values().map(Arc::as_ref).collect(),
+                projects: projects.values().map(Arc::as_ref).collect(),
+                later: Vec::new(),
+            };
+            let bytes = encode(&list)?;
+            drop(threads);
+            drop(projects);
+            replace(&dir.join("shell.json"), &bytes, false)?;
+            disk.lists.insert(key, revision);
+        }
+        config_result
     })
     .await;
 }
@@ -294,7 +411,9 @@ pub(crate) async fn keep_server(core: Rc<Core>, key: ServerKey) {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct CursorFile {
+    environment_id: EnvironmentId,
     sequence: u64,
 }
 
@@ -304,12 +423,18 @@ pub(crate) async fn save_cursor(core: &Core, key: &ServerKey) {
         return;
     };
     let disk = core.cache.clone().lock_owned().await;
-    let cursor = core.with(|state| state.servers.get(key)?.attention_cursor);
-    if let Some(sequence) = cursor {
+    let cursor = core.with(|state| {
+        let server = state.servers.get(key)?;
+        Some(CursorFile {
+            environment_id: server.bound.clone()?,
+            sequence: server.attention_cursor?,
+        })
+    });
+    if let Some(cursor) = cursor {
         let path = server_dir(root, key).join("attention.json");
         writing(move || {
             let _guard = disk;
-            replace(&path, &encode(&CursorFile { sequence })?, false)
+            replace(&path, &encode(&cursor)?, false)
         })
         .await;
     }
@@ -355,8 +480,16 @@ pub(crate) async fn restore_chat(core: &Rc<Core>, key: &ChatKey) {
     let Some(root) = &core.settings.cache_dir else {
         return;
     };
+    let starting = core.with(|state| {
+        let server = state.servers.get(&key.server)?;
+        server.tasks.is_empty().then(|| server.restored.clone())
+    });
+    if let Some(starting) = starting {
+        starting.notified().await;
+    }
     let info = core.with(|state| {
         let server = state.servers.get(&key.server)?;
+        let environment = server.bound.clone()?;
         let entry = server.chats.get(&key.thread)?;
         let version = server
             .config
@@ -365,14 +498,29 @@ pub(crate) async fn restore_chat(core: &Rc<Core>, key: &ChatKey) {
         entry
             .data
             .is_none()
-            .then(|| (entry.changed.clone(), version))
+            .then(|| (entry.changed.clone(), version, environment))
     });
-    let Some((generation, version)) = info else {
+    let Some((generation, version, environment)) = info else {
         return;
     };
     let path = chat_path(root, key);
-    let Ok(permit) = core.cache_reads.clone().acquire_owned().await else {
-        return;
+    let permit = match core.cache_reads.clone().try_acquire_owned() {
+        Ok(free) => free,
+        Err(_) => {
+            // Let a connected server supply the snapshot instead of waiting for other disks.
+            let Some(mut sessions) =
+                core.with(|state| Some(state.servers.get(&key.server)?.session.subscribe()))
+            else {
+                return;
+            };
+            tokio::select! {
+                _ = sessions.wait_for(Option::is_some) => return,
+                permit = core.cache_reads.clone().acquire_owned() => {
+                    let Ok(permit) = permit else { return };
+                    permit
+                }
+            }
+        }
     };
     let thread = key.thread.clone();
     let Ok(Some(file)) = tokio::task::spawn_blocking(move || {
@@ -382,7 +530,8 @@ pub(crate) async fn restore_chat(core: &Rc<Core>, key: &ChatKey) {
         }
         let text = std::fs::read_to_string(path).ok()?;
         let file: ChatFile = vanish_contracts::json::from_str(&text).ok()?;
-        if file.projection.thread.id.as_str() != &*thread
+        if file.environment_id.as_ref() != Some(&environment)
+            || file.projection.thread.id.as_str() != &*thread
             || version.is_some_and(|version| version != file.server_version)
         {
             return None;
@@ -429,6 +578,7 @@ pub(crate) async fn save_chat(core: &Rc<Core>, key: &ChatKey) {
             return None;
         }
         Some((
+            config.environment.environment_id.clone(),
             config.environment.server_version.clone(),
             entry.data.as_ref()?.clone(),
             entry.sequence,
@@ -438,6 +588,7 @@ pub(crate) async fn save_chat(core: &Rc<Core>, key: &ChatKey) {
         ))
     });
     let Some((
+        environment_id,
         server_version,
         data,
         sequence,
@@ -452,6 +603,7 @@ pub(crate) async fn save_chat(core: &Rc<Core>, key: &ChatKey) {
     let path = chat_path(&root, key);
     let saved = writing(move || {
         let file = ChatFile {
+            environment_id: Some(environment_id),
             format: 1,
             rows: Some(data.rows.clone()),
             projection: data.records_for_cache(),
@@ -516,6 +668,7 @@ pub(crate) async fn remove_server(core: &Rc<Core>, key: &ServerKey) {
         if core.with(|state| state.servers.contains_key(key)) {
             return;
         }
+        disk.configs.remove(key);
         disk.lists.remove(key);
         writing(move || {
             disk.chats.forget(&path);

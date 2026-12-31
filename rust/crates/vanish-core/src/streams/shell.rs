@@ -21,7 +21,7 @@ use vanish_rpc::Json;
 use super::feed::{Feed, Outlet, Stop, raw};
 use super::thread::pruned_through;
 use crate::model::{Error, EventExt as _, Publication, StoredEvent};
-use crate::read::{Identities, ShellText};
+use crate::read::{Identities, ShellText, snapshot};
 use crate::store::{Store, reads};
 
 /// Changes are gathered this long, or until there are this many.
@@ -153,7 +153,7 @@ impl Row {
 fn read_rows(
     conn: &Connection,
     changed: Changed,
-    identities: &Identities,
+    project: impl Fn(&ProjectId) -> Result<Option<Value>, Error>,
 ) -> Result<Vec<Row>, Error> {
     let mut rows = Vec::with_capacity(changed.threads.len() + changed.projects.len());
     let mut statement = conn.prepare_cached(
@@ -172,7 +172,7 @@ fn read_rows(
         });
     }
     for (id, seq) in changed.projects {
-        let row = crate::read::project_row(conn, &id, identities)?;
+        let row = project(&id)?;
         rows.push(Row::Project { seq, id, row });
     }
     rows.sort_by_key(Row::seq);
@@ -503,8 +503,23 @@ fn open(
         && let Some(entries) = missed(conn, after, head)?
     {
         let changed = gather(conn, &entries, &mut subagents)?;
-        let rows = read_rows(conn, changed, identities)?;
-        let projects = crate::read::resolved_projects(conn, head, identities)?;
+        let projects = snapshot::project_rows(conn, identities)?;
+        // A project may also need a sequenced update. Reuse its resolved row.
+        let mut current = HashMap::new();
+        if !changed.projects.is_empty() {
+            for project in &projects {
+                if changed.projects.contains_key(&project.id) {
+                    current.insert(&project.id, project);
+                }
+            }
+        }
+        let rows = read_rows(conn, changed, |id| {
+            current
+                .get(id)
+                .map(|row| crate::read::project_value(row))
+                .transpose()
+        })?;
+        let projects = crate::read::resolved_projects(&projects, head);
         let replayed = after < head;
         return Ok((
             Opening::Resume {
@@ -516,7 +531,7 @@ fn open(
             subagents,
         ));
     }
-    let text = ShellText::read(conn, compact, &|root| identities(root))?;
+    let text = ShellText::read(conn, compact, identities)?;
     Ok((Opening::Snapshot(text), head, subagents))
 }
 
@@ -573,6 +588,7 @@ pub(super) async fn subscribe<O: Outlet>(
         }
     };
     feed.send(out, &initial).await?;
+    drop(initial);
 
     let mut entries: Vec<Entry> = Vec::new();
     let mut due: Option<Instant> = None;
@@ -597,7 +613,8 @@ pub(super) async fn subscribe<O: Outlet>(
                 let projects = store
                     .read(move |conn| {
                         let head = reads::latest_sequence(conn, None)?;
-                        crate::read::resolved_projects(conn, head, &*found)
+                        let projects = snapshot::project_rows(conn, &*found)?;
+                        Ok(crate::read::resolved_projects(&projects, head))
                     })
                     .await?;
                 if let Some(projects) = projects {
@@ -614,7 +631,10 @@ pub(super) async fn subscribe<O: Outlet>(
             let (rows, known) = store
                 .read(move |conn| {
                     let changed = gather(conn, &batch, &mut known)?;
-                    Ok((read_rows(conn, changed, &*found)?, known))
+                    let rows = read_rows(conn, changed, |id| {
+                        crate::read::project_row(conn, id, &*found)
+                    })?;
+                    Ok((rows, known))
                 })
                 .await?;
             subagents = known;

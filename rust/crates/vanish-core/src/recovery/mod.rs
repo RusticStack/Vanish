@@ -15,9 +15,9 @@ pub use continuation::continue_restarted_run;
 pub(crate) use turn_notes::{TurnNotes, turn_context_notes};
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
-use vanish_contracts::{DateTimeUtc, ProviderInstanceId, ThreadId};
+use vanish_contracts::{DateTimeUtc, ProviderInstanceId};
 use vanish_db::rusqlite::Connection;
 
 use crate::Env;
@@ -61,48 +61,51 @@ fn is_unreadable(error: &Error) -> bool {
 }
 
 async fn reconcile(env: &Env, trigger: Trigger) -> Result<Recovered, Error> {
-    let thread_ids = env
-        .store
-        .read(|conn| reads::thread_ids(conn, reads::UNFINISHED))
-        .await?;
-    let mut recovered = Recovered {
-        threads: thread_ids.len(),
-        ..Recovered::default()
-    };
-    let mut resends = Vec::new();
-    // A shared session stops with its first thread; the others still have to know it was live.
-    let mut stopped = Arc::new(HashMap::new());
     let size = match trigger {
         Trigger::Startup => 1,
         Trigger::Shutdown => SHUTDOWN_GROUP,
     };
-    let mut groups: Vec<Vec<ThreadId>> = thread_ids.chunks(size).map(<[_]>::to_vec).rev().collect();
-    while let Some(group) = groups.pop() {
-        let (env_in, known, ids) = (env.clone(), Arc::clone(&stopped), group.clone());
+    let mut groups = env
+        .store
+        .read(move |conn| reads::groups(conn, size))
+        .await?;
+    let mut recovered = Recovered {
+        threads: groups.iter().map(Vec::len).sum(),
+        ..Recovered::default()
+    };
+    let mut resends = Vec::new();
+    groups.reverse();
+    while let Some(mut group) = groups.pop() {
+        let unreadable = Arc::new(OnceLock::new());
+        let (env_in, failed, ids) = (env.clone(), Arc::clone(&unreadable), group.clone());
         let done = env
             .store
             .transact(move |tx| {
-                let mut stopped = HashMap::clone(&known);
+                let mut stopped = HashMap::new();
                 let settings = env_in.settings.settings();
                 let mut outcomes = Vec::with_capacity(ids.len());
-                for thread_id in &ids {
+                for (index, thread_id) in ids.iter().enumerate() {
                     let now = env_in.clock.now();
-                    outcomes.extend(reconcile::thread(
-                        tx,
-                        &*env_in.ids,
-                        &settings,
-                        thread_id,
-                        trigger,
-                        &mut stopped,
-                        now,
-                    )?);
+                    outcomes.extend(
+                        reconcile::thread(
+                            tx,
+                            &*env_in.ids,
+                            &settings,
+                            thread_id,
+                            trigger,
+                            &mut stopped,
+                            now,
+                        )
+                        .inspect_err(|_| {
+                            let _ = failed.set(index);
+                        })?,
+                    );
                 }
-                Ok((outcomes, stopped))
+                Ok(outcomes)
             })
             .await;
         match done {
-            Ok((outcomes, now_stopped)) => {
-                stopped = Arc::new(now_stopped);
+            Ok(outcomes) => {
                 for outcome in outcomes {
                     recovered.ended_runs += outcome.ended_runs;
                     recovered.stopped_sessions += outcome.stopped_sessions;
@@ -111,14 +114,18 @@ async fn reconcile(env: &Env, trigger: Trigger) -> Result<Recovered, Error> {
                     resends.extend(outcome.resends);
                 }
             }
-            // One damaged thread must not keep the others from recovering.
-            Err(error) if is_unreadable(&error) => match group.as_slice() {
-                [thread_id] => {
-                    tracing::error!(%thread_id, %error, "A thread could not be recovered");
-                    recovered.unreadable += 1;
+            // The whole group rolled back. Retry its healthy threads together.
+            Err(error) if is_unreadable(&error) => {
+                let Some(&index) = unreadable.get() else {
+                    return Err(error);
+                };
+                let thread_id = group.remove(index);
+                tracing::error!(%thread_id, %error, "A thread could not be recovered");
+                recovered.unreadable += 1;
+                if !group.is_empty() {
+                    groups.push(group);
                 }
-                _ => groups.extend(group.into_iter().rev().map(|thread_id| vec![thread_id])),
-            },
+            }
             Err(error) => return Err(error),
         }
     }

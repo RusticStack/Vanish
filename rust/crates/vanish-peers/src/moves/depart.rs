@@ -1,6 +1,5 @@
 //! The computer a chat leaves: it packs the chat, sends it and asks the other one to land it.
 
-use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -8,6 +7,7 @@ use std::time::{Duration, Instant};
 use bytes::Bytes;
 use http::Method;
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 use vanish_assets::Assets;
 use vanish_contracts::{
@@ -87,6 +87,7 @@ pub(super) struct Departures {
     pub(super) git: MoveGit,
     /// All outgoing packs write to the same moves directory on this computer.
     pub(super) packing: tokio::sync::Mutex<()>,
+    pub(super) tasks: TaskTracker,
     pub(super) stop: CancellationToken,
 }
 
@@ -101,6 +102,7 @@ struct Parcel {
     attachments: Option<Attachments>,
     /// The files made for it, removed with it.
     folder: PathBuf,
+    tasks: TaskTracker,
 }
 
 fn path(move_id: &str) -> String {
@@ -142,7 +144,7 @@ async fn take_back(address: &Address, move_id: &str) -> Result<Status, CallError
 #[derive(Debug)]
 enum Answer {
     Settled(Result<ThreadId, Halt>),
-    Arriving,
+    Arriving { held: bool },
     Waiting,
 }
 
@@ -151,6 +153,7 @@ fn resolve(
     expected: &ThreadId,
     cancelling: bool,
     label: &str,
+    elapsed: Duration,
 ) -> Answer {
     match answer {
         Ok(Status::Landed { thread_id }) if thread_id == *expected => {
@@ -163,7 +166,9 @@ fn resolve(
             "The move was stopped on {label}."
         )))),
         Ok(Status::Failed { message }) => Answer::Settled(Err(Halt::Failed(message))),
-        Ok(Status::Received | Status::Landing) if !cancelling => Answer::Arriving,
+        Ok(Status::Received | Status::Landing) if !cancelling => Answer::Arriving {
+            held: elapsed >= Duration::from_secs(HOLD_SECONDS),
+        },
         Ok(_) => Answer::Waiting,
         Err(error) => {
             tracing::info!(%error, "waiting for the other computer to confirm a move");
@@ -216,7 +221,7 @@ impl Departures {
                 });
             }
             log.confirming().await?;
-            // Hold the writer lease until the decision to request landing is durable.
+            // Release the writer lease before retiring the private snapshot.
             drop(sent);
         }
         let check = Ownership {
@@ -230,6 +235,7 @@ impl Departures {
         let mut offers = self.directory.offers_changed();
         let mut wait = FIRST_WAIT;
         loop {
+            let started = Instant::now();
             let answer = tokio::select! {
                 biased;
                 () = self.stop.cancelled() => return Err(Halt::Stopped),
@@ -244,12 +250,20 @@ impl Departures {
                 }
                 answer = self.confirm(handoff, &check, cancelling) => answer,
             };
-            match resolve(answer, &expected, cancelling, &handoff.label) {
+            match resolve(
+                answer,
+                &expected,
+                cancelling,
+                &handoff.label,
+                started.elapsed(),
+            ) {
                 Answer::Settled(outcome) => return outcome,
-                Answer::Arriving => {
-                    wait = FIRST_WAIT;
+                Answer::Arriving { held } => {
                     log.step(Step::Arriving).await;
-                    continue;
+                    if held {
+                        wait = FIRST_WAIT;
+                        continue;
+                    }
                 }
                 Answer::Waiting => log.step(Step::Waiting).await,
             }
@@ -340,7 +354,7 @@ impl Departures {
         handoff: &Departing,
         cancel: &CancellationToken,
         log: &impl Log,
-    ) -> Result<Lease, Halt> {
+    ) -> Result<(Lease, Parcel), Halt> {
         let Some(target) = handoff.target.as_deref() else {
             return Err(Halt::Failed(targets::UPDATE.to_owned()));
         };
@@ -420,29 +434,34 @@ impl Departures {
             ));
         }
 
-        let folder = self
-            .host
-            .moves_dir()
-            .join(format!("out-{}", Uuid::new_v4().simple()));
-        let made = tokio::fs::create_dir_all(&folder).await;
+        let root = self.host.moves_dir();
+        let folder = root.join(format!("out-{}", Uuid::new_v4().simple()));
+        let made = async {
+            tokio::fs::create_dir_all(&root).await?;
+            tokio::fs::create_dir(&folder).await
+        }
+        .await;
         made.map_err(|_| Halt::Failed("No temp space for the move.".to_owned()))?;
         let parcel = Parcel {
             pieces: Vec::new(),
             attachments: None,
             folder,
+            tasks: self.tasks.clone(),
         };
         // Both halves end by themselves on a cancel; a pack that is dropped would leave its refs.
         let sent = async {
             log.step(Step::Packing).await;
             let started = Instant::now();
-            let packed = self.pack(thread, handoff, parcel, cancel).await;
+            let packed = self
+                .pack(thread, handoff, ready.instruction_revision, parcel, cancel)
+                .await;
             tracing::debug!(
                 move_id = %handoff.handoff_id,
                 elapsed = ?started.elapsed(),
                 complete = packed.is_ok(),
                 "move packing ended"
             );
-            let (mut parcel, lease, snapshot) = packed?;
+            let (mut parcel, mut lease, snapshot) = packed?;
             drop(checkout);
             drop(packing);
             if cancel.is_cancelled() {
@@ -475,6 +494,7 @@ impl Departures {
                             target.repository.as_deref(),
                             snapshot,
                             parcel.attachments.take(),
+                            &mut lease,
                             cancel,
                         )
                         .await;
@@ -486,11 +506,11 @@ impl Departures {
                         self.forget_there(handoff).await;
                         return Err(Halt::Blocked(reason));
                     }
-                    Ok(lease)
+                    Ok((lease, parcel))
                 }
                 // A repeated request can return a later state. Only the destination
                 // can settle ownership once it may have started landing the chat.
-                Ok(_) => Ok(lease),
+                Ok(_) => Ok((lease, parcel)),
                 Err(error) => {
                     tracing::warn!(?error, "a chat could not be sent to another computer");
                     Err(failed(&handoff.label, &error))
@@ -506,6 +526,7 @@ impl Departures {
         expected_repository: Option<&str>,
         snapshot: Snapshot,
         attachments: Option<Attachments>,
+        lease: &mut Lease,
         cancel: &CancellationToken,
     ) -> Result<(), String> {
         // Hashing attachments can take a while. Check the editable checkout last.
@@ -514,6 +535,11 @@ impl Departures {
             tokio::task::spawn_blocking(move || files.verify(&cancel))
                 .await
                 .map_err(|error| error.to_string())??;
+        }
+        if !lease.try_block_saves() {
+            return Err(
+                "A file is being saved. Wait for it to finish, then move again.".to_owned(),
+            );
         }
         match snapshot {
             Snapshot::Git(capture) => {
@@ -569,6 +595,7 @@ impl Departures {
         &self,
         thread: &OrchestrationV2AppThread,
         handoff: &Departing,
+        instruction_revision: i64,
         mut parcel: Parcel,
         cancel: &CancellationToken,
     ) -> Result<(Parcel, Lease, Snapshot), Halt> {
@@ -654,6 +681,7 @@ impl Departures {
             preview::check(
                 &cwd,
                 &mut packed.capture.files.untracked,
+                instruction_revision,
                 handoff.preview_revision.as_deref(),
             )?;
             let entry = Entry {
@@ -691,6 +719,7 @@ impl Departures {
             preview::check(
                 cwd,
                 &mut preview::scratch_files(copied.files()).untracked,
+                instruction_revision,
                 handoff.preview_revision.as_deref(),
             )?;
             for (index, found) in copied.files().iter().enumerate() {
@@ -854,11 +883,7 @@ fn continuation(asked: Option<&str>, package: Option<&Package>) -> String {
 
 impl Drop for Parcel {
     fn drop(&mut self) {
-        if let Err(error) = std::fs::remove_dir_all(&self.folder)
-            && error.kind() != io::ErrorKind::NotFound
-        {
-            tracing::warn!(%error, "could not remove the files made for a move");
-        }
+        super::retire(&self.tasks, std::mem::take(&mut self.folder));
     }
 }
 
@@ -867,6 +892,29 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+    use std::io;
+
+    #[tokio::test]
+    async fn dropping_the_parcel_leaves_deletion_to_a_tracked_task() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let folder = directory.path().join("out");
+        let files = folder.join("attachments");
+        std::fs::create_dir_all(&files)?;
+        std::fs::write(files.join("0"), b"keep")?;
+        let tasks = TaskTracker::new();
+        drop(Parcel {
+            pieces: Vec::new(),
+            attachments: None,
+            folder: folder.clone(),
+            tasks: tasks.clone(),
+        });
+        // On this single-thread runtime the background task cannot run until the first await.
+        assert_eq!(std::fs::read(files.join("0"))?, b"keep");
+        tasks.close();
+        tasks.wait().await;
+        assert!(!folder.exists());
+        Ok(())
+    }
 
     #[test]
     fn only_a_definitive_receipt_ends_confirmation() {
@@ -891,7 +939,7 @@ mod tests {
                 }),
             ] {
                 assert!(matches!(
-                    resolve(answer, &expected, cancelling, "Laptop"),
+                    resolve(answer, &expected, cancelling, "Laptop", Duration::ZERO),
                     Answer::Waiting
                 ));
             }
@@ -899,12 +947,26 @@ mod tests {
                 thread_id: expected.clone(),
             };
             assert!(
-                matches!(resolve(Ok(arrived), &expected, cancelling, "Laptop"), Answer::Settled(Ok(id)) if id == expected)
+                matches!(resolve(Ok(arrived), &expected, cancelling, "Laptop", Duration::ZERO), Answer::Settled(Ok(id)) if id == expected)
             );
         }
         for step in [Status::Received, Status::Landing] {
             assert!(matches!(
-                resolve(Ok(step), &expected, true, "Laptop"),
+                resolve(Ok(step.clone()), &expected, false, "Laptop", Duration::ZERO),
+                Answer::Arriving { held: false }
+            ));
+            assert!(matches!(
+                resolve(
+                    Ok(step.clone()),
+                    &expected,
+                    false,
+                    "Laptop",
+                    Duration::from_secs(HOLD_SECONDS)
+                ),
+                Answer::Arriving { held: true }
+            ));
+            assert!(matches!(
+                resolve(Ok(step), &expected, true, "Laptop", Duration::ZERO),
                 Answer::Waiting
             ));
         }
@@ -915,7 +977,7 @@ mod tests {
             },
         ] {
             assert!(matches!(
-                resolve(Ok(stopped), &expected, true, "Laptop"),
+                resolve(Ok(stopped), &expected, true, "Laptop", Duration::ZERO),
                 Answer::Settled(Err(Halt::Cancelled))
             ));
         }

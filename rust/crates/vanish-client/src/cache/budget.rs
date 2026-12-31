@@ -32,6 +32,13 @@ impl Files {
             for file in fs::read_dir(dir.path()).into_iter().flatten().flatten() {
                 let name = file.file_name();
                 let name = name.to_string_lossy();
+                if name == super::DISPLAY_PARTIAL
+                    && file.file_type().is_ok_and(|kind| kind.is_file())
+                    && let Ok(lock) = super::display_lock(&dir.path())
+                    && lock.try_lock().is_ok()
+                {
+                    let _ = fs::remove_file(file.path());
+                }
                 if !name.starts_with("t-") || !name.ends_with(".json") {
                     continue;
                 }

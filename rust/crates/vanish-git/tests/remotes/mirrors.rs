@@ -1,15 +1,14 @@
 //! Every remote is a bare repository next to the throwaway checkout.
 #![allow(clippy::unwrap_used, reason = "a failed fixture is a test failure")]
 
-mod support;
-
 use std::path::{Path, PathBuf};
 
-use support::{git, init, run, try_run, write, write_hook};
 use tokio_util::sync::CancellationToken;
 use vanish_git::homes;
 use vanish_git::mirrors::{self, Comparison, State};
 use vanish_git::{DriverError, DriverPaths, GitDriver};
+
+use crate::support::{git, init, run, try_run, write, write_hook};
 
 struct Pair {
     _root: tempfile::TempDir,

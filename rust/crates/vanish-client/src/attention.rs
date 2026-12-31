@@ -174,6 +174,18 @@ async fn follow(
             Ok(chunk) => chunk,
             Err(error) => return Some(error),
         };
+        // A final chunk can be ready in the same turn as a mode change. A parked
+        // phone has nobody to show it to, so it must not advance the cursor.
+        if !*core.attention.borrow()
+            || !core.with(|state| {
+                state
+                    .servers
+                    .get(key)
+                    .is_some_and(|server| server.is_current(session))
+            })
+        {
+            return None;
+        }
         *from_now = false;
         set_error(core, key, None);
         core.with(|state| {

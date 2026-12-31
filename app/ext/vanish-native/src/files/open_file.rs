@@ -5,14 +5,14 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use nsh_core::prelude::*;
-use vanish_client::ServerKey;
 use vanish_client::contracts::{ProjectReadFileInput, ProjectWriteFileInput, methods};
-use vanish_client::files::document::{Document, Read, Refusal, SAVE_AFTER, Write};
+use vanish_client::files::document::{Document, Read, SAVE_AFTER, Write};
 use vanish_client::files::notebook::{self, Notebook};
 use vanish_client::files::table::Table;
 use vanish_client::files::viewer::{self, Viewer};
 use vanish_client::files::wire::{self, Failure};
 use vanish_client::files::{picture, text};
+use vanish_client::{CommandError, ServerKey};
 
 use super::touched::{self, Touch};
 use super::{ATTACHED, Wanted, shared, small};
@@ -397,7 +397,7 @@ impl OpenFile {
     pub fn watch(&self, on: bool) {
         self.0.on_screen.set(on);
         let old = self.0.read_at.get().is_some_and(|at| at.elapsed() >= OLD);
-        if on && (self.0.stale.take() || old) {
+        if on && (self.0.stale.take() || old || self.0.document.borrow().needs_read()) {
             self.0.load();
         }
     }
@@ -485,6 +485,10 @@ impl Shared {
     }
 
     fn load(self: &Rc<Self>) {
+        if self.document.borrow().needs_read() {
+            self.verify(false);
+            return;
+        }
         // The address of an image ends after a while, its text stays what it is.
         let known = matches!(self.phase.get(), FilePhase::Text | FilePhase::Unknown);
         if self.document.borrow().unsaved() || (known && self.attached()) {
@@ -528,16 +532,9 @@ impl Shared {
         if self.attached() {
             return self.find_attached().await;
         }
-        let input = ProjectReadFileInput {
-            cwd: self.folder.clone(),
-            relative_path: self.path.clone(),
-            allow_missing: Some(true),
-        };
-        match try_ask::<methods::ProjectsReadFile>(&self.server, &input).await {
-            Ok(answer) => match wire::read(answer) {
-                Some(read) => Found::Text(read),
-                None => Found::Failed(format!("'{}' does not exist.", self.path)),
-            },
+        match self.read_text().await {
+            Ok(Some(read)) => Found::Text(read),
+            Ok(None) => Found::Failed(format!("'{}' does not exist.", self.path)),
             Err(error) => match wire::failure(&error) {
                 Failure::NotAFile => Found::Folder,
                 Failure::Binary => Found::Unknown,
@@ -546,6 +543,17 @@ impl Shared {
                 Failure::ChangedOnDisk | Failure::Unknown => Found::Failed(error.to_string()),
             },
         }
+    }
+
+    async fn read_text(&self) -> Result<Option<Read>, CommandError> {
+        let input = ProjectReadFileInput {
+            cwd: self.folder.clone(),
+            relative_path: self.path.clone(),
+            allow_missing: Some(true),
+        };
+        try_ask::<methods::ProjectsReadFile>(&self.server, &input)
+            .await
+            .map(wire::read)
     }
 
     async fn find_attached(&self) -> Found {
@@ -677,8 +685,11 @@ impl Shared {
         let changed = before != visible(&document);
         let dirty = document.unsaved();
         drop(document);
-        // A refresh started before this edit may arrive after its save.
-        self.loads.set(self.loads.get() + 1);
+        // A refresh started before typing may arrive after the save. The editor
+        // also echoes setValue on a reset, while the requested reload is in flight.
+        if dirty || changed {
+            self.loads.set(self.loads.get() + 1);
+        }
         if changed {
             self.post();
         }
@@ -708,8 +719,41 @@ impl Shared {
     }
 
     fn save(self: &Rc<Self>) {
+        if self.document.borrow().needs_read() {
+            self.verify(true);
+            return;
+        }
         let write = self.document.borrow_mut().save();
         self.send(write);
+    }
+
+    fn verify(self: &Rc<Self>, retry: bool) {
+        if !self.document.borrow_mut().verify(retry) {
+            return;
+        }
+        self.post();
+        let me = self.clone();
+        self.work.start(async move {
+            let retry = me.checked(me.read_text().await);
+            me.post();
+            if retry {
+                me.save();
+            }
+        });
+    }
+
+    fn checked(&self, result: Result<Option<Read>, CommandError>) -> bool {
+        let mut document = self.document.borrow_mut();
+        match result {
+            Ok(read) => document.verified(read),
+            Err(error) if matches!(wire::failure(&error), Failure::NotAFile | Failure::Binary) => {
+                document.verified(None)
+            }
+            Err(_) => {
+                document.unavailable();
+                false
+            }
+        }
     }
 
     fn send(self: &Rc<Self>, write: Option<Write>) {
@@ -727,12 +771,9 @@ impl Shared {
             let more = match answer {
                 Ok(_) => me.document.borrow_mut().saved(),
                 Err(error) => {
-                    let refusal = match wire::failure(&error) {
-                        Failure::ChangedOnDisk => Refusal::ChangedOnDisk,
-                        Failure::Unknown => Refusal::Unknown(error.to_string()),
-                        _ => Refusal::Failed(error.to_string()),
-                    };
-                    me.document.borrow_mut().refused(refusal);
+                    me.document
+                        .borrow_mut()
+                        .refused(wire::write_failure(&error));
                     false
                 }
             };
@@ -747,7 +788,64 @@ impl Shared {
             me.post();
             if more {
                 me.save();
+            } else if me.document.borrow().needs_read() {
+                me.verify(false);
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resetting_the_editor_keeps_the_requested_disk_reload() {
+        let file = OpenFile::new("local".to_owned(), "work".to_owned(), "notes.md".to_owned());
+        file.0.phase.set(FilePhase::Text);
+        file.0.document.borrow_mut().read(Read {
+            text: "original".to_owned(),
+            ..Read::default()
+        });
+        assert!(file.edit("mine".to_owned()));
+        file.discard();
+        let reload = file.0.loads.get();
+        assert_eq!(file.text(), "original");
+        // The editor reports setValue through the same callback as typing.
+        assert!(!file.edit(file.text()));
+        assert_eq!(file.0.loads.get(), reload);
+        assert!(file.edit("new typing".to_owned()));
+        assert_ne!(file.0.loads.get(), reload);
+    }
+
+    #[test]
+    fn an_undo_stays_in_the_tab_when_the_file_cannot_be_read_back() {
+        let file = OpenFile::new("local".to_owned(), "work".to_owned(), "notes.md".to_owned());
+        let me = &file.0;
+        me.phase.set(FilePhase::Text);
+        let error = |tag: &str| CommandError::Refused {
+            tag: Some(tag.to_owned()),
+            message: "Disk full.".to_owned(),
+        };
+        {
+            let mut document = me.document.borrow_mut();
+            document.read(Read {
+                text: "original".to_owned(),
+                ..Read::default()
+            });
+            document.edit("second".to_owned());
+            document.save().unwrap();
+            document.edit("original".to_owned());
+            document.refused(wire::write_failure(&error("operation_failed")));
+            assert!(document.verify(false));
+        }
+        assert!(file.state().saving && file.state().unsaved);
+        assert!(!me.checked(Err(CommandError::ConnectionLost)));
+        assert!(file.state().problem.is_some() && file.state().unsaved);
+        assert!(!file.state().saving && !file.state().conflict);
+        assert!(me.document.borrow_mut().verify(true));
+        assert!(!me.checked(Err(error("binary_file"))));
+        assert!(file.state().conflict && file.state().unsaved);
+        assert_eq!(file.text(), "original");
     }
 }

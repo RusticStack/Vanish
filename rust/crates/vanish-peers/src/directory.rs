@@ -59,6 +59,13 @@ CREATE INDEX peer_moves_open ON peer_moves (id) WHERE state IN ('received', 'lan
 -- A missing pending turn on a new import means it was consumed, possibly by Stop.
 ALTER TABLE peer_moves ADD COLUMN turn_saved INTEGER NOT NULL DEFAULT 0;
 ",
+        "
+-- Older uploads occupy in-<move>. New uploads have their own immutable generation.
+ALTER TABLE peer_moves ADD COLUMN upload TEXT;
+ALTER TABLE peer_moves ADD COLUMN checkout_identity TEXT;
+CREATE INDEX peer_moves_committed_worktree ON peer_moves(worktree)
+  WHERE state IN ('imported', 'landed') AND worktree IS NOT NULL;
+",
     ],
 };
 
@@ -237,7 +244,8 @@ impl Directory {
     }
 
     fn change_offers<T>(&self, change: impl FnOnce(&mut BTreeMap<u64, Offered>) -> T) {
-        change(&mut self.0.offers.lock().unwrap_or_else(PoisonError::into_inner));
+        let mut offers = self.0.offers.lock().unwrap_or_else(PoisonError::into_inner);
+        change(&mut offers);
         self.0.changed.send_modify(|changes| *changes += 1);
     }
 
@@ -285,7 +293,7 @@ impl Directory {
     /// # Errors
     /// When the database cannot be used.
     pub async fn all(&self) -> Result<Vec<Computer>, Error> {
-        self.look(FRESH).await
+        self.look(None).await
     }
 
     pub(crate) fn progress(&self) -> watch::Receiver<Option<Look>> {
@@ -318,16 +326,37 @@ impl Directory {
             .await
     }
 
-    async fn look(&self, fresh: Duration) -> Result<Vec<Computer>, Error> {
+    async fn look(
+        &self,
+        since: Option<watch::Receiver<Option<Look>>>,
+    ) -> Result<Vec<Computer>, Error> {
         let _one_scan = self.0.looking.lock().await;
-        let offers = *self.0.changed.borrow();
-        if let Some(known) = self.0.last.borrow().as_ref()
-            && known.complete
-            && known.offers == offers
-            && known.at.elapsed() < fresh
-        {
-            return Ok(known.found.clone());
+        loop {
+            let offers = *self.0.changed.borrow();
+            if let Some(known) = self.0.last.borrow().as_ref()
+                && known.complete
+                && known.offers == offers
+                && known.at.elapsed() < FRESH
+                && since
+                    .as_ref()
+                    .is_none_or(|start| start.has_changed().unwrap_or(false))
+            {
+                return Ok(known.found.clone());
+            }
+            let found = self.scan(offers).await?;
+            if *self.0.changed.borrow() == offers {
+                self.0.last.send_replace(Some(Look {
+                    at: Instant::now(),
+                    offers,
+                    complete: true,
+                    found: found.clone(),
+                }));
+                return Ok(found);
+            }
         }
+    }
+
+    async fn scan(&self, offers: u64) -> Result<Vec<Computer>, Error> {
         self.0.last.send_replace(Some(Look {
             at: Instant::now(),
             offers,
@@ -358,7 +387,8 @@ impl Directory {
                 }
                 next = asked.join_next(), if !asked.is_empty() => {
                     let Some(Ok(Some((place, environment)))) = next else { continue };
-                    if environment.environment_id == self.0.here
+                    if *self.0.changed.borrow() != offers
+                        || environment.environment_id == self.0.here
                         || place.name.strip_prefix(OFFERED).is_some_and(|id| id != environment.environment_id.as_str())
                     {
                         continue;
@@ -382,12 +412,6 @@ impl Directory {
             (a.label.to_lowercase(), &a.environment_id)
                 .cmp(&(b.label.to_lowercase(), &b.environment_id))
         });
-        self.0.last.send_replace(Some(Look {
-            at: Instant::now(),
-            offers,
-            complete: true,
-            found: found.clone(),
-        }));
         Ok(found)
     }
 
@@ -459,9 +483,10 @@ impl Directory {
     /// # Errors
     /// When the database cannot be used.
     pub async fn find(&self, id: &EnvironmentId) -> Result<Option<Computer>, Error> {
+        let start = self.progress();
         // A click can arrive while a different peer is still being checked.
         let offers = *self.0.changed.borrow();
-        if let Some(latest) = self.0.last.borrow().as_ref()
+        if let Some(latest) = start.borrow().as_ref()
             && latest.offers == offers
             && latest.at.elapsed() < FRESH
             && let Some(known) = latest
@@ -471,24 +496,13 @@ impl Directory {
         {
             return Ok(Some(known.clone()));
         }
-        for fresh in [FRESH, Duration::ZERO] {
-            let found = self.look(fresh).await?;
-            let found = found
-                .into_iter()
-                .find(|computer| computer.environment_id == *id);
-            if found
-                .as_ref()
-                .is_some_and(|computer| computer.address.is_some())
-                || fresh.is_zero()
-            {
-                return if found.is_some() {
-                    Ok(found)
-                } else {
-                    self.withdrawn(id).await
-                };
-            }
+        // A miss needs one completed scan since this lookup started. Other callers
+        // waiting for the same scan share it, but a later retry can reconnect at once.
+        let found = self.look(Some(start)).await?;
+        if let Some(computer) = found.into_iter().find(|one| one.environment_id == *id) {
+            return Ok(Some(computer));
         }
-        Ok(None)
+        self.withdrawn(id).await
     }
 
     /// A computer that an app had a way to, and may have again.
@@ -519,5 +533,110 @@ impl Directory {
             Ok::<_, Error>(conn.query_row(sql, [id], |row| row.get(0)).optional()?)
         };
         self.0.db.read(work).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
+
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    use tokio::net::TcpListener;
+    use tokio::sync::Notify;
+
+    use super::*;
+
+    #[derive(Default)]
+    struct Counted {
+        scans: AtomicUsize,
+        first: Notify,
+        port: AtomicU16,
+    }
+
+    impl Neighbours for Counted {
+        fn places(&self) -> BoxFuture<'_, Option<Vec<Place>>> {
+            Box::pin(async {
+                if self.scans.fetch_add(1, Ordering::SeqCst) == 0 {
+                    self.first.notified().await;
+                }
+                let port = self.port.load(Ordering::SeqCst);
+                if port == 0 {
+                    return Some(Vec::new());
+                }
+                Some(vec![Place {
+                    name: "laptop".into(),
+                    address: Address {
+                        host: "127.0.0.1".into(),
+                        port,
+                    },
+                    online: true,
+                }])
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn concurrent_misses_share_one_scan_and_a_new_lookup_can_reconnect() {
+        let root = tempfile::tempdir().unwrap();
+        let db = Database::open(root.path().join("peers")).unwrap();
+        db.update(&[SCHEMA]).await.unwrap();
+        let counted = Arc::new(Counted::default());
+        let here = EnvironmentId::new("desk").unwrap();
+        let id = EnvironmentId::new("laptop").unwrap();
+        let directory = Directory::new(here, db, counted.clone());
+        let (one, two, three, four, ()) = tokio::join!(
+            biased;
+            directory.find(&id),
+            directory.find(&id),
+            directory.find(&id),
+            directory.find(&id),
+            async { counted.first.notify_one() },
+        );
+        for result in [one, two, three, four] {
+            assert_eq!(result.unwrap(), None);
+        }
+        assert_eq!(counted.scans.load(Ordering::SeqCst), 1);
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let reply = async |withdraw: Option<Offer>| {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            assert_ne!(socket.read(&mut [0; 1024]).await.unwrap(), 0);
+            drop(withdraw);
+            let body = r#"{"environmentId":"laptop","label":"Laptop"}"#;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            );
+            socket.write_all(response.as_bytes()).await.unwrap();
+        };
+        let probe = async |withdraw| {
+            let mut found = std::pin::pin!(directory.find(&id));
+            tokio::select! {
+                () = reply(withdraw) => found.await.unwrap(),
+                early = &mut found => panic!("expected a new probe, got {early:?}"),
+            }
+        };
+        counted.port.store(port, Ordering::SeqCst);
+        let direct = probe(None).await.unwrap();
+        assert_eq!(direct.address.unwrap().port, port);
+        assert_eq!(counted.scans.load(Ordering::SeqCst), 2);
+
+        counted.port.store(0, Ordering::SeqCst);
+        let offer = directory.offer(id.clone(), port);
+        let found = probe(None).await.unwrap();
+        assert_eq!(found.address.as_ref().unwrap().port, port);
+        assert_eq!(directory.find(&id).await.unwrap(), Some(found));
+        assert_eq!(counted.scans.load(Ordering::SeqCst), 3);
+        drop(offer);
+        let withdrawn = directory.find(&id).await.unwrap().unwrap();
+        assert_eq!(withdrawn.label, "Laptop");
+        assert_eq!(withdrawn.address, None);
+        assert_eq!(counted.scans.load(Ordering::SeqCst), 4);
+
+        // A tunnel can close while its reply is still on the way.
+        let offer = directory.offer(id.clone(), port);
+        assert_eq!(probe(Some(offer)).await, Some(withdrawn));
+        assert_eq!(counted.scans.load(Ordering::SeqCst), 6);
     }
 }

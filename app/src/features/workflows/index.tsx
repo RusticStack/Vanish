@@ -1,6 +1,6 @@
 // Workflows: the runs and what they ask, and the files that define them.
 import { cleanup, Text, untracked, View } from "nsh";
-import { client, navigate, openSurface, type PanelProps } from "../../shell/api";
+import { client, localKey, navigate, openSurface, type PanelProps } from "../../shell/api";
 import { openWebLink } from "../../shell/browser";
 import { Button, EmptyState, ScrollArea } from "../../ui";
 import { workflows, type RunList } from "./data";
@@ -142,7 +142,7 @@ export function WorkflowsPage() {
 
 /** One run in the right panel of a chat. */
 export function WorkflowRunPanel(props: PanelProps) {
-  const on = () => props.chat?.server ?? client().connections()[0]?.server ?? "local";
+  const on = () => props.chat?.server ?? client().connections()[0]?.server ?? localKey();
   return (
     <Each of={props.surface.resource ? [{ server: on(), run: props.surface.resource }] : []} key={(at) => `${at.server}\n${at.run}`}>
       {(at) => <Run server={at().server} run={at().run} onOpenRun={(run, title) => openSurface("workflow-run", { resource: run, title })} />}

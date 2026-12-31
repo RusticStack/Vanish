@@ -116,7 +116,7 @@ function RemoveDialog(props: { machine: Machine; open: boolean; onClose: () => v
         if (!open) props.onClose();
       }}
       title={`Remove “${props.machine.label}”?`}
-      description="It leaves the list on this computer. Its projects and chats stay on the server and are back when you add it again."
+      description={props.machine.kind === "ssh" ? "Its projects and chats stay on the server. To send any waiting changes, reconnect to the original server first." : "This removes the saved connection. To send any waiting changes, reconnect to the original computer first. Turn it on again to connect as a new computer."}
       footer={
         <>
           <Button variant="outline" label="Cancel" onPress={props.onClose} />
@@ -124,7 +124,7 @@ function RemoveDialog(props: { machine: Machine; open: boolean; onClose: () => v
         </>
       }
     >
-      <If when={props.machine.managed}><Checkbox label="Also stop Vanish there and remove its program" checked={uninstall()} onChange={uninstall.set} /></If>
+      <If when={props.machine.kind === "ssh" && props.machine.managed}><Checkbox label="Also stop Vanish there and remove its program" checked={uninstall()} onChange={uninstall.set} /></If>
     </Dialog>
   );
 }
@@ -219,6 +219,7 @@ export function MachineRow(props: { machine: Machine }) {
             ssh() && "separator",
             ssh() && at().managed && at().phase === "connected" && { label: "Stop Vanish there…", icon: "power", onSelect: () => asking.set("stop") },
             ssh() && { label: "Remove…", icon: "trash-2", destructive: true, onSelect: () => asking.set("remove") },
+            !ssh() && at().phase === "failed" && { label: "Forget connection…", icon: "trash-2", destructive: true, onSelect: () => asking.set("remove") },
             wsl() && at().enabled && "separator",
             wsl() && at().enabled && { label: "Remove Vanish from it…", icon: "trash-2", destructive: true, onSelect: () => void uninstall() },
           ]}

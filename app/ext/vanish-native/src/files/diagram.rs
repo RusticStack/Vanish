@@ -37,8 +37,8 @@ static THEME: LazyLock<Option<ThemeSelection>> = LazyLock::new(|| {
     Some(ThemeSelection::compiled(theme))
 });
 
-/// The diagram as an SVG image. The error is the text for the user.
-pub fn draw(source: &str) -> Result<String, String> {
+/// A data URL for the image viewer. The error is the text for the user.
+pub(super) fn draw(source: &str) -> Result<String, String> {
     if source.len() > MOST {
         return Err("The diagram is too large.".to_owned());
     }
@@ -50,22 +50,31 @@ pub fn draw(source: &str) -> Result<String, String> {
     let control = OperationControl::new().with_deadline(PATIENCE);
     let answer = Renderer::new().render(RenderRequest::svg(source, control, request));
     match answer.map_err(|error| error.to_string())? {
-        RenderOutput::Svg(Some(svg)) => Ok(svg.svg().to_owned()),
+        RenderOutput::Svg(Some(svg)) => Ok(super::as_url("image/svg+xml", svg.svg().as_bytes())),
         _ => Err("This is no Mermaid diagram.".to_owned()),
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use base64::Engine as _;
+    use base64::prelude::BASE64_STANDARD;
+
     use super::*;
 
     #[test]
     fn a_diagram_becomes_an_image_and_nonsense_an_error() {
-        let svg = draw("flowchart LR\nA[Harbor] --> B{Free?}\nB -->|yes| C[Berth]").unwrap();
+        let url = draw("flowchart LR\nA[Harbor] --> B{Free?}\nB -->|yes| C[Berth]").unwrap();
+        let data = url.strip_prefix("data:image/svg+xml;base64,").unwrap();
+        let svg = String::from_utf8(BASE64_STANDARD.decode(data).unwrap()).unwrap();
         assert!(svg.starts_with("<svg") && svg.contains("Harbor"));
         assert!(!svg.contains("foreignObject"));
         assert!(draw("flowchart LR\nA[Harbor --> ").is_err());
         assert!(draw("only words").is_err());
+        assert_eq!(
+            draw(&"x".repeat(MOST + 1)).unwrap_err(),
+            "The diagram is too large."
+        );
         assert!(THEME.is_some());
     }
 }

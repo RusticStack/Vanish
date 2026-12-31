@@ -11,8 +11,9 @@ verify them, use **Run on** to pick the computer and check its settings yourself
 
 The choice uses recent CPU and memory readings, your preferences and work already running.
 It excludes machines with less than 1 GiB free, 5% or less memory available or 95% or more
-CPU usage. WSL shares its Windows PC's load. A slow or unreachable computer can miss the
-comparison. You can still pick it yourself when it reconnects.
+CPU usage. On Linux, free memory also accounts for the hard limits on the agent’s group
+and its parent groups. WSL shares its Windows PC's load. A slow or unreachable computer can
+miss the comparison. You can still pick it yourself when it reconnects.
 
 ## Your other PCs
 
@@ -79,18 +80,22 @@ The estimate covers working files. Git history, messages, file downloads and att
 can add more. In a **No project** folder, `.env`, `.env.*` and `node_modules` stay behind
 regardless of letter case. In a Git project, tracked files go along even if ignored.
 Nonignored untracked files can include work from another editor. Give parallel chats their
-own worktrees and keep the checkout steady during the move. If files change, check the
-preview again. The destination uses a separate checkout. Vanish checks free space where
-it will stage the upload and keeps at least 8 MiB for recording the move. It also checks
+own worktrees and keep the checkout steady during the move. If files or instructions change,
+check the preview again. Let a rewind finish before moving. The destination uses a separate
+checkout. Vanish checks free space where it will stage the upload and keeps at least
+8 MiB for recording the move. It also checks
 the repository and worktree locations. A full checkout, submodules and large file downloads
 can need more room than the bundle shows.
 
 In **Continuation note**, describe what the next agent should do first. You can edit an
-agent's suggested instruction. The note stays here until the move is requested. Once the
-other computer takes ownership, this copy is read-only.
+agent's suggested instruction. This device keeps each submitted version. If the move stops,
+reopen the picker and choose **Use saved note**. Vanish saves any newer text before switching.
+**Discard saved note** removes just the selected copy. Once the other computer takes ownership,
+the original chat becomes read-only.
 
 Check the destination project, account and model before confirming. With several accounts,
-choose the one to use on the other computer. Vanish checks the choice again before starting.
+choose the one to use on the other computer. Vanish checks the signed-in account, project and
+checkout again before giving the agent the first instruction, even after a restart.
 If either computer is running an older version, update both before moving a chat.
 
 When the main PC needs room, turn on **Protect this PC** in its server settings. It slows
@@ -100,8 +105,9 @@ the chat list to move the current chat, even if the computer cannot say how much
 particular chat uses. You choose the destination and confirm the move.
 
 Open the moved chat to see when its first turn is queued, running or waiting for you.
-If the new computer cannot start it, fix the problem shown there and press **Retry first turn**.
-Pressing Stop or sending a different instruction cancels a pending first turn. A move starts
+If the new computer cannot start it, restore the reviewed destination and choose **Retry first turn**
+or **Resume** when offered. You can also review the new destination and send a replacement
+instruction. Pressing Stop cancels a pending first turn. Resolve it before moving again. A move starts
 a fresh session on the destination. It does not transfer a running tool or a login.
 
 You can also ask an agent to have a part of its work done by an agent on another computer.
@@ -112,6 +118,8 @@ If it runs an older Vanish, update it first. You can reopen Vanish later and it 
 cancellation. If the move finished first, open the thread on the other computer.
 
 ## When it does not connect
+
+If Vanish says an address now reaches a different server, check the address or SSH alias. Restore the original connection to send waiting messages and changes. Relabeling the connection cannot transfer them to a new server. If you meant to replace the server, finish any pending work on the original first, then forget the connection and add the replacement.
 
 Press **Details** at the computer. It says what went wrong and what to try. **Copy details** copies the text. The usual reasons are:
 

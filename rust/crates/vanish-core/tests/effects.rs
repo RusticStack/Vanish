@@ -58,6 +58,7 @@ impl Clock for Now {
 struct Trace {
     file: PathBuf,
     crash: Option<String>,
+    remove_on_rollback: Mutex<Option<PathBuf>>,
 }
 
 impl Trace {
@@ -89,6 +90,7 @@ impl Trace {
 struct Double {
     trace: Arc<Trace>,
     store: Store,
+    before_rollback_lease: Mutex<Option<BoxFuture<'static, ()>>>,
     title: Mutex<Result<String, String>>,
     takes_checkpoints: AtomicBool,
     repositories: Mutex<Vec<RepositoryFolder>>,
@@ -134,7 +136,17 @@ impl Host for Double {
     }
 
     fn lease_rollback<'a>(&'a self, _: &'a str, _: bool) -> BoxFuture<'a, Hold> {
-        Box::pin(async { Box::new(()) as Hold })
+        let before = self
+            .before_rollback_lease
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        Box::pin(async move {
+            if let Some(before) = before {
+                before.await;
+            }
+            Box::new(()) as Hold
+        })
     }
 
     fn prepare_workspace<'a>(
@@ -382,6 +394,15 @@ impl ProviderSession for Conversation {
     ) -> BoxFuture<'_, ProviderResult<OrchestrationV2ProviderThread>> {
         Box::pin(async move {
             self.trace.at("rollback:before");
+            if let Some(path) = self
+                .trace
+                .remove_on_rollback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take()
+            {
+                assert!(std::fs::remove_file(path).is_ok());
+            }
             self.trace.at("rollback:after");
             Ok(self.thread.clone())
         })
@@ -466,8 +487,17 @@ fn provider_records() -> Failed<(
     Err("no recorded provider turn".into())
 }
 
+// Git for Windows can require an LFS process filter even in a brand new repository.
+// The setup commands and checkpoint worker must see the same local filters.
+const EMPTY_CONFIG: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
+const GIT_CONFIG: [(&str, &str); 2] = [
+    ("GIT_CONFIG_SYSTEM", EMPTY_CONFIG),
+    ("GIT_CONFIG_GLOBAL", EMPTY_CONFIG),
+];
+
 fn git(cwd: &Path, args: &[&str]) -> Failed<String> {
     let output = std::process::Command::new("git")
+        .envs(GIT_CONFIG)
         .args([
             "-c",
             "user.name=Test",
@@ -594,6 +624,7 @@ async fn serve(dir: &Path, crash: Option<String>) -> Failed<Server> {
     let trace = Arc::new(Trace {
         file: dir.join("trace"),
         crash,
+        remove_on_rollback: Mutex::default(),
     });
     let prepared: Value = serde_json::from_slice(&std::fs::read(dir.join("server.json"))?)?;
     let settings = Arc::new(FixedSettings(Arc::new(decode(
@@ -630,13 +661,17 @@ async fn serve(dir: &Path, crash: Option<String>) -> Failed<Server> {
     let double = Arc::new(Double {
         trace: Arc::clone(&trace),
         store: store.clone(),
+        before_rollback_lease: Mutex::default(),
         title: Mutex::new(Ok("A new title".to_owned())),
         takes_checkpoints: AtomicBool::new(true),
         repositories: Mutex::default(),
     });
     let git = Git::new(GitOptions {
         ceiling_directory: Some(dir.to_path_buf()),
-        env: Vec::new(),
+        env: GIT_CONFIG
+            .into_iter()
+            .map(|(key, value)| (key.into(), Some(value.into())))
+            .collect(),
     });
     let effects = Effects::new(
         env,
@@ -740,6 +775,36 @@ impl Server {
         Ok(())
     }
 
+    // Subscribe before starting. An empty outbox just before completion says nothing
+    // about the checkpoint enqueued in the transaction that finishes the turn.
+    fn turn_completed(&self) -> impl Future<Output = Outcome> {
+        let mut commits = self.store.subscribe();
+        async move {
+            loop {
+                let publication =
+                    tokio::time::timeout(Duration::from_secs(30), commits.recv()).await??;
+                if publication.events.iter().any(|stored| {
+                    matches!(
+                        &stored.event,
+                        DomainEvent::RunUpdated(event)
+                            if event.payload.status == vanish_contracts::OrchestrationV2RunStatus::Completed
+                    )
+                }) {
+                    return Ok(());
+                }
+            }
+        }
+    }
+
+    async fn first_turn(&self) -> Failed<tokio::task::JoinHandle<()>> {
+        let completed = self.turn_completed();
+        let effects = self.effects.clone();
+        let workers = tokio::spawn(async move { effects.run().await });
+        completed.await?;
+        self.store.thread_effects_settled(&self.thread_id).await?;
+        Ok(workers)
+    }
+
     /// Runs the lanes until nothing waits.
     async fn settle(&self) -> Outcome {
         let effects = self.effects.clone();
@@ -780,16 +845,8 @@ async fn a_first_message_runs_to_a_checkpoint_and_then_nothing_wakes() -> Outcom
     let dir = folder()?;
     prepare(&dir).await?;
     let server = serve(&dir, None).await?;
-    let effects = server.effects.clone();
-    let workers = tokio::spawn(async move { effects.run().await });
-    server
-        .until(async || {
-            server.idle().await
-                && server
-                    .run_status()
-                    .await
-                    .is_ok_and(|run| run == "completed")
-        })
+    let workers = server
+        .first_turn()
         .await
         .map_err(|error| format!("{error}: {:?}", server.trace.lines()))?;
     assert_eq!(server.trace.count("start_turn:after"), 1);
@@ -1202,19 +1259,16 @@ async fn after_the_turn(dir: &Path, checkpoints: bool) -> Failed<Server> {
         .double
         .takes_checkpoints
         .store(checkpoints, Ordering::Relaxed);
+    let completed = server.turn_completed();
     server.step().await?;
-    server
-        .until(async || {
-            server
-                .run_status()
-                .await
-                .is_ok_and(|run| run == "completed")
-                && server
-                    .outbox()
-                    .await
-                    .is_ok_and(|rows| rows.iter().any(|row| row == "checkpoint.capture pending"))
-        })
-        .await?;
+    completed.await?;
+    assert!(
+        server
+            .outbox()
+            .await?
+            .iter()
+            .any(|row| row == "checkpoint.capture pending")
+    );
     Ok(server)
 }
 
@@ -1263,18 +1317,7 @@ async fn with_checkpoints_off_a_turn_saves_no_files_and_the_chat_still_goes_back
             name: "nested".to_owned(),
             repository_path: None,
         });
-    let effects = server.effects.clone();
-    let workers = tokio::spawn(async move { effects.run().await });
-    server
-        .until(async || {
-            server.idle().await
-                && server
-                    .run_status()
-                    .await
-                    .is_ok_and(|run| run == "completed")
-        })
-        .await?;
-    workers.abort();
+    server.first_turn().await?.abort();
     let checkpoints = server.checkpoints().await?;
     // One of the folder before the turn, one after it, and one of the repository in it: a snapshot
     // of a later turn must not pass for how that was before this one.
@@ -1321,10 +1364,261 @@ fn a_rewind_cut_at_any_point_is_finished_after_the_restart() -> Outcome {
     rewind_cut_at_any_point(false)
 }
 
+#[tokio::test]
+async fn unavailable_lfs_objects_stop_the_rewind_before_the_provider() -> Outcome {
+    rewind_without_object(false, false).await?;
+    rewind_without_object(true, false).await
+}
+
+#[tokio::test]
+async fn a_late_lfs_failure_preserves_staging_and_records_the_provider_rewind() -> Outcome {
+    rewind_without_object(true, true).await
+}
+
+async fn rewind_without_object(submodule: bool, late: bool) -> Outcome {
+    let dir = folder()?;
+    prepare(&dir).await?;
+    let repo = dir.join("repository");
+    git(&repo, &["config", "core.autocrlf", "false"])?;
+    let files = if submodule {
+        let seed = dir.join("module");
+        std::fs::create_dir(&seed)?;
+        git(&seed, &["init", "-q"])?;
+        std::fs::write(seed.join("kept.txt"), "kept\n")?;
+        git(&seed, &["add", "-A"])?;
+        git(&seed, &["commit", "-qm", "module"])?;
+        git(
+            &repo,
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "add",
+                "-q",
+                "../module",
+                "vendor",
+            ],
+        )?;
+        let vendor = repo.join("vendor");
+        git(&vendor, &["config", "core.autocrlf", "false"])?;
+        vendor
+    } else {
+        repo.clone()
+    };
+    // Local stand-ins retain pointer text and record every attempted checkout.
+    for (key, value) in [
+        ("filter.lfs.required", "true"),
+        ("filter.lfs.clean", "cat"),
+        (
+            "filter.lfs.smudge",
+            r#"echo ran > "$(git rev-parse --git-path smudged)" && cat"#,
+        ),
+    ] {
+        git(&files, &["config", key, value])?;
+    }
+    let pointer = |oid: &str| {
+        format!("version https://git-lfs.github.com/spec/v1\noid sha256:{oid}\nsize 3\n")
+    };
+    let old = "a".repeat(64);
+    let new = "b".repeat(64);
+    std::fs::write(files.join(".gitattributes"), "*.bin filter=lfs -text\n")?;
+    std::fs::write(files.join("model.bin"), pointer(&old))?;
+    git(&files, &["add", "-A"])?;
+    git(&files, &["commit", "-qm", "large file"])?;
+    if submodule {
+        git(&repo, &["add", "-A"])?;
+        git(&repo, &["commit", "-qm", "submodule"])?;
+    }
+    let server = serve(&dir, None).await?;
+    let completed = server.turn_completed();
+    server.step().await?;
+    completed.await?;
+    server.step().await?;
+    let checkpoints = server.checkpoints().await?;
+    let before = checkpoints
+        .iter()
+        .find(|c| c["ordinalWithinScope"] == 0)
+        .ok_or("no baseline")?;
+    assert_eq!(before["status"], "ready");
+    let common = git(
+        &files,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )?;
+    let objects = Path::new(common.trim()).join("lfs/objects");
+    std::fs::create_dir_all(objects.join("bb/bb"))?;
+    std::fs::write(objects.join("bb/bb").join(&new), "new")?;
+    std::fs::write(files.join("model.bin"), pointer(&new))?;
+    if late {
+        let old_path = objects.join("aa/aa").join(&old);
+        std::fs::create_dir_all(objects.join("aa/aa"))?;
+        std::fs::write(&old_path, "old")?;
+        git(&repo, &["config", "submodule.recurse", "true"])?;
+        *server
+            .trace
+            .remove_on_rollback
+            .lock()
+            .map_err(|_| "poisoned")? = Some(old_path);
+    }
+    let mut indexes = Vec::new();
+    for cwd in std::iter::once(&repo).chain(submodule.then_some(&files)) {
+        std::fs::write(cwd.join("kept.txt"), "staged\n")?;
+        git(cwd, &["add", "kept.txt"])?;
+        std::fs::write(cwd.join("kept.txt"), "unstaged\n")?;
+        let index = git(
+            cwd,
+            &["rev-parse", "--path-format=absolute", "--git-path", "index"],
+        )?;
+        indexes.push((cwd, index.clone(), std::fs::read(index.trim())?));
+    }
+    let id = server.thread_id.clone();
+    let threads = server
+        .store
+        .read(move |conn| reads::provider_threads(conn, &id))
+        .await?;
+    server
+        .enqueue(
+            "rewind",
+            EffectRequest::ProviderThreadRollback {
+                provider_thread_id: threads.first().ok_or("provider thread")?.id.clone(),
+                checkpoint_id: decode(&before["id"], "checkpoint")?,
+                scope_id: decode(&before["scopeId"], "scope")?,
+                restore_files: Some(true),
+            },
+        )
+        .await?;
+    let effect = server.claim().await?.ok_or("missing rewind")?;
+    let result = server.effects.execute(&effect, false).await;
+    assert_eq!(
+        server.trace.count("rollback:before"),
+        usize::from(late),
+        "{result:?}"
+    );
+    if late {
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(server.run_status().await?, "rolled_back");
+        let id = server.thread_id.clone();
+        let thread = server
+            .store
+            .read(move |conn| reads::thread(conn, &id))
+            .await?
+            .ok_or("thread")?;
+        let left = thread
+            .rollback_unrestored
+            .flatten()
+            .ok_or("missing partial rewind")?;
+        assert_eq!(left.request_id, effect.command_id);
+        assert_eq!(left.repositories.len(), 1);
+        // The outcome was committed but the worker's success receipt was lost.
+        assert!(server.effects.execute(&effect, false).await.is_ok());
+        assert_eq!(server.trace.count("rollback:before"), 1);
+        assert_eq!(server.trace.count("command:checkpoint.rollback.fail"), 0);
+    } else {
+        assert!(result.is_err());
+        assert_eq!(server.run_status().await?, "completed");
+        assert_eq!(server.checkpoints().await?, checkpoints);
+        assert!(
+            server
+                .trace
+                .lines()
+                .iter()
+                .any(|line| line.contains("Git LFS"))
+        );
+    }
+    for (cwd, path, original) in indexes {
+        assert_eq!(std::fs::read(path.trim())?, original, "{}", cwd.display());
+        assert_eq!(std::fs::read_to_string(cwd.join("kept.txt"))?, "unstaged\n");
+        assert_eq!(git(cwd, &["show", ":kept.txt"])?, "staged\n");
+    }
+    assert_eq!(
+        std::fs::read_to_string(files.join("model.bin"))?,
+        pointer(&new)
+    );
+    assert!(repo.join("made-by-the-turn.txt").exists());
+    let smudged = Path::new(common.trim()).join("smudged");
+    assert!(!smudged.exists());
+    // Prove the stand-in would have detected a checkout.
+    git(&files, &["cat-file", "--filters", "HEAD:model.bin"])?;
+    assert!(smudged.exists());
+    Ok(())
+}
+
 #[test]
 #[ignore = "checkpoints are off by default"]
 fn a_rewind_with_its_files_cut_at_any_point_is_finished_after_the_restart() -> Outcome {
     rewind_cut_at_any_point(true)
+}
+
+async fn enqueue_rewind(server: &Server, files: bool) -> Outcome {
+    let before = server
+        .checkpoints()
+        .await?
+        .into_iter()
+        .find(|checkpoint| checkpoint["ordinalWithinScope"] == 0)
+        .ok_or("no checkpoint from before the turn")?;
+    let id = server.thread_id.clone();
+    let threads = server
+        .store
+        .read(move |conn| reads::provider_threads(conn, &id))
+        .await?;
+    let provider_thread = threads.first().ok_or("provider thread")?.id.clone();
+    server
+        .enqueue(
+            "rewind",
+            EffectRequest::ProviderThreadRollback {
+                provider_thread_id: provider_thread,
+                checkpoint_id: decode(&before["id"], "checkpoint")?,
+                scope_id: decode(&before["scopeId"], "scope")?,
+                restore_files: Some(files),
+            },
+        )
+        .await
+}
+
+#[tokio::test]
+async fn a_move_confirmed_before_the_rewind_lease_protects_the_source() -> Outcome {
+    let dir = folder()?;
+    let server = after_the_turn(&dir, true).await?;
+    server.step().await?;
+    enqueue_rewind(&server, true).await?;
+    let effect = server.claim().await?.ok_or("no rewind")?;
+    let store = server.store.clone();
+    let id = server.thread_id.clone();
+    let handoff = decode(
+        &json!({
+            "state": "departed", "handoffId": "move-one", "label": "Laptop",
+            "environmentId": "laptop", "threadId": "destination",
+        }),
+        "departure",
+    )?;
+    *server
+        .double
+        .before_rollback_lease
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = Some(Box::pin(async move {
+        let result = store
+            .transact(move |tx| {
+                let mut thread = reads::thread(tx.conn(), &id)?
+                    .ok_or(Error::ThreadNotFound { thread_id: id })?;
+                thread.handoff = Some(handoff);
+                tx.load(&Records {
+                    threads: vec![thread],
+                    ..Records::default()
+                })
+            })
+            .await;
+        assert!(result.is_ok(), "{result:?}");
+    }));
+    let outcome = server.effects.execute(&effect, true).await;
+    assert!(
+        matches!(
+            outcome,
+            Err(Failure::Error(Error::ThreadMoved { departed: true, .. }))
+        ),
+        "{outcome:?}"
+    );
+    assert_eq!(server.trace.count("rollback:before"), 0);
+    assert!(dir.join("repository/made-by-the-turn.txt").exists());
+    Ok(())
 }
 
 fn rewind_cut_at_any_point(files: bool) -> Outcome {
@@ -1333,29 +1627,7 @@ fn rewind_cut_at_any_point(files: bool) -> Outcome {
         let dir = folder()?;
         let server = after_the_turn(&dir, files).await?;
         server.step().await?;
-        let before = server
-            .checkpoints()
-            .await?
-            .into_iter()
-            .find(|checkpoint| checkpoint["ordinalWithinScope"] == 0)
-            .ok_or("no checkpoint from before the turn")?;
-        let id = server.thread_id.clone();
-        let threads = server
-            .store
-            .read(move |conn| reads::provider_threads(conn, &id))
-            .await?;
-        let provider_thread = threads.first().ok_or("provider thread")?.id.clone();
-        server
-            .enqueue(
-                "rewind",
-                EffectRequest::ProviderThreadRollback {
-                    provider_thread_id: provider_thread,
-                    checkpoint_id: decode(&before["id"], "checkpoint")?,
-                    scope_id: decode(&before["scopeId"], "scope")?,
-                    restore_files: Some(files),
-                },
-            )
-            .await?;
+        enqueue_rewind(&server, files).await?;
         let made = dir.join("repository/made-by-the-turn.txt");
         assert!(made.exists());
         crash(&dir, point)?;

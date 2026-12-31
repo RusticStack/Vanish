@@ -167,7 +167,7 @@ impl Inner {
                     terminal,
                     spawned.output,
                 ));
-                self.started.notify_one();
+                self.poll_changed.notify_one();
             }
             Err((message, error)) => {
                 tracing::error!(
@@ -201,6 +201,7 @@ impl Inner {
             return;
         };
         self.options.host.terminal_processes(&key.0, &key.1, None);
+        self.poll_changed.notify_one();
         self.escalate(terminal);
     }
 
@@ -248,6 +249,7 @@ impl Inner {
         if !visible.is_empty() {
             session.history.append(&visible);
         }
+        session.wake_poll(&self.poll_changed);
         let sequence = session.advance();
         if !omitted.is_empty() {
             session.record_omitted(omitted);
@@ -281,6 +283,7 @@ impl Inner {
             return;
         }
         session.detach();
+        self.poll_changed.notify_one();
         session.exit_code = exit_code;
         session.exit_signal = exit_signal;
         let sequence = session.advance();

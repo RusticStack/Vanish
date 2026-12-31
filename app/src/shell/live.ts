@@ -20,7 +20,7 @@ export interface LiveList<R> {
   find(key: string): R | undefined;
 }
 
-export function liveValue<T>(source: { now(): T; onChange: Listen<T> }): Accessor<T> {
+export function liveValue<T>(source: { now(): T; onChange(listener: () => void): () => void }): Accessor<T> {
   const value = signal(source.now());
   let over = false;
   // The value that comes along may be an older one: nsh does not keep calls from Rust in order. And one that was on

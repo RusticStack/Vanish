@@ -21,7 +21,7 @@ function Form(props: { request: MoveChoice }) {
 
   const open = computed(() => (places() ?? []).filter(isOpen));
   const place = computed(() => open().find((one) => one.environmentId === picked()));
-  const choice = moveTarget(place, review, JSON.stringify([chat.server, chat.thread]));
+  const choice = moveTarget(place, review, chat);
   let generation = 0;
   let stop: (() => void) | undefined;
   cleanup(() => { ++generation; stop?.(); });
@@ -77,9 +77,8 @@ function Form(props: { request: MoveChoice }) {
           return;
         }
       }
-      const note = choice.take();
+      const note = await choice.take();
       await sidebarData().moveAway(chat, selection, schedule?.stopFirst, note.prompt, note.revision);
-      note.done();
       close();
     } catch (error) {
       say(error);

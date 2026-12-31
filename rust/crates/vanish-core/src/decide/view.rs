@@ -19,9 +19,7 @@ use vanish_contracts::{
 };
 use vanish_db::rusqlite::{Connection, Params};
 
-use super::items::TurnItemExt;
 use super::queue;
-use crate::ids;
 use crate::model::{Effect, EffectStatus, Error, ProjectRecord};
 use crate::store::reads;
 
@@ -387,21 +385,47 @@ impl<'c> View<'c> {
              ORDER BY ordinal",
             [thread_id.as_str(), ordinals.as_str()],
         )?;
-        let mut prompts = Vec::new();
         // Without a fresh run there is no boundary and no scheduled fresh session to tell apart.
-        if runs.iter().any(|run| run.fresh_context == Some(true)) {
-            for run in &runs {
-                prompts.extend(self.run_items_of_type(thread_id, &run.id, "user_message")?);
-                if let Some(item) = self.turn_item(&ids::user_turn_item(&run.user_message_id))?
-                    && !prompts
-                        .iter()
-                        .any(|known| known.item_id() == item.item_id())
-                {
-                    prompts.push(item);
-                }
-            }
-        }
+        let prompts = if runs.iter().any(|run| run.fresh_context == Some(true)) {
+            self.context_prompts(&runs)?
+        } else {
+            Vec::new()
+        };
         Ok((runs, prompts))
+    }
+
+    /// Also match by prompt id for a run whose first prompt is stored without a run.
+    pub(crate) fn context_prompts<'r>(
+        &self,
+        runs: impl IntoIterator<Item = &'r OrchestrationV2Run>,
+    ) -> Result<Vec<OrchestrationV2TurnItem>, Error> {
+        let wanted: Vec<_> = runs
+            .into_iter()
+            .map(|run| (&run.thread_id, &run.id, &run.user_message_id))
+            .collect();
+        if wanted.is_empty() {
+            return Ok(Vec::new());
+        }
+        let wanted = serde_json::to_string(&wanted).map_err(|error| Error::StoredRecord {
+            table: "context prompts",
+            cause: error.to_string(),
+        })?;
+        // The run index avoids scanning a run's tools. The message index also finds
+        // imported prompts whose item id does not derive from their message id.
+        self.bodies(
+            "items",
+            "SELECT body FROM items WHERE row IN (
+                SELECT i.row FROM json_each(?1) wanted CROSS JOIN items AS i
+                  ON i.run_id = json_extract(wanted.value, '$[1]')
+                 AND +i.thread_id = json_extract(wanted.value, '$[0]') AND i.type = 'user_message'
+                UNION ALL
+                SELECT i.row FROM json_each(?1) wanted CROSS JOIN items AS i
+                  ON i.thread_id = json_extract(wanted.value, '$[0]')
+                 AND json_extract(i.body, '$.messageId') = json_extract(wanted.value, '$[2]')
+                 AND i.type IN ('user_message', 'assistant_message')
+            ) AND type = 'user_message' ORDER BY ordinal, id",
+            [wanted],
+        )
     }
 
     /// A run whose worktree preparation failed or was stopped before the run could start.

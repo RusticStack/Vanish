@@ -84,6 +84,10 @@ pub(super) struct Backoff {
 }
 
 impl Backoff {
+    pub(super) fn repeated(self) -> bool {
+        self.wait > FIRST_BACKOFF
+    }
+
     pub(super) fn after(previous: Option<Self>, now: i64) -> Self {
         let wait = previous.map_or(FIRST_BACKOFF, |previous| (previous.wait * 2).min(SLOW));
         Self {

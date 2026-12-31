@@ -2,6 +2,18 @@
 
 use std::io;
 
+/// The identity of a running agent. The provider owns the launcher. Orphans remain
+/// in the control group or become children of the supervisor at root.
+#[derive(Debug, Clone)]
+pub struct AgentLaunch {
+    pub launcher: u32,
+    pub root: u32,
+    pub program: u32,
+    pub started: u64,
+    pub control_group: Option<String>,
+    pub thread_id: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProcessEntry {
     pub pid: u32,
@@ -31,6 +43,12 @@ pub(crate) fn parse_stat(stat: &str) -> Option<(&str, Vec<&str>)> {
 #[cfg(unix)]
 pub(crate) fn read_stat(pid: u32) -> Option<String> {
     std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()
+}
+
+#[cfg(unix)]
+pub(super) fn started(pid: u32) -> Option<u64> {
+    let stat = read_stat(pid)?;
+    parse_stat(&stat)?.1.get(19)?.parse().ok()
 }
 
 #[cfg(unix)]

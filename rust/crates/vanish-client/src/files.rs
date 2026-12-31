@@ -5,7 +5,6 @@
 
 pub mod archive;
 pub mod database;
-pub mod diagram;
 pub mod diff;
 pub mod document;
 pub mod kind;

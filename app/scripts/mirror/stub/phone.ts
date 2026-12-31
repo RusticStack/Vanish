@@ -4,7 +4,7 @@ type Way = "open" | "noNetwork" | "tailscaleOff";
 export interface Computer { id: string; label: string; address: string; phase: ComputerPhase; problem?: string | null }
 interface ComputerList { computers: Computer[]; way: Way; stayConnected: boolean }
 export type ComputerProblem = "address" | "noNetwork" | "tailscaleOff" | "unknownName" | "notTailscale" | "noServer" | "noAnswer" | "notVanish" | "otherName" | "notLetIn";
-interface ComputerAnswer { problem?: ComputerProblem | null; said?: string | null; name?: string | null }
+interface ComputerAnswer { problem?: ComputerProblem | null; said?: string | null; name?: string | null; environmentId?: string | null }
 
 const problems: Record<string, ComputerProblem> = {
   "?": "address", offline: "noNetwork", untailed: "tailscaleOff", nowhere: "unknownName", "example.com": "notTailscale", empty: "noServer", asleep: "noAnswer", router: "notVanish", alias: "otherName", office: "notLetIn",
@@ -36,14 +36,14 @@ export const Computers = {
   async ask(host: string, _port: string): Promise<ComputerAnswer> {
     const problem = problems[host.trim()];
     if (problem) return { problem, said: problem === "notLetIn" ? "This device belongs to another Tailscale user than the PC running Vanish. Only your own devices can connect." : null };
-    return { name: host.trim().toUpperCase() };
+    return { name: host.trim().toUpperCase(), environmentId: host.trim().toLowerCase() };
   },
-  add(host: string, port: string, label: string) {
+  add(host: string, port: string, label: string, _environmentId: string | null) {
     const id = `computer-${++made}`;
     change({ computers: [...list.computers, { id, label, address: address(host, port), phase: "connected" }] });
     return id;
   },
-  edit(id: string, host: string, port: string, label: string) {
+  edit(id: string, host: string, port: string, label: string, _environmentId: string | null) {
     change({ computers: list.computers.map((computer) => (computer.id === id ? { ...computer, label, address: address(host, port) } : computer)) });
   },
   remove: (id: string) => change({ computers: list.computers.filter((computer) => computer.id !== id) }),

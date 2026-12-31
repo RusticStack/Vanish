@@ -79,3 +79,11 @@ pub struct ThreadHandoffTarget {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
 }
+
+/// What was chosen on the source, paired with the folder that actually landed.
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
+#[serde(rename_all = "camelCase")]
+pub struct OrchestrationV2ImportDestination {
+    pub target: ThreadHandoffTarget,
+    pub worktree_path: String,
+}

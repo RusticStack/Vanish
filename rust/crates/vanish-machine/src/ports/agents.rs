@@ -1,94 +1,321 @@
-//! Which listeners an agent started. An agent and every job below it carry its chat in their
-//! environment, so a server stays known after the shell that started it has ended.
+//! Local servers below known Linux launches. Inspect only their scope or supervised tree.
 
-use std::collections::HashMap;
-use std::fs::{read, read_to_string};
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::Path;
+use vanish_terminal::process::AgentLaunch;
 
 use super::DEVTOOLS_ARGUMENT;
-use super::stop::{Member, own_command};
+use super::listeners;
 
-/// Set by the crates that start agents and terminals.
-const THREAD_ENV: &str = "VANISH_THREAD_ID";
-/// Set next to it on a tool server that an agent starts outside its own process group.
-const MCP_SERVER_ENV: &str = "VANISH_MCP_SERVER";
+use super::stop::{Member as Process, stat};
 
-/// The chat of each listening process, or `None`. A process keeps the environment it started with,
-/// so it is read once for as long as it listens.
-#[derive(Default)]
-pub(super) struct AgentServers(HashMap<u32, Option<String>>);
+fn in_scope(group: &Path) -> Option<HashSet<u32>> {
+    let mut found = HashSet::new();
+    let mut folders = vec![group.to_owned()];
+    while let Some(folder) = folders.pop() {
+        for line in fs::read_to_string(folder.join("cgroup.procs"))
+            .ok()?
+            .lines()
+        {
+            found.insert(line.parse().ok()?);
+        }
+        for entry in fs::read_dir(folder).ok()? {
+            let entry = entry.ok()?;
+            if entry.file_type().ok()?.is_dir() {
+                folders.push(entry.path());
+            }
+        }
+    }
+    Some(found)
+}
 
-impl AgentServers {
-    pub(super) fn update(&mut self, pids: &[u32]) {
-        let mut before = std::mem::take(&mut self.0);
-        for &pid in pids {
-            let thread = before.remove(&pid).unwrap_or_else(|| thread_of(pid));
-            self.0.insert(pid, thread);
+/// Every thread can start commands. A detached process is still in this tree because
+/// the supervisor adopts it on the exit of its parent.
+fn below(proc: &Path, root: u32) -> Option<HashSet<u32>> {
+    let mut found = HashSet::from([root]);
+    let mut pending = vec![root];
+    while let Some(pid) = pending.pop() {
+        for task in fs::read_dir(proc.join(format!("{pid}/task"))).ok()? {
+            let children = fs::read_to_string(task.ok()?.path().join("children")).ok()?;
+            for child in children.split_whitespace() {
+                let child = child.parse().ok()?;
+                if found.insert(child) {
+                    if stat(proc, child)?.parent != pid {
+                        return None;
+                    }
+                    pending.push(child);
+                }
+            }
+        }
+    }
+    Some(found)
+}
+
+fn owned(proc: &Path, launch: &AgentLaunch) -> bool {
+    stat(proc, launch.root).is_some_and(|root| {
+        root.started == launch.started
+            && (launch.root == launch.launcher || root.parent == launch.launcher)
+    })
+}
+
+fn commands(proc: &Path, cgroups: &Path, launch: &AgentLaunch) -> Option<HashMap<u32, Process>> {
+    if !owned(proc, launch) {
+        return None;
+    }
+    let members = match &launch.control_group {
+        Some(path) => in_scope(&cgroups.join(path.strip_prefix('/')?))?,
+        None => below(proc, launch.root)?,
+    };
+    if !members.contains(&launch.root) || !members.contains(&launch.program) {
+        return None;
+    }
+    let program = stat(proc, launch.program)?;
+    if launch.root != launch.program && program.parent != launch.root {
+        return None;
+    }
+    let mut commands = HashMap::new();
+    for pid in members {
+        if pid == launch.root || pid == launch.program {
+            continue;
+        }
+        let member = stat(proc, pid)?;
+        // An agent's own process group includes its tools, not its shell commands.
+        if member.group != program.group {
+            commands.insert(pid, member);
+        }
+    }
+    if !owned(proc, launch) {
+        return None;
+    }
+    Some(commands)
+}
+
+pub(super) struct Server {
+    pub(super) pid: u32,
+    pub(super) started: u64,
+    pub(super) group: u32,
+    pub(super) command: Option<String>,
+}
+
+pub(super) struct Agent {
+    pub(super) launch: AgentLaunch,
+    pub(super) servers: Vec<Server>,
+    complete: bool,
+}
+
+impl Agent {
+    fn inspect(
+        proc: &Path,
+        launch: AgentLaunch,
+        members: Option<HashMap<u32, Process>>,
+        snapshot: &listeners::Snapshot,
+    ) -> Self {
+        let mut agent = Self {
+            launch,
+            servers: Vec::new(),
+            complete: false,
+        };
+        let Some(members) = members else { return agent };
+        agent.complete = !members.keys().any(|pid| snapshot.unreadable.contains(pid));
+        let pids: HashSet<_> = snapshot.listeners.iter().filter_map(|s| s.pid).collect();
+        for pid in pids {
+            let Some(process) = members.get(&pid) else {
+                continue;
+            };
+            let args = fs::read(proc.join(format!("{pid}/cmdline"))).ok();
+            if !stat(proc, pid)
+                .is_some_and(|p| p.started == process.started && p.group == process.group)
+            {
+                agent.complete = false;
+                continue;
+            }
+            let Some(args) = args else {
+                agent.complete = false;
+                continue;
+            };
+            if args
+                .split(|b| *b == 0)
+                .any(|arg| arg.starts_with(DEVTOOLS_ARGUMENT.as_bytes()))
+            {
+                continue;
+            }
+            let group = process.group;
+            let command = members.get(&group).and_then(|leader| {
+                let bytes = fs::read(proc.join(format!("{group}/cmdline"))).ok()?;
+                if stat(proc, group)?.started != leader.started {
+                    return None;
+                }
+                shell_command(&bytes)
+            });
+            agent.servers.push(Server {
+                pid,
+                started: process.started,
+                group,
+                command,
+            });
+        }
+        if !owned(proc, &agent.launch) {
+            agent.servers.clear();
+            agent.complete = false;
+        }
+        agent
+    }
+
+    /// The provider owns the launcher. A shared launcher protects only the chats using it.
+    pub(super) fn activity(agents: &[Self], thread: &str, processes: &[u32]) -> Option<bool> {
+        let matches = |agent: &&Self| {
+            let id = agent.launch.thread_id.as_deref();
+            match processes.first() {
+                Some(pid) => agent.launch.launcher == *pid && id.is_none_or(|id| id == thread),
+                None => id == Some(thread),
+            }
+        };
+        let mut known = processes.is_empty();
+        for agent in agents.iter().filter(matches) {
+            if !agent.servers.is_empty() {
+                return Some(true);
+            }
+            if !agent.complete {
+                return None;
+            }
+            known = true;
+        }
+        known.then_some(false)
+    }
+}
+
+/// A tool item can be matched only while the group's original shell is still there.
+fn shell_command(command: &[u8]) -> Option<String> {
+    let mut args = command.split(|b| *b == 0);
+    let name = std::str::from_utf8(args.next()?).ok()?.rsplit('/').next()?;
+    if !matches!(name, "bash" | "sh" | "dash" | "zsh" | "fish") {
+        return None;
+    }
+    args.find(|flag| matches!(*flag, b"-c" | b"-lc"))?;
+    Some(std::str::from_utf8(args.next()?).ok()?.to_owned())
+}
+
+#[cfg(unix)]
+pub(super) fn scan(
+    launches: Vec<AgentLaunch>,
+    mut terminals: HashSet<u32>,
+) -> Option<(Vec<listeners::Listener>, Vec<Agent>)> {
+    let proc = Path::new("/proc");
+    let members: Vec<_> = launches
+        .into_iter()
+        .map(|launch| {
+            let processes = commands(proc, Path::new("/sys/fs/cgroup"), &launch);
+            if let Some(processes) = &processes {
+                terminals.extend(processes.keys().copied());
+            }
+            (launch, processes)
+        })
+        .collect();
+    let snapshot = listeners::snapshot(&terminals)?;
+    let agents = members
+        .into_iter()
+        .map(|(launch, members)| Agent::inspect(proc, launch, members, &snapshot))
+        .collect();
+    Some((snapshot.listeners, agents))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::listeners::{Listener, Snapshot};
+    use super::*;
+
+    fn process(proc: &Path, pid: u32, parent: u32, group: u32, started: u64, children: &str) {
+        let path = proc.join(pid.to_string());
+        let task = path.join("task").join(pid.to_string());
+        fs::create_dir_all(&task).unwrap();
+        fs::write(task.join("children"), children).unwrap();
+        let zeros = "0 ".repeat(16);
+        fs::write(
+            path.join("stat"),
+            format!("{pid} (a ) name) S {parent} {group} {zeros}{started} 0"),
+        )
+        .unwrap();
+        fs::write(path.join("cmdline"), "bash\0-lc\0npm start\0").unwrap();
+    }
+
+    fn launch() -> AgentLaunch {
+        AgentLaunch {
+            launcher: 10,
+            root: 11,
+            program: 12,
+            started: 80,
+            control_group: None,
+            thread_id: Some("chat".into()),
         }
     }
 
-    pub(super) fn thread(&self, pid: u32) -> Option<&str> {
-        self.0.get(&pid)?.as_deref()
+    #[test]
+    fn detached_servers_are_protected_until_a_complete_fresh_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let proc = dir.path();
+        process(proc, 11, 10, 11, 80, "12 20");
+        process(proc, 12, 11, 12, 81, "13");
+        process(proc, 13, 12, 12, 83, "");
+        process(proc, 20, 11, 20, 85, "");
+        let sockets = |pid, unreadable| Snapshot {
+            listeners: vec![Listener { port: 3000, pid }],
+            unreadable,
+        };
+        let query = |launch: AgentLaunch, snapshot: &Snapshot| {
+            let members = commands(proc, proc, &launch);
+            Agent::inspect(proc, launch, members, snapshot)
+        };
+        let unreadable = query(launch(), &sockets(None, HashSet::from([20])));
+        assert_eq!(Agent::activity(&[unreadable], "chat", &[10]), None);
+        let confirmed = query(launch(), &sockets(Some(20), HashSet::new()));
+        assert_eq!(confirmed.servers.len(), 1);
+        let server = &confirmed.servers[0];
+        assert_eq!((server.pid, server.started, server.group), (20, 85, 20));
+        assert_eq!(server.command.as_deref(), Some("npm start"));
+        assert_eq!(Agent::activity(&[confirmed], "chat", &[10]), Some(true));
+        let gone = query(launch(), &sockets(None, HashSet::from([13, 1000])));
+        assert_eq!(Agent::activity(&[gone], "chat", &[10]), Some(false));
+
+        let mut shared = launch();
+        shared.thread_id = None;
+        let shared = query(shared, &sockets(Some(20), HashSet::new()));
+        assert_eq!(
+            Agent::activity(std::slice::from_ref(&shared), "other", &[10]),
+            Some(true)
+        );
+        assert_eq!(Agent::activity(&[shared], "other", &[999]), None);
+        let before = commands(proc, proc, &launch());
+        process(proc, 11, 1, 11, 80, "12 20");
+        let lost = Agent::inspect(proc, launch(), before, &sockets(None, HashSet::new()));
+        assert_eq!(
+            Agent::activity(&[lost], "chat", &[10]),
+            None,
+            "the launcher exited during the scan"
+        );
+        process(proc, 11, 10, 11, 99, "12 20");
+        let reused = query(launch(), &sockets(Some(20), HashSet::new()));
+        assert_eq!(Agent::activity(&[reused], "chat", &[10]), None);
     }
 
-    pub(super) fn has_any(&self) -> bool {
-        self.0.values().any(Option::is_some)
+    #[test]
+    fn the_owned_scope_includes_nested_commands_and_rejects_an_incomplete_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let proc = dir.path();
+        let mut launch = launch();
+        launch.program = launch.root;
+        launch.control_group = Some("/ours".into());
+        process(proc, 11, 10, 11, 80, "");
+        process(proc, 20, 1, 20, 85, "");
+        let nested = proc.join("ours/subgroup");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(proc.join("ours/cgroup.procs"), "11").unwrap();
+        assert!(commands(proc, proc, &launch).is_none());
+        fs::write(nested.join("cgroup.procs"), "20").unwrap();
+        let found = commands(proc, proc, &launch).unwrap();
+        assert_eq!(found.len(), 1);
+        assert!(found.contains_key(&20));
+        fs::write(nested.join("cgroup.procs"), "20\nabc").unwrap();
+        assert!(commands(proc, proc, &launch).is_none());
     }
-
-    pub(super) fn forget(&mut self, pid: u32) {
-        self.0.remove(&pid);
-    }
-
-    pub(super) fn clear(&mut self) {
-        self.0.clear();
-    }
-}
-
-/// The command of an agent that leads the group `leader`. A parent that cannot be read leaves it
-/// unknown, since the name may come from there.
-pub(super) fn command(leader: u32, table: &[Member], name: &str) -> Option<String> {
-    let parent = table.iter().find(|member| member.pid == leader)?.parent;
-    let environ = |pid: u32| read(format!("/proc/{pid}/environ")).ok();
-    own_command(&environ(leader)?, &environ(parent)?, name)
-}
-
-fn variable(environ: &[u8], name: &str) -> Option<String> {
-    let value = environ
-        .split(|byte| *byte == 0)
-        .find_map(|entry| entry.strip_prefix(name.as_bytes())?.strip_prefix(b"="))?;
-    Some(String::from_utf8_lossy(value).trim().to_owned())
-}
-
-fn thread_of(pid: u32) -> Option<String> {
-    let environ = read(format!("/proc/{pid}/environ")).ok()?;
-    let thread = variable(&environ, THREAD_ENV).filter(|thread| !thread.is_empty())?;
-    let command = read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
-    let mut arguments = command.split(|byte| *byte == 0);
-    // A browser that an agent drives listens for its tools only.
-    if arguments.any(|argument| argument.starts_with(DEVTOOLS_ARGUMENT.as_bytes())) {
-        return None;
-    }
-    let own = parent_and_group(pid);
-    let is_tool_server = || {
-        let (parent, group) = own?;
-        let is_marked = group == pid && variable(&environ, MCP_SERVER_ENV).is_some();
-        (is_marked && is_agent(parent)).then_some(())
-    };
-    (!is_agent(pid) && is_tool_server().is_none()).then_some(thread)
-}
-
-/// Whether this is an agent itself. Agents are started by this server and run every command in a
-/// process group of its own, so what stays in the group of the agent is a part of it.
-fn is_agent(pid: u32) -> bool {
-    let server = std::process::id();
-    let Some((parent, group)) = parent_and_group(pid) else {
-        return false;
-    };
-    parent == server || parent_and_group(group).is_some_and(|(parent, _)| parent == server)
-}
-
-fn parent_and_group(pid: u32) -> Option<(u32, u32)> {
-    let stat = read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    // The name before it may hold spaces and parentheses.
-    let mut fields = stat.get(stat.rfind(')')? + 2..)?.split(' ').skip(1);
-    Some((fields.next()?.parse().ok()?, fields.next()?.parse().ok()?))
 }

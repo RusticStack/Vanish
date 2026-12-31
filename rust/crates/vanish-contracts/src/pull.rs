@@ -1,5 +1,7 @@
 //! Pull request pages name an instance and a repository. Parsing one grants no access to the host.
 
+pub mod chains;
+
 use url::{Host, Position, Url};
 
 use crate::check::{self, Rule};
@@ -24,12 +26,19 @@ pub fn is_instance(host: &str) -> bool {
 /// For stored links and watch identifiers. A parsed root already has a canonical authority.
 #[must_use]
 pub fn host_key(host: &str) -> String {
+    host_key_with_capacity(host, 0)
+}
+
+fn host_key_with_capacity(host: &str, extra: usize) -> String {
     let host = host.trim();
+    let mut key = String::with_capacity(host.len() + extra);
     if is_instance(host) {
-        host.trim_end_matches('/').to_owned()
+        key.push_str(host.trim_end_matches('/'));
     } else {
-        host.to_ascii_lowercase()
+        key.push_str(host);
+        key.make_ascii_lowercase();
     }
+    key
 }
 
 /// Compare stored hosts without allocating in the chat event path.

@@ -877,6 +877,54 @@ async fn restores_cached_checkpoint_bytes_without_consulting_the_new_lfs_address
 }
 
 #[tokio::test]
+async fn a_prepared_rewind_uses_the_checked_commits_even_if_the_refs_move() {
+    let root = tempfile::tempdir().unwrap();
+    with_submodule(root.path());
+    let repo = r(root.path());
+    let child = repo.join("vendor");
+    let checkpoints = Checkpoints::new(git());
+    edit_submodule(root.path());
+    checkpoints
+        .capture(
+            CaptureInput {
+                cwd: repo.clone(),
+                checkpoint_ref: checkpoint(1),
+                ..CaptureInput::default()
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    let plan = checkpoints
+        .prepare_restore(RestoreInput {
+            cwd: repo.clone(),
+            checkpoint_ref: checkpoint(1),
+            ..RestoreInput::default()
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    for path in [&repo, &child] {
+        run(path, &["update-ref", &checkpoint(1), "HEAD"]);
+    }
+    scramble_submodule(root.path());
+    checkpoints.restore_prepared(vec![plan]).await.unwrap();
+    assert_eq!(
+        std::fs::read_to_string(repo.join("a.txt")).unwrap(),
+        "outer\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(child.join("m.txt")).unwrap(),
+        "module changed\n"
+    );
+    assert!(!child.join("extra/file.txt").exists());
+    for path in [&repo, &child] {
+        assert_eq!(run(path, &["diff", "--cached", "--name-only"]), "");
+        assert!(!run(path, &["for-each-ref", "--format=%(refname)"]).contains("pre-rewind"));
+    }
+}
+
+#[tokio::test]
 async fn missing_lfs_object_refuses_undo_before_staging_or_files_change() {
     if !lfs_available() {
         return;

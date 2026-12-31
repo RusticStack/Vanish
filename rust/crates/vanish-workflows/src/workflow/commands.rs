@@ -6,6 +6,7 @@ use std::time::Duration;
 use serde_json::{Map, Value};
 use tokio::sync::oneshot;
 use vanish_contracts as wire;
+use vanish_db::rusqlite::Transaction;
 use vanish_terminal::process::{self, RunError, RunInput};
 use wire::WorkflowRunStatus as Status;
 use wire::WorkflowStepKind as StepKind;
@@ -20,7 +21,9 @@ use crate::time;
 
 const MAX_OUTPUT: usize = 4 * 1024 * 1024;
 const ERROR_TAIL: usize = 1_000;
-const END_STEP: &str = "@end";
+pub(super) const END_STEP: &str = "@end";
+const INTERRUPTED: &str = "The server stopped before recording the command's result. Check that \
+    the command and its children have stopped and that it is safe to retry before resuming.";
 /// A cancelled run keeps trying to give back what it took.
 const CANCELLED_END_DELAYS: [Duration; 4] = [
     Duration::from_secs(5 * 60),
@@ -118,6 +121,52 @@ impl Done {
     }
 }
 
+/// An open command without a retry date may still have writers, even after an orderly
+/// shutdown. Hold its places and require a person to resume before any run is driven.
+pub(super) fn recover(
+    tx: &Transaction<'_>,
+    stamp: &str,
+) -> Result<Vec<(store::Run, String)>, Error> {
+    let runs = store::strings(
+        tx,
+        "SELECT DISTINCT run_id FROM workflow_steps
+         WHERE open = 1 AND kind = 'command' AND due_at IS NULL",
+        [],
+    )?;
+    let mut paused = Vec::new();
+    for id in runs {
+        let mut run = store::require(tx, &id)?;
+        let steps: Vec<Step> = store::records(
+            tx,
+            "SELECT record FROM workflow_steps WHERE run_id = ?1
+             AND open = 1 AND kind = 'command' AND due_at IS NULL ORDER BY seq",
+            [&id],
+        )?;
+        let mut interrupted = Vec::new();
+        for mut step in steps {
+            // The timer can stop indexing an unreachable retry without changing its record.
+            if step.due_at.is_none() {
+                step.fail(INTERRUPTED, stamp);
+                store::save_step(tx, &id, &mut step)?;
+                interrupted.push(step.name);
+            }
+        }
+        if interrupted.is_empty() || run.ended() && run.ending.is_none() {
+            continue;
+        }
+        let reason = super::cut(&format!("{}: {INTERRUPTED}", interrupted.join(", ")));
+        run.status = Status::Paused;
+        run.pauses += 1;
+        run.detail = Some(reason.clone());
+        stamp.clone_into(&mut run.updated_at);
+        run.resumes_at = None;
+        run.ended_at = None;
+        store::save_run(tx, &run)?;
+        paused.push((run, reason));
+    }
+    Ok(paused)
+}
+
 impl Workflows {
     pub(super) async fn walk_command(
         &self,
@@ -128,15 +177,8 @@ impl Workflows {
         row: Option<Step>,
         vars: &Map<String, Value>,
     ) -> Result<Flow, Error> {
-        let mut row = match row {
-            Some(row) => row,
-            None => {
-                let mut row = Step::new(name, StepKind::Step, State::Command, &self.stamp());
-                self.save_step(&walk.run.run_id, &mut row).await?;
-                walk.rows.insert(name.to_owned(), row.clone());
-                row
-            }
-        };
+        let mut row =
+            row.unwrap_or_else(|| Step::new(name, StepKind::Step, State::Command, &self.stamp()));
         let key = (walk.run.run_id.clone(), name.to_owned());
         let waiting = row.due_at.is_some_and(|due| due > self.now_ms());
         if waiting || self.memory().commands.contains_key(&key) {
@@ -146,7 +188,7 @@ impl Workflows {
             Ok(input) => input,
             Err(reason) => return Ok(paused(name, reason)),
         };
-        if row.due_at.take().is_some() {
+        if row.seq == 0 || row.due_at.take().is_some() {
             row.detail = None;
             self.save_step(&walk.run.run_id, &mut row).await?;
             walk.rows.insert(name.to_owned(), row);
@@ -235,19 +277,15 @@ impl Workflows {
         allow_failure: bool,
     ) -> Result<(), Error> {
         let _gate = self.inner.gate.lock().await;
-        self.memory()
-            .commands
-            .remove(&(run_id.to_owned(), name.to_owned()));
-        let (id, step) = (run_id.to_owned(), name.to_owned());
+        let key = (run_id.to_owned(), name.to_owned());
+        let (id, step) = key.clone();
         let found = self
             .read(move |c| Ok((store::run(c, &id)?, store::step(c, &id, &step)?)))
             .await?;
-        let (Some(run), Some(mut row)) = found else {
+        let (Some(run), Some(mut row)) = (found.0, found.1.filter(Step::open)) else {
+            self.memory().commands.remove(&key);
             return Ok(());
         };
-        if !row.open() {
-            return Ok(());
-        }
         let stamp = self.stamp();
         match result {
             Ok(output) => row.complete("done", output, &stamp),
@@ -278,7 +316,9 @@ impl Workflows {
                 }
             }
         }
+        // A failed write must not let another walk repeat the command.
         self.save_step(run_id, &mut row).await?;
+        self.memory().commands.remove(&key);
         self.pump(Queue::from([run_id.to_owned()])).await;
         Ok(())
     }

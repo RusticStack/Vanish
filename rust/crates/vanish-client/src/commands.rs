@@ -11,7 +11,7 @@ use vanish_contracts::{
 };
 use vanish_rpc::{CallError, Json};
 
-use crate::core::{Core, Session};
+use crate::core::{CommandSession, Core, Session};
 use crate::errors::CommandError;
 use crate::later;
 use crate::optimistic::ShellEdit;
@@ -318,7 +318,7 @@ fn place_fields(place: &PullRequestPlace) -> Value {
 }
 
 /// Where a new chat works.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Workspace {
     /// The project's own folder.
     Root { branch: Option<String> },
@@ -353,7 +353,7 @@ pub struct NewChat {
 }
 
 /// What happens to a message while the chat is working.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum Delivery {
     #[default]
     Auto,
@@ -379,39 +379,43 @@ pub struct SendMessage {
 }
 
 pub(crate) fn current_session(core: &Core, key: &ServerKey) -> Result<Rc<Session>, CommandError> {
+    session_for(core, key, false)
+}
+
+fn session_for(
+    core: &Core,
+    key: &ServerKey,
+    needs_list: bool,
+) -> Result<Rc<Session>, CommandError> {
     core.with(|state| {
         let server = state.servers.get(key).ok_or(CommandError::Stopped)?;
-        server
-            .session
-            .borrow()
-            .clone()
+        let session = if needs_list {
+            server.ready_session()
+        } else {
+            server.session.borrow().clone()
+        };
+        session
+            .filter(|_| core.mode.borrow().lists_live())
             .ok_or_else(|| CommandError::NotConnected(server.target.label.clone()))
     })
 }
 
 /// The next session after `ended`, unless waiting cannot bring one.
-async fn replacement(core: &Core, key: &ServerKey, ended: u64) -> Option<Rc<Session>> {
-    let mut sessions = core.with(|state| Some(state.servers.get(key)?.session.subscribe()))?;
-    loop {
-        let waiting = session_after(&mut sessions, ended);
-        match tokio::time::timeout(Duration::from_secs(1), waiting).await {
-            Ok(found) => return found,
-            Err(_) => {
-                let hopeless = core.with(|state| {
-                    state.servers.get(key).is_none_or(|server| {
-                        matches!(
-                            server.connection.phase,
-                            crate::Phase::Error
-                                | crate::Phase::Unsupported
-                                | crate::Phase::Available
-                        )
-                    })
-                });
-                if hopeless {
-                    return None;
-                }
-            }
-        }
+async fn replacement(
+    sessions: &mut tokio::sync::watch::Receiver<CommandSession>,
+    ended: u64,
+) -> Option<Rc<Session>> {
+    let found = sessions
+        .wait_for(|state| match state {
+            CommandSession::Unavailable => true,
+            CommandSession::Waiting => false,
+            CommandSession::Ready(session) => session.generation > ended,
+        })
+        .await
+        .ok()?;
+    match &*found {
+        CommandSession::Ready(session) => Some(session.clone()),
+        _ => None,
     }
 }
 
@@ -424,14 +428,27 @@ pub(crate) async fn request<M: Rpc>(
     resend: bool,
 ) -> Result<Json, CommandError> {
     let mut resends = 0;
+    // Subscribe before the first attempt. Replacing a server under the same key closes
+    // this watch; an old command must not travel to its replacement.
+    let mut sessions = if resend {
+        core.with(|state| Some(state.servers.get(key)?.commands.subscribe()))
+    } else {
+        None
+    };
     loop {
+        if !current_session(core, key).is_ok_and(|live| Rc::ptr_eq(&live, &session)) {
+            return Err(CommandError::ConnectionLost);
+        }
         match session.client.call(M::METHOD.name(), input).await {
             Ok(answer) => return Ok(answer),
             Err(CallError::Disconnected(_)) if resend && resends < MAX_RESENDS => {
                 resends += 1;
-                session = replacement(core, key, session.generation)
-                    .await
-                    .ok_or(CommandError::ConnectionLost)?;
+                session = replacement(
+                    sessions.as_mut().ok_or(CommandError::Stopped)?,
+                    session.generation,
+                )
+                .await
+                .ok_or(CommandError::ConnectionLost)?;
             }
             Err(error) => return Err(CommandError::from_call::<M>(&error)),
         }
@@ -480,6 +497,7 @@ pub(crate) async fn thread_command_as(
     command: ThreadCommand,
     id: &str,
 ) -> Result<Receipt, CommandError> {
+    let observed = later::observed(&core, &chat, &command);
     let shown = command.optimistic().and_then(|edit| {
         core.with(|state| {
             let (server, changes) = state.server(&chat.server)?;
@@ -489,10 +507,16 @@ pub(crate) async fn thread_command_as(
     let result = async {
         let lane = lane(&core, &chat).ok_or(CommandError::Stopped)?;
         let _turn = lane.lock().await;
-        let taken_back = later::take_back(&core, &chat, &command);
+        if let Some(cancelled) = later::take_back(&core, &chat, &command) {
+            later::save(&core, &chat.server).await?;
+            return Ok(cancelled);
+        }
         let sent = async {
-            let session = current_session(&core, &chat.server)?;
-            let wire = command.wire(&chat.thread, id);
+            let session = session_for(&core, &chat.server, observed.is_some())?;
+            let mut wire = command.wire(&chat.thread, id);
+            if let Some(row) = &observed {
+                later::condition(&mut wire, row);
+            }
             let answer = request::<methods::DispatchCommand>(
                 &core,
                 &chat.server,
@@ -504,7 +528,7 @@ pub(crate) async fn thread_command_as(
             receipt(&answer)
         }
         .await;
-        let outcome = later::outcome(&core, &chat, &command, id, taken_back, sent);
+        let outcome = later::outcome(&core, &chat, &command, id, observed.as_deref(), sent);
         if later::decides(&command) {
             later::save(&core, &chat.server).await?;
         }
@@ -527,7 +551,9 @@ pub(crate) async fn thread_command_as(
 fn add_pending(core: &Core, chat: &ChatKey, message: PendingMessage, launching: bool) {
     core.with(|state| {
         if let Some(server) = state.servers.get_mut(&chat.server) {
-            Arc::make_mut(server.pending.entry(chat.thread.clone()).or_default()).push(message);
+            let pending = server.pending.entry(chat.thread.clone()).or_default();
+            pending.sending.insert(message.message_id.clone());
+            Arc::make_mut(&mut pending.visible).push(message);
             if launching {
                 server.launching.insert(chat.thread.clone());
             }
@@ -551,11 +577,13 @@ fn settle_pending(core: &Core, chat: &ChatKey, message_id: &str, failed: bool) {
             .chats
             .get(&chat.thread)
             .is_some_and(|entry| entry.readers > 0);
-        if (failed || !shown)
-            && let Some(pending) = server.pending.get_mut(&chat.thread)
-        {
-            Arc::make_mut(pending).retain(|message| *message.message_id != *message_id);
-            if pending.is_empty() {
+        if let Some(pending) = server.pending.get_mut(&chat.thread) {
+            pending.sending.remove(message_id);
+            if failed || !shown {
+                Arc::make_mut(&mut pending.visible)
+                    .retain(|message| *message.message_id != *message_id);
+            }
+            if pending.visible.is_empty() {
                 server.pending.remove(&chat.thread);
             }
         }
@@ -740,6 +768,9 @@ async fn deliver(
             .ok_or(CommandError::Stopped)?;
         Ok::<_, CommandError>((server.target.label.clone(), server.session.subscribe()))
     })?;
+    if !core.mode.borrow().lists_live() {
+        return Err(CommandError::NotConnected(label));
+    }
     let session = tokio::time::timeout(UNSENT_WAIT, session_after(&mut sessions, 0))
         .await
         .map_err(|_| CommandError::NotConnected(label.clone()))?
@@ -778,6 +809,152 @@ mod tests {
     use super::*;
     use vanish_contracts::OrchestrationV2Command as Command;
     use vanish_contracts::OrchestrationV2ThreadLaunchInput as Launch;
+
+    fn pending(id: &str) -> PendingMessage {
+        PendingMessage {
+            message_id: id.into(),
+            text: id.into(),
+            attachments: Arc::default(),
+            context: None,
+            created_at: crate::time::now(),
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_waiting_request_has_no_clock() {
+        let (ready, mut sessions) = tokio::sync::watch::channel(CommandSession::Waiting);
+        let mut session = std::pin::pin!(replacement(&mut sessions, 0));
+        let mut polls = 0;
+        let watched = std::future::poll_fn(|cx| {
+            polls += 1;
+            session.as_mut().poll(cx)
+        });
+        let waited = tokio::time::timeout(Duration::from_secs(3600), watched).await;
+        assert!(waited.is_err());
+        ready.send_replace(CommandSession::Unavailable);
+        assert!(session.await.is_none());
+        assert_eq!(polls, 2, "only the first poll and the test deadline");
+    }
+
+    #[test]
+    fn closing_before_the_echo_releases_acknowledged_chats_only() {
+        use crate::{Client, Options, ServerTarget, chat::ChatData};
+
+        let client = Client::start(Options::default()).unwrap();
+        let mut closed = Vec::new();
+        for server in ["east", "west"] {
+            let key = ServerKey::new(server);
+            client.add_server(ServerTarget::new(key.clone(), server, ""));
+            for n in 0..14 {
+                let chat = ChatKey::new(key.clone(), format!("chat-{n}"));
+                assert!(client.open_chat(chat.clone()));
+                closed.push(chat);
+            }
+        }
+        let mixed = closed[0].clone();
+        assert!(client.open_chat(mixed.clone()));
+        let chats = closed.clone();
+        let snapshots = client
+            .answer(move |core| async move {
+                let mut snapshots = Vec::new();
+                for (n, chat) in chats.iter().enumerate() {
+                    let mut projection: vanish_contracts::OrchestrationV2ThreadProjection =
+                        vanish_contracts::json::from_str(include_str!(
+                            "../tests/fixtures/thread-projection.json"
+                        ))
+                        .unwrap();
+                    let accepted = projection.messages.remove(0).id;
+                    let data = Arc::new(ChatData::from_projection(projection));
+                    snapshots.push(Arc::downgrade(&data));
+                    core.with(|state| {
+                        let (entry, changes) = state.chat(chat).unwrap();
+                        entry.expanded = true;
+                        entry.data = Some(data);
+                        changes.reset = true;
+                    });
+                    add_pending(&core, chat, pending(accepted.as_str()), false);
+                    settle_pending(&core, chat, accepted.as_str(), false);
+                    if n == 0 {
+                        add_pending(&core, chat, pending("sending"), false);
+                    }
+                }
+                Ok(snapshots)
+            })
+            .wait()
+            .unwrap();
+        for chat in &closed {
+            client.close_chat(chat.clone());
+        }
+        let pressure = || {
+            client
+                .answer(|core| async move {
+                    crate::cache::trim(&core, true);
+                    Ok(())
+                })
+                .wait()
+                .unwrap()
+        };
+        pressure();
+        assert_eq!(client.chat(&mixed).unwrap().pending.len(), 2);
+        let retained = || {
+            snapshots
+                .iter()
+                .filter(|data| data.upgrade().is_some())
+                .count()
+        };
+        assert_eq!(retained(), 1);
+        client.close_chat(mixed.clone());
+        pressure();
+        assert_eq!(retained(), 1);
+        let waiting = client.chat(&mixed).unwrap().pending.clone();
+        assert_eq!(waiting.len(), 1);
+        assert_eq!(&*waiting[0].message_id, "sending");
+        client
+            .answer(move |core| async move {
+                settle_pending(&core, &mixed, "sending", true);
+                Ok(())
+            })
+            .wait()
+            .unwrap();
+        assert_eq!(retained(), 0);
+
+        for key in &closed {
+            assert!(client.open_chat(key.clone()));
+        }
+        let reopened = closed.clone();
+        let accepted = client
+            .answer(move |core| async move {
+                let projection: vanish_contracts::OrchestrationV2ThreadProjection =
+                    vanish_contracts::json::from_str(include_str!(
+                        "../tests/fixtures/thread-projection.json"
+                    ))
+                    .unwrap();
+                let accepted = projection.messages[0].id.clone();
+                let data = Arc::new(ChatData::from_projection(projection));
+                core.with(|state| {
+                    for chat in reopened {
+                        let (entry, changes) = state.chat(&chat).unwrap();
+                        entry.data = Some(data.clone());
+                        changes.reset = true;
+                    }
+                });
+                Ok(accepted)
+            })
+            .wait()
+            .unwrap();
+        for chat in closed {
+            let snapshot = client.chat(&chat).unwrap();
+            assert!(
+                snapshot
+                    .data
+                    .as_ref()
+                    .unwrap()
+                    .messages
+                    .contains_key(accepted.as_str())
+            );
+            assert!(snapshot.pending.is_empty());
+        }
+    }
 
     fn decodes(value: Value) {
         if let Err(error) = serde_json::from_value::<Command>(value.clone()) {

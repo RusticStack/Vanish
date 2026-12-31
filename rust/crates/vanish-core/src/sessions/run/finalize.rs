@@ -476,6 +476,11 @@ pub(super) fn finalize(
     let mut finished = stored.clone();
     finished.status = run_status(status);
     finished.completed_at = Some(at);
+    // The local running write precedes prompt delivery. A refusal there, or a
+    // dropped prompt, must leave the approval available for a checked retry.
+    if ending.provider_reported && terminal.prompt_dropped != Some(true) {
+        finished.import_destination = None;
+    }
     finished.permission_denied = (status == TerminalStatus::Completed
         && terminal.permission_denied == Some(true))
     .then(Default::default);

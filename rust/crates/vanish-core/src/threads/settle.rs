@@ -260,6 +260,7 @@ fn settle_command(
         command_id,
         thread_id,
         expected_latest_run_id,
+        expected_no_runs: None,
         settled_at: None,
     })
 }

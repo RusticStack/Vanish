@@ -8,10 +8,11 @@ import type { ChatRef } from "./client";
 import { clearContexts, contextCell, contextId, copyContexts, draftContexts, draftKey, offerFiles, readContexts, restoreContexts, takeOfferedFiles, type DraftContext } from "./contexts";
 import { draftGroup, setDraftGroup } from "./draft-group";
 import { wasEdited } from "./draft-storage";
-import { copyDraft, discardedDrafts, draft, draftCarries, draftCell, flushDrafts, interruptedMoves, readDraft, readUnsent, reserveDraft, restoreDraft, setDraft, settleDraft, unsentChats } from "./drafts";
+import { copyDraft, discardedDrafts, draft, draftCarries, draftCell, flushDrafts, interruptedMoves, readDraft, readUnsent, releaseDraftTools, reserveDraft, restoreDraft, setDraft, settleDraft, unsentChats } from "./drafts";
 import { choicesLoaded, clearWorkspaceChoice, hasWorkspaceChoice, setWorkspaceChoice, workspaceChoice, type WorkspaceChoice } from "./git";
 import { navigate, replace } from "./navigation";
-import { moveNewChatId } from "./new-chat";
+import { hasNewChatTools, moveNewChatId, retireNewChatId } from "./new-chat";
+import { hasDraftPanels } from "./panels";
 import { focusRegion } from "./regions";
 
 /** A chat, or the new chat of a project. */
@@ -170,7 +171,7 @@ async function finishMove(key: string) {
 
 /** All of a message goes to another place, under what is there already. With a new chat go the terminals and panels
  *  that are open beside it. */
-export async function moveMessage(from: Place, to: Place, what: "message" | "chat") {
+export async function moveMessage(from: Place, to: Place, what: "message" | "chat", tools = false) {
   const [a, b] = [draftKey(from), draftKey(to)];
   if (a === b) return;
   const release = holdMessage(a);
@@ -179,24 +180,24 @@ export async function moveMessage(from: Place, to: Place, what: "message" | "cha
   try {
     releaseTo = holdMessage(b);
     await Promise.all([readMessage(from), readMessage(to)]);
-    reserved = reserveDraft(a, b);
+    reserved = reserveDraft(a, b, tools);
+    const empty = reserved && untracked(() => !draft(b) && !draftContexts(b).length && !draftGroup(b));
     if (!(await flushDrafts())) throw new Error("Could not save the draft before moving it. Your files are still here.");
     const total = await files.move(from, to);
     const text = untracked(() => draft(a));
     const contexts = untracked(() => draftContexts(a));
+    const group = untracked(() => draftGroup(a));
     let retire!: () => void;
     batch(() => {
-      if (what === "chat" && from.server === to.server) moveNewChatId(from.server, from.projectId, to.projectId);
       const retireText = copyDraft(a, b, total);
       const retireContexts = copyContexts(a, b);
       const offered = untracked(() => takeOfferedFiles(a));
       if (offered) offerFiles(b, offered.files, offered.send && from.server === to.server);
-      const group = untracked(() => draftGroup(a));
       if (group) setDraftGroup(b, group);
       retire = () => {
         retireText();
         retireContexts();
-        setDraftGroup(a, null);
+        if (untracked(() => draftGroup(a)) === group) setDraftGroup(a, null);
       };
     });
     if (from.server !== to.server && (contexts.some((item) => item.kind === "mention") || /\]\((?:\/|[a-z](:|%3a)|file:)/i.test(text))) {
@@ -206,7 +207,40 @@ export async function moveMessage(from: Place, to: Place, what: "message" | "cha
     if (text !== untracked(() => draft(a)) || contexts !== untracked(() => draftContexts(a))) {
       throw new Error("The original draft changed during the move. Both copies were kept.");
     }
-    batch(retire);
+    let publish: (() => void) | undefined;
+    if (what === "chat" && from.server === to.server) {
+      try {
+        publish = await moveNewChatId(from.server, from.projectId, to.projectId);
+      } catch (error) {
+        // The ids still belong to the original owners. Undo only our copy into an empty slot.
+        const ours = () => empty && untracked(() => {
+          const there = draftContexts(b);
+          return draft(a) === text && draftContexts(a) === contexts && draftGroup(a) === group
+            && draft(b) === text && draftGroup(b) === group
+            && there.length === contexts.length && contexts.every((item, index) => there[index] === item);
+        });
+        if (ours() && (await files.count?.(to) ?? total) === total) {
+          const restored = await files.move(to, from);
+          batch(() => {
+            draftCarries(a, "files", restored);
+            draftCarries(b, "files", 0);
+            if (!ours()) return;
+            const offered = untracked(() => takeOfferedFiles(b));
+            if (offered) offerFiles(a, offered.files, offered.send);
+            clearContexts(b);
+            setDraftGroup(b, null);
+            setDraft(b, "");
+            releaseDraftTools(b);
+          });
+          await flushDrafts();
+        }
+        throw error;
+      }
+    }
+    batch(() => {
+      publish?.();
+      retire();
+    });
     await flushDrafts();
   } finally {
     releaseTo?.();
@@ -231,10 +265,12 @@ export function placeOfDraft(key: string): { worktree: string | null; newWorktre
 
 async function setAside(at: NewChat) {
   await readMessage(newIn(at));
-  if (!isUnsent(draftKey(newIn(at)))) return;
+  const tools = await hasNewChatTools(at, hasDraftPanels);
+  if (!isUnsent(draftKey(newIn(at))) && !tools) return;
   const beside = besideOf(at);
-  workspaces.set(draftKey(beside), untracked(() => workspaceChoice(at.server, at.projectId)));
-  await moveMessage(newIn(at), beside, "chat");
+  const choice = untracked(() => workspaceChoice(at.server, at.projectId));
+  await moveMessage(newIn(at), beside, "chat", tools);
+  workspaces.set(draftKey(beside), choice);
   clearWorkspaceChoice(at.server, at.projectId);
 }
 
@@ -290,24 +326,30 @@ export const openUnsent = (key: string) =>
     if (key !== draftKey(newIn(project)) && isUnsent(key)) {
       await setAside(project);
       const workspace = workspaces.get(key);
+      await moveMessage(placeOf(key), newIn(project), "chat");
       workspaces.delete(key);
       if (workspace) setWorkspaceChoice(project.server, project.projectId, workspace);
-      await moveMessage(placeOf(key), newIn(project), "chat");
     }
     show(project);
   });
 
 /** Those of this run: they can still come back. */
 const discardedNow = new Set<string>();
+let discardOptions: (key: string) => (() => void) | undefined = () => undefined;
+/** Move the composer's unsaved choices out of the way until Undo. */
+export const provideDraftDiscard = (discard: typeof discardOptions) => { discardOptions = discard; };
 
 async function forget(key: string) {
   discardedNow.add(key);
   await readMessage(placeOf(key));
+  await retireNewChatId(placeOf(key));
   files.drop(placeOf(key));
   draftCarries(key, "files", 0);
   clearContexts(key);
   setDraftGroup(key, null);
   setDraft(key, "");
+  releaseDraftTools(key);
+  discardedNow.delete(key);
 }
 
 /** Takes a message out of sight. It can come back until it is forgotten. */
@@ -316,14 +358,22 @@ export async function discardMessage(key: string) {
   const away: Place = { chat: null, server: from.server, projectId: `#discarded-${contextId()}` };
   const awayKey = draftKey(away);
   discardedNow.add(awayKey);
-  await moveMessage(from, away, "message");
+  const parked = !from.chat && from.projectId?.includes("#");
+  const tools = untracked(unsentChats).some((item) => item.key === key && item.tools);
+  await moveMessage(from, away, parked ? "chat" : "message", tools);
+  const restore = discardOptions(key);
   return {
     async back() {
       const [text, contexts] = await Promise.all([readDraft(key), readContexts(key)]);
       if (text.trim() || contexts.length > 0) throw new Error("The draft has new content.");
-      await moveMessage(away, from, "message");
+      await moveMessage(away, from, parked ? "chat" : "message", tools);
+      restore?.();
+      discardedNow.delete(awayKey);
     },
-    forget: () => void forget(awayKey).catch((error) => console.warn("A discarded draft could not be removed", error)),
+    forget: () => {
+      if (parked && !isUnsent(key)) workspaces.delete(key);
+      void forget(awayKey).catch((error) => console.warn("A discarded draft could not be removed", error));
+    },
   };
 }
 

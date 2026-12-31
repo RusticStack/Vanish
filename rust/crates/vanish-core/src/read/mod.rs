@@ -177,14 +177,23 @@ pub fn search_threads(
     message_search::search(conn, query, limit, projects, now)
 }
 
-/// [`snapshot::RepositoryIdentities`] as a subscription holds it.
+/// An absent answer is still pending. A confirmed missing repository is an explicit null.
 pub(crate) type Identities =
-    dyn Fn(&str) -> Option<vanish_contracts::RepositoryIdentity> + Send + Sync;
+    dyn Fn(&str) -> Option<Option<vanish_contracts::RepositoryIdentity>> + Send + Sync;
 
 pub(crate) use snapshot::ShellText;
 
 pub(crate) fn parse_row(text: &str) -> Result<serde_json::Value, Error> {
     snapshot::parse(text)
+}
+
+pub(crate) fn project_value(
+    row: &vanish_contracts::OrchestrationProjectShell,
+) -> Result<serde_json::Value, Error> {
+    serde_json::to_value(row).map_err(|error| Error::StoredRecord {
+        table: "projects",
+        cause: error.to_string(),
+    })
 }
 
 /// A project's shell row, or `None` once it is gone.
@@ -199,45 +208,33 @@ pub(crate) fn project_row(
     if project.deleted_at.is_some() {
         return Ok(None);
     }
-    let row = snapshot::project_shell(&project, &|root| identities(root))?;
-    serde_json::to_value(row)
-        .map(Some)
-        .map_err(|error| Error::StoredRecord {
-            table: "projects",
-            cause: error.to_string(),
-        })
+    let row = snapshot::project_shell(&project, identities)?;
+    project_value(&row).map(Some)
 }
 
-/// For a resume: the project rows again, as a snapshot item, when some have a repository to name.
+/// Resolved roots include folders whose last remote was removed.
 pub(crate) fn resolved_projects(
-    conn: &Connection,
+    projects: &[vanish_contracts::OrchestrationProjectShell],
     sequence: u64,
-    identities: &Identities,
-) -> Result<Option<serde_json::Value>, Error> {
-    let mut rows = Vec::new();
-    let mut roots = Vec::new();
-    for project in reads::projects(conn)? {
-        if project.deleted_at.is_some() {
-            continue;
-        }
-        if identities(&project.workspace_root).is_some() {
-            roots.push(project.workspace_root.clone());
-        }
-        rows.extend(project_row(conn, &project.project_id, identities)?);
-    }
-    Ok((!roots.is_empty()).then(|| {
+) -> Option<serde_json::Value> {
+    let roots: Vec<_> = projects
+        .iter()
+        .filter(|project| project.repository_identity.is_some())
+        .map(|project| &project.workspace_root)
+        .collect();
+    (!roots.is_empty()).then(|| {
         serde_json::json!({
             "kind": "snapshot",
             "snapshot": {
                 "schemaVersion": 2,
                 "snapshotSequence": sequence,
-                "projects": rows,
+                "projects": projects,
                 "threads": [],
                 "archivedThreads": [],
             },
             "resolvedRepositoryIdentityRoots": roots,
         })
-    }))
+    })
 }
 
 pub(crate) fn project_event_sequence(event: &ApplicationProjectEvent) -> u64 {
@@ -320,6 +317,7 @@ pub fn apply_derived(
     counts: &ItemCounts,
 ) -> Result<(), Error> {
     let mut threads = IndexSet::new();
+    let mut peers = IndexSet::new();
     for stored in events {
         let event = &stored.event;
         threads.insert(event.event_thread_id().clone());
@@ -343,12 +341,29 @@ pub fn apply_derived(
             }
             // A session's error shows on every thread it serves.
             DomainEvent::ProviderSessionAttached(update) => {
-                threads.extend(rows::threads_of_session(conn, update.payload.id.as_str())?);
+                let bound = rows::threads_of_session(conn, update.payload.id.as_str())?;
+                if update.cleanup.is_some() {
+                    peers.extend(bound);
+                } else {
+                    threads.extend(bound);
+                }
             }
             _ => {}
         }
     }
-    rows::refresh(conn, threads, Some(counts))
+    // Stopping a shared session during recovery also refreshes idle siblings. Corruption in
+    // a sibling must not roll back this thread's restart decision. Its own writes stay strict.
+    peers.retain(|peer| !threads.contains(peer));
+    rows::refresh(conn, threads, Some(counts))?;
+    for peer in peers {
+        match rows::refresh(conn, IndexSet::from([peer.clone()]), Some(counts)) {
+            Err(error @ (Error::StoredRecord { .. } | Error::Projection { .. })) => {
+                tracing::warn!(thread = %peer, %error, "A shared session's shell could not be refreshed");
+            }
+            other => other?,
+        }
+    }
+    Ok(())
 }
 
 /// Brings the item counts of a thread, and of the forks that show it, up to date after items went.

@@ -444,9 +444,16 @@ interface PullRequestCheckout {
   upToDate: boolean;
 }
 
+export interface SidebarDestination { chat?: SidebarChat | null; draft?: string | null }
+export type SidebarDirection = "home" | "end" | "up" | "down" | "parent";
+
 interface SidebarModule {
   keys(): (string)[];
   row(key: string): SidebarRow | null;
+  jump(number: number): SidebarDestination | null;
+  step(previous: boolean): SidebarDestination | null;
+  focus(key: string, direction: SidebarDirection): string | null;
+  threadRange(from: string, to: string): string[];
   onChange(listener: (value: ListChange) => void): () => void;
   summary(): SidebarSummary;
   onSummary(listener: (value: SidebarSummary) => void): () => void;
@@ -586,6 +593,7 @@ export const NewProjects: NewProjectsModule = {
 export const Elsewhere: ElsewhereModule = { start: () => null, files: no, cloneTo: no, bringFiles: async () => [] };
 export const PullRequestChats: PullRequestChatsModule = { reference: () => null, find: no, checkOut: no };
 export const Sidebar: SidebarModule = {
+  jump: () => null, step: () => null, focus: () => null, threadRange: () => [],
   keys: () => [], row: () => null, onChange: none, summary: () => ({ empty: "loading" }), onSummary: none, projects: () => [], project: () => null, onProjects: none,
   setOptions() {}, tick() {}, menu: () => null, details: () => null, snoozes: () => [], run: done, undo: done, next: () => null,
   dropTarget: () => null, drop: done, dropProject: () => null, dropWorkspace: () => null, canSnoozeGroup: () => false, runGroup: done, editGroup: done, iconProblem: () => null, lookForPicture: done, pictureFailed() {},

@@ -126,6 +126,23 @@ pub fn saves_power() -> Option<bool> {
     saves.ok()
 }
 
+pub fn notifications_enabled() -> bool {
+    let mut enabled = false;
+    let result = call(|env, app, class| {
+        enabled = env
+            .call_static_method(
+                class,
+                "allowed",
+                "(Landroid/content/Context;)Z",
+                &[app.context.as_obj().into()],
+            )?
+            .z()?;
+        Ok(())
+    });
+    log_failure("notifications", result);
+    enabled
+}
+
 /// Starts or stops the foreground service that keeps the process, and so the socket.
 pub fn service(on: bool) -> bool {
     let done = call(|env, app, _| {
@@ -216,14 +233,30 @@ extern "system" fn Java_dev_rusticstack_vanish_KeepAliveService_nativeStart<'a>(
     _: JClass<'a>,
     context: JObject<'a>,
     network: jboolean,
-) {
+) -> jboolean {
     init(&mut env, &context);
     let mut host = lock();
+    // The request to start may have crossed a later request to stop.
+    if !crate::computers::wants_service() {
+        return 0;
+    }
     host.network = network != 0;
-    host.kept = true;
+    host.set_kept(true);
     host.shown.clear();
-    host.start();
+    if host.start().is_none() {
+        host.set_kept(false);
+        return 0;
+    }
     host.say();
+    1
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_rusticstack_vanish_KeepAliveService_nativeStop(
+    _: JNIEnv<'_>,
+    _: JClass<'_>,
+) {
+    lock().set_kept(false);
 }
 
 #[unsafe(no_mangle)]

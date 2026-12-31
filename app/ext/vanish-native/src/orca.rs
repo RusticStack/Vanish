@@ -14,7 +14,7 @@ use vanish_client::contracts::{
 use vanish_client::{FeedEvent, ServerKey};
 
 use crate::live::{self, LiveFeed};
-use crate::server::LOCAL;
+use crate::server::local_key;
 use crate::threads::Provider;
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -183,7 +183,7 @@ impl Orca {
     /// What Orca has on this computer; nothing when it is not here.
     pub async fn scan() -> Result<Option<OrcaFinding>, String> {
         let found = live::command(|client| {
-            client.call::<methods::OrcaScan>(ServerKey::new(LOCAL), &Empty {})
+            client.call::<methods::OrcaScan>(ServerKey::new(local_key()), &Empty {})
         })
         .await?;
         Ok(found.scan.map(OrcaFinding::from))
@@ -192,7 +192,7 @@ impl Orca {
     /// The chats Claude Code and Codex keep on this computer; nothing when there are none.
     pub async fn scan_programs() -> Result<Option<OrcaFinding>, String> {
         let found = live::command(|client| {
-            client.call::<methods::ProgramsScan>(ServerKey::new(LOCAL), &Empty {})
+            client.call::<methods::ProgramsScan>(ServerKey::new(local_key()), &Empty {})
         })
         .await?;
         Ok(found.scan.map(OrcaFinding::from))
@@ -355,7 +355,7 @@ impl OrcaMove {
         let hear = move |state: &mut OrcaMoveState, event: FeedEvent<OrcaImportProgress>| {
             advance(state, &mut into.borrow_mut(), event);
         };
-        let (server, picks) = (ServerKey::new(LOCAL), picks.into());
+        let (server, picks) = (ServerKey::new(local_key()), picks.into());
         let feed = match from {
             OrcaSource::Orca => LiveFeed::new::<methods::OrcaImport>(server, &picks, hear),
             OrcaSource::Programs => LiveFeed::new::<methods::ProgramsImport>(server, &picks, hear),

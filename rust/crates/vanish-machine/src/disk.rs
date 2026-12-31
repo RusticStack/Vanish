@@ -1,10 +1,13 @@
 //! The space on volumes, some of which may never answer.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
+
+use tokio::sync::watch;
+use tokio::time::Instant;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DiskSpace {
@@ -32,46 +35,104 @@ pub fn disk_space(path: &Path) -> io::Result<DiskSpace> {
     })
 }
 
-/// Questions to volumes that may never answer. Each runs on a thread of its own, and a path that
-/// still hangs is not asked again.
-#[derive(Clone, Default)]
-pub(crate) struct SlowPaths(Arc<Mutex<HashSet<PathBuf>>>);
+#[derive(Clone, Copy)]
+pub(crate) struct Destination {
+    pub(crate) free: u64,
+    pub(crate) volume: Option<u64>,
+}
 
-impl SlowPaths {
-    pub(crate) async fn ask<T: Send + 'static>(
+/// A new worktree or attachment directory may not exist yet.
+pub(crate) fn destination(path: &Path) -> Option<Destination> {
+    for parent in path.ancestors() {
+        let space = match disk_space(parent) {
+            Ok(space) if space.total_bytes > 0 => space,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            _ => return None,
+        };
+        let volume = file_id::get_file_id(parent).ok().map(|id| match id {
+            file_id::FileId::Inode { device_id, .. } => device_id,
+            file_id::FileId::LowRes {
+                volume_serial_number,
+                ..
+            } => u64::from(volume_serial_number),
+            file_id::FileId::HighRes {
+                volume_serial_number,
+                ..
+            } => volume_serial_number,
+        });
+        return Some(Destination {
+            free: space.free_bytes,
+            volume,
+        });
+    }
+    None
+}
+
+type Pending<T> = HashMap<PathBuf, (Instant, watch::Receiver<Option<T>>)>;
+
+/// One kind of question per map. A lost drive can block its own thread indefinitely.
+/// Concurrent readers share the answer and its original deadline, never a previous reading.
+pub(crate) struct SlowPaths<T>(Arc<Mutex<Pending<T>>>);
+
+impl<T> Default for SlowPaths<T> {
+    fn default() -> Self {
+        Self(Arc::default())
+    }
+}
+
+struct Probe<T> {
+    path: PathBuf,
+    pending: Arc<Mutex<Pending<T>>>,
+}
+
+impl<T> Drop for Probe<T> {
+    fn drop(&mut self) {
+        self.pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.path);
+    }
+}
+
+impl<T: Send + Sync + Clone + 'static> SlowPaths<T> {
+    pub(crate) async fn ask(
         &self,
         path: &Path,
         limit: Duration,
-        question: impl FnOnce(&Path) -> T + Send + 'static,
+        question: impl FnOnce(&Path) -> Option<T> + Send + 'static,
     ) -> Option<T> {
-        let path = path.to_owned();
-        if !self
-            .0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(path.clone())
-        {
-            return None;
-        }
-        let (done, answer) = tokio::sync::oneshot::channel();
-        let (asked, again) = (self.0.clone(), path.clone());
-        let thread = std::thread::Builder::new()
-            .name("vanish-disk".to_owned())
-            .spawn(move || {
-                let result = question(&path);
-                asked
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .remove(&path);
-                let _ = done.send(result);
-            });
-        if thread.is_err() {
-            self.0
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .remove(&again);
-        }
-        tokio::time::timeout(limit, answer).await.ok()?.ok()
+        let (deadline, mut answer) = {
+            let mut pending = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some((deadline, answer)) = pending.get(path) {
+                if Instant::now() >= *deadline {
+                    return None;
+                }
+                (*deadline, answer.clone())
+            } else {
+                let (done, answer) = watch::channel(None);
+                let deadline = Instant::now() + limit;
+                pending.insert(path.to_owned(), (deadline, answer.clone()));
+                drop(pending);
+                let probe = Probe {
+                    path: path.to_owned(),
+                    pending: Arc::clone(&self.0),
+                };
+                std::thread::Builder::new()
+                    .name("vanish-disk".to_owned())
+                    .spawn(move || {
+                        let result = question(&probe.path);
+                        drop(probe);
+                        let _ = done.send(result);
+                    })
+                    .ok()?;
+                (deadline, answer)
+            }
+        };
+        tokio::time::timeout_at(deadline, answer.changed())
+            .await
+            .ok()?
+            .ok()?;
+        answer.borrow().clone()
     }
 }
 
@@ -80,29 +141,29 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn concurrent_callers_share_the_answer_but_later_callers_ask_again() {
+        let slow = SlowPaths::default();
+        let limit = Duration::from_secs(5);
+        let path = Path::new("/lost");
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let first = slow.ask(path, limit, move |_| held.recv().ok().map(|()| 42));
+        let other = slow.ask(path, limit, |_| panic!("asked twice"));
+        let (first, other, ()) =
+            tokio::join!(biased; first, other, async { release.send(()).unwrap() });
+        assert_eq!((first, other), (Some(42), Some(42)));
+        assert_eq!(slow.ask(path, limit, |_| Some(8)).await, Some(8));
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn a_hanging_volume_is_asked_once() {
         let slow = SlowPaths::default();
         let (release, held) = std::sync::mpsc::channel::<()>();
         let limit = Duration::from_millis(50);
         let path = Path::new("/lost");
-        assert_eq!(
-            slow.ask(path, limit, move |_| held.recv().is_ok()).await,
-            None
-        );
-        assert_eq!(
-            slow.ask(path, limit, |_| panic!("asked twice")).await,
-            None::<bool>
-        );
-        assert_eq!(
-            slow.ask(Path::new("/other"), Duration::from_secs(5), |_| 1)
-                .await,
-            Some(1)
-        );
+        assert_eq!(slow.ask(path, limit, move |_| held.recv().ok()).await, None);
+        let at = Instant::now();
+        assert_eq!(slow.ask(path, limit, |_| panic!("asked twice")).await, None);
+        assert_eq!(Instant::now(), at);
         release.send(()).unwrap();
-        while slow.0.lock().unwrap().contains(path) {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-        assert_eq!(slow.ask(path, Duration::from_secs(5), |_| 2).await, Some(2));
-        assert!(disk_space(&std::env::temp_dir()).unwrap().total_bytes > 0);
     }
 }

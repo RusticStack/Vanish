@@ -1,5 +1,5 @@
 //! What a text that grows costs on disk, counted in the pages each commit adds to the write-ahead
-//! log.
+//! log. Reconnecting readers recover the latest text from those same rows.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::PathBuf;
@@ -11,6 +11,8 @@ use vanish_core::store::{Store, reads};
 use vanish_core::testing::{Fixture, decode, folder};
 use vanish_db::Database;
 use vanish_db::rusqlite::Connection;
+
+mod common;
 
 const PAGE: usize = 4096;
 const LOG_HEADER: usize = 32;
@@ -237,4 +239,127 @@ async fn the_time_of_a_chat_is_right_once_the_text_is_whole() {
         seen.push(thread.updated_at == at);
     }
     assert_eq!(seen, [true, false, true]);
+}
+
+fn resume(
+    chat: &Chat,
+    after: u64,
+) -> (
+    tokio::task::JoinHandle<vanish_rpc::Exit>,
+    tokio::sync::mpsc::UnboundedReceiver<vanish_rpc::Json>,
+) {
+    use std::sync::Arc;
+    use vanish_core::streams::{CoreStreams, Live, testing};
+
+    let streams = CoreStreams::new(common::env(chat.store.clone()), Arc::new(Live::default()));
+    testing::call(
+        Arc::new(streams),
+        "orchestration.subscribeThread",
+        &json!({
+            "threadId": "chat", "afterSequence": after,
+            "acceptTextDeltas": true, "requestCompletionMarker": true,
+        }),
+    )
+}
+
+async fn next(values: &mut tokio::sync::mpsc::UnboundedReceiver<vanish_rpc::Json>) -> Value {
+    serde_json::from_str(values.recv().await.unwrap().get()).unwrap()
+}
+
+#[tokio::test(start_paused = true)]
+async fn replay_keeps_the_last_answer_and_continues_with_a_delta() {
+    let mut chat = Chat::open().await;
+    let answer = "é".repeat(22_650);
+    let events = (0..64)
+        .flat_map(|i| chat.snapshot(Kind::Answer, if i == 63 { &answer } else { "é" }, true))
+        .collect();
+    chat.write(events).await;
+    let (task, mut values) = resume(&chat, 0);
+    for (sequence, kind) in [(127, "message.updated"), (128, "turn-item.updated")] {
+        let item = next(&mut values).await;
+        assert_eq!(item["sequence"], sequence);
+        assert_eq!(item["event"]["type"], kind);
+        assert_eq!(item["event"]["payload"]["text"], answer);
+    }
+    assert_eq!(next(&mut values).await["kind"], "synchronized");
+
+    let events = chat.snapshot(Kind::Answer, &format!("{answer}!"), true);
+    chat.write(events).await;
+    let delta = next(&mut values).await;
+    assert_eq!(delta["kind"], "text-delta");
+    assert_eq!(delta["offset"], 22_650);
+    assert_eq!(delta["chunk"], "!");
+    task.abort();
+
+    let (task, mut values) = resume(&chat, 1);
+    // 129 missed events require a snapshot even when only two records changed.
+    assert_eq!(next(&mut values).await["kind"], "snapshot");
+    assert_eq!(next(&mut values).await["kind"], "synchronized");
+    task.abort();
+}
+
+#[tokio::test]
+async fn replay_keeps_distinct_records_in_order_and_bounds_their_encoded_text() {
+    for large in [false, true] {
+        let chat = Chat::open().await;
+        // The text alone fits in 1 MiB, but its escaped JSON does not.
+        let text = "\\".repeat(if large { 5000 } else { 1 });
+        let events = (0..128)
+            .map(|i| {
+                let mut message = chat.message.clone();
+                message["id"] = json!(format!("message:{i}"));
+                chat.event("message.updated", i, message, &text, true)
+            })
+            .collect();
+        chat.write(events).await;
+        let (task, mut values) = resume(&chat, 0);
+        if large {
+            assert_eq!(next(&mut values).await["kind"], "snapshot");
+        } else {
+            for i in 0..128 {
+                let item = next(&mut values).await;
+                assert_eq!(item["sequence"], i + 1);
+                assert_eq!(item["event"]["payload"]["id"], format!("message:{i}"));
+                assert_eq!(item["event"]["payload"]["text"], text);
+            }
+        }
+        assert_eq!(next(&mut values).await["kind"], "synchronized");
+        task.abort();
+    }
+}
+
+#[tokio::test]
+async fn replay_starts_at_deletion_and_snapshots_a_recreated_thread() {
+    let mut chat = Chat::open().await;
+    let thread = reads::thread(&chat.other, &ThreadId::new("chat").unwrap())
+        .unwrap()
+        .unwrap();
+    let boundary = |kind: &str, deleted: bool| {
+        let at = DateTimeUtc::from_epoch_millis(START).unwrap();
+        let mut payload = thread.clone();
+        payload.deleted_at = deleted.then_some(at);
+        decode(
+            &json!({
+                "id": kind, "type": kind, "threadId": "chat", "occurredAt": at,
+                "payload": payload,
+            }),
+            "event",
+        )
+        .unwrap()
+    };
+    let mut events = chat.snapshot(Kind::Answer, "old", true);
+    events.push(boundary("thread.deleted", true));
+    chat.write(events).await;
+    let (task, mut values) = resume(&chat, 0);
+    assert_eq!(next(&mut values).await["event"]["type"], "thread.deleted");
+    assert_eq!(next(&mut values).await["kind"], "synchronized");
+    task.abort();
+
+    let mut events = vec![boundary("thread.created", false)];
+    events.extend(chat.snapshot(Kind::Answer, "new", true));
+    chat.write(events).await;
+    let (task, mut values) = resume(&chat, 0);
+    assert_eq!(next(&mut values).await["kind"], "snapshot");
+    assert_eq!(next(&mut values).await["kind"], "synchronized");
+    task.abort();
 }

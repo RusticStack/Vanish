@@ -9,13 +9,23 @@ use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader, Lines};
 use tokio::process::{Child, ChildStdout, Command};
-use vanish_terminal::process::{AgentScopes, WrapInput};
+use vanish_terminal::process::{AgentScopes, SUPERVISE_AGENT, WrapInput, supervise_agent};
 use vanish_terminal::types::Env;
 
 fn environment(systemd: bool) -> Env {
     std::env::vars()
         .filter(|(name, _)| systemd || name != "XDG_RUNTIME_DIR")
         .collect()
+}
+
+// This test binary takes the place of the server executable during supervised launches.
+#[test]
+#[ignore = "the private helper that another test starts"]
+fn standalone_supervisor() -> std::process::ExitCode {
+    let args: Vec<String> =
+        serde_json::from_str(&std::env::var("VANISH_TEST_LAUNCH").unwrap()).unwrap();
+    println!("starting the supervised agent");
+    supervise_agent(args.into_iter().map(Into::into).collect()).unwrap()
 }
 
 struct Agent {
@@ -27,7 +37,7 @@ struct Agent {
 impl Agent {
     /// A shell script as the agent of `thread`.
     async fn start(scopes: &Arc<AgentScopes>, thread: &str, script: &str) -> Self {
-        let wrapped = scopes
+        let mut wrapped = scopes
             .wrap(WrapInput {
                 command: "sh".into(),
                 args: vec!["-c".into(), script.into()],
@@ -36,14 +46,45 @@ impl Agent {
                 ..WrapInput::default()
             })
             .await;
-        let mut child = Command::new(&wrapped.command)
+        let mut command = Command::new(&wrapped.command);
+        let supervised = wrapped.args.iter().position(|arg| arg == SUPERVISE_AGENT);
+        if let Some(at) = supervised {
+            command.env(
+                "VANISH_TEST_LAUNCH",
+                serde_json::to_string(&wrapped.args[at + 1..]).unwrap(),
+            );
+            wrapped.args.truncate(at);
+            wrapped.args.extend(
+                [
+                    "--ignored",
+                    "--exact",
+                    "standalone_supervisor",
+                    "--nocapture",
+                ]
+                .map(str::to_owned),
+            );
+        }
+        let mut child = command
             .args(&wrapped.args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .kill_on_drop(true)
             .spawn()
             .unwrap();
-        let lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        if supervised.is_some() {
+            let header = async {
+                while let Some(line) = lines.next_line().await.unwrap() {
+                    if line.ends_with("starting the supervised agent") {
+                        return;
+                    }
+                }
+                panic!("supervisor failed to start")
+            };
+            tokio::time::timeout(Duration::from_secs(20), header)
+                .await
+                .unwrap();
+        }
         Self {
             child,
             lines,

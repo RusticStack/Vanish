@@ -7,11 +7,12 @@ use vanish_db::Schema;
 use vanish_db::rusqlite::{Connection, OptionalExtension as _, Params, Transaction, params};
 
 use super::Error;
-use crate::host::AgentTurn;
+use crate::host::{AgentLaunch, AgentTurn};
 
 pub const SCHEMA: Schema = Schema {
     owner: "workflows",
-    steps: &["
+    steps: &[
+        "
         CREATE TABLE workflow_runs (
             run_id TEXT PRIMARY KEY,
             workflow TEXT NOT NULL,
@@ -80,7 +81,9 @@ pub const SCHEMA: Schema = Schema {
             PRIMARY KEY (run_id, kind, key)
         );
         CREATE INDEX workflow_references_key ON workflow_references (key);
-    "],
+    ",
+        "CREATE TABLE workflow_agent_stops (key TEXT PRIMARY KEY, record TEXT NOT NULL);",
+    ],
 };
 
 /// How a run is to end once `on_end` has run.
@@ -132,6 +135,9 @@ pub enum State {
     Agent {
         round: u32,
         correction: u32,
+        /// Where the start was sent, frozen before the file can change under it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        launch: Option<AgentLaunch>,
         turn: Option<AgentTurn>,
         /// What to say instead of the brief: a correction.
         brief: Option<String>,

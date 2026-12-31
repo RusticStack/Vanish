@@ -512,6 +512,24 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     } else {
         Background::default()
     });
+    // Before recovery: agents a killed server left behind end here.
+    #[cfg(target_os = "linux")]
+    let scopes = vanish_terminal::process::AgentScopes::start(&paths.state_dir).await;
+    let resources = HostResources::for_agents(
+        [paths.base_dir.clone(), paths.worktrees_dir.clone()],
+        #[cfg(target_os = "linux")]
+        scopes.agent_slice(),
+        #[cfg(not(target_os = "linux"))]
+        None,
+        #[cfg(target_os = "linux")]
+        {
+            let scopes = Arc::clone(&scopes);
+            move || agent_groups(&scopes)
+        },
+        #[cfg(not(target_os = "linux"))]
+        || None,
+    );
+    resources.protect(records.settings.settings().protect_this_pc);
     let cli = |name: &str| GhProgram {
         program: match &whose {
             Accounts::Fakes(folder) => folder.join(name),
@@ -531,6 +549,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         &disk,
         &records,
         Arc::clone(&background),
+        resources.clone(),
         &paths.state_dir,
         &paths.secrets_dir,
     );
@@ -542,7 +561,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         &paths,
     ));
     let identities = Arc::new(RepositoryIdentities::new(Arc::clone(&disk.runner)));
-    let repositories = Arc::new(Repositories::new(Arc::clone(&identities), gitea));
+    let repositories = Arc::new(Repositories::new(identities, gitea));
     let core = Core::new(
         &records,
         &disk,
@@ -619,39 +638,26 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         }),
     )
     .map_err(StartError::Attachments)?;
-    // Before recovery: agents a killed server left behind end here.
-    #[cfg(target_os = "linux")]
-    let scopes = vanish_terminal::process::AgentScopes::start(&paths.state_dir).await;
     let machine = Machine {
         editors: Editors::new(),
-        resources: HostResources::new(
-            [paths.base_dir.clone(), paths.worktrees_dir.clone()],
-            #[cfg(target_os = "linux")]
-            {
-                let scopes = Arc::clone(&scopes);
-                move || agent_groups(&scopes)
-            },
-            #[cfg(not(target_os = "linux"))]
-            || None,
-        ),
+        config_probes: Default::default(),
+        resources,
         processes: Processes::new(),
         local_servers: LocalServers::new({
             let (background, settings) = (Arc::clone(&background), Arc::clone(&records.settings));
             move || background.somebody_looks(&settings.settings())
         }),
     };
-    machine
-        .resources
-        .protect(records.settings.settings().protect_this_pc);
     core.sessions.use_machine(Arc::new(Computer {
         servers: machine.local_servers.clone(),
         #[cfg(target_os = "linux")]
         scopes: Arc::clone(&scopes),
     }));
-    machine.local_servers.use_command_stops(
-        vanish_core::sessions::codex::COMMAND_ITEM_ENV,
-        Arc::new(Stops(providers.clone())),
-    );
+    #[cfg(target_os = "linux")]
+    machine.local_servers.use_agent_scopes(Arc::clone(&scopes));
+    machine
+        .local_servers
+        .use_command_stops(Arc::new(Stops(providers.clone())));
     let preparing = Preparing::default();
     let mut terminals = vanish_terminal::Options::new(&paths.terminal_logs_dir);
     terminals.version = VERSION.to_owned();
@@ -699,7 +705,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     let devices = crate::device::start(&paths, &settings);
     let stop = CancellationToken::new();
     let setup_scripts = SetupScripts::new(terminals.clone(), stop.clone());
-    let core_host = CoreHost {
+    let core_host = Arc::new(CoreHost {
+        moves: OnceLock::new(),
         resources: machine.resources.clone(),
         records: records.clone(),
         leases: disk.leases.clone(),
@@ -718,7 +725,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         setup_scripts: setup_scripts.clone(),
         providers: providers.clone(),
         stop: stop.clone(),
-    };
+    });
     let policy = Arc::new(Policy {
         folders: core_host.folders(),
         runtime: tokio::runtime::Handle::current(),
@@ -727,7 +734,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             move |id| providers.runtime_modes(id)
         }),
     });
-    let effects = core.effects(&disk, Arc::new(core_host), policy);
+    let effects = core.effects(&disk, core_host.clone(), policy);
     // Before the cleanup, which spares worktrees whose settle script still waits.
     let settling = Settling::open(
         core.env.clone(),
@@ -764,7 +771,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         commands: Arc::clone(&core.dispatcher) as _,
         settings: Arc::new(Overrides(Arc::clone(&settings))),
         host: Arc::new(ProjectsHost {
-            identities,
+            repositories: Arc::clone(&repositories),
             favicons: Arc::clone(assets.favicons()),
             setups: setups.clone(),
             scheduled: scheduled.clone(),
@@ -821,6 +828,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         }),
         neighbours: neighbours(&whose),
     });
+    let _ = core_host.moves.set(peers.moves.clone());
     let _ = host.directory.set(peers.directory.clone());
     let server = Arc::new(Server {
         cleanup,
@@ -1180,6 +1188,7 @@ async fn follow_settings(server: &Server) {
     let apply = || {
         let current = settings.settings();
         server.machine.resources.protect(current.protect_this_pc);
+        server.source.broadcaster.settings_changed();
         current.workflows_enabled
     };
     let mut enabled = apply();

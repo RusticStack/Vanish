@@ -2,10 +2,10 @@
 //! triggers. Install and remove them only while its server is stopped.
 
 use serde_json::{Value, json};
-use vanish_client::contracts::methods as m;
+use vanish_client::contracts::{OrchestrationV2ShellThreadStatus as Status, methods as m};
 use vanish_db::rusqlite::Connection;
 
-use super::World;
+use super::{World, scheduled::Watch};
 
 fn change(world: &mut World, sql: &str) {
     world.there.kill();
@@ -64,12 +64,34 @@ fn the_first_command_survives_loss_of_the_upload_and_its_acknowledgement() {
 #[test]
 fn a_rejected_first_turn_waits_for_the_user_and_retries_only_once() {
     let (mut world, departed) = interrupted(false);
+    world.there.knows(&world.here);
     change(&mut world, "DROP TRIGGER reject_first;");
     let id = departed["threadId"].as_str().unwrap();
     let chat = world.there.thread(id);
     let pending = &chat["thread"]["importedTurn"];
     assert!(pending["problem"].is_string());
     assert!(chat["runs"].as_array().unwrap().is_empty());
+    let peer = world.there.peer();
+    let options = peer
+        .call::<m::ThreadHandoffOptions>(json!({"threadId": id}))
+        .unwrap();
+    let target = &options["options"][0]["targets"][0];
+    let refused = peer
+        .call::<m::ThreadHandoffStart>(json!({
+            "threadId": id, "environmentId": target["environmentId"], "target": target,
+            "continuationPrompt": "A second instruction."
+        }))
+        .unwrap_err();
+    assert!(
+        refused.to_string().contains("imported instruction"),
+        "{refused}"
+    );
+    assert!(
+        peer.call::<m::ThreadHandoffCancel>(json!({"threadId": id}))
+            .is_err()
+    );
+    change(&mut world, "");
+    assert_eq!(world.there.thread(id)["thread"]["importedTurn"], *pending);
     let retry = |command: &str| {
         world.there.peer().call::<m::DispatchCommand>(json!({
         "type": "message.dispatch", "commandId": command, "createdBy": "user",
@@ -80,6 +102,155 @@ fn a_rejected_first_turn_waits_for_the_user_and_retries_only_once() {
     retry("retry-after-failure").unwrap();
     assert!(retry("second-click").is_err());
     world.assert_arrived(&departed);
+}
+
+#[test]
+fn retry_after_switching_directories_in_the_same_project_requires_review() {
+    let (mut world, departed) = interrupted(false);
+    change(&mut world, "DROP TRIGGER reject_first;");
+    let id = departed["threadId"].as_str().unwrap();
+    let pending = world.there.thread(id)["thread"]["importedTurn"].clone();
+    let peer = world.there.peer();
+    peer.call::<m::ThreadsMoveWorkspace>(json!({
+        "threadId": id,
+        "target": {"type": "directory", "path": world.there.folders.path("project")}
+    }))
+    .unwrap();
+    let error = peer
+        .call::<m::DispatchCommand>(json!({
+            "type":"message.dispatch", "commandId":"retry-in-another-folder",
+            "createdBy":"user", "creationSource":"web", "threadId":id,
+            "messageId": format!("{id}:continue"), "text":pending["text"],
+            "attachments":[], "dispatchMode":{"type":"start_immediately"}
+        }))
+        .unwrap_err();
+    assert!(error.to_string().contains("checkout changed"), "{error}");
+    let chat = world.there.thread(id);
+    assert_ne!(chat["thread"]["worktreePath"], pending["worktreePath"]);
+    assert_eq!(chat["thread"]["importedTurn"], pending);
+    assert!(chat["runs"].as_array().unwrap().is_empty());
+}
+
+/// Keep the original outbox row unclaimed. On restart the server must check the
+/// same approval when it reissues the effect under the old run id.
+fn restart_before_provider(history: bool, changed: bool) {
+    let mut world = World::new();
+    world.here.kill();
+    change(
+        &mut world,
+        "
+        CREATE TRIGGER hold_turn AFTER INSERT ON outbox
+        WHEN NEW.type = 'provider-turn.start'
+        BEGIN UPDATE outbox SET available_at = 4102444800000 WHERE id = NEW.id; END;",
+    );
+    world
+        .there
+        .peer()
+        .call::<m::ServerUpdateSettings>(json!({
+            "patch": {"continueThreadsAfterServerUpdate": true}
+        }))
+        .unwrap();
+    world.here.start("Desk");
+    let source = if history {
+        "thread-one"
+    } else {
+        world.here.peer().call::<m::DispatchCommand>(json!({
+            "type":"thread.create", "commandId":"create-empty", "threadId":"empty",
+            "projectId":"project-one", "title":"Fresh", "createdBy":"user", "creationSource":"web",
+            "modelSelection":{"instanceId":"devReplay","model":"reply"},
+            "runtimeMode":"full-access","interactionMode":"default","branch":null,"worktreePath":null,
+        })).unwrap();
+        "empty"
+    };
+    let watch = Watch::new(&world.here);
+    world.here.peer().call::<m::ThreadHandoffStart>(json!({
+        "threadId": source, "environmentId":world.id, "continuationPrompt":"Keep this instruction.",
+    })).unwrap();
+    let id = watch.departed(source);
+    let before = world.there.thread(&id);
+    let run = &before["runs"][0];
+    assert_eq!(run["status"], "starting", "{before}");
+    assert_eq!(
+        run["importDestination"]["worktreePath"],
+        before["thread"]["worktreePath"]
+    );
+    assert_eq!(run["importDestination"]["target"]["identity"], "replay");
+    assert_eq!(
+        !before["contextHandoffs"].as_array().unwrap().is_empty(),
+        history
+    );
+    assert!(before["providerTurns"].as_array().unwrap().is_empty());
+    if changed {
+        let project = world.there.folders.path("project");
+        super::git(
+            &project,
+            &[
+                "remote",
+                "add",
+                "other",
+                "https://example.com/acme/unrelated.git",
+            ],
+        );
+        super::git(&project, &["config", "vanish.primaryRemote", "other"]);
+    }
+    change(&mut world, "DROP TRIGGER hold_turn;");
+    let end = Watch::new(&world.there).until(&id, |thread| {
+        matches!(
+            thread.status,
+            Status::Completed | Status::Failed | Status::Interrupted
+        )
+    });
+    let after = world.there.thread(&id);
+    assert_eq!(after["runs"].as_array().unwrap().len(), 1);
+    assert_eq!(after["runs"][0]["id"], run["id"]);
+    assert_eq!(after["runs"][0]["userMessageId"], format!("{id}:continue"));
+    let turns = after["providerTurns"].as_array().unwrap();
+    if changed {
+        assert_eq!(end.status, Status::Failed, "{after}");
+        assert!(turns.is_empty());
+        assert!(after["runs"][0]["startedAt"].is_null());
+        assert!(after["messages"].as_array().unwrap().iter().any(|message| {
+            message["text"]
+                .as_str()
+                .is_some_and(|text| text.contains("Keep this instruction."))
+        }));
+        assert_eq!(
+            after["runs"][0]["importDestination"],
+            run["importDestination"]
+        );
+        let project = world.there.folders.path("project");
+        super::git(&project, &["config", "vanish.primaryRemote", "origin"]);
+        world
+            .there
+            .peer()
+            .call::<m::DispatchCommand>(json!({
+                "type":"message.dispatch", "commandId":"manual-resume", "messageId":"resumed",
+                "threadId": id, "createdBy":"user", "creationSource":"web",
+                "manualContinuationOfRunId": run["id"], "text":"Continue.", "attachments":[],
+                "dispatchMode":{"type":"start_immediately"}
+            }))
+            .unwrap();
+        Watch::new(&world.there).until(&id, |thread| thread.status == Status::Completed);
+        let resumed = world.there.thread(&id);
+        assert_eq!(resumed["providerTurns"].as_array().unwrap().len(), 1);
+        assert!(resumed["runs"][1]["importDestination"].is_null());
+    } else {
+        assert_eq!(end.status, Status::Completed, "{after}");
+        assert_eq!(turns.len(), 1);
+        assert!(after["runs"][0]["importDestination"].is_null());
+    }
+}
+
+#[test]
+fn replay_checks_the_destination_even_with_a_manual_history_handoff() {
+    restart_before_provider(true, true);
+    restart_before_provider(true, false);
+}
+
+#[test]
+fn replay_checks_the_destination_without_a_history_handoff() {
+    restart_before_provider(false, true);
+    restart_before_provider(false, false);
 }
 
 #[test]

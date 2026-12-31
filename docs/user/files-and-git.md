@@ -8,6 +8,8 @@ The panel on the right shows files, changes, terminals and pages next to the cha
 
 You can edit text files and save them. If the file changed on the disk meanwhile, Vanish asks before it replaces anything. Select text and choose **Quote** or **Comment** to put it into your next message.
 
+If a save fails, keep the tab open. Vanish keeps your text, including an edit you undid while the save was in progress. Choose **Try again** once the disk or connection is available. If Vanish reports a conflict, **Save** replaces the disk copy. **Load the file and drop my changes** discards your edits. Copy any text you want to keep before choosing.
+
 Vanish also shows Markdown, tables (CSV, TSV), images, sound, video, notebooks, SQLite databases, archives, fonts and Mermaid diagrams. Notebooks and databases are only for reading, and code in them never runs.
 
 `Ctrl+O` opens the file you look at, or the chat's folder, in your editor.
@@ -31,6 +33,8 @@ The Git button in the chat's panel offers the next step: **Commit**, **Commit & 
 Before it pushes to the default branch, Vanish asks. **Check out feature branch & continue** makes a branch for the change first.
 
 **Automatically pull** in **Settings → Source control** keeps the default branch up to date while its folder has no changes of its own.
+
+Turning off automatic Git fetch in **Settings → Maintenance → Background activity** also stops automatic pulls. With **Protect this PC** on, Vanish waits to pull when the computer is under sustained pressure, even with Git status open. You can still choose **Pull** yourself.
 
 How the messages are written is in **Settings → Source control → Commit messages**.
 
@@ -56,7 +60,7 @@ Git LFS can leave a small pointer in place of a large file. **Git remotes and la
 
 Downloads use the primary unless an LFS setting such as `lfs.url` in `.lfsconfig` sends them elsewhere. Check **Download** and **Upload** in the panel. Vanish asks before transferring to a host outside the primary and mirror. Choose **Download once** or **Allow this push** only if you trust that address. Cancel to leave it alone. Each new attempt needs its own approval.
 
-Undoing a turn uses large files already stored on that computer. If an earlier version is missing, restore the object to the local Git LFS cache before retrying. **Download large files** fetches the current branch and may not include older versions.
+Undoing a turn uses large files already stored on that computer. If an earlier version is missing, restore the object to the local Git LFS cache before retrying. **Download large files** fetches the current branch and may not include older versions. If Vanish says the conversation was already rewound but the files could not be restored, check the working tree and staged changes before continuing.
 
 If a push fails, look for a file name and the reason from Git LFS. Restore a missing local object from a copy that has it, check your sign-in, check the server's size limit or quota, or retry when the server is reachable. Another pre-push hook can also stop a push.
 
@@ -64,7 +68,7 @@ If a push fails, look for a file name and the reason from Git LFS. Restore a mis
 
 A worktree is a second copy of your project on its own branch. A chat with **New worktree** changes only its own copy. **Settings → Worktrees** says how branches are named, where the copies are kept and which ones are deleted by themselves. The branch of a deleted worktree stays. **Keep worktrees with local changes**, under **Advanced**, sets which local files protect a worktree from this.
 
-When cleanup needs proof that a pull request merged, it checks the primary. A merge on the mirror alone or a primary that cannot answer leaves the worktree in place.
+When cleanup needs proof that a pull request merged, it checks the primary. A merge on the mirror alone or a primary that cannot answer leaves the worktree in place. Cleanup also keeps the worktree if it cannot confirm which repository an SSH alias names. For Gitea, open the chat or run cleanup manually so Vanish can check the alias with `gt`.
 
 When you delete the last chat of a worktree, Vanish asks whether the worktree goes too, and lists what exists only there: changes without a commit, commits on no branch, or a repository it could not check. **Cancel** deletes neither the chat nor the worktree.
 

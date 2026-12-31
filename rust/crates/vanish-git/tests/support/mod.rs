@@ -323,6 +323,31 @@ fn normalize_marks(message: &str) -> String {
         .join("\n")
 }
 
+/// Keep the recording independent of the status parser under test.
+fn head_and_status(mut status: &str) -> (Option<String>, &str) {
+    let (mut branch, mut oid) = ("", "");
+    while let Some((header, rest)) = status.split_once('\n')
+        && header.starts_with("# branch.")
+    {
+        status = rest;
+        match header.rsplit_once(' ') {
+            Some(("# branch.head", value)) => branch = value,
+            Some(("# branch.oid", value)) => oid = value,
+            _ => {}
+        }
+    }
+    // A branch can literally be called "(detached)". HEAD can also point outside refs/heads.
+    let attached = !branch.is_empty()
+        && !branch.starts_with('(')
+        && !branch.starts_with("refs/")
+        && matches!(oid.len(), 40 | 64)
+        && oid.bytes().all(|byte| byte.is_ascii_hexdigit());
+    (
+        attached.then(|| format!("refs/heads/{branch} {oid}")),
+        status,
+    )
+}
+
 /// Index, HEAD, refs, config and leftovers of one repository.
 fn repository_state(root: &Path, out: &mut String) {
     let (ok, git_dir) = try_run(root, &["rev-parse", "--absolute-git-dir"]);
@@ -331,26 +356,32 @@ fn repository_state(root: &Path, out: &mut String) {
         return;
     }
     let git_dir = PathBuf::from(git_dir.trim());
-    let (_, head) = try_run(root, &["symbolic-ref", "-q", "HEAD"]);
-    let (_, oid) = try_run(root, &["rev-parse", "-q", "--verify", "HEAD"]);
-    writeln!(out, "HEAD {} {}", head.trim(), oid.trim()).unwrap();
+    let args = [
+        "--no-optional-locks",
+        "-c",
+        "core.quotePath=true",
+        "status",
+        "--porcelain=v2",
+        "--untracked-files=all",
+        "--ignored",
+    ];
+    let (ok, status) = try_run(
+        root,
+        &[&args[..], &["--branch", "--no-ahead-behind"]].concat(),
+    );
+    let status = if ok { status } else { try_run(root, &args).1 };
+    let (head, status) = head_and_status(&status);
+    let head = head.unwrap_or_else(|| {
+        let (_, head) = try_run(root, &["symbolic-ref", "-q", "HEAD"]);
+        let (_, oid) = try_run(root, &["rev-parse", "-q", "--verify", "HEAD"]);
+        format!("{} {}", head.trim(), oid.trim())
+    });
+    writeln!(out, "HEAD {head}").unwrap();
     let (_, index) = try_run(
         root,
         &["ls-files", "--stage", "-v", "-z", "--full-name", ":/"],
     );
     writeln!(out, "index:\n{}", index.replace('\0', "\n")).unwrap();
-    let (_, status) = try_run(
-        root,
-        &[
-            "--no-optional-locks",
-            "-c",
-            "core.quotePath=true",
-            "status",
-            "--porcelain=v2",
-            "--untracked-files=all",
-            "--ignored",
-        ],
-    );
     writeln!(out, "status:\n{status}").unwrap();
     let (_, refs) = try_run(
         root,

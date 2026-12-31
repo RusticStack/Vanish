@@ -1,40 +1,26 @@
 // The sidebar dialog and the agent's request confirm the same destination.
-import { computed, signal, Text, untracked, View } from "nsh";
+import { computed, signal, Text, View } from "nsh";
 import type { ComposerHandoffAsk, ComposerHandoffPlace } from "vanish-native";
 import { Button, Dialog, Field, Input, ScrollArea, Select } from "../ui";
-import { draftValues, writePart } from "./draft-storage";
+import type { ChatRef } from "./client";
+import { moveNotes } from "./move-notes";
 
-const NOTES = "vanish.move-note.";
-const notes = draftValues<string | null>(NOTES, null, (_, cell, stored) => {
-  if (untracked(cell) === null) cell.set(stored);
-});
-
-export function moveTarget(place: () => ComposerHandoffPlace | undefined, review: () => ComposerHandoffAsk | null, key: string) {
+export function moveTarget(place: () => ComposerHandoffPlace | undefined, review: () => ComposerHandoffAsk | null, chat: ChatRef, request?: string) {
   const preview = computed(() => review()?.preview);
   const proposed = () => review()?.proposed ?? "";
-  const note = computed(() => notes.read(key) ?? proposed());
-  const loaded = signal(false);
-  const failed = signal(false);
-  const load = () => {
-    failed.set(false);
-    void notes.loaded(key).then(() => loaded.set(true), () => failed.set(true));
-  };
-  load();
-  const edit = (value: string | null) => {
-    const cell = notes.entry(key);
-    cell.set(value);
-    writePart(NOTES + key, () => untracked(cell) || null);
-  };
+  const saved = moveNotes(chat, request, proposed);
+  const { note, loaded } = saved;
   // An existing agent proposal can be longer. Preserve it until the user actually replaces it.
   const changed = () => note() !== proposed();
   const trouble = computed(() => changed() && note().length > 4000 ? "Keep the note to 4,000 characters." :
     proposed() && !note().trim() ? "Enter a note or keep the proposed instruction." : undefined);
   const valid = () => loaded() && !trouble();
-  const take = () => {
+  const take = async () => {
     const original = note();
     const prompt = changed() ? original.trim() || null : null;
     const revision = preview()?.revision ?? null;
-    return { prompt, revision, done: () => { if (untracked(note) === original) edit(null); } };
+    if (!await saved.keep(original)) throw new Error("Save the continuation note before moving.");
+    return { prompt, revision };
   };
   const projectId = signal<string | null>(null);
   const picked = signal<string | null>(null);
@@ -47,7 +33,7 @@ export function moveTarget(place: () => ComposerHandoffPlace | undefined, review
     picked.set(null);
   };
   return { projects, project, accounts, account, chooseProject, chooseAccount: picked.set, reset: () => chooseProject(null),
-    preview, proposed, note, changed, edit, take, loaded, failed, load, valid, trouble };
+    ...saved, preview, proposed, changed, take, valid, trouble };
 }
 
 export function MoveTarget(props: { choice: ReturnType<typeof moveTarget>; disabled: boolean }) {
@@ -123,6 +109,22 @@ export function MoveTarget(props: { choice: ReturnType<typeof moveTarget>; disab
         <Input multiline accessibilityLabel="Continuation note" placeholder="Optional instructions for the first turn"
           disabled={props.disabled || !choices().loaded()} value={choices().note()} onChange={choices().edit} />
       </Field>
+      <If when={choices().loaded() && choices().versions().length > 0}>
+        <Select
+          accessibilityLabel="Saved continuation note"
+          value={choices().selected()?.id ?? null}
+          options={choices().versions().map(({ id, text }) => ({ value: id, label: "#" + id + " · " + text.slice(0, 100) }))}
+          disabled={props.disabled}
+          onChange={choices().pickVersion}
+        />
+        <View class="flex-row gap-2">
+          <Button size="sm" label="Use saved note" variant="outline"
+            disabled={props.disabled || choices().selected()?.text === choices().note()}
+            onPress={() => void choices().restore()} />
+          <Button size="sm" label="Discard saved note" variant="ghost" disabled={props.disabled}
+            onPress={() => void choices().discard()} />
+        </View>
+      </If>
       <If when={choices().changed() && choices().proposed()}>
         <Button size="sm" variant="ghost" label="Keep proposed instruction" disabled={props.disabled} onPress={() => choices().edit(null)} />
       </If>

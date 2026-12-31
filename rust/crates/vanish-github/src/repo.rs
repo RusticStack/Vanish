@@ -116,6 +116,28 @@ pub fn api_host_for_remote(url: &str) -> Option<String> {
     is_github_host(&host).then_some(host)
 }
 
+/// Cleanup cannot rely on gh's SSH alias guesses, a default repository or a mirror.
+#[must_use]
+pub fn github_primary(remote: &str) -> Option<Locator> {
+    let remote = vanish_git::homes::display_url(remote)?;
+    let url = url::Url::parse(&remote).ok()?;
+    let host = vanish_git::homes::host(&remote)?;
+    if !matches!(url.scheme(), "https" | "http" | "ssh" | "git")
+        || !host.contains('.')
+        || host.contains(':')
+        || api_host_for_remote(&remote)? != host
+    {
+        return None;
+    }
+    let page = format!("https://{host}{}", url.path());
+    let (root, slug) = vanish_contracts::pull::repository_url(&page)?;
+    if root != format!("https://{host}") {
+        return None;
+    }
+    let (owner, name) = slug.split_once('/')?;
+    Some(locator(&host, owner, name))
+}
+
 fn api_host_for_hint(hint: &str, remotes: &[(&str, &str)]) -> String {
     let hint = hint.to_ascii_lowercase();
     if is_dot_com_alias(&hint) {
@@ -355,6 +377,29 @@ mod tests {
             found("remote.origin.gh-resolved Other/Thing").map(|l| l.name_with_owner()),
             Some("other/thing".into())
         );
+    }
+
+    #[test]
+    fn cleanup_requires_the_remote_itself_to_name_the_github_repository() {
+        for remote in [
+            "git@github.com:o/r.git",
+            "https://github.com/o/r",
+            "ssh://github.com:22/o/r.git",
+        ] {
+            assert_eq!(
+                github_primary(remote),
+                Some(locator("github.com", "o", "r"))
+            );
+        }
+        for remote in [
+            "git@github-work:o/r.git",
+            "ssh://github.com-work/o/r.git",
+            "ssh://github.com:2222/o/r.git",
+            "https://github.com:3080/o/r",
+            "https://github.com/Team/o/r",
+        ] {
+            assert_eq!(github_primary(remote), None, "{remote}");
+        }
     }
 
     #[test]

@@ -6,7 +6,7 @@
 
 mod agent;
 mod branches;
-pub mod chains;
+pub use vanish_contracts::pull::chains;
 mod due;
 mod links;
 mod shell;
@@ -27,7 +27,6 @@ use vanish_contracts::{
     ThreadLinkedPullRequest, ThreadPullRequestLink, ThreadPullRequestLinkSource,
     ThreadPullRequestSnapshot, lit,
 };
-use vanish_git::status::ChangeRequestLookup;
 use vanish_github::model::{Comment, State};
 use vanish_github::pull::{Detail, PullRef, PullRequest};
 use vanish_github::repo::{self, Locator};
@@ -118,9 +117,11 @@ struct Passed {
     outcomes: Vec<Outcome>,
 }
 
+type States = Vec<(Work, vanish_github::Result<vanish_github::Reading>)>;
+
 /// The full read of a pull request.
 struct Read {
-    index: usize,
+    open: Open,
     detail: Result<Detail, GitHubError>,
     /// `None` when they were not asked for.
     remarks: Option<Result<Vec<Comment>, GitHubError>>,
@@ -185,21 +186,9 @@ async fn cleanup_read(
     if open() {
         return while_needed(live, open, read(true)).await.flatten();
     }
-    let primary = primary_url?;
-    let host = repo::api_host_for_remote(primary)?;
-    // GitHub host matching alone drops ports and can recognize a Gitea
-    // instance that has "github" in its DNS name.
-    let url = url::Url::parse(primary).ok()?;
-    if url.path().trim_matches('/').split('/').count() != 2
-        || (matches!(url.scheme(), "http" | "https") && url.port().is_some())
-    {
-        return None;
-    }
+    let primary = repo::github_primary(primary_url?)?;
     let (repository, pull) = read(false).await?;
-    repository
-        .host
-        .eq_ignore_ascii_case(&host)
-        .then_some((repository, pull))
+    (repository == primary).then_some((repository, pull))
 }
 
 impl PullRequests {
@@ -263,16 +252,9 @@ impl PullRequests {
             } else {
                 self.source.without_gitea()
             };
-            let lookup = ChangeRequestLookup {
-                branch,
-                upstream_ref: None,
-                default_branch: None,
-                is_default_branch: false,
-                refresh_missing: manual,
-            };
-            let pull = source.verified_branch_pull_request(cwd, &lookup).await?;
-            let repository = source.repository(cwd, None).await?;
-            Some((repository, pull))
+            source
+                .verified_branch_pull_request(cwd, branch, primary_url?)
+                .await
         };
         cleanup_read(&self.live, &id, manual, watched, primary_url, read).await
     }
@@ -340,6 +322,12 @@ impl PullRequests {
     #[must_use]
     pub fn checks_running(&self) -> watch::Receiver<bool> {
         self.checks_running.subscribe()
+    }
+
+    /// Hold a view without a network subscription in the clock-driven tests.
+    #[cfg(feature = "testing")]
+    pub fn viewing(&self, id: &ThreadId) -> impl Drop {
+        self.live.view(id)
     }
 
     /// Waits until everything due by the clock is done, and says when something is due next.
@@ -436,9 +424,18 @@ impl PullRequests {
 
     fn passed(&self, passed: Result<Passed, JoinError>, tracker: &mut Tracker) {
         match passed {
-            Ok(passed) => tracker.merge(passed.started, self.now(), passed.outcomes),
+            Ok(passed) => {
+                tracker.merge(passed.started, self.now(), passed.outcomes);
+                self.report_checks(tracker);
+            }
             Err(error) => tracing::warn!(%error, "a pass over the pull requests failed"),
         }
+    }
+
+    fn report_checks(&self, tracker: &Tracker) {
+        let running = tracker.checks_running();
+        self.checks_running
+            .send_if_modified(|known| std::mem::replace(known, running) != running);
     }
 
     fn followed(&self) -> HashSet<PullRef> {
@@ -459,9 +456,7 @@ impl PullRequests {
                 for target in tracker.replace(chats, self.now()) {
                     self.end(&target).await;
                 }
-                let running = tracker.checks_running();
-                self.checks_running
-                    .send_if_modified(|known| std::mem::replace(known, running) != running);
+                self.report_checks(tracker);
             }
             Err(error) => tracing::warn!(%error, "the pull requests of the threads were not read"),
         }
@@ -586,190 +581,208 @@ impl PullRequests {
         }
     }
 
-    async fn states(
-        &self,
-        work: Vec<Work>,
-    ) -> Vec<(Work, vanish_github::Result<vanish_github::Reading>)> {
-        let mut pending = work.into_iter().peekable();
-        let mut answers = Vec::new();
-        while let Some(first) = pending.next() {
-            // The tracker sorts by host and repository. GitHub batches across repositories,
-            // while gt reads one repository at a time. Recheck demand before each one.
-            let mut batch = vec![first];
-            let gitea = batch[0].pull.is_gitea();
-            while let Some(next) = pending.next_if(|next| {
-                !gitea
-                    || (next.pull.host == batch[0].pull.host
-                        && next.pull.repository == batch[0].pull.repository)
-            }) {
-                batch.push(next);
-            }
-            if gitea {
-                let followed = self.followed();
-                batch.retain(|item| item.wanted(&self.live, &followed));
-                if batch.is_empty() {
-                    continue;
-                }
-            }
-            let pulls: Vec<_> = batch.iter().map(|item| item.pull.clone()).collect();
-            let with_remarks = batch
-                .iter()
-                .filter(|item| !item.sleepers.is_empty())
-                .map(|item| item.pull.clone())
-                .collect();
-            // The Gitea list lacks check counters. All remaining Gitea requests need them.
-            let with_checks = pulls
-                .iter()
-                .filter(|pull| pull.is_gitea())
-                .cloned()
-                .collect();
-            let read = self.providers.states(&pulls, &with_remarks, &with_checks);
-            let results = if gitea {
-                let wanted = || {
-                    let followed = self.followed();
-                    batch.iter().any(|item| item.wanted(&self.live, &followed))
-                };
-                let Some(results) = while_needed(&self.live, wanted, read).await else {
-                    continue;
-                };
-                results
-            } else {
-                read.await
-            };
-            answers.extend(batch.into_iter().zip(results));
-        }
-        answers
+    async fn github_states(&self, work: Vec<Work>) -> States {
+        let pulls: Vec<_> = work.iter().map(|item| item.pull.clone()).collect();
+        let with_remarks = work
+            .iter()
+            .filter(|item| !item.sleepers.is_empty())
+            .map(|item| item.pull.clone())
+            .collect();
+        let answers = self
+            .providers
+            .states(&pulls, &with_remarks, &HashSet::new())
+            .await;
+        work.into_iter().zip(answers).collect()
     }
 
-    /// Reads what is due. States first and together; then in full what a watch or a workflow
-    /// has to see. Every chat gets its links at once and one message at the end.
+    /// GitHub batches across repositories. A Gitea detail belongs to one
+    /// reference and ends with its own last viewer, even while queued for gt.
+    fn start_states(&self, work: Vec<Work>) -> JoinSet<States> {
+        let mut batches = JoinSet::new();
+        let mut github = Vec::new();
+        for item in work {
+            if !item.pull.is_gitea() {
+                github.push(item);
+                continue;
+            }
+            let this = self.clone();
+            batches.spawn(async move {
+                let wanted = || {
+                    item.wanted(&this.live, |pull| {
+                        this.inbox()
+                            .followers
+                            .iter()
+                            .any(|f| f.pull == *pull && !f.readings.is_closed())
+                    })
+                };
+                let read = this
+                    .providers
+                    .checked_gitea(&item.pull, !item.sleepers.is_empty());
+                match while_needed(&this.live, wanted, read).await {
+                    Some(answer) => vec![(item, answer)],
+                    None => Vec::new(),
+                }
+            });
+        }
+        if !github.is_empty() {
+            let this = self.clone();
+            batches.spawn(async move { this.github_states(github).await });
+        }
+        batches
+    }
+
+    /// Advance each answer when it arrives. Only a chat watching multiple
+    /// pull requests needs to wait for the other answers to get one message.
     async fn pass(self, started: i64, work: Vec<Work>) -> Passed {
         let ended = self.agents.done();
-        let (gitea, github) = work.into_iter().partition(|item| item.pull.is_gitea());
-        let (github, gitea) = tokio::join!(self.states(github), self.states(gitea));
+        let mut seen = HashSet::new();
+        let together: HashSet<_> = work
+            .iter()
+            .flat_map(|work| &work.watches)
+            .map(|target| target.thread_id.clone())
+            .filter(|id| !seen.insert(id.clone()))
+            .collect();
+        let mut batches = self.start_states(work);
+        let mut grouped = Vec::new();
         let mut held = Vec::new();
+        let mut unsent = HashSet::new();
         let mut ended_branches = Vec::new();
         let mut outcomes = Vec::new();
-        let mut open: Vec<Option<Open>> = Vec::new();
         let mut reads: JoinSet<Read> = JoinSet::new();
-        for (mut work, answer) in github.into_iter().chain(gitea) {
-            let (pull, full) = match answer {
-                Ok(read) => (read.pull, read.detail),
-                Err(error) => {
-                    let watches = std::mem::take(&mut work.watches);
-                    let mut outcome = Outcome {
-                        pull: work.pull,
-                        asked: work.asked,
-                        answer: Answer::Failed,
-                        seen: work.seen,
-                        failures: work.failures,
-                    };
-                    self.failed(&error, watches, &mut outcome, &mut held).await;
-                    self.tell_error(&outcome.pull, &error);
-                    if is_missing(&error) {
-                        outcome.answer = Answer::Missing;
+        while !batches.is_empty() || !reads.is_empty() {
+            let batch = tokio::select! {
+                Some(batch) = batches.join_next(), if !batches.is_empty() => match batch {
+                    Ok(rows) => rows,
+                    Err(error) => {
+                        tracing::warn!(%error, "a pull request batch failed");
+                        continue;
                     }
+                },
+                Some(read) = reads.join_next(), if !reads.is_empty() => {
+                    match read {
+                        Ok(read) => outcomes.push(self.full_read(read, &mut held).await),
+                        Err(error) => tracing::warn!(%error, "a pull request read failed"),
+                    }
+                    Vec::new()
+                }
+            };
+            for (mut work, answer) in batch {
+                let (pull, full, remarks) = match answer {
+                    Ok(read) => (read.pull, read.detail, read.remarks),
+                    Err(error) => {
+                        let watches = std::mem::take(&mut work.watches);
+                        let mut outcome = Outcome {
+                            pull: work.pull,
+                            asked: work.asked,
+                            answer: Answer::Failed,
+                            seen: work.seen,
+                            failures: work.failures,
+                        };
+                        self.failed(&error, watches, &mut outcome, &mut held).await;
+                        self.tell_error(&outcome.pull, &error);
+                        if is_missing(&error) {
+                            outcome.answer = Answer::Missing;
+                        }
+                        outcomes.push(outcome);
+                        continue;
+                    }
+                };
+                // First, so that a server that ends in between finds the news again.
+                for sleeper in &work.sleepers {
+                    if let Some(news) = links::news(&pull, sleeper.known.as_ref(), sleeper.since) {
+                        self.end_snooze(&sleeper.thread_id, news).await;
+                    }
+                }
+                self.store_state(&work, &pull, &mut ended_branches).await;
+                let mut plan = Plan {
+                    detail: false,
+                    remarks: false,
+                };
+                if pull.state != State::Open {
+                    self.finish(&work.watches, &pull, &mut held).await;
+                    work.watches.clear();
+                    work.seen = None;
+                } else if !work.watches.is_empty() {
+                    let states: Vec<_> = work.watches.iter().map(watches::Target::state).collect();
+                    plan = plan_read(
+                        work.seen.as_ref().map(|(seen, _)| seen),
+                        &pull.fingerprint,
+                        &states.iter().collect::<Vec<_>>(),
+                        started,
+                    );
+                }
+                let follow = self.is_news(&work.pull, &pull.fingerprint);
+                let outcome = Outcome {
+                    pull: work.pull.clone(),
+                    asked: work.asked,
+                    answer: Answer::Read,
+                    seen: work.seen.take(),
+                    failures: if full.is_some() { 0 } else { work.failures },
+                };
+                if !plan.detail && !follow {
                     outcomes.push(outcome);
                     continue;
                 }
-            };
-            // First, so that a server that ends in between finds the news again.
-            for sleeper in &work.sleepers {
-                if let Some(news) = links::news(&pull, sleeper.known.as_ref(), sleeper.since) {
-                    self.end_snooze(&sleeper.thread_id, news).await;
-                }
-            }
-            self.store_state(&work, &pull, &mut ended_branches).await;
-            let mut plan = Plan {
-                detail: false,
-                remarks: false,
-            };
-            if pull.state != State::Open {
-                self.finish(&work.watches, &pull, &mut held).await;
-                work.watches.clear();
-                work.seen = None;
-            } else if !work.watches.is_empty() {
-                let states: Vec<_> = work.watches.iter().map(watches::Target::state).collect();
-                plan = plan_read(
-                    work.seen.as_ref().map(|(seen, _)| seen),
-                    &pull.fingerprint,
-                    &states.iter().collect::<Vec<_>>(),
-                    started,
-                );
-            }
-            let follow = self.is_news(&work.pull, &pull.fingerprint);
-            let outcome = Outcome {
-                pull: work.pull.clone(),
-                asked: work.asked,
-                answer: Answer::Read,
-                seen: work.seen.take(),
-                failures: work.failures,
-            };
-            if !plan.detail && !follow {
-                outcomes.push(outcome);
-                continue;
-            }
-            let (providers, reference, index) =
-                (self.providers.clone(), work.pull.clone(), open.len());
-            reads.spawn(async move {
-                let remarks = async {
-                    match plan.remarks {
-                        true => Some(providers.remarks(&reference).await),
-                        false => None,
+                let (providers, reference) = (self.providers.clone(), work.pull.clone());
+                reads.spawn(async move {
+                    let remarks = async {
+                        match plan.remarks {
+                            true => Some(match remarks {
+                                Some(read) => read,
+                                None => providers.remarks(&reference).await,
+                            }),
+                            false => None,
+                        }
+                    };
+                    let detail = async {
+                        match full {
+                            Some(detail) => Ok(detail),
+                            None => providers.detail(&reference).await,
+                        }
+                    };
+                    let (detail, remarks) = tokio::join!(detail, remarks);
+                    Read {
+                        open: Open {
+                            work,
+                            fingerprint: pull.fingerprint,
+                            plan,
+                            follow,
+                            outcome,
+                        },
+                        detail,
+                        remarks,
                     }
-                };
-                let detail = async {
-                    match full {
-                        Some(detail) => Ok(detail),
-                        None => providers.detail(&reference).await,
-                    }
-                };
-                let (detail, remarks) = tokio::join!(detail, remarks);
-                Read {
-                    index,
-                    detail,
-                    remarks,
-                }
-            });
-            open.push(Some(Open {
-                work,
-                fingerprint: pull.fingerprint,
-                plan,
-                follow,
-                outcome,
-            }));
-        }
-        if !ended_branches.is_empty() {
-            self.find_successors(ended_branches).await;
-        }
-        while let Some(read) = reads.join_next().await {
-            match read {
-                Ok(read) => {
-                    if let Some(open) = open.get_mut(read.index).and_then(Option::take) {
-                        outcomes.push(self.full_read(open, read, &mut held).await);
-                    }
-                }
-                Err(error) => tracing::warn!(%error, "a pull request read failed"),
+                });
+            }
+            if !held.is_empty() {
+                let (later, ready): (Vec<_>, Vec<_>) = std::mem::take(&mut held)
+                    .into_iter()
+                    .partition(|item| together.contains(&item.target.thread_id));
+                grouped.extend(later);
+                unsent.extend(self.send_held(ready).await);
             }
         }
-        let unsent = self.send_held(held).await;
+        unsent.extend(self.send_held(grouped).await);
         for outcome in &mut outcomes {
             if unsent.contains(&outcome.pull) {
                 outcome.seen = None;
             }
         }
+        if !ended_branches.is_empty() {
+            self.find_successors(ended_branches).await;
+        }
         self.agents.forget(&ended);
         Passed { started, outcomes }
     }
 
-    async fn full_read(&self, open: Open, read: Read, held: &mut Vec<watches::Held>) -> Outcome {
+    async fn full_read(&self, read: Read, held: &mut Vec<watches::Held>) -> Outcome {
         let Open {
             work,
             fingerprint,
             plan,
             follow,
             mut outcome,
-        } = open;
+        } = read.open;
         let detail = match read.detail {
             Ok(detail) => detail,
             Err(error) => {
@@ -1063,6 +1076,8 @@ mod cleanup_tests {
         for primary in [
             forge,
             Some("ssh://forge.example:2222/o/r.git"),
+            Some("ssh://github-work/o/r.git"),
+            Some("ssh://github.com-work/o/r.git"),
             Some("https://github.example.com:3000/o/r.git"),
             Some("https://github.example.com/Team/o/r.git"),
             None,

@@ -47,8 +47,12 @@ pub trait Host: Send + Sync + 'static {
         self.repository(folder)
     }
 
-    /// The space available on the volume that will receive the files.
-    fn free_bytes(&self, folder: PathBuf) -> BoxFuture<'_, Option<u64>>;
+    /// The volume that will receive the files and the space available there.
+    fn volume_at(&self, folder: PathBuf) -> BoxFuture<'_, Option<(u64, u64)>>;
+
+    fn free_bytes(&self, folder: PathBuf) -> BoxFuture<'_, Option<u64>> {
+        Box::pin(async move { self.volume_at(folder).await.map(|(_, free)| free) })
+    }
 
     /// Why the project cannot take a chat right now, a clone that still runs.
     fn project_blocked(&self, project: &ProjectId) -> Option<String>;

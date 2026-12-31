@@ -15,7 +15,7 @@ use crate::decide::thread_state::{run_modes, turn_modes};
 use crate::decide::{self, Decision, View, items::TurnItemExt, metadata, policy};
 use crate::model::{
     Command, CommandReceipt, Commit, DispatchOptions, DispatchResult, DomainEvent, Error, EventExt,
-    ReceiptStatus, Rejection, ServerCommand,
+    Facts, ReceiptStatus, Rejection, ServerCommand,
 };
 use crate::store::reads;
 use vanish_setup::WorkspaceRetry;
@@ -311,8 +311,8 @@ impl Dispatcher {
         }
         // Checked again under the lock: the user may have raised the modes since the preflight.
         self.refuse_above_mode_limit(&command, &options).await?;
-        self.start_queue_ahead_of(&command).await?;
-        let written = self.write(command.clone(), options, waiting).await;
+        let facts = self.command_facts(&command).await?;
+        let written = self.write(command.clone(), options, waiting, facts).await;
         let result = match written {
             Ok(Written::Seen(receipt)) => return self.replay(&command, receipt).await,
             Ok(Written::Accepted(result)) => result,
@@ -366,9 +366,9 @@ impl Dispatcher {
     /// The release at a run's end can lag behind a new send: the queue starts first, so that the
     /// send waits behind it. A restart continuation resumes the ended run and must not be
     /// overtaken; a steer follow-up takes its place first and starts the queue afterwards.
-    async fn start_queue_ahead_of(&self, command: &Command) -> Result<(), Error> {
+    async fn command_facts(&self, command: &Command) -> Result<Facts, Error> {
         let Some(Client::MessageDispatch(message)) = client(command) else {
-            return Ok(());
+            return Ok(self.facts(decide::fact_scope(command)).await);
         };
         let overtakes = message.restart_continuation_of_run_id.is_none()
             && message.steer_follow_up_of_run_id.is_none()
@@ -379,15 +379,19 @@ impl Dispatcher {
                     | DispatchMode::DeferStart(_)
             );
         if !overtakes {
-            return Ok(());
+            return Ok(self.facts(decide::fact_scope(command)).await);
         }
         let started = async {
             self.requeue_locked(&message.thread_id).await?;
+            // Queue and send decide under the same thread lock and share one probe budget.
+            let facts = self.facts(decide::fact_scope(command)).await;
             let why = StartQueued {
                 latest_run_ended: true,
                 ..StartQueued::default()
             };
-            self.start_queued_locked(&message.thread_id, why).await
+            self.start_queued_with(&message.thread_id, why, facts.clone())
+                .await?;
+            Ok::<_, Error>(facts)
         };
         started.await.map_err(|error| Error::Dispatch {
             command_id: message.command_id.clone(),
@@ -402,8 +406,8 @@ impl Dispatcher {
         command: Command,
         options: DispatchOptions,
         waiting: Waiting,
+        mut facts: Facts,
     ) -> Result<Written, Error> {
-        let mut facts = self.facts().await;
         let mut outside = self.outside(&command).await?;
         facts
             .missing_directories

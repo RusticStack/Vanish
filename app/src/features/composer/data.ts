@@ -313,8 +313,8 @@ export interface QueuedEdit {
 export type Delivery = "auto" | "queue" | "steer";
 
 export interface Outgoing extends Modes {
-  /** Sent again with the same id, it is no second message. */
-  id: string;
+  /** The saved attempt to check before sending an offline message. */
+  resume: string | null;
   text: string;
   attachments: readonly string[];
   selection: ModelSelection | null;
@@ -445,18 +445,18 @@ export interface Composing extends Files {
   setInteractionMode(mode: InteractionMode): Promise<void>;
 
   /** Persist before dispatch. A retry gets the id already known to the server. */
-  stage(message: Outgoing, models: readonly ModelSelection[]): Promise<string>;
+  stage(message: Outgoing, models: readonly ModelSelection[], deferred: boolean): Promise<string>;
   /** Resolves to the chat: a new one when the target was a new chat. */
-  send(message: Outgoing): Promise<ChatRef>;
+  send(id: string): Promise<ChatRef>;
   /** The first message to several models at once, each in a chat of its own. Resolves to why it
    *  did not arrive, for each of them; null where it did. */
-  sendToModels(message: Outgoing, models: readonly ModelSelection[]): Promise<readonly (string | null)[]>;
+  sendToModels(id: string): Promise<readonly (string | null)[]>;
   stop(): Promise<void>;
   resume(): Promise<void>;
 
   sendQueued(runId: string): Promise<void>;
   /** Its files are in `slot` from then on, and it is not sent before it is saved or closed. Null
-   *  when it no longer waits. */
+   *  when it no longer waits or the client cannot hold it. */
   openQueued(runId: string, slot: string): QueuedEdit | null;
   /** It is no longer edited, and goes out as it was. */
   closeQueued(runId: string): void;
@@ -486,8 +486,9 @@ export interface Composing extends Files {
   stashed(): readonly Stashed[];
   /** Puts the text and the attachments aside. Resolves to the id they have there. */
   stash(text: string, slot: string | null): Promise<string | null>;
-  /** Takes one back: its attachments are here again, its text is the answer. */
-  unstash(id: string): Promise<string>;
+  /** Takes back the files, returning only text that still needs to be added to the draft. */
+  unstash(id: string, before: string): Promise<{ generation: string; text: string; files: number; missing: readonly string[] }>;
+  finishUnstash(id: string, generation: string): Promise<void>;
   dropStashed(id: string): Promise<void>;
 
   /** Opens a chat beside this one with its context. */

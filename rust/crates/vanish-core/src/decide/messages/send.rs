@@ -110,39 +110,51 @@ pub(super) fn send(
     let maintenance = is_maintenance_command(&command.text, &command.attachments);
     // The automatic send and its manual retry compete with Stop and any newer instruction.
     // Recheck the pending turn inside this command's transaction, including on a replay.
+    let mut import_destination = None;
     if let Some(instruction) = &thread.imported_turn
         && command.message_id.as_str().strip_suffix(":continue") == Some(thread_id.as_str())
     {
         let automatic = command.created_by == vanish_contracts::OrchestrationV2Actor::Agent;
-        let wanted = instruction.as_ref().is_some_and(|pending| {
-            let target_ok = pending.target.as_ref().map_or(!automatic, |target| {
-                target.instance_id == thread.provider_instance_id
-                    && target.instance_id == thread.model_selection.instance_id
-                    && target.model == thread.model_selection.model
-                    && target.runtime_mode == thread.runtime_mode
-                    && target.interaction_mode == thread.interaction_mode
-                    && target
-                        .project
-                        .as_ref()
-                        .is_none_or(|project| project.id == thread.project_id)
-                    && !queue::disabled_for_project(
-                        &plan.decision().facts.settings,
-                        &thread.project_id,
-                        &target.instance_id,
-                    )
-                    && command
-                        .model_selection
-                        .as_ref()
-                        .is_none_or(|model| model == &thread.model_selection)
-                    && command.modes.is_none()
-            });
-            pending.text == command.text
-                && target_ok
-                && (!automatic
-                    || (pending.problem.is_none()
-                        && pending.instance_id == thread.provider_instance_id
-                        && command.linked_sender.as_ref() == Some(&pending.sender)))
-        });
+        let Some(pending) = instruction else {
+            return Err(refused(command, "This continuation is no longer pending."));
+        };
+        let (Some(target), Some(path)) = (&pending.target, &pending.worktree_path) else {
+            return Err(refused(
+                command,
+                "Review the account and folder, then send a new instruction for this older move.",
+            ));
+        };
+        if thread.worktree_path.as_ref() != Some(path) {
+            return Err(refused(
+                command,
+                "The imported checkout changed. Review the folder and send a new instruction.",
+            ));
+        }
+        let wanted = target.instance_id == thread.provider_instance_id
+            && target.instance_id == thread.model_selection.instance_id
+            && target.identity.is_some()
+            && target.model == thread.model_selection.model
+            && target.runtime_mode == thread.runtime_mode
+            && target.interaction_mode == thread.interaction_mode
+            && target
+                .project
+                .as_ref()
+                .is_none_or(|project| project.id == thread.project_id)
+            && !queue::disabled_for_project(
+                &plan.decision().facts.settings,
+                &thread.project_id,
+                &target.instance_id,
+            )
+            && command
+                .model_selection
+                .as_ref()
+                .is_none_or(|model| model == &thread.model_selection)
+            && command.modes.is_none()
+            && pending.text == command.text
+            && (!automatic
+                || (pending.problem.is_none()
+                    && pending.instance_id == thread.provider_instance_id
+                    && command.linked_sender.as_ref() == Some(&pending.sender)));
         if !wanted || !runs.is_empty() || thread.handoff.is_some() {
             return Err(refused(
                 command,
@@ -155,6 +167,19 @@ pub(super) fn send(
                 "The imported chat was settled or snoozed.".to_owned(),
             ));
         }
+        import_destination = Some(Box::new(OrchestrationV2ImportDestination {
+            target: (**target).clone(),
+            worktree_path: path.clone(),
+        }));
+    } else if matches!(thread.imported_turn, Some(Some(_)))
+        && (command.created_by != OrchestrationV2Actor::User
+            || command.scheduled_task_id.is_some()
+            || maintenance)
+    {
+        return Err(refused(
+            command,
+            "Retry or replace the imported instruction first.",
+        ));
     }
     // A read watermark, so the completion can be unread on every client.
     let mark_read = thread.last_visited_at.is_none() && !maintenance;
@@ -483,6 +508,7 @@ pub(super) fn send(
     let follow_up_source = follow_up_source.cloned();
     let outgoing = Outgoing {
         command,
+        import_destination,
         thread,
         runs,
         mode,
@@ -563,13 +589,17 @@ fn ensure_resumable(
                 && thread_state::latest_executed_run(runs)
                     .is_some_and(|run| run.id == source.id) =>
         {
-            let failed_so = source.status == RunStatus::Interrupted || {
-                let items = view.run_items_of_type(&thread.id, &source.id, "error")?;
-                thread_state::latest_root_provider_failure(source, &items).is_some_and(|failure| {
-                    failure.class == OrchestrationV2ProviderFailureClass::UsageLimit
-                        || failure.code.as_deref() == Some(WORKSPACE_MISSING_ERROR_CODE)
-                })
-            };
+            let failed_so = source.status == RunStatus::Interrupted
+                || (source.status == RunStatus::Failed && source.import_destination.is_some())
+                || {
+                    let items = view.run_items_of_type(&thread.id, &source.id, "error")?;
+                    thread_state::latest_root_provider_failure(source, &items).is_some_and(
+                        |failure| {
+                            failure.class == OrchestrationV2ProviderFailureClass::UsageLimit
+                                || failure.code.as_deref() == Some(WORKSPACE_MISSING_ERROR_CODE)
+                        },
+                    )
+                };
             failed_so && !pending_request(view, &thread.id)?
         }
         _ => false,

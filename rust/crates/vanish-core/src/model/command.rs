@@ -129,6 +129,8 @@ server_commands! {
         #[serde(skip_serializing_if = "Option::is_none")]
         expected_handoff_id: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
+        expected_instruction_revision: Option<i64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         accept_request_id: Option<TurnItemId>,
     }
     DelegatedTaskRemoteRequest("delegated_task.remote.request", parent_thread_id) {

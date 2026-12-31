@@ -54,5 +54,9 @@ vanish-core = { path = ".", features = ["testing"] }
 name = "core_fake_gh"
 path = "../vanish-github/examples/fake_gh.rs"
 
+[[example]]
+name = "core_fake_gt"
+path = "../vanish-github/examples/fake_gt.rs"
+
 [lints]
 workspace = true

@@ -93,14 +93,14 @@ enum Check {
 struct Checks {
     selected: Mutex<Option<Check>>,
     answer: AtomicBool,
-    failed: AtomicBool,
+    failed: Mutex<Option<Check>>,
     count: AtomicUsize,
     asked: Notify,
     closed: Notify,
 }
 
 impl Checks {
-    async fn read(&self, what: Check) {
+    async fn read(&self, what: Check) -> Option<()> {
         let selected = self.selected.lock().ok().and_then(|check| *check);
         if selected == Some(what) {
             self.count.fetch_add(1, Ordering::SeqCst);
@@ -109,6 +109,7 @@ impl Checks {
                 std::future::pending::<()>().await;
             }
         }
+        (*self.failed.lock().ok()? != Some(what)).then_some(())
     }
 
     async fn next(&self) -> Outcome {
@@ -145,7 +146,7 @@ impl Machine for Computer {
         processes: Vec<u32>,
     ) -> BoxFuture<'a, Option<bool>> {
         Box::pin(async move {
-            self.checks.read(Check::Ports).await;
+            self.checks.read(Check::Ports).await?;
             Some(self.serves.load(Ordering::SeqCst) && processes == PROCESSES)
         })
     }
@@ -227,7 +228,7 @@ fn unsupported<'a, T: Send + 'a>() -> BoxFuture<'a, ProviderResult<T>> {
 impl ProviderSession for FakeSession {
     fn processes(&self) -> BoxFuture<'_, Option<Vec<u32>>> {
         Box::pin(async {
-            self.checks.read(Check::Processes).await;
+            self.checks.read(Check::Processes).await?;
             Some(PROCESSES.to_vec())
         })
     }
@@ -310,8 +311,8 @@ impl ProviderSession for FakeSession {
 
     fn work(&self) -> BoxFuture<'_, Option<SessionWork>> {
         Box::pin(async {
-            self.checks.read(Check::Work).await;
-            (!self.checks.failed.load(Ordering::SeqCst)).then(|| SessionWork {
+            self.checks.read(Check::Work).await?;
+            Some(SessionWork {
                 background: None,
                 detached: Some(self.detached.load(Ordering::SeqCst)),
             })
@@ -656,12 +657,21 @@ async fn drive(
 
 impl Setup {
     async fn open(&self) -> Result<(), Box<dyn std::error::Error>> {
+        self.open_as(self.turn.app_thread.id.clone(), self.session_id.clone())
+            .await
+    }
+
+    async fn open_as(
+        &self,
+        thread_id: ThreadId,
+        provider_session_id: ProviderSessionId,
+    ) -> Outcome {
         self.sessions
             .open(
                 &self.instance_id,
                 OpenSession {
-                    thread_id: self.turn.app_thread.id.clone(),
-                    provider_session_id: self.session_id.clone(),
+                    thread_id,
+                    provider_session_id,
                     model_selection: self.turn.model_selection.clone(),
                     runtime_policy: self.turn.runtime_policy.clone(),
                     provider_thread: None,
@@ -852,20 +862,114 @@ async fn unanswered_idle_checks_back_off_then_release_after_confirmed_idle() -> 
 }
 
 #[tokio::test]
+async fn visits_skip_bridges_and_messages_probe_only_their_shared_session() -> Outcome {
+    let setup = setup(Script::Hang, None).await?;
+    // The ingest recording has no project. A dispatch needs a working directory.
+    let mut active = (*setup.turn.app_thread).clone();
+    active.worktree_path = Some(folder()?.to_string_lossy().into_owned());
+    let mut other = active.clone();
+    other.id = ThreadId::new("other".to_owned())?;
+    let peer = other.id.clone();
+    // This thread is still bound on disk. Only its peers have reopened in this process.
+    let mut previous = active.clone();
+    previous.id = ThreadId::new("previous".to_owned())?;
+    let previous_id = previous.id.clone();
+    let binding = vanish_core::model::SessionBinding {
+        provider_session_id: setup.session_id.clone(),
+        thread_id: previous.id.clone(),
+    };
+    setup
+        .store
+        .transact(move |tx| {
+            tx.load(&Records {
+                threads: vec![active, other, previous],
+                session_bindings: vec![binding],
+                ..Records::default()
+            })
+        })
+        .await?;
+    setup.open().await?;
+    setup
+        .open_as(peer.clone(), setup.session_id.clone())
+        .await?;
+    for index in 0..18 {
+        setup
+            .open_as(
+                peer.clone(),
+                ProviderSessionId::new(format!("unrelated:{index}"))?,
+            )
+            .await?;
+    }
+    let checks = &setup.checks;
+    *checks.selected.lock().map_err(|_| "check")? = Some(Check::Work);
+    checks.answer.store(true, Ordering::SeqCst);
+    let dispatcher = Dispatcher::new(setup.env.clone(), Arc::clone(&setup.sessions));
+    let visit = json!({
+        "type":"thread.visit", "threadId":setup.turn.app_thread.id, "commandId":"visit",
+        "visitedAt":"2030-01-01T10:00:00.000Z",
+    });
+    let result = dispatcher.dispatch(decode(&visit, "visit")?).await?;
+    assert_eq!(result.stored_events.len(), 1);
+    let visits = checks.count.swap(0, Ordering::SeqCst);
+    let send = json!({
+        "type":"message.dispatch", "commandId":"send", "messageId":"send", "text":"Next",
+        "createdBy":"user", "creationSource":"web",
+        "threadId":setup.turn.app_thread.id, "modelSelection":setup.turn.model_selection,
+        "attachments":[], "dispatchMode":{"type":"queue_after_active"},
+    });
+    dispatcher.dispatch(decode(&send, "send")?).await?;
+    let sends = checks.count.swap(0, Ordering::SeqCst);
+    checks.answer.store(false, Ordering::SeqCst);
+    tokio::time::pause();
+    let mut blocked = send;
+    blocked["commandId"] = json!("blocked");
+    blocked["messageId"] = json!("blocked");
+    let before = tokio::time::Instant::now();
+    dispatcher.dispatch(decode(&blocked, "blocked")?).await?;
+    let wait = before.elapsed();
+    let at = tokio::time::Instant::now();
+    let (_, facts) = setup.sessions.facts().await;
+    let elapsed = at.elapsed();
+    let change = json!({
+        "type":"thread.metadata.update", "threadId":previous_id, "commandId":"move",
+        "worktreePath":folder()?.to_string_lossy(),
+    });
+    let refused = dispatcher.dispatch(decode(&change, "move")?).await;
+    tokio::time::resume();
+    assert!(
+        matches!(refused, Err(error) if error.receipt_message().contains("background agents or commands"))
+    );
+    assert_eq!(facts.len(), 19);
+    assert!(facts.values().all(|facts| facts.has_background_work));
+    assert_eq!((visits, sends), (0, 2));
+    let budget = Duration::from_secs(5)..=Duration::from_millis(5001);
+    assert!(
+        budget.contains(&wait) && budget.contains(&elapsed),
+        "{wait:?} and {elapsed:?}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_failed_work_read_blocks_a_move_and_an_idle_close_until_it_recovers() -> Outcome {
     let setup = setup(Script::Answer, Duration::from_mins(2)).await?;
     let id = &setup.turn.app_thread.id;
     setup.open().await?;
-    setup.checks.failed.store(true, Ordering::SeqCst);
-    assert!(!setup.sessions.can_move(id).await);
-    assert!(
-        !setup
-            .sessions
-            .close_if_idle(&setup.session_id, id, "Idle")
-            .await
-    );
-    assert!(setup.sessions.facts().await.1[&setup.session_id].has_background_work);
-    setup.checks.failed.store(false, Ordering::SeqCst);
+    for check in [Check::Work, Check::Processes, Check::Ports] {
+        *setup.checks.failed.lock().map_err(|_| "check")? = Some(check);
+        assert!(!setup.sessions.can_move(id).await);
+        assert!(
+            !setup
+                .sessions
+                .close_if_idle(&setup.session_id, id, "Idle")
+                .await
+        );
+        assert!(setup.is_open());
+        if check == Check::Work {
+            assert!(setup.sessions.facts().await.1[&setup.session_id].has_background_work);
+        }
+    }
+    *setup.checks.failed.lock().map_err(|_| "check")? = None;
     setup.detached.store(true, Ordering::SeqCst);
     assert!(!setup.sessions.can_move(id).await);
     setup.detached.store(false, Ordering::SeqCst);

@@ -1,8 +1,7 @@
 //! What one composer reads: its server's and chat's snapshots, and what the user chose and did
-//! that no server knows yet. Kept per target until the app ends; it listens only while a screen
-//! shows it.
+//! that no server knows yet. Only the latter stays when nobody shows this composer.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -130,6 +129,22 @@ pub struct Local {
 }
 
 impl Local {
+    fn has_input(&self) -> bool {
+        !self.items.is_empty()
+            || !self.leaving.is_empty()
+            || !self.answers.is_empty()
+            || !self.dismissed.is_empty()
+            || self.next_prompt.has_dismissal()
+            || self.stop.is_some()
+            || self.selection.0.is_some()
+            || self.runtime_mode.0.is_some()
+            || self.interaction_mode.0.is_some()
+            || !self.sent.is_empty()
+            || self.pending.is_some()
+            || self.like.is_some()
+            || self.worktree.is_some()
+    }
+
     /// What is to be there after a restart.
     pub fn unsent(&self, files: Vec<logic::Prepared>) -> logic::Unsent {
         logic::Unsent {
@@ -191,7 +206,7 @@ pub struct Shared {
     /// edited. Such a one has only its files.
     pub slot: Option<String>,
     pub local: RefCell<Local>,
-    pub parts: Parts,
+    active: RefCell<Option<Rc<Parts>>>,
 }
 
 /// Which snapshots are to be read again.
@@ -221,10 +236,19 @@ impl Stale {
 /// The target of a composer and its slot, see [`Shared::slot`].
 type Place = (Target, Option<String>);
 
+/// A send or upload can outlive the last screen. Until it finishes, opening the same
+/// place must find the same composer.
+enum Saved {
+    InUse(Weak<Shared>),
+    Unsent(Box<Local>),
+}
+
 thread_local! {
-    static KEPT: RefCell<HashMap<Place, Rc<Shared>>> = RefCell::default();
+    static KEPT: RefCell<HashMap<Place, Saved>> = RefCell::default();
     /// The ids of new chats, read at the first question.
     static NEXT: RefCell<Option<logic::NextChats>> = const { RefCell::new(None) };
+    static NEXT_WRITER: Rc<tokio::sync::Mutex<()>> = Rc::default();
+    static NEXT_SAVING: Cell<bool> = const { Cell::new(false) };
 }
 
 fn next_chats<T>(ask: impl FnOnce(&mut logic::NextChats) -> T) -> T {
@@ -240,18 +264,73 @@ fn next_chats<T>(ask: impl FnOnce(&mut logic::NextChats) -> T) -> T {
 /// The id that the next new chat of a project gets.
 pub fn next_chat(server: &ServerKey, project: Option<&Id>) -> Id {
     let known = live::client().and_then(|client| client.server(server));
-    next_chats(|next| {
+    let id = next_chats(|next| {
         next.id(server, project, |id| {
             known
                 .as_ref()
                 .is_some_and(|server| server.chats.threads.contains_key(id))
         })
-    })
+    });
+    schedule_next();
+    id
 }
 
-/// What was to be the next chat of one project is that of another now.
-pub fn hand_over_next(server: &ServerKey, from: Option<&Id>, to: Option<&Id>) {
-    next_chats(|next| next.hand_over(server, from, to));
+pub fn known_next(server: &ServerKey, project: Option<&Id>) -> Option<Id> {
+    next_chats(|next| next.known(server, project))
+}
+
+fn schedule_next() {
+    if !next_chats(|next| next.dirty()) || NEXT_SAVING.with(|saving| saving.replace(true)) {
+        return;
+    }
+    keep_running(async {
+        let _ = flush_next().await;
+        NEXT_SAVING.set(false);
+    });
+}
+
+/// Id lookups are synchronous and can renew an unrelated project while a write is
+/// in flight. Rebase the move before publishing, never overwrite a newer id.
+async fn change_next<T>(change: impl Fn(&mut logic::NextChats) -> T) -> Result<T, String> {
+    let writer = NEXT_WRITER.with(Rc::clone);
+    let _guard = writer.lock().await;
+    loop {
+        let mut proposed = next_chats(|current| current.clone());
+        let before = proposed.revision();
+        let result = change(&mut proposed);
+        if proposed.dirty() {
+            let write = proposed.write(&*super::client()?);
+            proposed = super::told(write.await)?;
+        }
+        if next_chats(|current| {
+            if current.revision() != before {
+                return false;
+            }
+            *current = proposed;
+            true
+        }) {
+            return Ok(result);
+        }
+    }
+}
+
+pub async fn flush_next() -> Result<(), String> {
+    let result = change_next(|_| ()).await;
+    super::new_chat_problem(result.as_ref().err().cloned());
+    result
+}
+
+pub async fn hand_over_next(
+    server: &ServerKey,
+    from: Option<&Id>,
+    to: Option<&Id>,
+    observed: bool,
+) -> Result<(Option<Id>, Option<Id>), String> {
+    change_next(|next| next.hand_over(server, from, to, observed)).await
+}
+
+pub async fn retire_next(server: &ServerKey, project: &str) -> Result<(), String> {
+    change_next(|next| next.retire(server, project)).await
 }
 
 pub fn now() -> i64 {
@@ -278,8 +357,42 @@ fn concerns(client: &Client, chat: &ChatKey, changes: &ChatChanges) -> bool {
         })
 }
 
+impl Drop for Shared {
+    fn drop(&mut self) {
+        let _ = KEPT.try_with(|kept| {
+            let mut kept = kept.borrow_mut();
+            let place = (self.target.clone(), self.slot.clone());
+            let local = self.local.get_mut();
+            if local.has_input() {
+                kept.insert(place, Saved::Unsent(Box::new(std::mem::take(local))));
+            } else {
+                kept.remove(&place);
+            }
+        });
+    }
+}
+
+/// A queued notification belongs to the screens that asked for it. Even if the
+/// composer is still busy, a later visit has other parts.
+struct Observer {
+    shared: Weak<Shared>,
+    parts: Weak<Parts>,
+}
+
+impl Observer {
+    fn upgrade(&self) -> Option<Rc<Shared>> {
+        let shared = self.shared.upgrade()?;
+        let current = shared
+            .active
+            .borrow()
+            .as_ref()
+            .is_some_and(|parts| std::ptr::eq(Rc::as_ptr(parts), self.parts.as_ptr()));
+        current.then_some(shared)
+    }
+}
+
 impl Shared {
-    /// The composer of a target, the same one each time.
+    /// The composer of a target, shared by every screen.
     pub fn of(target: Target) -> Rc<Self> {
         Self::at(target, None)
     }
@@ -287,23 +400,53 @@ impl Shared {
     /// The files of another text of the target.
     pub fn at(target: Target, slot: Option<String>) -> Rc<Self> {
         let place = (target, slot);
-        if let Some(shared) = KEPT.with_borrow(|kept| kept.get(&place).cloned()) {
-            return shared;
-        }
-        let shared = Rc::new(Self {
-            target: place.0.clone(),
-            slot: place.1.clone(),
-            local: RefCell::default(),
-            parts: Parts::default(),
+        let (shared, first) = KEPT.with_borrow_mut(|kept| {
+            if let Some(Saved::InUse(weak)) = kept.get(&place)
+                && let Some(shared) = weak.upgrade()
+            {
+                return (shared, false);
+            }
+            let (local, first) = match kept.remove(&place) {
+                Some(Saved::Unsent(local)) => (*local, false),
+                _ => (Local::default(), true),
+            };
+            let shared = Rc::new(Self {
+                target: place.0.clone(),
+                slot: place.1.clone(),
+                local: RefCell::new(local),
+                active: RefCell::default(),
+            });
+            kept.insert(place, Saved::InUse(Rc::downgrade(&shared)));
+            (shared, first)
         });
-        KEPT.with_borrow_mut(|kept| kept.insert(place, Rc::clone(&shared)));
-        shared.take_kept();
+        if first {
+            shared.take_kept();
+        }
         shared
     }
 
-    /// Every composer of this run.
+    /// The places that may already have input when the saved drafts arrive.
     pub fn all() -> Vec<Rc<Self>> {
-        KEPT.with_borrow(|kept| kept.values().cloned().collect())
+        let places = KEPT.with_borrow(|kept| kept.keys().cloned().collect::<Vec<_>>());
+        places
+            .into_iter()
+            .map(|(target, slot)| Self::at(target, slot))
+            .collect()
+    }
+
+    pub(super) fn visible(&self) -> Option<Rc<Parts>> {
+        self.active.borrow().clone()
+    }
+
+    pub(super) fn parts(&self) -> Rc<Parts> {
+        self.visible().unwrap_or_default()
+    }
+
+    fn observing(self: &Rc<Self>) -> Observer {
+        Observer {
+            shared: Rc::downgrade(self),
+            parts: Rc::downgrade(&self.parts()),
+        }
     }
 
     pub fn chat(&self) -> Option<ChatKey> {
@@ -330,6 +473,8 @@ impl Shared {
             local.screens == 1
         };
         if first {
+            self.active.replace(Some(Rc::default()));
+            self.publish_attachments();
             let listening = self.follow();
             let staying = self.slot.is_none().then(|| self.stay());
             let mut local = self.local.borrow_mut();
@@ -352,11 +497,14 @@ impl Shared {
         for (_, check) in local.asked_places.drain() {
             check.cancel();
         }
-        local.places.clear();
+        local.places = HashMap::new();
+        local.notices = Vec::new();
+        local.asked = local.asked.wrapping_add(1);
         local.folder = None;
         local.next_prompt.stop();
         // Outside the borrow: closing a chat can call back.
         drop(local);
+        self.active.take();
         if let Some((_, timer)) = timer {
             timer.cancel();
         }
@@ -367,7 +515,7 @@ impl Shared {
     }
 
     fn stay(self: &Rc<Self>) -> Kept<()> {
-        let weak = Rc::downgrade(self);
+        let weak = self.observing();
         keep_running(async move {
             timer(STAYS_AFTER).await;
             if let Some(shared) = weak.upgrade() {
@@ -399,6 +547,7 @@ impl Shared {
 
     /// Asks for the commands and skills of the folder where that is needed, and tells of new ones.
     fn show_folder(&self) {
+        let Some(parts) = self.visible() else { return };
         let Some(client) = live::client() else { return };
         let Some(server) = client.server(&self.target.server) else {
             return;
@@ -412,11 +561,11 @@ impl Shared {
             .config
             .as_deref()
             .and_then(|config| logic::folder_read_at(config, selection?, folder?));
-        self.parts.skills.set(read_at);
+        parts.skills.set(read_at);
     }
 
     fn follow(self: &Rc<Self>) -> Vec<Listening> {
-        let weak = Rc::downgrade(self);
+        let weak = self.observing();
         if self.slot.is_some() {
             self.go_on_uploading();
             return vec![live::listen(move |_, changes| {
@@ -453,7 +602,7 @@ impl Shared {
             shared.read(client, stale);
         })];
         if let Some(chat) = self.chat() {
-            let weak = Rc::downgrade(self);
+            let weak = self.observing();
             let key = chat.clone();
             all.push(live::open_chat(chat, move |client, changes| {
                 if let Some(shared) = weak.upgrade()
@@ -526,7 +675,7 @@ impl Shared {
     }
 
     fn open_child(self: &Rc<Self>, chat: ChatKey) -> Listening {
-        let weak = Rc::downgrade(self);
+        let weak = self.observing();
         let key = chat.clone();
         live::open_chat(chat, move |client, changes| {
             if let Some(shared) = weak.upgrade()
@@ -545,6 +694,7 @@ impl Shared {
     }
 
     pub fn read(self: &Rc<Self>, client: &Client, stale: Stale) {
+        let Some(parts) = self.visible() else { return };
         let Some(server) = client.server(&self.target.server) else {
             return;
         };
@@ -556,7 +706,7 @@ impl Shared {
                 Vec::new()
             };
             let machines = machines.into_iter().map(ComposerMachine::from).collect();
-            self.parts.machines.set(machines);
+            parts.machines.set(machines);
         }
         if stale.connection && server.connection.phase == Phase::Connected {
             self.go_on_uploading();
@@ -574,7 +724,7 @@ impl Shared {
             self.read_models(&server);
         }
         if stale.chat || stale.config || stale.connection {
-            self.parts.status.set(self.status(&server, chat.as_deref()));
+            parts.status.set(self.status(&server, chat.as_deref()));
             self.show_folder();
         }
     }
@@ -666,7 +816,7 @@ impl Shared {
             .or_else(|| local.like.as_ref().map(|(_, mode)| *mode))
             .unwrap_or(ProviderInteractionMode::Default);
         let chosen = selection.as_ref();
-        self.parts.choice.set(ComposerChoice {
+        self.parts().choice.set(ComposerChoice {
             runtime_mode: logic::allowed_runtime_mode(config, chosen, runtime_mode).into(),
             interaction_mode: logic::allowed_interaction_mode(config, chosen, interaction_mode)
                 .into(),
@@ -675,7 +825,33 @@ impl Shared {
     }
 
     pub fn selection(&self) -> Option<logic::Selection> {
-        self.parts.choice.now().selection.map(Into::into)
+        self.parts().choice.now().selection.map(Into::into)
+    }
+
+    /// A new chat can open after its predecessor's last screen has closed.
+    pub(super) fn inherited(&self) -> (Option<logic::Selection>, ProviderInteractionMode) {
+        if let Some(parts) = self.active.borrow().as_ref() {
+            let choice = parts.choice.now();
+            return (
+                choice.selection.map(Into::into),
+                choice.interaction_mode.into(),
+            );
+        }
+        let local = self.local.borrow();
+        let server = live::client().and_then(|client| client.server(&self.target.server));
+        let thread = server
+            .as_ref()
+            .and_then(|server| server.chats.threads.get(self.target.thread.as_ref()?));
+        let selection = local
+            .selection
+            .get()
+            .or_else(|| thread.map(|thread| logic::Selection::read(&thread.model_selection)));
+        let mode = local
+            .interaction_mode
+            .get()
+            .or_else(|| thread.map(|thread| thread.interaction_mode))
+            .unwrap_or(ProviderInteractionMode::Default);
+        (selection, mode)
     }
 
     fn read_models(&self, server: &ServerSnapshot) {
@@ -683,12 +859,13 @@ impl Shared {
             return;
         };
         let project = self.project(server);
+        let parts = self.parts();
         let selection = self.selection();
         let providers = logic::providers(config, project.as_deref(), selection.as_ref());
-        self.parts
+        parts
             .providers
             .set(providers.into_iter().map(Into::into).collect());
-        self.parts.favorites.set(logic::favorites(config));
+        parts.favorites.set(logic::favorites(config));
     }
 
     fn read_chat(
@@ -700,12 +877,13 @@ impl Shared {
         let at = now();
         let data = chat.and_then(|chat| chat.data.as_deref());
         let config = server.config.as_deref();
+        let parts = self.parts();
         let selection = self.selection();
         let mut next: Vec<Option<i64>> = Vec::new();
 
         if let Some(chat) = chat {
             let mut local = self.local.borrow_mut();
-            let choice = self.parts.choice.now();
+            let choice = parts.choice.now();
             let modes = ComposerModes {
                 runtime_mode: choice.runtime_mode,
                 interaction_mode: choice.interaction_mode,
@@ -718,16 +896,14 @@ impl Shared {
                 local.stop = None;
             }
             next.push(later);
-            self.parts.turn.set(turn.into());
+            parts.turn.set(turn.into());
             let threads = Some(&*server.chats.threads);
             let queue = logic::queue(chat, threads, &local.sent);
-            self.parts
-                .queue
-                .set(queue.into_iter().map(Into::into).collect());
+            parts.queue.set(queue.into_iter().map(Into::into).collect());
         }
         if let Some(data) = data {
-            self.parts.goal.set(logic::goal(data).map(Into::into));
-            self.parts.context.set(
+            parts.goal.set(logic::goal(data).map(Into::into));
+            parts.context.set(
                 logic::context_use(data).map(|context| {
                     ComposerContextUse::of(context, logic::tells_context_parts(data))
                 }),
@@ -736,20 +912,18 @@ impl Shared {
                 let offer = logic::compaction_offer(data, config, selection, at);
                 next.push(offer.from);
                 #[allow(clippy::cast_precision_loss)]
-                self.parts
+                parts
                     .compaction
                     .set(offer.tokens.map(|tokens| tokens as f64));
                 let instances = config.providers.iter().map(|one| one.instance_id.as_str());
                 let able = instances.filter(|one| logic::can_switch_to(data, config, one));
-                self.parts.switchable.set(able.map(str::to_owned).collect());
+                parts.switchable.set(able.map(str::to_owned).collect());
             }
         } else if self.target.thread.is_none()
             && let Some(config) = config
         {
             let instances = config.providers.iter().map(|one| one.instance_id.as_str());
-            self.parts
-                .switchable
-                .set(instances.map(str::to_owned).collect());
+            parts.switchable.set(instances.map(str::to_owned).collect());
         }
         let (notices, later) = logic::notices(data, config, selection.as_ref(), &server.label, at);
         next.push(later);
@@ -759,7 +933,7 @@ impl Shared {
                 .into_iter()
                 .filter(|notice| !(notice.dismissible && local.dismissed.contains(&notice.id)))
                 .collect();
-            self.parts
+            parts
                 .notices
                 .set(shown.iter().cloned().map(Into::into).collect());
             local.notices = shown;
@@ -819,7 +993,7 @@ impl Shared {
         let shown = found
             .into_iter()
             .map(|one| ComposerRequest::new(server, one));
-        self.parts.requests.set(shown.collect());
+        self.parts().requests.set(shown.collect());
     }
 
     pub(super) fn refresh_handoff(self: &Rc<Self>, request: &str) {
@@ -836,7 +1010,7 @@ impl Shared {
     fn ask_places(self: &Rc<Self>, client: &Client, request: Id) {
         let Some(chat) = self.chat() else { return };
         let answer = logic::handoff_options(client, chat);
-        let weak = Rc::downgrade(self);
+        let weak = self.observing();
         let id = request.clone();
         let check = keep_running(async move {
             answer
@@ -867,7 +1041,7 @@ impl Shared {
         }
         let Some(at) = at else { return };
         let wait = u64::try_from(at - now()).unwrap_or_default();
-        let weak: Weak<Self> = Rc::downgrade(self);
+        let weak = self.observing();
         let timer = keep_running(async move {
             timer(Duration::from_millis(wait)).await;
             if let Some(shared) = weak.upgrade() {
@@ -917,9 +1091,16 @@ impl Shared {
         }
         self.can_move_files(to)?;
         let pending = self.local.borrow_mut().pending.take();
+        let discarded = |target: &Target| {
+            target
+                .project
+                .as_deref()
+                .is_some_and(|project| project.starts_with("#discarded-"))
+        };
         if self.target.server == to.target.server
-            && self.target.thread.is_none()
-            && to.target.thread.is_none()
+            && ((self.target.thread.is_none() && to.target.thread.is_none())
+                || discarded(&self.target)
+                || discarded(&to.target))
             && to.local.borrow().pending.is_none()
         {
             to.local.borrow_mut().pending = pending;
@@ -958,6 +1139,7 @@ impl Shared {
     /// The next new chat starts with the defaults again.
     pub fn forget_choices(&self) {
         next_chats(|next| next.renew(&self.target.server, self.target.project.as_ref()));
+        schedule_next();
         let mut local = self.local.borrow_mut();
         local.selection = Choices::default();
         local.runtime_mode = Choices::default();
@@ -973,5 +1155,174 @@ impl Shared {
     ) {
         self.local.borrow_mut().like = Some((selection, mode));
         self.reread(Stale::CHAT);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::types::{ComposerApproval, ComposerChat};
+    use super::*;
+
+    #[test]
+    fn a_successful_draft_save_cannot_clear_the_other_writers_error() {
+        use super::super::{current_problem, journal_problem, new_chat_problem};
+
+        new_chat_problem(Some("new chat".into()));
+        journal_problem(Some("attachments".into()));
+        assert_eq!(current_problem().as_deref(), Some("attachments"));
+        journal_problem(None);
+        assert_eq!(current_problem().as_deref(), Some("new chat"));
+        new_chat_problem(None);
+        assert_eq!(current_problem(), None);
+    }
+
+    fn target(thread: &str) -> Target {
+        Target {
+            server: ServerKey::new("test"),
+            thread: Some(thread.into()),
+            project: None,
+        }
+    }
+
+    #[test]
+    fn closing_a_chat_releases_approval_patches_and_answer_slots() {
+        let mut requests = Vec::new();
+        for index in 0..1_000 {
+            let thread = format!("thread-{index}");
+            let chat = Shared::of(target(&thread));
+            chat.enter();
+            chat.parts().requests.set(vec![ComposerRequest {
+                id: "request".into(),
+                chat: ComposerChat {
+                    server: "test".into(),
+                    thread: thread.clone(),
+                },
+                from: None,
+                problem: None,
+                question: None,
+                plan: None,
+                secret: None,
+                handoff: None,
+                approval: Some(ComposerApproval {
+                    title: "edit".into(),
+                    app_name: None,
+                    text: String::new(),
+                    language: None,
+                    marks: vec![],
+                    patch: Some("+file\n".repeat(1024)),
+                    reason: None,
+                    why_asked: None,
+                    options: vec![],
+                    supports_feedback: false,
+                }),
+            }]);
+            requests.push(Rc::downgrade(&chat.parts().requests));
+            for slot in ["first", "second"] {
+                let files = Shared::at(target(&thread), Some(slot.into()));
+                files.enter();
+                files.leave();
+            }
+            chat.leave();
+        }
+        let bytes = requests
+            .iter()
+            .filter_map(Weak::upgrade)
+            .flat_map(|part| part.now())
+            .filter_map(|r| r.approval?.patch)
+            .map(|s| s.len())
+            .sum::<usize>();
+        let kept = KEPT.with_borrow(HashMap::len);
+        let alive = requests
+            .iter()
+            .filter(|part| part.strong_count() > 0)
+            .count();
+        assert_eq!((kept, alive, bytes), (0, 0, 0));
+    }
+
+    #[test]
+    fn only_the_last_reader_releases_the_view_and_its_replies() {
+        let first = Shared::of(target("one"));
+        first.enter();
+        let observer = first.observing();
+        let generation = Rc::downgrade(&first.parts());
+        first
+            .parts()
+            .next_prompt
+            .set(Some("from the previous answer".into()));
+        let second = Shared::of(target("one"));
+        second.enter();
+        assert!(Rc::ptr_eq(&first, &second));
+        first.leave();
+        assert!(observer.upgrade().is_some());
+        assert_eq!(
+            second.parts().next_prompt.now().as_deref(),
+            Some("from the previous answer")
+        );
+        second.leave();
+        assert!(generation.upgrade().is_none());
+        assert!(observer.upgrade().is_none());
+        first.enter();
+        assert!(observer.upgrade().is_none());
+        assert!(first.parts().next_prompt.now().is_none());
+        first.leave();
+    }
+
+    #[test]
+    fn a_send_keeps_its_destination_while_nobody_looks_at_the_chat() {
+        let chat = Shared::of(target("away"));
+        chat.enter();
+        let pending = serde_json::from_value(serde_json::json!({
+            "id": "attempt", "text": "Remember me", "contexts": [], "files": [],
+            "destinations": [{"thread":"away", "message":"first", "model":null}],
+            "restored": true
+        }))
+        .unwrap();
+        chat.local.borrow_mut().pending = Some(pending);
+        chat.leave();
+        drop(chat);
+
+        let again = Shared::of(target("away"));
+        let pending = again.local.borrow_mut().pending.take().unwrap();
+        assert_eq!(pending.text, "Remember me");
+        assert_eq!(pending.destinations[0].message, "first");
+        drop(again);
+        assert!(KEPT.with_borrow(HashMap::is_empty));
+    }
+
+    #[test]
+    fn an_unconfirmed_choice_and_an_answer_stay_without_their_screen() {
+        let chat = Shared::of(target("away"));
+        chat.enter();
+        let answer = || Some(serde_json::json!("accept"));
+        let command = chat
+            .local
+            .borrow_mut()
+            .answers
+            .begin("request", answer())
+            .unwrap();
+        Shared::of(target("choice")).choose_interaction_mode(ProviderInteractionMode::Plan);
+        chat.leave();
+        let lost = Err::<(), _>(vanish_client::CommandError::ConnectionLost);
+        chat.local
+            .borrow_mut()
+            .answers
+            .finish("request", &command, &lost);
+        let old = Rc::downgrade(&chat);
+        drop(chat);
+        assert!(old.upgrade().is_none());
+        let again = Shared::of(target("away"));
+        let choice = Shared::of(target("choice"));
+        assert_eq!(choice.inherited().1, ProviderInteractionMode::Plan);
+        again.enter();
+        assert_eq!(
+            again.local.borrow_mut().answers.begin("request", answer()),
+            Some(command)
+        );
+        again.local.borrow_mut().answers.settle(|_| false);
+        choice.finish_interaction_mode(ProviderInteractionMode::Plan, false);
+        drop(choice);
+        again.leave();
+        drop(again);
+        assert!(KEPT.with_borrow(HashMap::is_empty));
     }
 }

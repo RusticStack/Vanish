@@ -2,11 +2,9 @@
 import { signal, Text, View, type JSX } from "nsh";
 import { Diagnostics } from "vanish-native";
 import { Button, Icon } from "../ui";
-import { client } from "./client";
+import { client, localKey } from "./client";
 import { attempt } from "./live";
 import { isUpdating, whileUpdating } from "./server-update";
-
-const LOCAL = "local";
 
 function Notice(props: { title: string; text: string; urgent?: boolean; children?: JSX.Element }) {
   return (
@@ -25,6 +23,7 @@ function Notice(props: { title: string; text: string; urgent?: boolean; children
 const read = signal<ReadonlySet<string>>(new Set());
 
 export function ServerNotice() {
+  const local = localKey();
   const failed = () => client().localServer().state === "failed";
   const others = () =>
     client()
@@ -41,9 +40,9 @@ export function ServerNotice() {
       <Each of={others()} key={(one) => one.server}>
         {(one) => (
           <Notice
-            title={one().server === LOCAL ? "Vanish was updated" : `${one().label} runs another version of Vanish`}
+            title={one().server === local ? "Vanish was updated" : `${one().label} runs another version of Vanish`}
             text={
-              one().server === LOCAL
+              one().server === local
                 ? `The server on this computer still runs version ${one().otherVersion}. The new one takes over as soon as no agent works.`
                 : isUpdating(one().server)
                   ? "The new version is on its way there. It takes over as soon as no agent works."

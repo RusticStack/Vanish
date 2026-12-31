@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use tokio_util::sync::CancellationToken;
 
-use super::base::{Trace, sha1_hex};
+use super::base::{Trace, on_primary, sha1_hex};
 use super::exec::{Call, trim_ascii};
 use super::local::{METADATA_MAX_OUTPUT_BYTES, is_default_name};
 use super::types::RemoteDetails;
@@ -369,8 +369,27 @@ impl Status {
         let explicit = configured_ref
             .or_else(|| trimmed("vanish-merge-base"))
             .or_else(|| trimmed("gh-merge-base"));
+        let remote_base = explicit.and_then(|name| name.strip_prefix("refs/remotes/"));
+        let comparison = match (remote_base, selected.as_deref()) {
+            (Some(short), Some(primary)) => {
+                // git remote prints one trimmed name per line. Defer unusual names and
+                // config overrides to the full lookup.
+                let ordinary = self.git().environment(&[], "GIT_CONFIG").is_none()
+                    && remote_names
+                        .iter()
+                        .all(|name| !name.contains('\n') && *name == trim_ascii(name));
+                if ordinary && explicit.is_some_and(is_branch_ref) {
+                    on_primary(short, primary, &remote_names)
+                } else {
+                    None
+                }
+            }
+            _ => explicit.map(str::to_owned),
+        };
         // A same-named local branch changes the label for a recorded remote base.
-        let explicit_alias = configured_ref
+        let explicit_alias = comparison
+            .as_deref()
+            .filter(|_| configured_ref.is_some())
             .and_then(|r| r.strip_prefix("refs/remotes/"))
             .map(|rest| format!("refs/heads/{rest}"));
         let head_ref = branch.map(|branch| format!("refs/heads/{branch}"));
@@ -398,7 +417,7 @@ impl Status {
             primary_head.clone(),
             Some("refs/remotes/origin/HEAD".to_owned()),
             expected_upstream.clone(),
-            explicit.map(str::to_owned),
+            comparison.clone(),
             explicit_alias.clone(),
         ]
         .into_iter()
@@ -618,17 +637,15 @@ impl Status {
             }};
         }
 
-        let explicit_oid = match explicit {
-            Some(name)
-                if is_branch_ref(name)
-                    && !(selected.is_some() && name.starts_with("refs/remotes/")) =>
-            {
-                oid_of!(name)
+        let resolved = match comparison.as_deref() {
+            Some(name) if remote_base.is_some() && selected.is_some() => {
+                by_name.get(name).map(|row| (name, row.commit.to_owned()))
             }
+            Some(name) if is_branch_ref(name) => oid_of!(name).map(|oid| (name, oid)),
             _ => None,
         };
-        let (local_base, remote_base) = match (explicit, explicit_oid, branch) {
-            (Some(name), Some(oid), _) => (
+        let (local_base, remote_base) = match (explicit, resolved, branch) {
+            (_, Some((name, oid)), _) => (
                 Some((name.to_owned(), oid, None)),
                 needs_remote_base.then(|| name.to_owned()),
             ),

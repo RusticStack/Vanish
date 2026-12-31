@@ -35,7 +35,7 @@ try {
   await server.project("harbor", here.repository("harbor", { "README.md": "# Harbor\n" }));
   await server.chat("thread-harbor", "harbor", "Look at the harbor", { branch: "main" });
   console.log(`server ${server.url}, process ${server.pid}`);
-  result = await test("DeviceLive.test.tsx", { ...server, env: { ...server.env, VANISH_HOME: here.at("app") } }, options);
+  result = await test("DeviceLive.test.tsx", server, options);
 } finally {
   // An emulator goes on without its server.
   const state = await server.call("device.list", {}).catch(() => ({ devices: [] }));

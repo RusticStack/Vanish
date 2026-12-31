@@ -7,7 +7,10 @@ Workflows, scheduled tasks and webhook triggers.
 Open `tasks::ScheduledTasks` and `workflow::Workflows` over the one database with one shared
 `Notify`, then:
 
-- spawn `run_timer` once (the only timer; with nothing due it sleeps until something changes);
+- spawn `run_timer` once, after the launch host and core recovery are ready. Its first pass
+  starts queued webhook deliveries, including windows that expired while the server was down.
+  Until a deadline or a change, only the wall clock needs checking. With no deadline the timer
+  sleeps until a change.
 - keep the value of `Workflows::watch_files`;
 - send `/api/hooks/{id}/{token}` to `handle_hook`, with both parts percent-decoded once;
 - implement `host::Host` (projects, threads, sends, agent turns, secrets, settings, notifications);
@@ -17,8 +20,8 @@ Open `tasks::ScheduledTasks` and `workflow::Workflows` over the one database wit
 - call `delete_for_thread` and `move_thread_tasks` when threads go or move;
 - notify that `Notify` when a setting this crate reads changes.
 
-On shutdown, await `Workflows::close` before closing the database. It stops the running commands
-and waits for them to release their files. Their steps stay open for the next start.
+On shutdown, await `Workflows::close` before closing the database. It stops running commands
+and waits for the command runners. A descendant can outlive its parent.
 
 The public methods are the RPC methods of `workflows.*` and `scheduledTasks.*`.
 
@@ -30,12 +33,19 @@ that runs a command.
 
 ## What is kept
 
-- A run and each step is a row before the next thing happens. A finished step never runs again; a
-  command cut off by a restart runs again, an agent step asks the host for the same turn by key.
+- Each step is on disk before it starts. A finished step never runs again. A command without a
+  recorded result pauses the run, including cleanup. Check its effects and that all writers have
+  exited before resuming. A scheduled retry after a recorded failure keeps its date.
+- An agent step asks the host for the same turn by key. Cancellation stores the destination and
+  key or known turn in the same commit, then retries until the host confirms the stop. This
+  survives a lost start reply, a restart and switching off new workflows. If all attempts to
+  obtain a start reply fail after a possible delivery, the run also records a stop for that key.
 - A run goes by the loaded file of its name and version, else by the copy it started with.
 - Schedules go by the server's clock. A time that a clock change skips runs that much later, and one
   that happens twice runs once.
-- A task's webhook delivery is stored in a queue before it is answered.
+- A task's webhook delivery is stored in a queue before it is answered. Recovery checks the
+  original command ID. Only an accepted receipt confirms a send. A refusal stays on the task
+  with its reason, and an unreadable receipt leaves the run pending on the same server.
 - Nothing switches accounts. A turn's model is what the step or task names.
 
 ## Decisions

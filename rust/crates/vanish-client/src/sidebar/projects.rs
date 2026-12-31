@@ -231,8 +231,8 @@ impl<'a> Directory<'a> {
 
     /// Every group in the order of a list: by activity, by age, or as someone arranged them.
     pub fn ordered(&self, world: &World, order: ProjectOrder, manual: &[ProjectKey]) -> Vec<usize> {
-        let mut groups: Vec<usize> = (0..self.groups.len()).collect();
         if order == ProjectOrder::Manual {
+            let mut groups: Vec<usize> = (0..self.groups.len()).collect();
             let rank: HashMap<&str, usize> = manual
                 .iter()
                 .enumerate()
@@ -245,7 +245,11 @@ impl<'a> Directory<'a> {
             });
             return groups;
         }
-        let times = self.times(world, order);
+        self.by_time(&self.times(world, order))
+    }
+
+    fn by_time(&self, times: &[Option<Millis>]) -> Vec<usize> {
+        let mut groups: Vec<usize> = (0..self.groups.len()).collect();
         groups.sort_by(|left, right| {
             let (a, b) = (&self.groups[*left], &self.groups[*right]);
             Reverse(times[*left])
@@ -685,7 +689,11 @@ pub fn projects(
     let world = World::new(servers);
     let directory = Directory::new(servers, &BTreeSet::new(), grouping);
     let times = directory.times(&world, ProjectOrder::Updated);
-    let ordered = directory.ordered(&world, order, manual);
+    let ordered = if order == ProjectOrder::Updated {
+        directory.by_time(&times)
+    } else {
+        directory.ordered(&world, order, manual)
+    };
     let archived = ordered
         .iter()
         .copied()
@@ -761,6 +769,46 @@ mod tests {
 
     use super::super::sample::{home, with_projects};
     use super::*;
+
+    #[test]
+    fn activity_follows_the_latest_user_message_in_every_project_order() {
+        use super::super::sample::{HOUR, NOW, at};
+
+        let threads = home(&[
+            (
+                "newer",
+                json!({"projectId":"new", "createdAt":at(-2 * HOUR), "latestUserAuthoredMessageAt":at(-2 * HOUR)}),
+            ),
+            (
+                "older",
+                json!({"projectId":"old", "createdAt":at(-4 * HOUR), "latestUserAuthoredMessageAt":at(-HOUR)}),
+            ),
+            (
+                "oldest",
+                json!({"projectId":"old", "createdAt":at(-5 * HOUR), "latestUserAuthoredMessageAt":at(-5 * HOUR)}),
+            ),
+        ]);
+        let servers = [with_projects(
+            threads,
+            &[("new", json!({})), ("old", json!({}))],
+        )];
+        let grouping = ProjectGrouping::default();
+        let activity = |entries: &[ProjectEntry]| {
+            entries
+                .iter()
+                .map(|one| (one.title.to_string(), one.last_activity))
+                .collect::<Vec<_>>()
+        };
+        let updated = projects(&servers, &grouping, ProjectOrder::Updated, &[]);
+        let first = ("old".to_owned(), Some(NOW - HOUR));
+        let second = ("new".to_owned(), Some(NOW - 2 * HOUR));
+        assert_eq!(activity(&updated), [first.clone(), second.clone()]);
+        let manual = [updated[1].key.clone(), updated[0].key.clone()];
+        for order in [ProjectOrder::Created, ProjectOrder::Manual] {
+            let entries = projects(&servers, &grouping, order, &manual);
+            assert_eq!(activity(&entries), [second.clone(), first.clone()]);
+        }
+    }
 
     #[test]
     fn a_checkout_with_a_rule_of_its_own_leaves_its_repository() {

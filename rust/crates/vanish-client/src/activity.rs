@@ -220,7 +220,7 @@ pub(crate) async fn run(core: Rc<Core>, key: ServerKey) {
     loop {
         let (visible, quiet) = {
             let mode = mode.borrow_and_update();
-            (mode.is_foreground(), mode.quiet().is_some())
+            (mode.is_foreground(), !mode.lists_live())
         };
         let report = looking.borrow_and_update().report(&key, visible);
         let session = sessions.borrow_and_update().clone();
@@ -314,6 +314,63 @@ async fn tell(core: &Core, session: &Session, report: &Report) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn busy_client_keeps_the_last_mode_and_releases_only_the_last_editor() {
+        use crate::{Client, Mode, Options};
+        use std::sync::mpsc;
+
+        let client = Client::start(Options::default()).unwrap();
+        let jobs = client.jobs();
+        let limit = Duration::from_secs(30);
+        let (entered, paused) = mpsc::channel();
+        let (resume, waiting) = mpsc::channel();
+        assert!(
+            jobs.try_send(Box::new(move |_| {
+                entered.send(()).unwrap();
+                waiting.recv_timeout(limit).unwrap();
+            }))
+            .is_ok()
+        );
+        paused.recv_timeout(limit).unwrap();
+        let key = ServerKey::new("desk");
+        let chat = ChatKey::new(key.clone(), "chat");
+        let edit = |run: &str, editing| client.set_editing(chat.clone(), run.into(), editing);
+        assert!(edit("run", true));
+        assert!(edit("run", true));
+        let capture = |permit: tokio::sync::mpsc::OwnedPermit<crate::client::Job>| {
+            let key = key.clone();
+            let (send, received) = mpsc::channel();
+            permit.send(Box::new(move |core| {
+                let report = core.looking.borrow().report(&key, true);
+                send.send((report.edits.len(), core.mode.borrow().clone()))
+                    .unwrap();
+            }));
+            received
+        };
+        let one = jobs.clone().try_reserve_owned().unwrap();
+        let none = jobs.clone().try_reserve_owned().unwrap();
+        let mut held = Vec::new();
+        while let Ok(permit) = jobs.clone().try_reserve_owned() {
+            held.push(permit);
+        }
+        client.set_mode(Mode::Minimized);
+        client.set_mode(Mode::Background(crate::Quiet::default()));
+        assert!(!edit("other", true));
+        assert!(edit("run", false));
+        let first = capture(one);
+        assert!(edit("run", false));
+        let last = capture(none);
+        resume.send(()).unwrap();
+        let first = first.recv_timeout(limit).unwrap();
+        let last = last.recv_timeout(limit).unwrap();
+        drop(held);
+        assert!(client.take_changes().busy);
+        assert_eq!(
+            (first.0, last.0, last.1),
+            (1, 0, Mode::Background(crate::Quiet::default()))
+        );
+    }
 
     #[test]
     fn only_a_visible_gauge_asks_its_server_for_readings() {

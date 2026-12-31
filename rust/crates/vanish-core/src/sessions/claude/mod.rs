@@ -477,7 +477,7 @@ impl ProviderSession for ClaudeSession {
 
     fn processes(&self) -> BoxFuture<'_, Option<Vec<u32>>> {
         let processes = self.ask(Command::Processes);
-        Box::pin(async move { processes.await.ok() })
+        Box::pin(async move { processes.await.ok().flatten() })
     }
 
     fn releases_on_network_change(&self) -> bool {

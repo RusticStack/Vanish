@@ -1,6 +1,4 @@
 [profile.default]
-# The checkpoint recording is #[ignore]. Its binary also checks that Git LFS undo stays local.
-default-filter = "not test(checkpoint) | binary(=checkpoints)"
 fail-fast = false
 
 # Decision replay runs one case per available core inside the test.

@@ -1,5 +1,6 @@
 //! The chat list of one server: its rows and projects, kept current from the shell stream.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use indexmap::IndexMap;
@@ -335,8 +336,9 @@ impl ShellStore {
     }
 
     fn enrich(&mut self, projects: &[ProjectShell], roots: &[String], changes: &mut ServerChanges) {
+        let roots: HashSet<_> = roots.iter().map(String::as_str).collect();
         for fresh in projects {
-            if !roots.contains(&fresh.workspace_root) {
+            if !roots.contains(fresh.workspace_root.as_str()) {
                 continue;
             }
             let Some(held) = self.view.projects.get(fresh.id.as_str()) else {
@@ -356,9 +358,9 @@ impl ShellStore {
     }
 }
 
-/// A newer row without a resolved repository keeps the one already known for the same folder.
+/// A missing field is still pending. Explicit null means the remote was removed.
 fn retain_identity(previous: Option<&ProjectShell>, next: &mut ProjectShell) {
-    if matches!(next.repository_identity, None | Some(None))
+    if next.repository_identity.is_none()
         && let Some(previous) = previous
         && previous.workspace_root == next.workspace_root
         && matches!(previous.repository_identity, Some(Some(_)))
@@ -545,6 +547,57 @@ fn patch_thread(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_resolved_root_still_in_use_can_lose_its_repository() {
+        use crate::sidebar::sample::{home, with_projects};
+        use serde_json::json;
+
+        let known = json!({ "repositoryIdentity": {
+            "canonicalKey": "github.com/acme/demo",
+            "locator": { "source": "git-remote", "remoteName": "origin", "remoteUrl": "https://github.com/acme/demo" },
+        } });
+        let mut shell = ShellStore {
+            view: with_projects(
+                home(&[]),
+                &[("a", known.clone()), ("b", known.clone()), ("c", known)],
+            )
+            .chats,
+            ..ShellStore::default()
+        };
+        let fresh = with_projects(
+            home(&[]),
+            &[
+                ("a", json!({})),
+                ("b", json!({})),
+                ("c", json!({"workspaceRoot": "/old/c"})),
+            ],
+        );
+        let rows: Vec<_> = fresh
+            .chats
+            .projects
+            .values()
+            .map(|row| (**row).clone())
+            .collect();
+        let roots = ["/old/c".to_owned(), "/work/a".to_owned()];
+        let mut changes = ServerChanges::default();
+        shell.enrich(&rows, &roots, &mut changes);
+        assert!(changes.projects);
+        assert!(shell.view.projects["a"].repository_identity.is_none());
+        assert!(shell.view.projects["b"].repository_identity.is_some());
+        assert!(shell.view.projects["c"].repository_identity.is_some());
+        changes.projects = false;
+        shell.enrich(&rows, &roots, &mut changes);
+        assert!(!changes.projects);
+
+        let previous = &shell.view.projects["b"];
+        let mut row = (*fresh.chats.projects["b"]).clone();
+        retain_identity(Some(previous), &mut row);
+        assert_eq!(row.repository_identity, previous.repository_identity);
+        row.repository_identity = Some(None);
+        retain_identity(Some(previous), &mut row);
+        assert_eq!(row.repository_identity, Some(None));
+    }
 
     fn patch_via_json(
         row: &ThreadShell,

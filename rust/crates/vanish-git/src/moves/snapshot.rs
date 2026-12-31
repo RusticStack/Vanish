@@ -6,6 +6,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use super::capture::Working;
 use super::error::MoveError;
 use super::no_hooks::hookless;
 use super::run::{Run, command};
@@ -26,6 +27,7 @@ pub(super) enum Shape {
 pub(super) struct SnapshotInput<'a> {
     pub(super) top_level: &'a Path,
     pub(super) tip: &'a str,
+    pub(super) working: Working,
     pub(super) untracked: &'a [String],
     /// The private index, beside the user's own: a split index names its shared part from there.
     pub(super) index: PathBuf,
@@ -93,6 +95,7 @@ pub(super) async fn take(run: Run<'_>, input: SnapshotInput<'_>) -> Result<Snaps
     let SnapshotInput {
         top_level,
         tip,
+        mut working,
         untracked,
         index,
         message,
@@ -114,7 +117,7 @@ pub(super) async fn take(run: Run<'_>, input: SnapshotInput<'_>) -> Result<Snaps
     if user_index.is_none() {
         scratch.text(&["read-tree", "--empty"]).await?;
     }
-    let entries = scratch.entries().await?;
+    let entries = scratch.entries(working.index).await?;
     refuse_conflicts(&entries)?;
     let force_added = scratch.force_added().await?;
     let index_tree = scratch.text(&["write-tree"]).await?;
@@ -135,7 +138,7 @@ pub(super) async fn take(run: Run<'_>, input: SnapshotInput<'_>) -> Result<Snaps
         submodules::verify(run, top_level, &tree, &pinned, &committed).await?;
     }
     scratch
-        .check_additions(&index_tree, &tree, untracked)
+        .check_changes(&index_tree, &tree, untracked, &mut working)
         .await?;
 
     let staged = if index_tree == tip_tree || (shape == Shape::Branch && index_tree == tree) {
@@ -154,7 +157,11 @@ pub(super) async fn take(run: Run<'_>, input: SnapshotInput<'_>) -> Result<Snaps
         Shape::Branch => tip.to_owned(),
     };
     let exact = match shape {
-        Shape::Checkout => scratch.commit_exact(&tip_tree, &tree, tip).await?,
+        Shape::Checkout => {
+            scratch
+                .commit_exact(&tip_tree, &tree, tip, &working)
+                .await?
+        }
         Shape::Branch => None,
     };
     Ok(Snapshot {
@@ -178,37 +185,63 @@ impl Scratch<'_> {
         Ok(output.stdout.trim().to_owned())
     }
 
-    /// The working tree may add only names the source listed outside its index.
-    /// Compare the actual trees, even if a file appeared and disappeared during add.
-    async fn check_additions(
+    /// Compare the actual trees, even if an edit was undone before the next status.
+    async fn check_changes(
         &self,
         index: &str,
         working: &str,
         untracked: &[String],
+        reviewed: &mut Working,
     ) -> Result<(), MoveError> {
-        if index == working && untracked.is_empty() {
+        if index == working && untracked.is_empty() && reviewed.changed.is_empty() {
             return Ok(());
         }
         let mut disclosed: HashSet<_> = untracked.iter().map(String::as_str).collect();
-        let added = command(
+        let changes = command(
             self.top_level,
             [
                 "diff-tree",
                 "-r",
                 "--no-renames",
                 "--ignore-submodules=none",
-                "--diff-filter=A",
-                "--name-only",
+                "--raw",
+                "--no-abbrev",
                 "-z",
                 index,
                 working,
             ],
         );
         let mut unexpected = false;
+        let mut header = None;
         self.run
-            .records(added, 0, |name| unexpected |= !disclosed.remove(name))
+            .records(changes, 0, |record| {
+                let Some(fields) = header.take() else {
+                    header = Some(record.to_owned());
+                    return;
+                };
+                let mut fields = fields.split(' ');
+                let (Some(mode), Some(object), Some(change)) =
+                    (fields.nth(1), fields.nth(1), fields.next())
+                else {
+                    unexpected = true;
+                    return;
+                };
+                let expected = reviewed.changed.remove(record);
+                unexpected |= expected
+                    .as_ref()
+                    .is_some_and(|prefix| !mode.starts_with(prefix));
+                unexpected |= (change == "A") != disclosed.remove(record);
+                if change == "A" {
+                    unexpected |= mode.starts_with("100") != reviewed.raw.contains_key(record);
+                }
+                unexpected |= if change == "D" {
+                    expected.is_none()
+                } else {
+                    !reviewed.matches(record, object)
+                };
+            })
             .await?;
-        if unexpected || !disclosed.is_empty() {
+        if unexpected || header.is_some() || !disclosed.is_empty() || !reviewed.changed.is_empty() {
             return Err(MoveError::Changed);
         }
         Ok(())
@@ -234,15 +267,11 @@ impl Scratch<'_> {
         Ok(Some(UserIndex { modified }))
     }
 
-    async fn entries(&self) -> Result<IndexEntries, MoveError> {
+    async fn entries(&self, expected: [u8; 32]) -> Result<IndexEntries, MoveError> {
         let mut entries = IndexEntries::default();
-        let listing = command(
-            self.top_level,
-            ["ls-files", "-v", "--stage", "-z", "--full-name"],
-        )
-        .envs(&self.env);
-        self.run
-            .records(listing, 0, |record| {
+        let copied = self
+            .run
+            .index_entries(self.top_level, &self.env, |record| {
                 // `<tag> <mode> <object> <stage>\t<path>`, tag H for a plain entry.
                 entries.has_flags |= !record.starts_with('H');
                 let Some((header, path)) = record.split_once('\t') else {
@@ -268,6 +297,9 @@ impl Scratch<'_> {
                 }
             })
             .await?;
+        if copied != expected {
+            return Err(MoveError::Changed);
+        }
         Ok(entries)
     }
 
@@ -410,4 +442,53 @@ fn refuse_lost_pins(
         return Err(MoveError::refused("status", detail));
     }
     Ok(())
+}
+
+#[tokio::test]
+async fn a_transient_staged_ignored_file_in_the_copied_index_stops_the_move() {
+    use crate::{Git, GitOptions};
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(temp.path()).unwrap();
+    let empty = root.join("empty");
+    std::fs::write(&empty, "").unwrap();
+    let git = Git::new(GitOptions {
+        ceiling_directory: Some(root.clone()),
+        env: ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"]
+            .map(|name| (name.into(), Some(empty.clone().into())))
+            .into(),
+    });
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let run = Run::new(&git, &cancel);
+    run.text(&root, ["init", "-q"]).await.unwrap();
+    std::fs::write(root.join(".gitignore"), "*.secret\n").unwrap();
+    std::fs::write(root.join("local.secret"), "stay here").unwrap();
+    run.text(&root, ["add", ".gitignore"]).await.unwrap();
+    let reviewed = run.index_entries(&root, &[], |_| {}).await.unwrap();
+    let index = root.join(".git/vanish-move-index-test");
+    let scratch = Scratch {
+        run,
+        top_level: &root,
+        env: vec![("GIT_INDEX_FILE".into(), Some(index.clone().into()))],
+        index: ScratchIndex(index),
+    };
+    run.text(&root, ["add", "-f", "local.secret"])
+        .await
+        .unwrap();
+    scratch.copy_user_index().await.unwrap();
+    run.text(&root, ["rm", "--cached", "local.secret"])
+        .await
+        .unwrap();
+    assert_eq!(
+        run.index_entries(&root, &[], |_| {}).await.unwrap(),
+        reviewed
+    );
+    assert!(matches!(
+        scratch.entries(reviewed).await,
+        Err(MoveError::Changed)
+    ));
+    assert_eq!(
+        std::fs::read(root.join("local.secret")).unwrap(),
+        b"stay here"
+    );
 }

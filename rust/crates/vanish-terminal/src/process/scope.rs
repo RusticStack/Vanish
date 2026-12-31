@@ -1,8 +1,7 @@
 //! Linux: each agent and terminal in its own systemd scope under one memory-limited slice, so a
 //! runaway one is stopped before the server and sshd are.
 //!
-//! Without a systemd user manager that lives as long as the server, commands only get their OOM
-//! score raised. What an agent leaves behind is then found by the mark in its environment.
+//! Without a persistent user manager, a subreaper owns each standalone agent and its children.
 
 use std::io;
 use std::os::fd::OwnedFd;
@@ -11,11 +10,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
-use rustix::process::{Pid, PidfdFlags, Signal, kill_process, pidfd_open};
+use rustix::process::{Pid, PidfdFlags, pidfd_open};
 use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
 
 use super::run::{RunInput, RunOutput, TimeoutBehavior, run};
+use super::{AgentLaunch, supervisor};
 use crate::types::Env;
 
 const AGENT_SLICE: &str = "app-vanish-agents.slice";
@@ -27,12 +27,13 @@ const PARENT_PROPERTIES: [&str; 3] = ["CPUWeight=10", "IOWeight=10", "TasksMax=2
 const SCOPE_OPTIONS: [&str; 2] = ["--property=TimeoutStopSec=10s", "--property=Delegate=yes"];
 /// Keeps an emptied OOMPolicy=continue scope loaded until its OOM count has been read.
 const HOLD_SCRIPT: &str = "PATH=/usr/bin:/bin${PATH:+:$PATH} setsid sleep 2147483647 </dev/null >/dev/null 2>&1 &\nexec \"$@\"";
-/// Marks an agent and everything it starts: the server's slice and the agent's unit.
-const MARK: &str = "VANISH_AGENT";
-/// Before the others for agents. Each step replaces the last one, so this is the agent's own PID.
-const AGENT_SCRIPT: &str =
-    "VANISH_AGENT=$1\nexport VANISH_AGENT\nprintf %s \"$$\" >\"$2\"\nshift 2\n";
-const LAUNCH_SCRIPT: &str = "{ echo 300 >/proc/self/oom_score_adj; } 2>/dev/null\nexec \"$@\"";
+/// The scope launcher replaces itself, so this is also the agent's PID.
+const AGENT_SCRIPT: &str = "printf %s \"$$\" >\"$1\" || exit 1\nshift\n";
+/// The launcher stays in the original group so a forced group kill cannot take out the
+/// subreaper before it has collected detached children. Preserve stdin for background sh.
+const SUPERVISED: &str = "exec 3<&0\n\"$@\" <&3 3<&- &\nwait \"$!\"";
+pub(super) const LAUNCH_SCRIPT: &str =
+    "{ echo 300 >/proc/self/oom_score_adj; } 2>/dev/null\nexec \"$@\"";
 const SCOPED_LAUNCH_SCRIPT: &str = "{ echo 300 >/proc/self/oom_score_adj; } 2>/dev/null\n: \"${XDG_RUNTIME_DIR:=$1}\"\nexport XDG_RUNTIME_DIR\nshift\nexec \"$@\"";
 /// SD_MESSAGE_UNIT_OOMD_KILL, which the user manager logs for a unit systemd-oomd killed.
 const OOMD_MESSAGE_ID: &str = "d989611b15e44c9dbf31e3c81256e4ed";
@@ -45,7 +46,7 @@ const GIB: u64 = 1024 * 1024 * 1024;
 /// How long a launch may take until the agent's PID is known and it is in its scope.
 const LAUNCH_LIMIT: Duration = Duration::from_secs(30);
 /// What an agent leaves behind has this long to end by itself.
-const LEFTOVER_LIMIT: Duration = Duration::from_secs(2);
+pub(super) const LEFTOVER_LIMIT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Default)]
 pub struct WrapInput {
@@ -231,45 +232,6 @@ fn user_lingers() -> bool {
     name.is_some_and(|name| Path::new("/var/lib/systemd/linger").join(name).exists())
 }
 
-/// The processes of this user whose mark starts so.
-fn marked(mark: &str) -> Vec<Pid> {
-    let start = format!("{MARK}={mark}");
-    std::fs::read_dir("/proc")
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| {
-            let entry = entry.ok()?;
-            let pid = Pid::from_raw(entry.file_name().to_str()?.parse().ok()?)?;
-            if pid == rustix::process::getpid() {
-                return None;
-            }
-            // Those of other users cannot be read.
-            let environment = std::fs::read(entry.path().join("environ")).ok()?;
-            let mut variables = environment.split(|byte| *byte == 0);
-            variables
-                .any(|variable| variable.starts_with(start.as_bytes()))
-                .then_some(pid)
-        })
-        .collect()
-}
-
-/// Ends the marked processes, asking first.
-async fn sweep(mark: String, patience: Duration) {
-    let signal = async |signal: Signal| {
-        let mark = mark.clone();
-        let found = tokio::task::spawn_blocking(move || marked(&mark)).await;
-        let found = found.unwrap_or_default();
-        for pid in &found {
-            let _ = kill_process(*pid, signal);
-        }
-        !found.is_empty()
-    };
-    if signal(Signal::TERM).await {
-        tokio::time::sleep(patience).await;
-        signal(Signal::KILL).await;
-    }
-}
-
 #[expect(
     unsafe_code,
     reason = "tokio has no safe way to wait for a file descriptor"
@@ -280,16 +242,16 @@ fn watch(fd: OwnedFd) -> io::Result<AsyncFd<OwnedFd>> {
 }
 
 /// Waits without polling until a file of the system changes.
-struct Changes(AsyncFd<OwnedFd>);
+pub(super) struct Changes(AsyncFd<OwnedFd>);
 
 impl Changes {
-    fn of(path: &str) -> io::Result<Self> {
+    pub(super) fn on(path: &Path, flags: WatchFlags) -> io::Result<Self> {
         let inotify = inotify::init(CreateFlags::NONBLOCK | CreateFlags::CLOEXEC)?;
-        inotify::add_watch(&inotify, path, WatchFlags::MODIFY)?;
+        inotify::add_watch(&inotify, path, flags)?;
         watch(inotify).map(Self)
     }
 
-    async fn next(&self) {
+    pub(super) async fn next(&self) {
         loop {
             let Ok(mut ready) = self.0.readable().await else {
                 return std::future::pending().await;
@@ -304,15 +266,29 @@ impl Changes {
     }
 }
 
-/// The PID an agent wrote as it started.
-async fn told(file: &Path) -> Option<Pid> {
+fn launch_pids(text: &str) -> Option<(u32, Pid, u32)> {
+    let pid = |s: &str| s.parse::<u32>().ok().filter(|n| *n > 1);
+    let values: Vec<_> = text.split_whitespace().collect();
+    let (launcher, root, program) = match values.as_slice() {
+        [one] => (*one, *one, *one),
+        [launcher, root, program] => (*launcher, *root, *program),
+        _ => return None,
+    };
+    Some((
+        pid(launcher)?,
+        Pid::from_raw(i32::try_from(pid(root)?).ok()?)?,
+        pid(program)?,
+    ))
+}
+
+async fn told(file: &Path) -> Option<(u32, Pid, u32)> {
     let look = async {
         loop {
             // It can be there and still empty.
             if let Ok(text) = std::fs::read_to_string(file)
-                && let Ok(pid) = text.parse()
+                && let Some(pids) = launch_pids(&text)
             {
-                return Pid::from_raw(pid);
+                return Some(pids);
             }
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
@@ -389,6 +365,8 @@ pub struct AgentScopes {
     owned_slice: String,
     /// The PIDs of agents that just start.
     starting: PathBuf,
+    supervised: PathBuf,
+    launches: Mutex<Vec<(String, AgentLaunch)>>,
     systemd: Option<Systemd>,
     /// Oldest first.
     tracked: Mutex<Vec<Tracked>>,
@@ -415,6 +393,8 @@ impl AgentScopes {
         } else {
             find("sh").unwrap_or_else(|| "/bin/sh".to_owned())
         };
+        let supervised = state_dir.join("supervised-agents");
+        supervisor::stop_all(supervised.clone()).await;
         let starting = state_dir.join("starting-agents");
         let _ = std::fs::remove_dir_all(&starting);
         if let Err(error) = std::fs::create_dir_all(&starting) {
@@ -424,11 +404,12 @@ impl AgentScopes {
             shell,
             owned_slice: owned_slice(state_dir),
             starting,
+            supervised,
+            launches: Mutex::default(),
             systemd: None,
             tracked: Mutex::new(Vec::new()),
             applied_memory: tokio::sync::Mutex::new(None),
         };
-        sweep(scopes.mark(""), Duration::from_millis(200)).await;
         let own_group = std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
         let outlives = manager_outlives(&own_group, user_lingers());
         let runtime_dir = env
@@ -449,13 +430,20 @@ impl AgentScopes {
                 let oom_policy = probe(&["--property=OOMPolicy=stop"]).await;
                 if oom_policy || probe(&[]).await {
                     let manager = quick(&ctl, &["--user", "show", "--property=ControlGroup"]).await;
-                    let manager =
-                        manager.map(|shown| key_value(&shown.stdout, "ControlGroup").to_owned());
+                    let manager = manager
+                        .filter(|shown| shown.code == Some(0))
+                        .map(|shown| key_value(&shown.stdout, "ControlGroup").to_owned());
+                    let Some(manager) = manager.filter(|path| path.starts_with('/')) else {
+                        tracing::warn!(
+                            "cannot locate the systemd user manager, supervising agents directly"
+                        );
+                        return Arc::new(scopes);
+                    };
                     let systemd = Systemd {
                         run,
                         ctl: ctl.clone(),
                         runtime_dir: runtime_dir.clone(),
-                        slice: manager.unwrap_or_default()
+                        slice: manager.trim_end_matches('/').to_owned()
                             + "/app.slice/"
                             + PARENT_SLICE
                             + "/"
@@ -481,8 +469,14 @@ impl AgentScopes {
         self.systemd.is_some()
     }
 
-    fn mark(&self, unit: &str) -> String {
-        format!("{}/{unit}", self.owned_slice)
+    /// Only known launches, never a search of unrelated host processes.
+    pub fn launches(&self) -> Vec<AgentLaunch> {
+        self.launches
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .map(|(_, launch)| launch.clone())
+            .collect()
     }
 
     /// Ends what still runs of the agents, once their sessions are closed.
@@ -494,7 +488,16 @@ impl AgentScopes {
                 quick(&systemd.ctl, &["--user", "stop", &self.owned_slice]).await;
             }
         }
-        sweep(self.mark(""), Duration::from_millis(500)).await;
+        supervisor::stop_all(self.supervised.clone()).await;
+    }
+
+    /// Where a new agent will run, including this server's owned slice when it is still empty.
+    pub fn agent_slice(&self) -> Option<String> {
+        Some(format!(
+            "{}/{}",
+            self.systemd.as_ref()?.slice,
+            self.owned_slice
+        ))
     }
 
     /// Where the memory of the agents can be read. Reads one folder.
@@ -581,14 +584,21 @@ impl AgentScopes {
             .clone()
             .unwrap_or_else(|| std::env::vars().collect());
         let cwd = std::env::current_dir().unwrap_or_else(|_| "/".into());
-        let Some(resolved) = super::find_program(&input.command, &env, &cwd) else {
-            return Wrapped {
-                command: input.command,
-                args: input.args,
-                unit: None,
-            };
+        let resolved = match super::find_program(&input.command, &env, &cwd) {
+            Some(path) => path.to_string_lossy().into_owned(),
+            // The Claude worker can unpack its Node runtime after placement. Keep an
+            // agent supervised even when only the eventual launcher can resolve its path.
+            None if !input.survives_restart && (input.shared || input.thread_id.is_some()) => {
+                input.command.clone()
+            }
+            None => {
+                return Wrapped {
+                    command: input.command,
+                    args: input.args,
+                    unit: None,
+                };
+            }
         };
-        let resolved = resolved.to_string_lossy().into_owned();
         let unit = unit_name(&input.name);
         let script = |rest: &str| {
             let first = if input.survives_restart {
@@ -601,12 +611,51 @@ impl AgentScopes {
         let mut watched = Vec::new();
         if !input.survives_restart {
             let file = self.starting.join(&unit);
-            watched = vec![self.mark(&unit), file.to_string_lossy().into_owned()];
-            tokio::spawn(Arc::clone(self).follow(unit.clone(), file));
+            let mut lease = None;
+            if self.systemd.is_none() {
+                let control = self.supervised.join(&unit);
+                match supervisor::Lease::create(control.clone()) {
+                    Ok(writer) => lease = Some(writer),
+                    Err(error) => {
+                        tracing::warn!(%error, "cannot supervise the agent");
+                        return Wrapped {
+                            command: self.shell.clone(),
+                            args: vec!["-c".into(), "exit 1".into()],
+                            unit: None,
+                        };
+                    }
+                }
+                let server = std::process::id();
+                watched.extend([
+                    format!("/proc/{server}/exe"),
+                    supervisor::COMMAND.into(),
+                    server.to_string(),
+                    control.to_string_lossy().into_owned(),
+                ]);
+            }
+            watched.push(file.to_string_lossy().into_owned());
+            let scopes = Arc::clone(self);
+            let following = unit.clone();
+            let owner = input.thread_id.clone();
+            let shared = input.shared;
+            tokio::spawn(async move {
+                scopes.follow(&following, file, owner, shared).await;
+                scopes
+                    .launches
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .retain(|(unit, _)| unit != &following);
+                drop(lease);
+            });
         }
         let mut args = vec!["-c".to_owned()];
         let Some(systemd) = &self.systemd else {
-            args.extend([script(LAUNCH_SCRIPT), "vanish-agent".into()]);
+            let launch = if input.survives_restart {
+                LAUNCH_SCRIPT
+            } else {
+                SUPERVISED
+            };
+            args.extend([launch.to_owned(), "vanish-agent".into()]);
             args.extend(watched);
             args.push(resolved);
             args.extend(input.args);
@@ -670,12 +719,37 @@ impl AgentScopes {
 
     /// Watches an agent until it ends, then ends what it left. An agent can be the child of
     /// another program, so its end is read from the system.
-    async fn follow(self: Arc<Self>, unit: String, file: PathBuf) {
-        let Some(pid) = told(&file).await else {
+    async fn follow(
+        self: &Arc<Self>,
+        unit: &str,
+        file: PathBuf,
+        thread_id: Option<String>,
+        shared: bool,
+    ) {
+        let Some((launcher, pid, program)) = told(&file).await else {
             return;
         };
         let number = pid.as_raw_nonzero().get().unsigned_abs();
-        self.hold(&unit, number);
+        self.hold(unit, number);
+        let started = super::table::started(number);
+        let register = |control_group| {
+            if (thread_id.is_some() || shared)
+                && let Some(started) = started
+            {
+                let launch = AgentLaunch {
+                    launcher,
+                    root: number,
+                    started,
+                    program,
+                    control_group,
+                    thread_id,
+                };
+                self.launches
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push((unit.to_owned(), launch));
+            }
+        };
         let process = pidfd_open(pid, PidfdFlags::NONBLOCK).map_err(io::Error::from);
         let process = process.and_then(watch);
         let ended = async {
@@ -691,21 +765,26 @@ impl AgentScopes {
         };
         let mut ended = std::pin::pin!(ended);
         if self.systemd.is_none() {
+            register(None);
             ended.await;
-            sweep(self.mark(&unit), LEFTOVER_LIMIT).await;
             return;
         }
         let group = tokio::select! {
             () = &mut ended => None,
-            group = scope_group(pid, &unit) => group,
+            group = scope_group(pid, unit) => group,
         };
         let Some(group) = group else {
-            self.stop(&unit, false, None).await;
+            self.stop(unit, false, None).await;
             return;
         };
+        register(Some(group.clone()));
         let kills = || counter(&cgroup_file(&group, "memory.events"), "oom_kill").unwrap_or(0);
         let mut of_tools = kills();
-        let changes = Changes::of(&format!("/sys/fs/cgroup{group}/memory.events")).ok();
+        let changes = Changes::on(
+            Path::new(&format!("/sys/fs/cgroup{group}/memory.events")),
+            WatchFlags::MODIFY,
+        )
+        .ok();
         loop {
             let changed = async {
                 match &changes {
@@ -737,7 +816,7 @@ impl AgentScopes {
         // An agent that just ends leaves its scope held. The tool servers it started then see the
         // end of their input and have time to end by themselves.
         let killed = kills() > of_tools || emptied;
-        self.stop(&unit, killed, (!killed).then_some(LEFTOVER_LIMIT))
+        self.stop(unit, killed, (!killed).then_some(LEFTOVER_LIMIT))
             .await;
     }
 

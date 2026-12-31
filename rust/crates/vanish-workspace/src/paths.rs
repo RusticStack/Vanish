@@ -4,6 +4,29 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// The identity of a file or directory on its volume. A replacement at the same path
+/// must not inherit the previous occupant's permissions.
+pub fn file_identity(path: &Path) -> io::Result<String> {
+    Ok(match file_id::get_file_id(path)? {
+        file_id::FileId::Inode {
+            device_id,
+            inode_number,
+        } => format!("{device_id}:{inode_number}"),
+        file_id::FileId::LowRes {
+            volume_serial_number,
+            file_index,
+        } => {
+            format!("{volume_serial_number}:{file_index}")
+        }
+        file_id::FileId::HighRes {
+            volume_serial_number,
+            file_id,
+        } => {
+            format!("{volume_serial_number}:{file_id}")
+        }
+    })
+}
+
 const SEPARATOR: char = if cfg!(windows) { '\\' } else { '/' };
 
 fn is_separator(c: char) -> bool {

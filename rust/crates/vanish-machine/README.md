@@ -8,19 +8,27 @@ or holds a guard.
 
 | Part | Type | Notes |
 | --- | --- | --- |
-| Open in an editor, reveal in the file manager, open a web page | `Editors` | The installed editors are looked up on blocking threads and cached. No shell is used, except PowerShell from WSL. |
+| Open in an editor, reveal in the file manager, open a web page | `Editors` | Blocking workers share the installed list. Each scan reads an installation folder at most once. No shell is used, except PowerShell from WSL. |
 | Processes below the server, ending one | `Processes` | Read only while a `Watch` lives. A process is known by id and start time. |
 | Processors, memory, volumes and how short they are | `HostResources` | Recent pressure readings are shared between the gauge and background work waiting to start. |
-| Local web servers of agents and terminals | `LocalServers` | Scanned only while watched. Listeners are never requested, only configured addresses are. |
+| Local web servers of agents and terminals | `LocalServers` | Scanned on demand and while watched. Only configured addresses get HTTP requests. |
 | Keep the computer awake | `KeepAwake` | Hold an `Awake` guard while a chat works. Ends some time after the last one, to bridge the pause between two runs. |
 
 `src/sys.rs` is the only module with `unsafe` code. It holds the Windows calls.
 
-`watch_alerts` shares a first reading and follows `watch_pressure` while a gauge, work or protection
-needs it. Otherwise Windows memory notifications or Linux pressure stall triggers can wake a new
-reading. A severe warning has its own recovery check. The last listener releases the OS waits.
+`watch_alerts` shares a first reading and follows `watch_pressure` while a gauge is visible or
+work is running. On an idle machine, Windows memory notifications or Linux pressure stall triggers
+can wake a reading. Admission checks also update the warnings. Elevated memory warnings and
+all severe warnings get a recovery check. The last listener releases the OS waits.
 Where a kernel denies triggers, the next reading comes on demand. A change to free disk space
 alone has no OS trigger.
+
+A volume query shares its answer only with callers already waiting for it. Linux placement
+uses the least RAM available under the hard limits of the intended agent slice and its ancestors.
+
+Listener checks share a fresh scan. Windows uses the provider’s job members. Linux follows
+registered agent scopes and supervised descendants, inspecting only relevant file descriptors.
+An incomplete scan of an agent keeps its session open until a later check can decide.
 
 ## Protect this PC
 

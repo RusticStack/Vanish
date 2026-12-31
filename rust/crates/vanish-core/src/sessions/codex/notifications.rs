@@ -470,7 +470,7 @@ impl State {
         let token = turn.session;
         let driver = turn.scope.driver.clone();
         let thread_id = turn.scope.thread_id.clone();
-        let run_id = turn.input.run_id.clone();
+        let run_id = turn.root.run_id.clone();
         let steered = |message_id, at_prompt_start: bool| Update::SteerUpdated {
             driver: driver.clone(),
             thread_id: thread_id.clone(),
@@ -487,10 +487,12 @@ impl State {
             self.emit(token, update);
             return;
         }
-        // Both events of an item can report the prompt. A subagent shares its parent's input.
-        let message = &turn.input.message;
-        if turn.subagent.is_some()
-            || turn.carried_steers_recorded
+        // Both events of an item can report the prompt.
+        let Some(input) = &turn.input else {
+            return;
+        };
+        let message = &input.message;
+        if turn.carried_steers_recorded
             || client_id != message.message_id.as_str()
             || message.carried_steer_message_ids.is_empty()
         {

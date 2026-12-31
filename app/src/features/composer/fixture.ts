@@ -371,12 +371,34 @@ host.on("composer", (data) => {
 });
 
 const open = new Map<string, FixtureComposing>();
+interface Attempt {
+  message: Omit<Outgoing, "resume"> & { id: string };
+  files: string[];
+  models: readonly ModelSelection[];
+}
+const attempts = new Map<string, Attempt>();
+const PENDING = "fixture.composer.pending.";
 // Prompts put aside are the same in every chat.
 const stashed = signal<readonly Stashed[]>([]);
 const texts = new Map<string, string>();
 let made = 0;
 
 const keyOf = (target: Target) => (target.chat ? chatKey(target.chat) : `new/${target.server}/${target.projectId ?? ""}`);
+
+/** Stand in for the native journal when a phone test reopens an offline draft. */
+export async function recoverFixture(target: Target) {
+  const key = keyOf(target);
+  const stored = await Storage.getItem(PENDING + key);
+  if (!stored || attempts.has(key)) return null;
+  const { attempt, attachments } = JSON.parse(stored) as { attempt: Attempt; attachments: Attachment[] };
+  attempts.set(key, attempt);
+  const { set } = fixtureComposing(target);
+  set.connected.set(false);
+  set.attachments.set(attachments);
+  const { id, text, contexts, freshContext } = attempt.message;
+  const models = attempt.models.map((model) => ({ ...model, options: [...model.options] }));
+  return { id, text, contexts, freshContext, models, restored: true, arrived: false, missingFiles: false, deferred: true };
+}
 
 function start(target: Target): Partial<Record<"turn" | "requests" | "queue" | "goal" | "context", unknown>> {
   const chat = target.chat;
@@ -530,6 +552,12 @@ function create(target: Target): FixtureComposing {
     moveTo: (to) => {
       const files = untracked(set.attachments);
       fixtureComposing(to).set.attachments.update((list) => [...list, ...files]);
+      const attempt = attempts.get(keyOf(target));
+      if (attempt) {
+        attempts.set(keyOf(to), attempt);
+        attempts.delete(keyOf(target));
+        void Storage.removeItem(PENDING + keyOf(target));
+      }
       set.attachments.set([]);
     },
     started: () => target.chat !== null,
@@ -590,9 +618,32 @@ function create(target: Target): FixtureComposing {
       interactionMode.set(value);
       await command("setInteractionMode", value);
     },
-    stage: async (message) => message.id,
-    send: async (message: Outgoing) => {
+    stage: async ({ resume, ...message }, models, deferred) => {
+      const key = keyOf(target);
+      const saved = attempts.get(key);
+      const attachments = untracked(set.attachments);
+      const files = attachments.map((file) => file.preparedId ?? file.id);
+      const same = saved && saved.message.text === message.text
+        && JSON.stringify(saved.message.contexts) === JSON.stringify(message.contexts)
+        && saved.files.length === files.length
+        && saved.files.every((prepared, i) => files[i] === prepared);
+      if (resume) {
+        if (!same || saved.message.id !== resume) throw new Error("The draft has changed.");
+        saved.message = { ...saved.message, wasAway: true };
+        return resume;
+      }
+      const id = same && saved.message.freshContext === message.freshContext ? saved.message.id : crypto.randomUUID();
+      const attempt = { message: { ...message, id }, files, models };
+      attempts.set(key, attempt);
+      if (deferred) await Storage.setItem(PENDING + key, JSON.stringify({ attempt, attachments }));
+      return id;
+    },
+    send: async (id) => {
+      const { message } = attempts.get(keyOf(target))!;
+      if (message.id !== id) throw new Error("The message changed.");
       await command("send", message);
+      attempts.delete(keyOf(target));
+      void Storage.removeItem(PENDING + keyOf(target));
       set.attachments.set([]);
       if (message.delivery === "queue") {
         made += 1;
@@ -606,8 +657,12 @@ function create(target: Target): FixtureComposing {
       set.turn.update((turn) => ({ ...turn, phase: "stopping" }));
       await command("stop", null);
     },
-    sendToModels: async (message, models) => {
+    sendToModels: async (id) => {
+      const { message, models } = attempts.get(keyOf(target))!;
+      if (message.id !== id) throw new Error("The message changed.");
       await command("sendToModels", { ...message, models: models.map((model) => model.model) });
+      attempts.delete(keyOf(target));
+      void Storage.removeItem(PENDING + keyOf(target));
       return models.map(() => null);
     },
     resume: async () => {
@@ -686,8 +741,11 @@ function create(target: Target): FixtureComposing {
     },
     unstash: async (id) => {
       await command("unstash", id);
+      return { text: texts.get(id) ?? "", generation: id, files: untracked(set.attachments).length, missing: [] };
+    },
+    finishUnstash: async (id) => {
       stashed.update((list) => list.filter((item) => item.id !== id));
-      return texts.get(id) ?? "";
+      texts.delete(id);
     },
     dropStashed: async (id) => {
       await command("dropStashed", id);

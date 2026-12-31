@@ -2,7 +2,7 @@
 // setting is changed; the text waits in the message field.
 import { PromptLinks, type LinkText, type OpenedLink } from "vanish-native";
 import { toast } from "../ui";
-import { chatKey, client, type ChatRef } from "./client";
+import { chatKey, client, localKey, type ChatRef } from "./client";
 import { draftKey } from "./contexts";
 import { copyReference } from "./copy";
 import { readDraft, setDraft } from "./drafts";
@@ -53,7 +53,7 @@ function begin(server: string, projectId: string | null, link: OpenedLink) {
 }
 
 /** Where a chat without a project starts. */
-const usualServer = () => currentChat()?.server ?? client().connections()[0]?.server ?? "local";
+const usualServer = () => currentChat()?.server ?? client().connections()[0]?.server ?? localKey();
 
 function openNew(link: OpenedLink, open: (to: Route) => void) {
   const { chat, project, pullRequestUrl, repository, repositoryUrl } = link;

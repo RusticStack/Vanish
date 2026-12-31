@@ -27,6 +27,19 @@ const statusOf = (thread: Thread): RowStatus =>
 
 const linkOf = ({ pullRequest }: Thread): PullRequestLink | null => (pullRequest ? { ...pullRequest, checks: pullRequest.checks ?? null } : null);
 
+const destination = (row?: Row) => row?.thread
+  ? { chat: { server: row.thread.server, thread: row.thread.thread } }
+  : row?.draft ? { draft: row.draft.draft } : null;
+
+/** Whether `above`, a heading somewhere above `row`, is one that lists it. */
+function lists(above: Row, row: Row): boolean {
+  if (above.folder || above.shelf) return true;
+  if (row.workspace) return row.depth === 2 && above.fold?.kind === "children";
+  if (row.fold) return above.workspace != null && (row.fold.kind === "agents" || above.depth === 1);
+  if (above.group) return row.thread?.group === above.group.group;
+  return above.workspace != null || above.fold != null;
+}
+
 export function fixtureSidebar(): SidebarData {
   const options = signal<Options | null>(null);
   const snoozed = signal<ReadonlyMap<string, number>>(new Map());
@@ -211,6 +224,36 @@ export function fixtureSidebar(): SidebarData {
     else if (action.verb === "unarchive") archived.update((set) => new Set([...set].filter((key) => !chats.some((chat) => rowKey(chat) === key))));
   };
   return {
+    jump(number) {
+      return destination(this.keys().map((key) => this.row(key)).find((row) => row.jump === number));
+    },
+    step(previous) {
+      const shown = this.keys().map((key) => this.row(key)).filter((row) => row.thread || row.draft);
+      if (!shown.length) return null;
+      const at = shown.findIndex((row) => row.thread?.open || row.draft?.open);
+      return destination(shown[previous ? (at <= 0 ? shown.length - 1 : at - 1) : (at + 1) % shown.length]);
+    },
+    focus(key, direction) {
+      const shown = this.keys().filter((key) => !["divider", "projects"].includes(this.row(key).kind));
+      if (direction === "home") return shown[0] ?? null;
+      if (direction === "end") return shown.at(-1) ?? null;
+      const at = shown.indexOf(key);
+      if (at < 0) return null;
+      if (direction !== "parent") return shown[at + (direction === "down" ? 1 : -1)] ?? key;
+      const row = this.row(key);
+      if (row.folder || row.shelf) return null;
+      for (let i = at - 1; i >= 0; i--) {
+        const above = shown[i]!;
+        if (lists(this.row(above), row)) return above;
+      }
+      return null;
+    },
+    threadRange(from, to) {
+      const threads = this.keys().filter((key) => this.row(key).thread);
+      const a = threads.indexOf(from);
+      const b = threads.indexOf(to);
+      return b < 0 ? [] : a < 0 ? [to] : threads.slice(Math.min(a, b), Math.max(a, b) + 1);
+    },
     keys,
     row: (key) => rows().get(key) ?? { kind: "divider", depth: 0 },
     summary: () => ({

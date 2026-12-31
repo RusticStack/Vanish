@@ -19,6 +19,8 @@ interface UnsentChat {
   contexts?: number;
   /** A new location reserved before Rust can transfer file ownership. */
   incoming?: boolean;
+  /** A parked draft can own tabs or terminals even without any writing. */
+  tools?: boolean;
 }
 
 const NEW = "new/";
@@ -104,12 +106,12 @@ function list(keys: readonly string[], arrived = false) {
       continue;
     }
     const text = (untracked(entry(key)).trim().split("\n", 1)[0] ?? "").slice(0, PREVIEW);
-    const preview = text || (things > 0 ? `${things} attachment${things === 1 ? "" : "s"}` : "");
     const known = next.find((item) => item.key === key);
+    const preview = text || (things > 0 ? `${things} attachment${things === 1 ? "" : "s"}` : known?.tools ? "Tabs and terminals" : "");
     if (known?.incoming && !arrived) continue;
     if ((!known && !preview) || (!known?.incoming && known?.preview === preview && known.files === files && known.contexts === contexts)) continue;
     if (!preview) next = next.filter((item) => item.key !== key);
-    else if (known) next = next.map((item) => (item === known ? { key, preview, startedAt: item.startedAt, files, contexts } : item));
+    else if (known) next = next.map((item) => (item === known ? { key, preview, startedAt: item.startedAt, files, contexts, tools: item.tools } : item));
     else next = [{ key, preview, startedAt: Date.now(), files, contexts }, ...next];
   }
   if (typed !== typedBefore) {
@@ -151,13 +153,21 @@ const { entry, read: draft, loaded: readDraft } = draftValues(PREFIX, "", (key, 
 export { draft, readDraft, entry as draftCell };
 
 /** A random set-aside key must be recoverable even if the app stops inside handOver. */
-export function reserveDraft(from: string, to: string) {
+export function reserveDraft(from: string, to: string, tools = false) {
   const all = untracked(unsent);
   if (!to.startsWith(NEW) || all.some((item) => item.key === to)) return false;
   const source = all.find((item) => item.key === from);
-  const slot = { key: to, startedAt: source?.startedAt ?? Date.now(), preview: "", incoming: true };
+  const slot = { key: to, startedAt: source?.startedAt ?? Date.now(), preview: "", incoming: true, tools: tools || undefined };
   keepListed(source ? all.flatMap((item) => item === source ? [slot, item] : [item]) : [slot, ...all]);
   return true;
+}
+
+export function releaseDraftTools(key: string) {
+  const all = untracked(unsent);
+  if (all.some((item) => item.key === key && item.tools)) {
+    keepListed(all.map((item) => item.key === key ? { ...item, tools: undefined } : item));
+    list([key]);
+  }
 }
 
 export function settleDraft(key: string, files: number) {
@@ -180,6 +190,7 @@ export function copyDraft(from: string, to: string, files: number) {
   if (text && previous !== text && !previous.endsWith("\n\n" + text)) setDraft(to, previous ? previous + "\n\n" + text : text);
   list([to], true);
   return () => {
+    if (listed?.tools) releaseDraftTools(from);
     if (text === untracked(() => draft(from))) setDraft(from, "");
     list([from, to]);
   };

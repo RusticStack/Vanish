@@ -6,6 +6,7 @@
 //!
 //! The Windows startup harness gives each launch a different first title and, for the normal
 //! launch path, a fresh VANISH_MEASURE_RUNTIME in which to announce this server.
+//! With VANISH_MEASURE_STATS it can ask for counters by sending "sample" on stdin.
 //!
 //! It keeps names, pins, settled marks and deletions, refuses the name "refuse me", and lets
 //! the last answer of the first chats grow by 30 pieces a second. Their rows in the list change
@@ -14,6 +15,7 @@
 //! it does for that piece.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -47,15 +49,21 @@ struct State {
     threads: Vec<Value>,
     /// What was written into the answer of each streaming chat.
     answers: Vec<String>,
+    pieces: u64,
+    /// What the open chat asked to resume from.
+    after: Option<u64>,
 }
 
 struct Fake {
     config: Value,
     projects: Vec<Value>,
     projection: Value,
+    startup: bool,
     state: Mutex<State>,
     shell: broadcast::Sender<Value>,
     chats: broadcast::Sender<(String, Value)>,
+    /// A writer need not have a subscriber. Count successful sends separately.
+    delivered: Vec<AtomicU64>,
 }
 
 fn thread_id(index: usize) -> String {
@@ -121,13 +129,17 @@ impl Fake {
             config,
             projects,
             projection: fixture(include_str!("../tests/fixtures/thread-projection.json")),
+            startup: revision.is_some() && streaming == 0,
             state: Mutex::new(State {
                 sequence: 100 + u64::try_from(revision.unwrap_or_default()).unwrap(),
                 threads,
                 answers: vec![String::new(); streaming],
+                pieces: 0,
+                after: None,
             }),
             shell: broadcast::Sender::new(1024),
             chats: broadcast::Sender::new(1024),
+            delivered: (0..streaming).map(|_| AtomicU64::default()).collect(),
         }
     }
 
@@ -140,8 +152,16 @@ impl Fake {
     }
 
     /// The recorded chat under this id, its last answer still being written if it streams.
-    fn chat(&self, id: &str) -> Value {
-        let state = self.state.lock().unwrap();
+    fn chat(&self, id: &str, after: Option<u64>) -> Option<Value> {
+        let mut state = self.state.lock().unwrap();
+        if id == "thread-0" {
+            state.after = after;
+            // Only the list changes between launches. A resumed chat must show its
+            // cached messages, without a new snapshot hiding a failed restoration.
+            if self.startup && after.is_some_and(|sequence| sequence > 0) {
+                return None;
+            }
+        }
         let index = state.threads.iter().position(|thread| thread["id"] == id);
         let mut chat = self.projection.clone();
         chat["thread"]["id"] = id.into();
@@ -153,7 +173,17 @@ impl Fake {
                 message["streaming"] = true.into();
             }
         }
-        json!({ "kind": "snapshot", "snapshotSequence": state.sequence, "projection": chat })
+        Some(json!({ "kind": "snapshot", "snapshotSequence": state.sequence, "projection": chat }))
+    }
+
+    fn workload(&self) -> Value {
+        let state = self.state.lock().unwrap();
+        let delivered: Vec<_> = self
+            .delivered
+            .iter()
+            .map(|count| count.load(Ordering::Relaxed))
+            .collect();
+        json!({ "afterSequence": state.after, "piecesPerWriter": state.pieces, "delivered": delivered })
     }
 
     fn dispatch(&self, command: &Value) -> Exit {
@@ -196,6 +226,7 @@ impl Fake {
         let mut chat = self.projection.clone();
         let message = last_answer(&mut chat)["id"].clone();
         let mut state = self.state.lock().unwrap();
+        state.pieces += 1;
         for index in 0..state.answers.len() {
             state.sequence += 1;
             let offset = state.answers[index].encode_utf16().count();
@@ -239,6 +270,7 @@ impl Service for Fake {
         let mut shell = self.shell.subscribe();
         let mut chats = self.chats.subscribe();
         let synchronized = json!({ "kind": "synchronized" });
+        let mut delivered = None;
         let first = match request.tag.as_str() {
             "server.probe" => return Exit::success(&json!({})),
             "orchestration.dispatchCommand" => return self.dispatch(&payload),
@@ -254,10 +286,17 @@ impl Service for Fake {
             }
             "orchestration.subscribeShell" => vec![self.snapshot(), synchronized],
             "orchestration.subscribeThread" => {
-                vec![
-                    self.chat(payload["threadId"].as_str().unwrap()),
-                    synchronized,
-                ]
+                let id = payload["threadId"].as_str().unwrap();
+                delivered = id
+                    .strip_prefix("thread-")
+                    .and_then(|index| index.parse::<usize>().ok())
+                    .and_then(|index| self.delivered.get(index));
+                let mut items: Vec<_> = self
+                    .chat(id, payload["afterSequence"].as_u64())
+                    .into_iter()
+                    .collect();
+                items.push(synchronized);
+                items
             }
             "orchestration.subscribeAttention" => {
                 vec![json!({ "kind": "synchronized", "sequence": 100 })]
@@ -286,6 +325,9 @@ impl Service for Fake {
             };
             if sink.send(&[raw(&item)]).await.is_err() {
                 return Exit::void();
+            }
+            if let Some(count) = delivered {
+                count.fetch_add(1, Ordering::Relaxed);
             }
         }
     }
@@ -316,6 +358,18 @@ async fn main() {
         owner
     });
     println!("ws://{address}");
+    if std::env::var_os("VANISH_MEASURE_STATS").is_some() {
+        // A pipe from the harness. No timer or logging in the measured window.
+        let fake = fake.clone();
+        std::thread::spawn(move || {
+            for line in std::io::stdin().lines() {
+                if line.as_deref().ok() != Some("sample") {
+                    break;
+                }
+                println!("workload {}", fake.workload());
+            }
+        });
+    }
     if streaming > 0 {
         let fake = fake.clone();
         tokio::spawn(async move {
@@ -344,4 +398,51 @@ async fn main() {
             }
         });
     }
+}
+
+#[test]
+fn a_resumed_startup_does_not_replace_the_seeded_messages() {
+    let fake = Fake::new(10, 0, 1, Some(1));
+    assert!(fake.chat("thread-0", None).is_some());
+    assert!(fake.chat("thread-0", Some(0)).is_some());
+    assert!(fake.chat("thread-0", Some(100)).is_none());
+    assert_eq!(fake.workload()["afterSequence"], 100);
+}
+
+#[tokio::test]
+async fn counts_only_deltas_sent_to_the_open_chat_and_reports_its_resume_cursor() {
+    use vanish_rpc::{Acks, Client, ClientOptions};
+
+    let fake = Arc::new(Fake::new(10, 3, 1, None));
+    let (near, far) = tokio::io::duplex(1024 * 1024);
+    let serve = fake.clone();
+    let task = tokio::spawn(async move {
+        let (request, socket) = ws::accept(far, ws::Compression::Deflate).await.unwrap();
+        let options = ServeOptions::from_query(request.query());
+        vanish_rpc::serve(socket, serve, options, std::future::pending()).await;
+    });
+    let client = Client::connect_over(near, "ws://test/ws", ClientOptions::default())
+        .await
+        .unwrap();
+    let mut chat = client
+        .subscribe(
+            "orchestration.subscribeThread",
+            &json!({ "threadId": "thread-0", "afterSequence": 91 }),
+            Acks::Batched,
+        )
+        .await
+        .unwrap();
+    for kind in ["snapshot", "synchronized"] {
+        let item = chat.next().await.unwrap().unwrap();
+        assert_eq!(fixture(item.get())["kind"], kind);
+    }
+    assert_eq!(fake.workload()["delivered"], json!([0, 0, 0]));
+    fake.write("words ");
+    let item = chat.next().await.unwrap().unwrap();
+    assert_eq!(fixture(item.get())["kind"], "text-delta");
+    assert_eq!(
+        fake.workload(),
+        json!({ "afterSequence": 91, "piecesPerWriter": 1, "delivered": [1, 0, 0] })
+    );
+    task.abort();
 }

@@ -166,7 +166,7 @@ struct Routes {
     sessions: HashMap<u64, (u64, mpsc::UnboundedSender<Inbound>)>,
     calls: HashMap<u64, (u64, Reply)>,
     /// The processes of each session's `claude`.
-    programs: HashMap<u64, Members>,
+    programs: HashMap<u64, (u32, Option<Members>)>,
     /// Bumped by every use, so an idle timer knows whether it is stale.
     activity: u64,
 }
@@ -225,6 +225,12 @@ impl Claude {
     #[must_use]
     pub fn new(config: WorkerConfig) -> Self {
         Self::build(config, None)
+    }
+
+    /// Node used by the SDK when the selected CLI is a JavaScript file.
+    #[must_use]
+    pub fn runtime(&self) -> &Path {
+        &self.inner.config.runtime
     }
 
     /// A separate worker with its own environment, stopped when dropped.
@@ -290,13 +296,12 @@ impl Claude {
         self.arm_idle_timer();
     }
 
-    pub(crate) fn processes(&self, session: u64) -> Vec<u32> {
+    pub(crate) fn processes(&self, session: u64) -> Option<Vec<u32>> {
         let routes = lock(&self.inner.routes);
-        routes
-            .programs
-            .get(&session)
-            .map(Members::pids)
-            .unwrap_or_default()
+        let Some((_, members)) = routes.programs.get(&session) else {
+            return Some(Vec::new());
+        };
+        members.as_ref()?.pids()
     }
 
     /// Sends one call and returns the receiver of its result.
@@ -531,11 +536,18 @@ async fn read(
         };
         match frame {
             Frame::Started { pid, session } => {
-                if let Some(program) = worker.branch(pid) {
+                let program = worker.branch(pid);
+                if let Some(session) = session {
                     let mut routes = lock(&routes);
-                    if let Some(session) = session.filter(|id| routes.sessions.contains_key(id)) {
-                        routes.programs.insert(session, program.members());
+                    if routes.sessions.contains_key(&session) {
+                        #[cfg(windows)]
+                        let members = program.as_ref().map(Branch::members);
+                        #[cfg(unix)]
+                        let members = Some(Members::launched(pid));
+                        routes.programs.insert(session, (pid, members));
                     }
+                }
+                if let Some(program) = program {
                     programs.insert(pid, program);
                 }
                 continue;
@@ -546,6 +558,10 @@ async fn read(
                         tokio::time::sleep(CHILDREN_END_WITHIN).await;
                         drop(program);
                     });
+                } else {
+                    lock(&routes)
+                        .programs
+                        .retain(|_, (running, _)| *running != pid);
                 }
                 continue;
             }

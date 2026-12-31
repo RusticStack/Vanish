@@ -27,12 +27,15 @@ function liveProjects() {
     onChange: (apply) => Sidebar.onProjects((change) => {
       batch(() => {
         apply(change);
-        const updates = change.changed.map((key) => [key, Sidebar.project(key)] as const);
+        const bulk = change.splices.some(({ keys }) => keys.length > 1 && keys.length >= at.size);
+        const updates = bulk
+          ? Sidebar.projects().map((project) => [project.key, project] as const)
+          : change.changed.map((key) => [key, Sidebar.project(key)] as const);
         // Rust can be ahead of the splice that takes a project away.
         if (change.splices.length || updates.some(([, project]) => !project)) {
           const changed = new Map(updates);
           const next = untracked(choices.keys).flatMap((key) => {
-            if (changed.has(key)) return changed.get(key) ?? [];
+            if (bulk || changed.has(key)) return changed.get(key) ?? [];
             return row(key) ?? Sidebar.project(key) ?? [];
           });
           at = positions(next);
@@ -89,6 +92,10 @@ export function liveSidebar(): SidebarData {
   return {
     keys: list.keys,
     row: (key) => list.row(key) ?? LEFT,
+    jump: Sidebar.jump,
+    step: Sidebar.step,
+    focus: Sidebar.focus,
+    threadRange: Sidebar.threadRange,
     summary,
     ...choices,
     lookForPicture: (project) => void Sidebar.lookForPicture(project),

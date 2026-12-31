@@ -46,6 +46,21 @@ test("scheduling a move leaves the agent running unless Stop, then move is confi
   await app.waitFor("Stop, then move…");
   await app.keyboard.press("enter");
   await choose();
+  await app.waitUntil(() => app.value("label:Continuation note") === "Finish the Windows check");
+  await app.clear("label:Continuation note");
+  await app.type("label:Continuation note", "Check Linux too");
+  await app.press("role:button[Refresh]");
+  await app.waitUntil(() => app.value("label:Continuation note") === "Check Linux too");
+  await app.press("label:Destination account");
+  await app.press("Dev · work");
+  await app.press("role:button[Use saved note]");
+  await app.waitUntil(() => app.value("label:Continuation note") === "Finish the Windows check");
+  await app.press("role:button[Use saved note]");
+  await app.waitUntil(() => app.value("label:Continuation note") === "Check Linux too");
+  await app.press("role:button[Discard saved note]");
+  await app.press("role:button[Discard note]");
+  await app.waitUntil(() => !app.shows("role:button[Discard note]"));
+  await app.waitUntil(() => app.value("label:Continuation note") === "Check Linux too");
   await app.press("role:button[Stop, then move…]");
   await app.waitFor("Stop this turn and move to Laptop?");
   await app.keyboard.press("escape");
@@ -135,6 +150,30 @@ test("the arrow keys go from row to row, and over a heading they fold and unfold
   await app.keyboard.press("down");
   await app.keyboard.press("enter");
   await app.waitFor("role:header[Fix the flaky upload test]");
+});
+
+test("numbered shortcuts and Ctrl+Tab include drafts and skip the divider", async () => {
+  const app = await start();
+  await app.type("label:Message", "Draw the harbor");
+  await app.waitFor("role:button[Draft: Draw the harbor]");
+  await app.keyboard.press("mod+2");
+  await app.waitFor("role:header[Refactor the event queue]");
+  await app.keyboard.press("ctrl+shift+tab");
+  await app.waitUntil(() => app.value("label:Message") === "Draw the harbor");
+  await app.keyboard.press("ctrl+tab");
+  await app.waitFor("role:header[Refactor the event queue]");
+  await app.keyboard.press("mod+1");
+  await app.waitUntil(() => app.value("label:Message") === "Draw the harbor");
+});
+
+test("Shift selects the threads from the open one through the one pressed", async () => {
+  const app = await start();
+  await app.press("role:button[Refactor the event queue]");
+  await app.keyboard.down("shift");
+  await app.press("role:button[Add rate limits to the public routes]");
+  await app.keyboard.up("shift");
+  await app.rightClick("role:button[Fix the flaky upload test]");
+  await app.waitFor("Settle (3)");
 });
 
 test("a shortcut goes back to the chat before, and shows the last ones while Ctrl stays down", async () => {
@@ -413,7 +452,10 @@ test("selected threads go together into a message, and Escape ends the selection
 test("a new thread leaves the one being written in the list, and each opens again with all it has", async () => {
   const app = await start();
   const written = () => app.value("label:Message") ?? "";
-  await app.type("label:Message", "Draw the map");
+  await app.type("label:Message", "Draw");
+  await app.waitFor("role:button[Draft: Draw]");
+  await app.type("label:Message", " the map");
+  await app.waitFor("role:button[Draft: Draw the map]");
   await app.dropFiles("id:composer", ["file:///C:/work/map.png"]);
   await app.waitFor("map.png");
   await app.keyboard.press("mod+shift+n");

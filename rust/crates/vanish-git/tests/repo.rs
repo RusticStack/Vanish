@@ -77,6 +77,21 @@ fn build(root: &Path) -> Vec<(&'static str, PathBuf)> {
     ]
 }
 
+#[test]
+fn a_recording_keeps_the_full_ref_when_the_branch_header_is_ambiguous() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    init(root, &[("file", "text")]);
+    run(root, &["branch", "-m", "(detached)"]);
+    let oid = run(root, &["rev-parse", "HEAD"]);
+    assert!(snapshot(root).contains(&format!("\nHEAD refs/heads/(detached) {oid}")));
+    run(root, &["checkout", "-q", "--detach"]);
+    assert!(snapshot(root).contains(&format!("\nHEAD  {oid}")));
+    run(root, &["tag", "tagged"]);
+    run(root, &["symbolic-ref", "HEAD", "refs/tags/tagged"]);
+    assert!(snapshot(root).contains(&format!("\nHEAD refs/tags/tagged {oid}")));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn repositories_are_read_as_recorded() {
     let recording = Recording::open("repositories");

@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use serde_json::{Value, json};
 use tokio::runtime::Handle;
@@ -72,6 +72,7 @@ impl Preparing {
 }
 
 pub(crate) struct CoreHost {
+    pub(crate) moves: OnceLock<vanish_peers::Moves>,
     pub(crate) resources: vanish_machine::HostResources,
     pub(crate) records: Records,
     pub(crate) leases: Leases,
@@ -356,6 +357,24 @@ impl Host for CoreHost {
                     message,
                     code: None,
                 })
+        })
+    }
+
+    fn check_import<'a>(
+        &'a self,
+        thread_id: &'a ThreadId,
+        destination: &'a vanish_contracts::OrchestrationV2ImportDestination,
+        before_open: bool,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            let moves = self.moves.get().ok_or("The destination is not ready.")?;
+            let id = &destination.target.instance_id;
+            if before_open {
+                models::refresh_import(&self.providers, id).await;
+            } else {
+                self.providers.refresh_account(id).await;
+            }
+            moves.check_destination(thread_id, destination).await
         })
     }
 

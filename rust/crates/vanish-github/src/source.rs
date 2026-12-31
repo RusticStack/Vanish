@@ -1,8 +1,11 @@
 //! The checkout's remotes: which repository it belongs to and which pull request belongs
 //! to a branch. The core's `vanish_git::status::StatusHost` answers with these.
 
-use std::collections::HashMap;
-use std::path::Path;
+mod turns;
+
+use std::collections::{BTreeMap, HashMap};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -92,6 +95,34 @@ pub struct SourceControl {
     pub(crate) git: Git,
     pub(crate) driver: GitDriver,
     lookups: Arc<Mutex<Lookups>>,
+    turns: Arc<turns::TurnRepositories>,
+}
+
+/// Keep the credential-free address, never the CLI's decision about an account or SSH alias.
+#[derive(Clone, Default)]
+struct Routes {
+    gitea: Option<String>,
+    github: Option<Locator>,
+}
+
+impl Routes {
+    async fn resolve(&self, source: &SourceControl) -> Option<Locator> {
+        if let Some(remote) = &self.gitea
+            && let Some(found) = source.providers.gitea.locate(remote).await
+        {
+            return Some(found);
+        }
+        self.github.clone()
+    }
+}
+
+/// The selected repository and its effective remotes for one branch lookup.
+/// No URL from the Git config is kept in the branch cache.
+pub struct BranchCheckout {
+    pub cwd: PathBuf,
+    pub repository: Locator,
+    pub(crate) selection: homes::BranchSelection,
+    remotes: BTreeMap<String, Option<String>>,
 }
 
 /// The branch and repository a pull request's head would be.
@@ -155,6 +186,7 @@ impl SourceControl {
             git,
             driver,
             lookups: Arc::default(),
+            turns: Arc::default(),
         }
     }
 
@@ -190,18 +222,77 @@ impl SourceControl {
             .await
     }
 
-    /// The chosen primary always wins. Otherwise leave gh's choice among GitHub
-    /// remotes alone, and recognize a Gitea origin before considering a mirror.
+    pub(crate) async fn checked_git(
+        &self,
+        cwd: &Path,
+        args: &[&str],
+        empty_on_missing: bool,
+    ) -> Result<String> {
+        let failed = || Error::failed("Git could not read this checkout.");
+        let command = GitCommand::new("GitHub.gitRead", cwd)
+            .args(args)
+            .allow_failure();
+        let out = self
+            .git
+            .run(command, &CancellationToken::new())
+            .await
+            .map_err(|_| failed())?;
+        if out.stdout_truncated
+            || out.stdout_invalid_utf8
+            || (out.exit_code != 0
+                && !(empty_on_missing && out.exit_code == 1 && out.stdout.is_empty()))
+        {
+            return Err(failed());
+        }
+        Ok(out.stdout)
+    }
+
+    pub(crate) async fn fetch_remotes(&self, cwd: &Path) -> Result<String> {
+        self.checked_git(cwd, &["remote", "-v"], false).await
+    }
+
     async fn repository_for(
         &self,
         cwd: &Path,
         primary: Option<&str>,
         host_hint: Option<&str>,
     ) -> Option<Locator> {
-        let list = self.read_git(cwd, &["remote", "-v"]).await;
-        let remotes = repo::parse_fetch_remotes(&list);
+        let list = self.fetch_remotes(cwd).await.ok()?;
+        self.repository_from_remotes(cwd, primary, host_hint, &list)
+            .await
+            .ok()
+            .flatten()
+    }
+
+    pub(crate) async fn repository_from_remotes(
+        &self,
+        cwd: &Path,
+        primary: Option<&str>,
+        host_hint: Option<&str>,
+        list: &str,
+    ) -> Result<Option<Locator>> {
+        let routes = self.routes(cwd, primary, host_hint, list).await?;
+        Ok(routes.resolve(self).await)
+    }
+
+    /// The chosen primary always wins. Otherwise leave gh's choice among GitHub
+    /// remotes alone, and recognize a Gitea origin before considering a mirror.
+    async fn routes(
+        &self,
+        cwd: &Path,
+        primary: Option<&str>,
+        host_hint: Option<&str>,
+        list: &str,
+    ) -> Result<Routes> {
+        let remotes = repo::parse_fetch_remotes(list);
+        let mut routes = Routes::default();
         let selected = match primary {
-            Some(name) => Some(remotes.iter().find(|(remote, _)| *remote == name)?),
+            Some(name) => {
+                let Some(remote) = remotes.iter().find(|(remote, _)| *remote == name) else {
+                    return Err(Error::failed("The selected primary remote is missing."));
+                };
+                Some(remote)
+            }
             None => remotes
                 .iter()
                 .find(|(name, _)| *name == "origin")
@@ -210,10 +301,8 @@ impl SourceControl {
         if let Some((name, url)) = selected {
             // A signed-in instance is stronger evidence than “github” in
             // an enterprise hostname or an SSH alias.
-            if homes::host(url).is_some_and(|host| host != "github.com")
-                && let Some(found) = self.providers.gitea.locate(url).await
-            {
-                return Some(found);
+            if homes::host(url).is_some_and(|host| host != "github.com") {
+                routes.gitea = homes::display_url(url);
             }
             if repo::api_host_for_remote(url).is_none() {
                 // Do not mistake a second remote for the primary when gt is
@@ -221,16 +310,17 @@ impl SourceControl {
                 if primary.is_some()
                     || (host_hint.is_none() && *name == "origin" && homes::host(url).is_some())
                 {
-                    return None;
+                    return Ok(routes);
                 }
             } else if primary.is_some() {
-                return repo::resolve_repository(
+                routes.github = repo::resolve_repository(
                     &format!("{name}\t{url} (fetch)"),
                     "",
                     None,
                     "github.com",
                 )
                 .1;
+                return Ok(routes);
             }
         }
         let env = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
@@ -239,18 +329,18 @@ impl SourceControl {
             .or_else(|| env("GH_HOST"))
             .unwrap_or_else(|| "github.com".to_owned())
             .to_ascii_lowercase();
-        if let Some(found) =
-            env("GH_REPO").and_then(|repo| repo::parse_selector(&repo, &default_host))
-        {
-            return Some(found);
+        routes.github = env("GH_REPO").and_then(|repo| repo::parse_selector(&repo, &default_host));
+        if routes.github.is_none() && !remotes.is_empty() {
+            let marks = self
+                .checked_git(
+                    cwd,
+                    &["config", "--get-regexp", r"^remote\..*\.gh-resolved$"],
+                    true,
+                )
+                .await?;
+            routes.github = repo::resolve_repository(list, &marks, host_hint, &default_host).1;
         }
-        let marks = self
-            .read_git(
-                cwd,
-                &["config", "--get-regexp", r"^remote\..*\.gh-resolved$"],
-            )
-            .await;
-        repo::resolve_repository(&list, &marks, host_hint, &default_host).1
+        Ok(routes)
     }
 
     pub async fn gitea_discovery(&self) -> crate::GiteaDiscovery {
@@ -324,29 +414,65 @@ impl SourceControl {
         let selection = homes::branch_selection(&self.git, cwd, &CancellationToken::new())
             .await
             .ok()?;
-        let slot = self.slot(cwd, input, selection.revision);
+        let slot = self.slot(cwd, input, selection.revision, None);
         let mut lookup = slot.lock().await;
         if !lookup.is_fresh(input) {
-            let answer = self.look(cwd, input, selection.primary.as_deref()).await;
+            let answer = self.look(cwd, input, selection).await;
             lookup.take_in(answer, input.branch);
         }
         lookup.found(input)
     }
 
-    /// A cleanup decision must never use an old answer after a failed lookup.
+    /// Only the effective primary can vouch for a merge. Even gh's configured
+    /// default and a same-named branch of a fork are unrelated evidence.
+    async fn cleanup_primary(&self, cwd: &Path, expected: &str) -> Option<(String, Locator)> {
+        let homes = homes::read(&self.git, cwd, &CancellationToken::new())
+            .await
+            .ok()?;
+        let name = homes.primary_name()?;
+        let url = homes.remote(name)?.url.as_deref()?;
+        if url != expected {
+            return None;
+        }
+        let repository = if homes::host(url)?.eq_ignore_ascii_case("github.com") {
+            repo::github_primary(url)?
+        } else if let Some(found) = self.providers.gitea.locate_remote(url, true).await {
+            found
+        } else {
+            repo::github_primary(url)?
+        };
+        Some((name.to_owned(), repository))
+    }
+
+    /// A cleanup decision needs a fresh read and the same primary afterwards,
+    /// including the mapping from SSH to an exact signed-in Gitea instance.
     pub async fn verified_branch_pull_request(
         &self,
         cwd: &Path,
-        input: &ChangeRequestLookup<'_>,
-    ) -> Option<PullRequest> {
-        let primary = homes::explicit_primary(&self.git, cwd, &CancellationToken::new())
-            .await
-            .ok()?;
-        let pull = self.look(cwd, input, primary.as_deref()).await.ok()??;
-        if pull.head_branch != input.branch || pull.is_cross_repository {
+        branch: &str,
+        primary_url: &str,
+    ) -> Option<(Locator, PullRequest)> {
+        let primary = self.cleanup_primary(cwd, primary_url).await?;
+        let repository = &primary.1;
+        let head = Head {
+            branch: branch.to_owned(),
+            repository: Some(repository.name_with_owner()),
+            owner: Some(repository.owner.clone()),
+            ..Head::default()
+        };
+        let pull = of_head(self.heads(repository, branch).await.ok()?, &head)?;
+        let page = pull::PullRef::from_url(&pull.url)?;
+        if pull.is_cross_repository
+            || page.number != pull.number
+            || page.host != repository.host
+            || !page
+                .repository
+                .eq_ignore_ascii_case(&repository.name_with_owner())
+            || self.cleanup_primary(cwd, primary_url).await? != primary
+        {
             return None;
         }
-        Some(pull)
+        Some((primary.1, pull))
     }
 
     /// The branch checked out in `cwd`, unless it is the repository's default one.
@@ -371,13 +497,20 @@ impl SourceControl {
     }
 
     /// Where the answer for a branch is kept.
-    pub(crate) fn slot(&self, cwd: &Path, input: &ChangeRequestLookup<'_>, revision: u64) -> Slot {
+    pub(crate) fn slot(
+        &self,
+        cwd: &Path,
+        input: &ChangeRequestLookup<'_>,
+        revision: u64,
+        remote: Option<&str>,
+    ) -> Slot {
         // A lookup for a closed chat cannot answer for a newly opened one.
         let key = format!(
-            "{}\0{revision:x}\0{}\0{}\0{}\0{}",
+            "{}\0{revision:x}\0{}\0{}\0{}\0{}\0{}",
             cwd.display(),
             self.providers.gitea.enabled(),
             input.branch,
+            remote.unwrap_or_default(),
             input.upstream_ref.unwrap_or_default(),
             input.default_branch.unwrap_or_default()
         );
@@ -442,22 +575,60 @@ impl SourceControl {
             .collect())
     }
 
-    /// The head to ask GitHub for and where, or `None` when the branch has no pull request for
-    /// sure.
-    pub(crate) async fn asked_head(
+    /// # Errors
+    /// A broken primary selection or remote listing must not clear a known branch.
+    pub async fn branch_checkout(&self, cwd: &Path) -> Result<Option<BranchCheckout>> {
+        let selection = homes::branch_selection(&self.git, cwd, &CancellationToken::new())
+            .await
+            .map_err(|error| Error::failed(error.to_string()))?;
+        self.resolve_checkout(cwd, selection).await
+    }
+
+    async fn resolve_checkout(
         &self,
         cwd: &Path,
+        mut selection: homes::BranchSelection,
+    ) -> Result<Option<BranchCheckout>> {
+        let list = self.fetch_remotes(cwd).await?;
+        let Some(repository) = self
+            .repository_from_remotes(cwd, selection.primary.as_deref(), None, &list)
+            .await?
+        else {
+            return Ok(None);
+        };
+        let mut revision = DefaultHasher::new();
+        selection.revision.hash(&mut revision);
+        list.hash(&mut revision);
+        (&repository.host, &repository.owner, &repository.name).hash(&mut revision);
+        selection.revision = revision.finish();
+        let remotes = repo::parse_fetch_remotes(&list)
+            .into_iter()
+            .map(|(name, url)| (name.to_owned(), homes::display_url(url)))
+            .collect();
+        Ok(Some(BranchCheckout {
+            cwd: cwd.to_owned(),
+            repository,
+            selection,
+            remotes,
+        }))
+    }
+
+    /// The head and its owner, using the same primary as the branch cache key.
+    pub(crate) async fn asked_head(
+        &self,
+        checkout: &BranchCheckout,
         input: &ChangeRequestLookup<'_>,
-        primary: Option<&str>,
-    ) -> Option<(Head, Locator)> {
-        let (mut head, lookup) = self.lookup_head(cwd, input).await;
+        upstream_remote: Option<&str>,
+    ) -> Option<Head> {
+        let (mut head, lookup) = self.lookup_head(checkout, input, upstream_remote).await;
         if !lookup
             || ((input.upstream_ref.is_none() || head.remote.is_none())
-                && self.unpublished(cwd, input.branch, &head).await)
+                && self.unpublished(checkout, input.branch, &head).await)
         {
             return None;
         }
-        let repository = self.repository_for(cwd, primary, None).await?;
+        let repository = &checkout.repository;
+        let primary = checkout.selection.primary.as_deref();
         if primary.is_some() || repo::is_gitea(&repository.host) {
             // A mirror or a base path is not a fork. A named pull-request
             // worktree still follows the fork's actual head.
@@ -473,21 +644,24 @@ impl SourceControl {
                 head.owner = Some(repository.owner.clone());
             }
         }
-        Some((head, repository))
+        Some(head)
     }
 
     async fn look(
         &self,
         cwd: &Path,
         input: &ChangeRequestLookup<'_>,
-        primary: Option<&str>,
+        selection: homes::BranchSelection,
     ) -> Result<Option<PullRequest>> {
-        let Some((head, repository)) = self.asked_head(cwd, input, primary).await else {
+        let Some(checkout) = self.resolve_checkout(cwd, selection).await? else {
+            return Ok(None);
+        };
+        let Some(head) = self.asked_head(&checkout, input, None).await else {
             return Ok(None);
         };
         let mut found: Vec<PullRequest> = Vec::new();
         for name in &head.names {
-            found.extend(self.heads(&repository, name).await?);
+            found.extend(self.heads(&checkout.repository, name).await?);
         }
         Ok(of_head(found, &head))
     }
@@ -509,51 +683,29 @@ impl SourceControl {
             .collect()
     }
 
-    /// The URL and `owner/name` a remote names.
-    async fn remote_repository(
-        &self,
-        cwd: &Path,
-        remote: Option<&str>,
-    ) -> (Option<String>, Option<String>) {
-        let Some(remote) = remote else {
-            return (None, None);
-        };
-        let url = self.config(cwd, &format!("remote.{remote}.url")).await;
-        let name = url.as_deref().and_then(|url| {
-            let normalized = vanish_git::remote_url::normalize_git_remote_url(url);
-            let (_, path) = normalized.split_once('/')?;
-            // The key is lower-cased; the URL keeps the owner's spelling.
-            let trimmed = url.trim_end_matches('/');
-            let trimmed = trimmed.strip_suffix(".git").unwrap_or(trimmed);
-            trimmed
-                .len()
-                .checked_sub(path.len())
-                .and_then(|at| trimmed.get(at..))
-                .filter(|own| own.eq_ignore_ascii_case(path))
-                .map(str::to_owned)
-                .or_else(|| Some(path.to_owned()))
-        });
-        (url, name)
-    }
-
-    /// Whether a pull request opened here would land in the remote's repository.
-    async fn targets_remote(&self, cwd: &Path, url: Option<&str>, name: Option<&str>) -> bool {
-        match (url, name) {
-            (Some(url), Some(name)) if repo::api_host_for_remote(url).is_some() => self
-                .locate(cwd, None)
-                .await
-                .is_none_or(|own| own.name_with_owner().eq_ignore_ascii_case(name)),
-            _ => true,
-        }
+    fn remote_repository(url: &str) -> Option<String> {
+        let normalized = vanish_git::remote_url::normalize_git_remote_url(url);
+        let (_, path) = normalized.split_once('/')?;
+        // The key is lower-cased; the URL keeps the owner's spelling.
+        let trimmed = url.trim_end_matches('/');
+        let trimmed = trimmed.strip_suffix(".git").unwrap_or(trimmed);
+        trimmed
+            .len()
+            .checked_sub(path.len())
+            .and_then(|at| trimmed.get(at..))
+            .filter(|own| own.eq_ignore_ascii_case(path))
+            .map(str::to_owned)
+            .or_else(|| Some(path.to_owned()))
     }
 
     async fn head_of(
         &self,
-        cwd: &Path,
+        checkout: &BranchCheckout,
         branch: &str,
         upstream_ref: Option<&str>,
         named_remote: Option<&str>,
     ) -> Head {
+        let cwd = &checkout.cwd;
         let branch_remote = match named_remote {
             Some(remote) => Some(remote.to_owned()),
             None => self.config(cwd, &format!("branch.{branch}.remote")).await,
@@ -561,30 +713,25 @@ impl SourceControl {
         let local_upstream = branch_remote.as_deref() == Some(".");
         let remote = branch_remote.filter(|remote| remote != ".");
         let from_upstream = match upstream_ref {
-            Some(upstream) if !local_upstream => match named_remote {
-                Some(named) => upstream
-                    .get(named.len() + 1..)
-                    .unwrap_or_default()
-                    .to_owned(),
-                None => {
-                    let merge = match upstream.starts_with("refs/remotes/") {
-                        true => self.config(cwd, &format!("branch.{branch}.merge")).await,
-                        false => None,
-                    };
-                    let short = upstream.strip_prefix("refs/remotes/").unwrap_or(upstream);
-                    let known = remote
-                        .as_deref()
-                        .and_then(|remote| short.strip_prefix(remote)?.strip_prefix('/'));
-                    merge
-                        .and_then(|merge| merge.strip_prefix("refs/heads/").map(str::to_owned))
-                        .unwrap_or_else(|| {
-                            known
-                                .or_else(|| short.split_once('/').map(|(_, rest)| rest))
-                                .unwrap_or(short)
-                                .to_owned()
-                        })
-                }
-            },
+            Some(upstream) if !local_upstream => {
+                let merge = if upstream.starts_with("refs/remotes/") {
+                    self.config(cwd, &format!("branch.{branch}.merge")).await
+                } else {
+                    None
+                };
+                let short = upstream.strip_prefix("refs/remotes/").unwrap_or(upstream);
+                let known = remote
+                    .as_deref()
+                    .and_then(|remote| short.strip_prefix(remote)?.strip_prefix('/'));
+                merge
+                    .and_then(|merge| merge.strip_prefix("refs/heads/").map(str::to_owned))
+                    .unwrap_or_else(|| {
+                        known
+                            .or_else(|| short.split_once('/').map(|(_, rest)| rest))
+                            .unwrap_or(short)
+                            .to_owned()
+                    })
+            }
             _ => String::new(),
         };
         let head_branch = if from_upstream.is_empty() {
@@ -592,28 +739,27 @@ impl SourceControl {
         } else {
             from_upstream.clone()
         };
-        let (url, repository) = self.remote_repository(cwd, remote.as_deref()).await;
-        let (origin_url, origin) = match remote.as_deref() {
-            Some("origin") => (url.clone(), repository.clone()),
-            _ => self.remote_repository(cwd, Some("origin")).await,
-        };
+        let address = |name: &str| checkout.remotes.get(name).and_then(Option::as_deref);
+        let url = remote.as_deref().and_then(address);
+        let repository = url.and_then(Self::remote_repository);
+        let origin = address("origin").and_then(Self::remote_repository);
         let not_origin = remote.as_deref().is_some_and(|remote| remote != "origin");
-        let only_remote = not_origin
-            && origin_url.is_none()
-            && self.lines(cwd, &["remote"]).await.len() == 1
-            && self
-                .targets_remote(cwd, url.as_deref(), repository.as_deref())
-                .await;
-        let foreign = not_origin && !only_remote;
-        let mut cross = match (&repository, &origin) {
-            (Some(theirs), Some(origin)) => !theirs.eq_ignore_ascii_case(origin),
-            _ => foreign && repository.is_some(),
+        let targets_remote = match (url, &repository) {
+            (Some(url), Some(name)) if repo::api_host_for_remote(url).is_some() => checkout
+                .repository
+                .name_with_owner()
+                .eq_ignore_ascii_case(name),
+            _ => true,
         };
-        if !cross && remote.is_some() && !only_remote && repository.is_some() {
-            cross = !self
-                .targets_remote(cwd, url.as_deref(), repository.as_deref())
-                .await;
-        }
+        let only_remote = not_origin
+            && !checkout.remotes.contains_key("origin")
+            && checkout.remotes.len() == 1
+            && targets_remote;
+        let cross = !targets_remote
+            || match (&repository, &origin) {
+                (Some(theirs), Some(origin)) => !theirs.eq_ignore_ascii_case(origin),
+                _ => not_origin && !only_remote && repository.is_some(),
+            };
         let owner = repository
             .as_deref()
             .and_then(|name| name.split_once('/'))
@@ -633,8 +779,9 @@ impl SourceControl {
     }
 
     /// The remote that already holds a branch nothing tracks.
-    async fn published_remote(&self, cwd: &Path, branch: &str) -> Option<String> {
-        let names = self.lines(cwd, &["remote"]).await;
+    async fn published_remote(&self, checkout: &BranchCheckout, branch: &str) -> Option<String> {
+        let cwd = &checkout.cwd;
+        let names = &checkout.remotes;
         let local = format!("refs/heads/{branch}");
         let mut args = vec![
             "for-each-ref".to_owned(),
@@ -643,7 +790,7 @@ impl SourceControl {
         ];
         args.extend(
             names
-                .iter()
+                .keys()
                 .map(|name| format!("refs/remotes/{name}/{branch}")),
         );
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -656,7 +803,7 @@ impl SourceControl {
         };
         let local_oid = oid(&local)?;
         let held: Vec<(&String, String)> = names
-            .iter()
+            .keys()
             .filter_map(|name| Some((name, oid(&format!("refs/remotes/{name}/{branch}"))?)))
             .collect();
         let exact: Vec<_> = held.iter().filter(|(_, oid)| *oid == local_oid).collect();
@@ -685,19 +832,20 @@ impl SourceControl {
 
     async fn tracking_remote(
         &self,
-        cwd: &Path,
+        checkout: &BranchCheckout,
         branch: &str,
         preferred: Option<&str>,
     ) -> Option<String> {
-        let names = self.lines(cwd, &["remote"]).await;
+        let cwd = &checkout.cwd;
         let refs = self
             .lines(
                 cwd,
                 &["for-each-ref", "--format=%(refname)", "refs/remotes"],
             )
             .await;
-        let matching: Vec<&String> = names
-            .iter()
+        let matching: Vec<&String> = checkout
+            .remotes
+            .keys()
             .filter(|name| refs.contains(&format!("refs/remotes/{name}/{branch}")))
             .collect();
         preferred
@@ -708,14 +856,25 @@ impl SourceControl {
     }
 
     /// The head to look up, and `false` when the branch cannot have a pull request of its own.
-    async fn lookup_head(&self, cwd: &Path, input: &ChangeRequestLookup<'_>) -> (Head, bool) {
+    async fn lookup_head(
+        &self,
+        checkout: &BranchCheckout,
+        input: &ChangeRequestLookup<'_>,
+        upstream_remote: Option<&str>,
+    ) -> (Head, bool) {
+        let cwd = &checkout.cwd;
         let branch = input.branch;
-        let head = self.head_of(cwd, branch, input.upstream_ref, None).await;
+        let head = self
+            .head_of(checkout, branch, input.upstream_ref, upstream_remote)
+            .await;
         if (input.upstream_ref.is_none() || head.remote.is_none())
-            && let Some(remote) = self.published_remote(cwd, branch).await
+            && let Some(remote) = self.published_remote(checkout, branch).await
             && head.remote.as_deref() != Some(remote.as_str())
         {
-            return (self.head_of(cwd, branch, None, Some(&remote)).await, true);
+            return (
+                self.head_of(checkout, branch, None, Some(&remote)).await,
+                true,
+            );
         }
         let worktree = pull_request_worktree_branch(branch);
         let fork = head.cross && (head.remote.as_deref() != Some("origin") || worktree);
@@ -746,16 +905,20 @@ impl SourceControl {
             return (head, true);
         }
         match self
-            .tracking_remote(cwd, branch, head.remote.as_deref())
+            .tracking_remote(checkout, branch, head.remote.as_deref())
             .await
         {
-            Some(remote) => (self.head_of(cwd, branch, None, Some(&remote)).await, true),
+            Some(remote) => (
+                self.head_of(checkout, branch, None, Some(&remote)).await,
+                true,
+            ),
             None => (head, false),
         }
     }
 
     /// Whether nothing of this branch was ever pushed, so GitHub need not be asked.
-    async fn unpublished(&self, cwd: &Path, branch: &str, head: &Head) -> bool {
+    async fn unpublished(&self, checkout: &BranchCheckout, branch: &str, head: &Head) -> bool {
+        let cwd = &checkout.cwd;
         let configured = self.config(cwd, &format!("branch.{branch}.remote")).await;
         let merge = self.config(cwd, &format!("branch.{branch}.merge")).await;
         if configured.is_some_and(|remote| remote != ".") && merge.is_some() {
@@ -774,7 +937,7 @@ impl SourceControl {
             .await
             .is_empty();
         any && self
-            .tracking_remote(cwd, &head.branch, None)
+            .tracking_remote(checkout, &head.branch, None)
             .await
             .is_none()
     }

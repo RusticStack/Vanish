@@ -67,7 +67,11 @@ impl Fake {
     }
 
     pub fn gitea(&self) -> vanish_github::Gitea {
-        let program = fake_gh().with_file_name(format!("fake_gt{}", std::env::consts::EXE_SUFFIX));
+        let name = match env!("CARGO_PKG_NAME") {
+            "vanish-core" => "core_fake_gt",
+            _ => "fake_gt",
+        };
+        let program = fake_gh().with_file_name(format!("{name}{}", std::env::consts::EXE_SUFFIX));
         vanish_github::Gitea::new(GhProgram {
             program,
             env: vec![

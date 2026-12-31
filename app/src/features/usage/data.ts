@@ -47,4 +47,4 @@ const live: UsageData = {
   savePrices: (server, before, after) => Usage.savePrices(server, [...before], [...after]),
 };
 
-export const usage: UsageData = Live.fixtures() ? invented : live;
+export const usage: UsageData = Live.fixtures() ? invented() : live;

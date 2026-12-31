@@ -3,7 +3,7 @@
 #![expect(clippy::result_large_err, reason = "Git's wire error")]
 
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use tokio_util::sync::CancellationToken;
@@ -89,6 +89,56 @@ pub async fn config_stamp(common: &Path) -> Option<(SystemTime, u64)> {
 pub async fn checkout_config_stamp(git: &GitDriver, cwd: &Path) -> Option<(SystemTime, u64)> {
     let common = git.common_dir(cwd, &CancellationToken::new()).await.ok()?;
     config_stamp(&common).await
+}
+
+/// The checkout root and, when cacheable, a revision for optional turn instructions.
+/// Configs can contain credentials. Hash instead of keeping them, even for same-size rewrites
+/// in a single filesystem tick.
+pub async fn checkout_config_revision(
+    git: &GitDriver,
+    cwd: &Path,
+) -> Option<(PathBuf, Option<u64>)> {
+    use std::io::Read as _;
+
+    let paths = git
+        .checkout_repository_paths(cwd, false, &CancellationToken::new())
+        .await
+        .ok()??;
+    let root = paths.worktree_root.unwrap_or_else(|| cwd.to_path_buf());
+    let revision = crate::driver::blocking(move || {
+        let mut revision = DefaultHasher::new();
+        let private = paths.git_dir.as_deref().unwrap_or(&paths.common_dir);
+        for (path, optional) in [
+            (paths.common_dir.join("config"), false),
+            (private.join("config.worktree"), true),
+            (private.join("HEAD"), false),
+        ] {
+            path.hash(&mut revision);
+            let metadata = match std::fs::symlink_metadata(&path) {
+                Ok(metadata) => metadata,
+                Err(error) if optional && error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => return None,
+            };
+            const LIMIT: u64 = 1 << 20;
+            if !metadata.is_file() || metadata.len() > LIMIT {
+                return None;
+            }
+            let mut data = Vec::new();
+            std::fs::File::open(path)
+                .ok()?
+                .take(LIMIT + 1)
+                .read_to_end(&mut data)
+                .ok()?;
+            if data.len() as u64 > LIMIT {
+                return None;
+            }
+            data.hash(&mut revision);
+        }
+        Some(revision.finish())
+    })
+    .await
+    .ok()?;
+    Some((root, revision))
 }
 
 pub(crate) fn default_remote<'a>(mut names: impl Iterator<Item = &'a str>) -> Option<&'a str> {

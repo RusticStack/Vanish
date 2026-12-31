@@ -5,9 +5,10 @@
 //! CRLF, it shows the same changes. Any other file could not be made again from what git keeps, so
 //! it is written over the snapshot's.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
+use super::capture::Working;
 use super::error::MoveError;
 use super::no_hooks::hookless;
 use super::run::{Run, command};
@@ -48,8 +49,10 @@ impl Scratch<'_> {
         tip_tree: &str,
         tree: &str,
         tip: &str,
+        reviewed: &Working,
     ) -> Result<Option<String>, MoveError> {
         let mut changed = self.changed_files(tip_tree, tree).await?;
+        changed.retain(|file| !reviewed.filtered.contains(&file.path));
         if changed.is_empty() {
             return Ok(None);
         }
@@ -77,6 +80,30 @@ impl Scratch<'_> {
         let read = untouched(self.run, self.top_level, &self.env, &args).await?;
         self.run.run(read.stdin(paths)).await?;
         let files = self.text(&["write-tree"]).await?;
+        // update-index reads the files again. Only the exact bytes originally seen
+        // may accompany the filtered working tree.
+        let list = command(self.top_level, ["ls-tree", "-r", "-z", &files]);
+        let mut expected: BTreeMap<_, _> = changed
+            .iter()
+            .map(|file| (file.path.as_str(), file.mode.as_str()))
+            .collect();
+        let mut unexpected = false;
+        self.run
+            .records(list, 0, |entry| {
+                if let Some((header, path)) = entry.split_once('\t')
+                    && let Some(mode) = expected.remove(path)
+                    && header.starts_with(mode)
+                    && let Some(oid) = reviewed.raw.get(path)
+                    && header.split(' ').nth(2) == Some(oid.as_str())
+                {
+                    return;
+                }
+                unexpected = true;
+            })
+            .await?;
+        if unexpected || !expected.is_empty() {
+            return Err(MoveError::Changed);
+        }
         let commit = self.commit(&files, tip, "Vanish handoff files").await?;
         Ok(Some(commit))
     }
@@ -137,30 +164,6 @@ impl Scratch<'_> {
                 }
             })
             .await?;
-        if changed.is_empty() {
-            return Ok(changed);
-        }
-
-        let paths: String = changed
-            .iter()
-            .map(|file| format!("{}\0", file.path))
-            .collect();
-        let check = command(self.top_level, ["check-attr", "-z", "--stdin", "filter"])
-            .envs(&self.env)
-            .stdin(paths);
-        // For each path in order: the path, the attribute's name, its value.
-        let mut filters = Vec::with_capacity(changed.len());
-        let mut at = 0;
-        self.run
-            .records(check, 0, |field| {
-                if at % 3 == 2 {
-                    filters.push(!matches!(field, "unspecified" | "unset"));
-                }
-                at += 1;
-            })
-            .await?;
-        let mut filters = filters.into_iter();
-        changed.retain(|_| filters.next() == Some(false));
         Ok(changed)
     }
 }

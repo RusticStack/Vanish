@@ -219,6 +219,47 @@ fn assert_contains(text: &str, part: &str) {
     assert!(text.contains(part), "{part:?} is not in {text:?}");
 }
 
+#[tokio::test]
+async fn preview_includes_a_detached_child_once_and_skips_unavailable_checkouts() {
+    let world = World::new();
+    let child = world.root.join("detached child");
+    run(
+        &world.laptop,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            &slashed(&child),
+            "main",
+        ],
+    );
+    let subdir = child.join("nested");
+    write(&child, "nested/new file", "one");
+    write(&child, "app.ts", V2);
+    let unborn = world.root.join("unborn");
+    init(&unborn, &[]);
+    write(&unborn, "notes", "stay here");
+    let other = world.root.join("another repo");
+    init(&other, &[("file", "other")]);
+    write(&other, "new", "outside");
+    let extras = [
+        subdir,
+        other,
+        unborn,
+        world.laptop.clone(),
+        world.root.join("gone"),
+    ];
+    let preview = world
+        .moves
+        .preview(&world.laptop, &extras, &world.cancel)
+        .await
+        .unwrap();
+    let top = sh(&child, &["rev-parse", "--show-toplevel"]);
+    assert_eq!(preview.untracked, [format!("[{top}] nested/new file")]);
+    assert_eq!(preview.estimated_bytes, (V2.len() + 3) as u64);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn preview_and_revalidation_preserve_staging_and_cover_the_whole_checkout() {
     let world = World::new();
@@ -383,6 +424,111 @@ async fn an_edit_during_git_add_stops_the_move_and_discards_the_bundle() {
     assert_eq!(std::fs::read(&index).unwrap(), before);
     assert!(!world.root.join("out/changed.bundle").exists());
     assert!(!run(source, &["for-each-ref"]).contains("refs/vanish/moves"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_transient_tracked_edit_during_add_cannot_enter_the_bundle() {
+    let world = World::with(&[
+        (".gitattributes", "a.txt filter=edit\nz.txt filter=undo\n"),
+        ("a.txt", "a\n"),
+        ("middle.txt", "original\n"),
+        ("z.txt", "z\n"),
+    ]);
+    let source = &world.laptop;
+    for (name, value) in [("edit", "unreviewed"), ("undo", "reviewed")] {
+        let filter = format!(
+            "case \"$GIT_INDEX_FILE\" in *vanish-move-index-*) printf {value} > middle.txt; printf {name} >> .git/edits ;; esac; cat"
+        );
+        run(
+            source,
+            &["config", &format!("filter.{name}.clean"), &filter],
+        );
+    }
+    write(source, "a.txt", "changed a");
+    write(source, "middle.txt", "reviewed");
+    write(source, "z.txt", "changed z");
+    let before = state(source);
+    let result = world
+        .moves
+        .pack(world.pack_input("undo"), &world.cancel)
+        .await;
+    assert_contains(&read(source, ".git/edits"), "editundo");
+    assert_eq!(read(source, "middle.txt"), "reviewed");
+    assert_eq!(state(source), before);
+    assert!(matches!(result, Err(MoveError::Changed)), "{result:?}");
+    assert!(!world.root.join("out/undo.bundle").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn review_checks_the_clean_blob_without_sending_the_unfiltered_file() {
+    let world = World::with(&[(".gitattributes", "*.note filter=publish\n")]);
+    let source = &world.laptop;
+    let filter = |text| {
+        run(
+            source,
+            &[
+                "config",
+                "filter.publish.clean",
+                &format!("cat >/dev/null; printf {text}"),
+            ],
+        );
+    };
+    filter("published");
+    write(source, "notes/my draft.note", "local only");
+    let package = world.pack("clean").await;
+    let applied = world.apply(world.apply_input("clean", &package)).await;
+    assert_eq!(
+        read(&world.worktree("clean"), "notes/my draft.note"),
+        "published"
+    );
+    assert_eq!(read(source, "notes/my draft.note"), "local only");
+    // The private add must not substitute the original bytes for a filter's output.
+    run(
+        source,
+        &[
+            "config",
+            "filter.publish.clean",
+            "case \"$GIT_INDEX_FILE\" in *vanish-move-index-*) cat ;; *) cat >/dev/null; printf published ;; esac",
+        ],
+    );
+    assert!(matches!(
+        world
+            .moves
+            .pack(world.pack_input("unfiltered"), &world.cancel)
+            .await,
+        Err(MoveError::Changed)
+    ));
+    assert!(!world.root.join("out/unfiltered.bundle").exists());
+    filter("different");
+    assert!(matches!(
+        world
+            .moves
+            .revalidate(&package.capture, &world.cancel)
+            .await,
+        Err(MoveError::Changed)
+    ));
+    applied.undo().await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn review_keeps_an_unchanged_non_text_name_and_handles_quoted_edits() {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let world = World::new();
+    let source = &world.laptop;
+    let name = std::ffi::OsStr::from_bytes(b"not-utf8-\xff");
+    std::fs::write(source.join(name), "original").unwrap();
+    commit_all(source, "unusual name");
+    let path = "line\nbreak\t\"quote\"";
+    write(source, path, "before");
+    let package = world.pack("odd").await;
+    assert_eq!(package.capture.files.untracked, [path]);
+    let applied = world.apply(world.apply_input("odd", &package)).await;
+    let tree = world.worktree("odd");
+    assert_eq!(std::fs::read(tree.join(name)).unwrap(), b"original");
+    assert_eq!(read(&tree, path), "before");
+    applied.undo().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1734,17 +1880,14 @@ async fn discards_what_a_crash_left() {
     let worktree = world.worktree("crash");
     let before = repository(desk);
 
-    // As the apply was cut off: the refs fetched, the branch made, and git still creating the
-    // worktree, which keeps it locked.
+    // The apply finished but the chat was never committed. Simulate the temporary refs and
+    // a locked worktree left behind by a crash.
+    let input = world.apply_input("crash", &package);
+    drop(world.apply(input).await);
     let bundle = slashed(&package.bundle_path);
     let refs = "refs/vanish/moves/crash/*:refs/vanish/moves/crash/*";
     run(desk, &["fetch", "-q", "--no-tags", &bundle, refs]);
-    run(desk, &["branch", "fix/login", &package.tip]);
     let path = slashed(&worktree);
-    run(
-        desk,
-        &["worktree", "add", "-q", "--no-checkout", &path, "fix/login"],
-    );
     run(
         desk,
         &["worktree", "lock", "--reason", "initializing", &path],
@@ -1755,9 +1898,11 @@ async fn discards_what_a_crash_left() {
     let other = world.root.join("other");
     write(&other, "keep.txt", "mine\n");
     let crashed = repository(desk);
+    world.moves.discard(desk, &worktree, "other").await;
     world.moves.discard(desk, &other, "other").await;
     world.moves.discard(desk, desk, "other").await;
     assert_eq!(repository(desk), crashed);
+    assert_eq!(read(&worktree, "half.ts"), "export {};\n");
     assert!(other.join("keep.txt").exists() && desk.join("app.ts").exists());
 
     world.moves.discard(desk, &worktree, "crash").await;
@@ -1766,15 +1911,51 @@ async fn discards_what_a_crash_left() {
     run(desk, &["branch", "-q", "-D", "fix/login"]);
     assert_eq!(repository(desk), before);
 
-    // The folder is gone but git still lists it.
+    // An older landing recorded a name before git claimed it. The same registration alone
+    // must never authorize removal, even when the name matches and recovery runs twice.
     run(desk, &["worktree", "add", "-q", "--detach", &path]);
-    std::fs::remove_dir_all(&worktree).unwrap();
+    write(&worktree, "keep.txt", "mine\n");
+    let legacy = repository(desk);
     let (moves, repository_root) = (world.moves.clone(), desk.clone());
     let folder = worktree.clone();
     tokio::spawn(async move { moves.discard(&repository_root, &folder, "crash").await })
         .await
         .unwrap();
-    assert_eq!(repository(desk), before);
+    world.moves.discard(desk, &worktree, "crash").await;
+    assert_eq!(repository(desk), legacy);
+    assert_eq!(read(&worktree, "keep.txt"), "mine\n");
     // Nothing to clean up in a folder that is no repository.
     world.moves.discard(&other, &worktree, "crash").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_committed_checkout_survives_a_second_landings_recovery() {
+    let world = World::new();
+    world.work_on_laptop();
+    let package = world.pack("first").await;
+    let input = world.apply_input("first", &package);
+    let worktree = input.worktree_path.clone();
+    // An older receiver picked the same folder for fix/login and fix-login. Leave its
+    // second apply at the first space check, before it fetched or registered anything.
+    let mut second = world.apply_input("second", &package);
+    second.branch = Some("fix-login".to_owned());
+    second.worktree_path.clone_from(&worktree);
+    let checking = tokio::sync::Notify::new();
+    let mut other = Box::pin(world.moves.apply_with_space(second, &world.cancel, |_, _| {
+        checking.notify_one();
+        std::future::pending()
+    }));
+    tokio::select! {
+        () = checking.notified() => {}
+        result = &mut other => panic!("second apply ended before the gate: {result:?}"),
+    }
+    world.apply(input).await.accept().await;
+    write(&worktree, "keep.txt", "unsaved work\n");
+    drop(other);
+    let committed = repository(&world.desk);
+    for id in ["second", "first", "second"] {
+        world.moves.discard(&world.desk, &worktree, id).await;
+        assert_eq!(repository(&world.desk), committed);
+        assert_eq!(read(&worktree, "keep.txt"), "unsaved work\n");
+    }
 }

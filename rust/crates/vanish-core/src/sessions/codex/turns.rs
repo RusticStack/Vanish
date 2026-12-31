@@ -10,13 +10,13 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 use vanish_contracts::{
-    DateTimeUtc, NodeId, OrchestrationV2AppThread, OrchestrationV2ExecutionNode,
+    DateTimeUtc, ModelSelection, NodeId, OrchestrationV2AppThread, OrchestrationV2ExecutionNode,
     OrchestrationV2ExecutionNodeKind as NodeKind, OrchestrationV2ProviderFailureClass as Class,
     OrchestrationV2ProviderThread, OrchestrationV2ProviderThreadStatus as ThreadStatus,
     OrchestrationV2ProviderTurn, OrchestrationV2ProviderTurnStatus as TurnStatus,
     OrchestrationV2ProviderTurnTokenUsage, OrchestrationV2TurnItem,
     OrchestrationV2TurnItemAssistantMessagePhase, OrchestrationV2TurnItemStatus as Status, PlanId,
-    ProviderTurnId, RunAttemptId,
+    ProviderTurnId, RunAttemptId, RunId,
 };
 
 use super::goals::Goals;
@@ -86,8 +86,19 @@ pub(super) enum Phase {
     Active,
     /// It ended with commands or tools still running, whose results are still routed here.
     Settled,
-    /// Kept only because a subagent hangs from it.
+    /// Finished, possibly still needed by a retry or Stop.
     Released,
+    /// Only a child's later turn or question can refer to it.
+    Parent,
+}
+
+/// What a child needs from its root, even if it starts again after the run has ended.
+pub(super) struct Root {
+    pub run_id: RunId,
+    pub attempt_id: RunAttemptId,
+    pub model_selection: ModelSelection,
+    pub native_thread_id: Option<String>,
+    pub run_ordinal: u64,
 }
 
 /// What a native turn belongs to and everything tracked while it runs.
@@ -96,8 +107,9 @@ pub(super) struct Turn {
     pub native_thread_id: String,
     pub native_id: String,
     pub scope: TurnScope,
-    /// The input of the run's turn; a subagent's turn has its parent's.
-    pub input: Arc<TurnInput>,
+    pub root: Arc<Root>,
+    /// Only the root can retry the prompt or carry its steers.
+    pub input: Option<Arc<TurnInput>>,
     pub app_thread: Arc<OrchestrationV2AppThread>,
     pub provider_thread: OrchestrationV2ProviderThread,
     /// The native thread of the subagent this turn runs.
@@ -238,6 +250,41 @@ impl Default for Text {
 }
 
 impl Turn {
+    pub(super) fn for_root(
+        session: u64,
+        native_thread_id: String,
+        native_id: String,
+        scope: TurnScope,
+        input: Arc<TurnInput>,
+        started_at: DateTimeUtc,
+    ) -> Self {
+        let mut turn = Self::new(
+            session,
+            native_thread_id,
+            native_id,
+            scope,
+            Arc::new(Root {
+                run_id: input.run_id.clone(),
+                attempt_id: input.attempt_id.clone(),
+                model_selection: input.model_selection.clone(),
+                native_thread_id: input
+                    .provider_thread
+                    .native_thread_ref
+                    .as_ref()
+                    .and_then(|native| native.native_id.clone()),
+                run_ordinal: input.run_ordinal,
+            }),
+            Arc::new((*input.app_thread).clone()),
+            (*input.provider_thread).clone(),
+            input.provider_turn_ordinal,
+            input.root_node_id.clone(),
+            started_at,
+        );
+        turn.attempt_id = Some(input.attempt_id.clone());
+        turn.input = Some(input);
+        turn
+    }
+
     /// A turn at its start, with nothing seen yet.
     #[allow(
         clippy::too_many_arguments,
@@ -248,7 +295,7 @@ impl Turn {
         native_thread_id: String,
         native_id: String,
         scope: TurnScope,
-        input: Arc<TurnInput>,
+        root: Arc<Root>,
         app_thread: Arc<OrchestrationV2AppThread>,
         provider_thread: OrchestrationV2ProviderThread,
         ordinal: u64,
@@ -260,7 +307,8 @@ impl Turn {
             native_thread_id,
             native_id,
             scope,
-            input,
+            root,
+            input: None,
             app_thread,
             provider_thread,
             subagent: None,
@@ -304,7 +352,7 @@ impl Turn {
 
     /// Whether item notifications still belong to it.
     pub(super) fn is_routable(&self) -> bool {
-        self.phase != Phase::Released
+        matches!(self.phase, Phase::Active | Phase::Settled)
     }
 
     /// Whether it is this provider turn or a later one of the same run.
@@ -317,6 +365,9 @@ impl Turn {
     }
 
     pub(super) fn next_deadline(&self) -> Option<Instant> {
+        if !self.is_routable() {
+            return None;
+        }
         [
             self.text_deadline(),
             self.quiet_deadline(),
@@ -465,19 +516,14 @@ impl State {
             parent_node_id: input.root_node_id.clone(),
             root_node_id: input.root_node_id.clone(),
         };
-        let mut turn = Turn::new(
+        let mut turn = Turn::for_root(
             token,
             session.native_id.clone(),
             turn_id.to_owned(),
             scope,
             Arc::clone(&input),
-            Arc::new((*input.app_thread).clone()),
-            (*input.provider_thread).clone(),
-            input.provider_turn_ordinal,
-            input.root_node_id.clone(),
             started_at,
         );
-        turn.attempt_id = Some(input.attempt_id.clone());
         turn.prompt_pending = pending.has_prompt;
         turn.started = started;
         let mut interrupt = false;
@@ -637,20 +683,18 @@ impl State {
             turn.work.commands.clear();
             turn.work.tools.clear();
         }
-        let sample = (root && completed && !holds_for_goal).then(|| {
-            let tier = turn
-                .service_tier
-                .clone()
-                .or_else(|| super::records::service_tier(&turn.input.model_selection));
-            (Arc::clone(&turn.input), tier)
-        });
-        if turn.phase != Phase::Released
-            || finish.continue_run
-            || self.subagents.is_parent(turn_id)
-            || prepared.is_some()
-        {
-            self.turns.insert(turn_id.to_owned(), turn);
-        }
+        let sample = turn
+            .input
+            .as_ref()
+            .filter(|_| root && completed && !holds_for_goal)
+            .map(|input| {
+                let tier = turn
+                    .service_tier
+                    .clone()
+                    .or_else(|| super::records::service_tier(&input.model_selection));
+                (Arc::clone(input), tier)
+            });
+        self.turns.insert(turn_id.to_owned(), turn);
         if let Some(terminal) = prepared {
             self.emit_or_defer(turn_id, terminal, holds_for_goal.then_some(record));
         }
@@ -672,7 +716,7 @@ impl State {
         let mut in_run: HashSet<String> = self
             .turns
             .values()
-            .filter(|turn| turn.session == token && turn.phase != Phase::Released)
+            .filter(|turn| turn.session == token && turn.is_routable())
             .flat_map(|turn| turn.run_turns.iter().cloned())
             .collect();
         // A retry that has not started yet goes on from the failed turn.
@@ -684,14 +728,31 @@ impl State {
             in_run.extend(continuation.run_turns.iter().cloned());
             in_run.insert(continuation.turn_id.clone());
         }
-        let subagents = &self.subagents;
+        let parents = self.subagents.parents(token);
         self.turns.retain(|id, turn| {
-            turn.session != token
-                || turn.phase != Phase::Released
-                || subagents.is_parent(id)
+            if turn.session != token
+                || turn.is_routable()
                 || in_run.contains(id)
                 // A Stop that is still settling ends these.
                 || !turn.work.stop_processes.is_empty()
+            {
+                return true;
+            }
+            if !parents.contains(id.as_str()) {
+                return false;
+            }
+            // A late question still belongs to this turn and needs its item positions.
+            if turn.phase == Phase::Parent {
+                return true;
+            }
+            turn.phase = Phase::Parent;
+            turn.input = None;
+            turn.work = Work::default();
+            turn.text = Text::default();
+            turn.steers = IndexMap::new();
+            turn.context_usage = None;
+            turn.failure = None;
+            true
         });
     }
 
@@ -708,7 +769,7 @@ impl State {
             TurnStatus::Cancelled => TerminalStatus::Cancelled,
             _ => TerminalStatus::Interrupted,
         };
-        let mut event = terminal(&turn.scope, turn.input.run_ordinal, status, None);
+        let mut event = terminal(&turn.scope, turn.root.run_ordinal, status, None);
         let mut needs_quota_check = false;
         if status == TerminalStatus::Failed {
             let failure = super::retry::terminal_failure(turn, finish, retry);

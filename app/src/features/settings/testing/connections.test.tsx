@@ -1,6 +1,27 @@
 import { expect, test } from "nsh/test";
 import { page } from "./scenario";
 
+test("choosing a replacement local server takes effect on restart", async () => {
+  const app = await page("connections", { connections: "replacement" });
+  await app.press("role:button[Use replacement…]");
+  await app.waitFor("role:alertdialog[Use the replacement server?]");
+  await app.press("role:button[Cancel]");
+  await app.press("role:button[Use replacement…]");
+  await app.press("role:button[Use after restart]");
+  await app.waitFor("Quit and reopen Vanish to use the selected server.");
+  expect(app.shows("role:button[Use replacement…]")).toBe(false);
+});
+
+test("forgetting a repointed computer is separate from uninstalling Vanish", async () => {
+  const app = await page("connections", { connections: "replacement" });
+  await app.press("role:button[More for Harbor laptop]");
+  await app.press("role:menuitem[Forget connection…]");
+  await app.waitFor("role:dialog[Remove “Harbor laptop”?]");
+  expect(app.shows("Also stop Vanish there and remove its program")).toBe(false);
+  await app.press("role:button[Cancel]");
+  await app.waitFor("role:switch[Connect to Harbor laptop]");
+});
+
 test("a server from the ssh config is looked at, then added; the password goes to ssh", async () => {
   const app = await page("connections");
   await app.press("role:button[Add server]");

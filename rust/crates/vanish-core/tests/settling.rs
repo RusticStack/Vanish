@@ -237,6 +237,55 @@ async fn a_merge_settles_the_chat_that_waited_for_it() {
 }
 
 #[tokio::test]
+async fn delayed_choices_cannot_hide_work_from_another_device() {
+    let id = "thread:offline";
+    let mut server = server(vec![thread(id, json!({}))]).await;
+    let until = "2026-01-20T00:00:00.000Z";
+    server
+        .send(
+            "thread.snooze",
+            id,
+            json!({
+                "expectedNoRuns": true, "snoozedUntil": until,
+            }),
+        )
+        .await;
+    server
+        .send("thread.unsnooze", id, json!({"reason":"user"}))
+        .await;
+    server.message(id, "A new turn").await;
+    for kind in ["thread.settle", "thread.snooze"] {
+        for empty in [true, false] {
+            let mut input = json!({
+                "type": kind, "commandId": format!("command:{kind}:{empty}"), "threadId": id,
+            });
+            if kind == "thread.snooze" {
+                input["snoozedUntil"] = json!(until);
+            }
+            if empty {
+                input["expectedNoRuns"] = true.into();
+            } else {
+                input["expectedLatestRunId"] = "run:old".into();
+            }
+            let command: vanish_contracts::OrchestrationV2Command =
+                serde_json::from_value(input).unwrap();
+            let rejected = server
+                .dispatcher
+                .dispatch(command.into())
+                .await
+                .unwrap_err();
+            assert!(
+                rejected.receipt_message().contains("received another run"),
+                "{rejected:?}"
+            );
+        }
+    }
+    let after = server.thread(id).await;
+    assert!(after.settled_at.is_none());
+    assert!(after.snoozed_until.flatten().is_none());
+}
+
+#[tokio::test]
 async fn a_snoozed_chat_wakes_and_then_rests_its_days() {
     let until = "2026-01-20T00:00:00.000Z";
     let snoozed = json!({ "snoozedAt": START, "snoozedUntil": until });

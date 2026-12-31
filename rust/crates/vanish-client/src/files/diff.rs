@@ -36,7 +36,7 @@ pub struct Listed {
 enum Reading {
     #[default]
     Idle,
-    UnderWay,
+    UnderWay(u64),
     Failed(String),
 }
 
@@ -74,8 +74,19 @@ pub struct Header {
     pub expandable: bool,
 }
 
-/// A read to send: files to ask for together.
-pub type Group = Vec<Listed>;
+/// A read to send. Its slot stays occupied even if every file disappears from the list.
+#[derive(Debug)]
+pub struct Group {
+    id: u64,
+    files: Vec<Listed>,
+}
+
+impl Group {
+    #[must_use]
+    pub fn files(&self) -> &[Listed] {
+        &self.files
+    }
+}
 
 /// The answer for one file of a group.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -210,6 +221,9 @@ pub enum Opened {
 #[derive(Debug, Clone, Default)]
 pub struct Diff {
     files: Vec<File>,
+    fits_one_read: bool,
+    next_read: u64,
+    pending: Vec<u64>,
     /// Places in `files` of those that are shown.
     shown: Vec<usize>,
     hide_tests: bool,
@@ -235,28 +249,24 @@ impl Diff {
     /// Takes the changed files. What was read of a file that did not change again stays; what
     /// was read of one that did stays until it is read anew.
     pub fn list(&mut self, listed: Vec<Listed>) {
-        let mut before = std::mem::take(&mut self.files);
+        let mut before = self.previous();
         self.files = listed
             .into_iter()
-            .map(|listed| {
-                let known = before
-                    .iter()
-                    .position(|file| file.listed.path == listed.path)
-                    .map(|at| before.swap_remove(at));
-                match known {
-                    Some(file) => File {
-                        stale: file.stale
-                            || listed.version.is_none()
-                            || listed.version != file.listed.version,
-                        listed,
-                        ..file
-                    },
-                    None => File {
-                        listed,
-                        open: self.open,
-                        ..File::default()
-                    },
+            .map(|listed| match before.remove_entry(&listed.path) {
+                Some((path, mut file)) => {
+                    file.listed.path = path;
+                    if listed.version.is_none() || listed != file.listed {
+                        file.stale = true;
+                        file.reading = Reading::Idle;
+                    }
+                    file.listed = listed;
+                    file
                 }
+                None => File {
+                    listed,
+                    open: self.open,
+                    ..File::default()
+                },
             })
             .collect();
         self.arrange();
@@ -264,15 +274,12 @@ impl Diff {
 
     /// Takes a comparison that came in one piece.
     pub fn whole(&mut self, diffs: Vec<FileDiff>) {
-        let mut before = std::mem::take(&mut self.files);
+        let mut before = self.previous();
         self.files = diffs
             .into_iter()
             .map(|diff| {
                 let (added, deleted) = diff.totals();
-                let known = before
-                    .iter()
-                    .position(|file| file.listed.path == diff.path)
-                    .map(|at| before.swap_remove(at));
+                let known = before.remove(&diff.path);
                 File {
                     listed: Listed {
                         path: diff.path.clone(),
@@ -292,7 +299,20 @@ impl Diff {
         self.arrange();
     }
 
+    fn previous(&mut self) -> HashMap<String, File> {
+        std::mem::take(&mut self.files)
+            .into_iter()
+            .map(|mut file| (std::mem::take(&mut file.listed.path), file))
+            .collect()
+    }
+
     fn arrange(&mut self) {
+        self.fits_one_read = self.files.len() <= GROUP_FILES
+            && self.files.iter().fold(0_u32, |lines, file| {
+                lines
+                    .saturating_add(file.listed.added)
+                    .saturating_add(file.listed.deleted)
+            }) <= GROUP_LINES;
         self.files
             .sort_by(|a, b| order::files(&a.listed.path, &b.listed.path));
         self.show();
@@ -357,7 +377,7 @@ impl Diff {
             cut: file.cut,
             failure: match &file.reading {
                 Reading::Failed(why) => Some(why.clone()),
-                Reading::Idle | Reading::UnderWay => None,
+                Reading::Idle | Reading::UnderWay(_) => None,
             },
             whole: file.diff.as_ref().is_some_and(|diff| diff.is_whole()),
             expandable: self.expandable
@@ -434,30 +454,27 @@ impl Diff {
     pub fn refresh(&mut self) {
         for file in &mut self.files {
             file.stale = true;
-            if matches!(file.reading, Reading::Failed(_)) {
-                file.reading = Reading::Idle;
-            }
+            file.reading = Reading::Idle;
         }
     }
 
     /// Reads a file again after it failed.
     pub fn retry(&mut self, index: usize) {
-        if let Some(file) = self.file_mut(index) {
+        if let Some(file) = self.file_mut(index)
+            && matches!(file.reading, Reading::Failed(_))
+        {
             file.reading = Reading::Idle;
             file.stale = true;
         }
     }
 
     /// The reads to send now, those from the shown file `near` on first. They count as under way
-    /// until `answered` or `failed`.
+    /// until `answered`, `failed` or `cancel`.
     pub fn reads(&mut self, near: usize) -> Vec<Group> {
-        let under_way = self
-            .files
-            .iter()
-            .filter(|file| file.reading == Reading::UnderWay)
-            .count();
-        let mut left = READS.saturating_sub(under_way.div_ceil(GROUP_FILES));
         let mut groups = Vec::new();
+        if self.pending.len() >= READS {
+            return groups;
+        }
         let start = near.min(self.shown.len());
         let mut wanted: Vec<usize> = self.shown[start..]
             .iter()
@@ -467,23 +484,25 @@ impl Diff {
                 let file = &self.files[*at];
                 file.reading == Reading::Idle
                     && if file.diff.is_none() {
-                        file.open || self.fits_one_read()
+                        file.open || self.fits_one_read
                     } else {
                         file.stale
                     }
             })
             .collect();
-        while left > 0 && !wanted.is_empty() {
+        while self.pending.len() < READS && !wanted.is_empty() {
             // Git takes much longer for a renamed file: the others do not wait for one.
             let renamed = self.files[wanted[0]].listed.previous.is_some();
-            let mut lines = 0;
+            let mut lines = 0_u32;
             let alone = self.files[wanted[0]].alone;
             let mut group = Vec::new();
             wanted.retain(|at| {
                 let File {
                     listed, alone: own, ..
                 } = &self.files[*at];
-                let more = lines + listed.added + listed.deleted;
+                let more = lines
+                    .saturating_add(listed.added)
+                    .saturating_add(listed.deleted);
                 let room = group.len() < GROUP_FILES && more <= GROUP_LINES;
                 let fits = group.is_empty() || (room && !alone && !own);
                 if listed.previous.is_some() != renamed || !fits {
@@ -493,44 +512,54 @@ impl Diff {
                 group.push(*at);
                 false
             });
-            for at in &group {
-                self.files[*at].reading = Reading::UnderWay;
-            }
-            groups.push(
-                group
-                    .iter()
-                    .map(|at| self.files[*at].listed.clone())
-                    .collect(),
-            );
-            left -= 1;
+            let id = self.next_read;
+            self.next_read = id.wrapping_add(1);
+            self.pending.push(id);
+            let files = group
+                .into_iter()
+                .map(|at| {
+                    self.files[at].reading = Reading::UnderWay(id);
+                    self.files[at].listed.clone()
+                })
+                .collect();
+            groups.push(Group { id, files });
         }
         groups
     }
 
-    /// Everything is small enough to be read before anybody opens a file.
-    fn fits_one_read(&self) -> bool {
-        let lines: u32 = self
-            .files
-            .iter()
-            .map(|file| file.listed.added + file.listed.deleted)
-            .sum();
-        self.files.len() <= GROUP_FILES && lines <= GROUP_LINES
+    /// The list can drop or replace files while a request is away. Only the files
+    /// still waiting on this particular request can use its answer.
+    fn finish(&mut self, group: &Group) -> impl Iterator<Item = &mut File> {
+        if let Some(at) = self.pending.iter().position(|id| *id == group.id) {
+            self.pending.swap_remove(at);
+        }
+        let id = group.id;
+        self.files
+            .iter_mut()
+            .filter(move |file| file.reading == Reading::UnderWay(id))
+    }
+
+    /// The comparison left the screen before the request was sent.
+    pub fn cancel(&mut self, group: &Group) {
+        for file in self.finish(group) {
+            file.reading = Reading::Idle;
+        }
     }
 
     /// Takes the answer to a group. The server leaves a file out when the answer gets too long:
-    /// that one is read by itself. What has no answer then either is gone.
-    pub fn answered(&mut self, group: &Group, answers: Vec<Answer>) {
+    /// that one is read by itself. True when the answer still belongs to this view.
+    pub fn answered(&mut self, group: &Group, answers: Vec<Answer>) -> bool {
         let mut answers = answers;
-        for asked in group {
+        let mut changed = false;
+        for file in self.finish(group) {
+            changed = true;
+            let asked = &file.listed;
             let answer = answers
                 .iter()
                 .position(|answer| answer.path == asked.path)
                 .map(|at| answers.swap_remove(at));
-            let Some(file) = self.asked(asked) else {
-                continue;
-            };
-            if answer.is_none() && asked.added + asked.deleted > 0 {
-                file.reading = if group.len() > 1 {
+            if answer.is_none() && (asked.added > 0 || asked.deleted > 0) {
+                file.reading = if group.files.len() > 1 {
                     file.alone = true;
                     Reading::Idle
                 } else {
@@ -542,26 +571,21 @@ impl Diff {
                 || (without_lines(asked), false),
                 |answer| (answer.diff, answer.cut),
             );
-            // The list may have moved on while this was read.
-            file.stale = file.listed.version != asked.version;
+            file.stale = false;
             file.reading = Reading::Idle;
             file.cut = cut;
             file.diff = Some(Arc::new(diff));
         }
+        changed
     }
 
-    pub fn failed(&mut self, group: &Group, why: &str) {
-        for asked in group {
-            if let Some(file) = self.asked(asked) {
-                file.reading = Reading::Failed(why.to_owned());
-            }
+    pub fn failed(&mut self, group: &Group, why: &str) -> bool {
+        let mut changed = false;
+        for file in self.finish(group) {
+            changed = true;
+            file.reading = Reading::Failed(why.to_owned());
         }
-    }
-
-    fn asked(&mut self, asked: &Listed) -> Option<&mut File> {
-        self.files
-            .iter_mut()
-            .find(|file| file.listed.path == asked.path)
+        changed
     }
 
     /// Every open file as one text for the view. Closed ones are only named in it, so that a
@@ -592,7 +616,7 @@ impl Diff {
                     note: Some(why),
                     ..bare
                 },
-                (None, Reading::Idle | Reading::UnderWay) => Drawn {
+                (None, Reading::Idle | Reading::UnderWay(_)) => Drawn {
                     note: Some(LOADING),
                     ..bare
                 },
@@ -876,19 +900,91 @@ mod tests {
     }
 
     #[test]
+    fn singleton_reads_release_one_slot_even_on_retry_and_out_of_order_answers() {
+        let mut diff = Diff::new(true, true, false);
+        diff.list(
+            (0..12)
+                .map(|i| listed(&format!("f{i}"), GROUP_LINES))
+                .collect(),
+        );
+        let groups = diff.reads(0);
+        assert_eq!(groups.len(), READS);
+        assert!(groups.iter().all(|group| group.files().len() == 1));
+        assert!(diff.reads(0).is_empty());
+        for (i, group) in groups.iter().enumerate().rev() {
+            diff.failed(group, "offline");
+            diff.retry(i);
+            let again = diff.reads(i);
+            assert_eq!(again.len(), 1);
+            assert_eq!(again[0].files(), group.files());
+            assert!(!diff.answered(group, vec![answer(&group.files()[0].path, "late")]));
+            diff.retry(i);
+            assert!(diff.reads(0).is_empty());
+        }
+        assert!(!diff.draw().contains("late"));
+    }
+
+    #[test]
+    fn a_replaced_list_keeps_slots_until_the_old_reads_end() {
+        let mut diff = Diff::new(true, true, false);
+        let files = |version: &str| {
+            (0..10)
+                .map(|i| Listed {
+                    version: Some(version.to_owned()),
+                    ..listed(&format!("f{i}"), GROUP_LINES)
+                })
+                .collect()
+        };
+        diff.list(files("old"));
+        let old = diff.reads(0);
+        diff.list(Vec::new());
+        diff.list(files("new"));
+        assert!(diff.reads(7).is_empty());
+        assert!(!diff.answered(&old[0], vec![answer("f0", "late")]));
+        let near = diff.reads(7);
+        assert_eq!(near.len(), 1);
+        assert_eq!(near[0].files()[0].path, "f7");
+        diff.cancel(&near[0]);
+        diff.cancel(&near[0]);
+        let back = diff.reads(0);
+        assert_eq!(back.len(), 1);
+        assert_eq!(back[0].files()[0].path, "f0");
+        assert!(diff.answered(&back[0], vec![answer("f0", "fresh")]));
+        assert!(!diff.failed(&old[0], "late"));
+        assert!(diff.draw().contains("fresh"));
+        assert_eq!(diff.header(0).unwrap().failure, None);
+    }
+
+    #[test]
+    fn collapsed_prefetch_follows_the_size_of_the_current_list() {
+        let mut diff = Diff::new(false, true, false);
+        diff.list((0..5_000).map(|i| listed(&format!("f{i}"), 1)).collect());
+        assert!(diff.reads(2_500).is_empty());
+        diff.list(vec![listed("f7", GROUP_LINES), listed("f8", 1)]);
+        assert!(diff.reads(0).is_empty());
+        diff.list(vec![listed("f7", GROUP_LINES - 1), listed("f8", 1)]);
+        assert_eq!(diff.reads(0)[0].files().len(), 2);
+    }
+
+    #[test]
     fn a_large_comparison_reads_only_what_is_open() {
         let mut diff = many();
         assert!(diff.reads(0).is_empty());
         assert_eq!(diff.draw().lines().count(), 100);
         diff.set_open(2, true);
         let groups = diff.reads(0);
-        assert_eq!(groups, [vec![listed("f2", 100)]]);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].files(), [listed("f2", 100)]);
         assert!(diff.draw().contains(LOADING));
         diff.answered(&groups[0], vec![answer("f2", "x")]);
         assert!(diff.draw().contains("\n+x\n"));
         assert!(diff.reads(0).is_empty());
         diff.set_all_open(true);
-        let sizes: Vec<_> = diff.reads(50).iter().map(Vec::len).collect();
+        let sizes: Vec<_> = diff
+            .reads(50)
+            .iter()
+            .map(|group| group.files().len())
+            .collect();
         assert_eq!(sizes, [30, 30, 30, 9]);
     }
 
@@ -901,8 +997,8 @@ mod tests {
         };
         diff.list(vec![listed("b", 1), renamed, listed("a", 1)]);
         let groups = diff.reads(0);
-        assert_eq!(groups[0], [listed("a", 1), listed("b", 1)]);
-        assert_eq!(groups[1].len(), 1);
+        assert_eq!(groups[0].files(), [listed("a", 1), listed("b", 1)]);
+        assert_eq!(groups[1].files().len(), 1);
         diff.failed(&groups[1], "gone");
         assert_eq!(diff.header(2).unwrap().failure.as_deref(), Some("gone"));
         assert!(diff.reads(0).is_empty());
@@ -917,7 +1013,9 @@ mod tests {
         let groups = diff.reads(0);
         diff.answered(&groups[0], vec![answer("a", "x")]);
         let groups = diff.reads(0);
-        assert_eq!(groups, [vec![listed("b", 1)], vec![listed("c", 1)]]);
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].files(), [listed("b", 1)]);
+        assert_eq!(groups[1].files(), [listed("c", 1)]);
         diff.answered(&groups[0], vec![answer("b", "y")]);
         diff.answered(&groups[1], Vec::new());
         assert_eq!(diff.header(1).unwrap().failure, None);
@@ -942,7 +1040,33 @@ mod tests {
         assert!(!diff.header(0).unwrap().open && diff.header(2).unwrap().open);
         // The old lines stay until the new ones are there.
         assert!(diff.draw().contains("\n+y\n"));
-        assert_eq!(diff.reads(0), [vec![changed, listed("c", 1)]]);
+        let groups = diff.reads(0);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].files(), [changed, listed("c", 1)]);
+    }
+
+    #[test]
+    fn a_revealed_file_keeps_its_pending_read_when_another_file_replaces_its_row() {
+        let mut diff = Diff::new(false, true, true);
+        let test = listed("b.test.ts", 1);
+        diff.list(vec![test.clone(), listed("c.ts", 1)]);
+        assert_eq!(diff.reveal(&test.path), Some(0));
+        let reads = diff.reads(0);
+        diff.list(vec![test.clone(), listed("a.ts", 1)]);
+        assert!(diff.answered(
+            &reads[0],
+            vec![answer(&test.path, "kept"), answer("c.ts", "old")]
+        ));
+        assert_eq!(diff.index_of(&test.path), Some(1));
+        assert!(diff.draw().contains("\n+kept\n"));
+        let next = diff.reads(0);
+        assert_eq!(next[0].files(), [listed("a.ts", 1)]);
+
+        diff.whole(vec![one(&test.path, "new"), one("c.ts", "third")]);
+        assert!(!diff.answered(&next[0], vec![answer("a.ts", "late")]));
+        assert_eq!(diff.index_of(&test.path), Some(0));
+        assert!(diff.draw().contains("\n+new\n"));
+        assert!(!diff.header(1).unwrap().open);
     }
 
     #[test]
@@ -1152,6 +1276,87 @@ mod tests {
         assert!(hits.all().is_empty());
         assert!(hits.files.is_empty());
         assert_eq!(checks, 10);
+    }
+
+    /// Metadata first, as in the comparison panel. Excludes Git, transport and parsing.
+    #[test]
+    #[ignore = "measures"]
+    fn listed_comparisons() {
+        use std::time::Instant;
+
+        for (files, open, lines) in [(500, 500, 50), (5_000, 8, 50), (20, 20, 1_500)] {
+            let patch = format!(
+                "diff --git a/a b/a\n@@ -1,{lines} +1,{lines} @@\n{}",
+                "-    return load(\"retry\", false);\n+    return load(\"retry\", true);\n"
+                    .repeat(lines)
+            );
+            let sample = patch::read(&patch).unwrap().remove(0);
+            let count = u32::try_from(lines).unwrap();
+            let query = Query {
+                text: "retry".to_owned(),
+                ..Query::default()
+            };
+            let mut first = Vec::new();
+            let mut drawing = Vec::new();
+            let mut search = Vec::new();
+            let mut batches = Vec::new();
+            let mut pending = 0;
+            for _ in 0..21 {
+                let mut diff = Diff::new(false, true, false);
+                diff.list(
+                    (0..files)
+                        .map(|i| Listed {
+                            deleted: count,
+                            ..listed(&format!("src/file{i}.rs"), count)
+                        })
+                        .collect(),
+                );
+                let near = files / 2;
+                for i in 0..open {
+                    diff.set_open((near + i) % files, true);
+                }
+                batches.clear();
+                let start = Instant::now();
+                let mut groups = diff.reads(near);
+                while !groups.is_empty() {
+                    pending = pending.max(groups.len());
+                    let group = groups.remove(0);
+                    let answers = group
+                        .files()
+                        .iter()
+                        .map(|asked| {
+                            let mut diff = sample.clone();
+                            diff.path.clone_from(&asked.path);
+                            Answer {
+                                path: asked.path.clone(),
+                                diff,
+                                cut: false,
+                            }
+                        })
+                        .collect();
+                    diff.answered(&group, answers);
+                    if batches.is_empty() {
+                        let _ = std::hint::black_box(diff.draw());
+                        first.push(start.elapsed());
+                    }
+                    batches.push(group.files().len());
+                    groups.extend(diff.reads(near));
+                }
+                let start = Instant::now();
+                let _ = std::hint::black_box(diff.draw());
+                drawing.push(start.elapsed());
+                let start = Instant::now();
+                assert_eq!(diff.find(&query).unwrap().0.len(), open * lines * 2);
+                search.push(start.elapsed());
+            }
+            first.sort();
+            drawing.sort();
+            search.sort();
+            println!(
+                "{files} files, {open} open, {lines} changes per side: groups {batches:?}, peak {pending}, p95 first {:?}, redraw {:?}, search {:?}",
+                first[19], drawing[19], search[19]
+            );
+        }
     }
 
     /// 500 files and 50,000 changed lines: `cargo test --release -- --ignored --nocapture large`.

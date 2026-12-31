@@ -82,6 +82,38 @@ struct Memory {
     rates: webhook::Rates,
 }
 
+impl Memory {
+    fn finish_watch(&mut self, task: &str, watch: tokio::task::Id) {
+        if self
+            .watches
+            .get(task)
+            .is_some_and(|handle| handle.id() == watch)
+        {
+            self.watches.remove(task);
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_finished_watch_only_releases_its_own_handle() {
+    let mut memory = Memory::default();
+    let previous = tokio::spawn(async {});
+    let current = tokio::spawn(async {});
+    memory
+        .watches
+        .insert("task".to_owned(), previous.abort_handle());
+    memory
+        .watches
+        .insert("task".to_owned(), current.abort_handle());
+    memory.finish_watch("task", previous.id());
+    assert_eq!(
+        memory.watches.get("task").map(AbortHandle::id),
+        Some(current.id())
+    );
+    memory.finish_watch("task", current.id());
+    assert!(memory.watches.is_empty());
+}
+
 impl ScheduledTasks {
     /// Creates the tables and picks up what a stopped server left unfinished.
     pub async fn open(
@@ -602,6 +634,7 @@ fn merge(
         token,
         secret,
         pending_outcome: existing.as_ref().and_then(|r| r.pending_outcome.clone()),
+        command: existing.as_ref().and_then(|r| r.command),
         delivery_id: existing.and_then(|r| r.delivery_id),
     })
 }

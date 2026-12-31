@@ -75,6 +75,10 @@ impl Table {
         table
     }
 
+    pub fn contains(&self, pid: u32) -> bool {
+        self.names.contains_key(&pid)
+    }
+
     fn name(&self, pid: u32, windows: bool) -> Option<&str> {
         command_name(self.names.get(&pid)?, windows)
     }

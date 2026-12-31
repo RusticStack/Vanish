@@ -4,11 +4,10 @@ import { effect, untracked } from "nsh";
 import { Application } from "nsh/desktop";
 import { NewProjects } from "vanish-native";
 import { toast } from "../ui";
-import { client } from "./client";
+import { client, localKey } from "./client";
 import { navigate } from "./navigation";
 import { focusMain } from "./notify";
 
-const LOCAL = "local";
 const rooted = /^(?:[\\/]|[A-Za-z]:)/;
 
 /** The folder a start asks for. Options and links are none. */
@@ -24,7 +23,8 @@ async function open(folder: string) {
   if (!isFolder) return console.warn("started with an argument that is no folder");
   try {
     // One that is a project already is only opened.
-    navigate({ name: "draft", server: LOCAL, projectId: await NewProjects.addFolder(LOCAL, folder) });
+    const server = localKey();
+    navigate({ name: "draft", server, projectId: await NewProjects.addFolder(server, folder) });
   } catch (error) {
     toast({ type: "error", title: "Could not open the folder", description: error instanceof Error ? error.message : String(error) });
   }
@@ -34,7 +34,7 @@ async function open(folder: string) {
 export function useLaunchFolder() {
   let waiting = folderIn(Application.launch());
   effect(() => {
-    if (!client().connections().some((one) => one.server === LOCAL && one.connected)) return;
+    if (!client().connections().some((one) => one.server === localKey() && one.connected)) return;
     const folder = waiting;
     waiting = null;
     if (folder) untracked(() => void open(folder));

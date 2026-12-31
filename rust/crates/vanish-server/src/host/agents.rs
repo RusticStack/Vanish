@@ -9,8 +9,10 @@ use vanish_contracts::{
     CommandId, MessageId, OrchestrationV2Actor, OrchestrationV2CreationSource, OrchestrationV2Run,
     OrchestrationV2RunStatus as RunStatus, RunId, ThreadId,
 };
+use vanish_core::model::{ReceiptStatus, Rejection};
+use vanish_core::store::reads;
 use vanish_core::threads::{Interrupt, Send, SendMode, ThreadError, Threads, Wait};
-use vanish_workflows::host::{AgentEnd, AgentStart, AgentTurn, HostError};
+use vanish_workflows::host::{AgentEnd, AgentLaunch, AgentStart, AgentTurn, HostError};
 
 use super::steps_elsewhere::{There, Waited};
 use super::turns::{LOOK, failure_of};
@@ -176,6 +178,57 @@ fn owes_result(run: &OrchestrationV2Run) -> bool {
     run.status == RunStatus::Completed && run.output_schema.is_some() && run.output.is_none()
 }
 
+/// Claim the same command id as the start, on the same writer. Either the rejection wins and
+/// even a delayed start cannot commit, or the original message names its exact turn.
+pub(super) async fn cancel_launch(
+    threads: &Threads,
+    launch: &AgentLaunch,
+) -> Result<(), HostError> {
+    let stopping = "Could not cancel the agent start";
+    let id = id_of(&launch.key);
+    let message = MessageId::new(id.as_str()).map_err(|error| failed(stopping, error))?;
+    let (thread_id, kind) = match &launch.thread_id {
+        Some(thread) => (thread.clone(), "message.dispatch"),
+        None => (
+            ThreadId::new(id.as_str()).map_err(|error| failed(stopping, error))?,
+            "thread.create",
+        ),
+    };
+    let rejection = Rejection {
+        command_id: CommandId::new(id.as_str()).map_err(|error| failed(stopping, error))?,
+        thread_id: thread_id.clone(),
+        command_type: kind.to_owned(),
+        rejected_at: threads.env().clock.now(),
+        error: "Its workflow run was cancelled.".to_owned(),
+    };
+    let turn = threads
+        .env()
+        .store
+        .transact(move |tx| {
+            let receipt = tx.reject(rejection)?;
+            if receipt.status == ReceiptStatus::Rejected {
+                return Ok(None);
+            }
+            // Events expire. A queued message can be moved into someone else's running turn.
+            let Some(run_id) = reads::message(tx.conn(), &message)?.and_then(|m| m.run_id) else {
+                return Ok(None);
+            };
+            Ok(reads::run(tx.conn(), &run_id)?
+                .filter(|run| run.user_message_id == message && run.thread_id == thread_id)
+                .map(|run| AgentTurn {
+                    thread_id: thread_id.to_string(),
+                    turn_id: run.id.to_string(),
+                    environment_id: None,
+                }))
+        })
+        .await
+        .map_err(|error| failed(stopping, error))?;
+    if let Some(turn) = turn {
+        interrupt(threads, &turn).await?;
+    }
+    Ok(())
+}
+
 /// Stops the step's own turn. A turn of someone else's in the same chat is left alone.
 pub(super) async fn interrupt(threads: &Threads, turn: &AgentTurn) -> Result<(), HostError> {
     let stopping = "Could not stop the thread";
@@ -198,7 +251,7 @@ pub(super) async fn interrupt(threads: &Threads, turn: &AgentTurn) -> Result<(),
         })
         .await;
     match stopped {
-        Ok(_) | Err(ThreadError::NotFound { .. }) => Ok(()),
+        Ok(_) | Err(ThreadError::NotFound { .. } | ThreadError::RunNotFound { .. }) => Ok(()),
         Err(error) => Err(failed(stopping, error)),
     }
 }

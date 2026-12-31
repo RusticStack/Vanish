@@ -92,6 +92,20 @@ impl Supervisor {
         let mut woke_retry_used = false;
         loop {
             self.look_up_target();
+            if *self.mode.borrow_and_update() == Mode::Parked {
+                self.status(Phase::Offline, None, None);
+                self.failures = 0;
+                tokio::select! {
+                    changed = self.mode.changed() => if changed.is_err() { return },
+                    control = self.control.recv() => match control {
+                        None => return,
+                        Some(Control::Wake(Wake::Offline)) => self.offline = true,
+                        Some(Control::Wake(Wake::Online | Wake::NetworkChanged)) => self.offline = false,
+                        Some(_) => {}
+                    }
+                }
+                continue;
+            }
             if self.target.url.is_empty() {
                 self.status(Phase::Available, None, None);
                 match self.control.recv().await {
@@ -111,6 +125,10 @@ impl Supervisor {
                     // An explicit retry ignores what the system says about the network.
                     Some(Control::Retry | Control::Moved) => self.failures = 0,
                     Some(_) => continue,
+                }
+                // This wait started offline. The phone may have parked before the network returned.
+                if *self.mode.borrow() == Mode::Parked {
+                    continue;
                 }
             }
             self.attempt += 1;
@@ -134,7 +152,7 @@ impl Supervisor {
                             if changed.is_err() {
                                 return;
                             }
-                            if self.mode.borrow_and_update().quiet() != quiet.as_ref() {
+                            if !self.mode.borrow_and_update().accepts_socket(quiet.as_ref()) {
                                 break None;
                             }
                         }
@@ -252,11 +270,12 @@ impl Supervisor {
             retry_at,
         };
         self.core.with(|state| {
-            if let Some((server, changes)) = state.server(&self.key)
-                && server.connection != status
-            {
-                server.connection = status;
-                changes.connection = true;
+            if let Some((server, changes)) = state.server(&self.key) {
+                if server.connection != status {
+                    server.connection = status;
+                    changes.connection = true;
+                }
+                server.unsynced(self.mode.borrow().lists_live());
             }
         });
     }
@@ -264,6 +283,9 @@ impl Supervisor {
     fn publish_session(&self, session: Option<Rc<Session>>) {
         self.core.with(|state| {
             if let Some(server) = state.servers.get(&self.key) {
+                if session.is_none() {
+                    server.unsynced(self.mode.borrow().lists_live());
+                }
                 server.session.send_replace(session);
             }
         });
@@ -321,7 +343,8 @@ impl Supervisor {
             quiet,
         } = live;
         // The mode may have changed while the socket was being set up.
-        if self.mode.borrow().quiet() != quiet.as_ref() {
+        if !self.mode.borrow().accepts_socket(quiet.as_ref()) {
+            session.client.close();
             return End::Replace;
         }
         if !self.mode.borrow().is_foreground() {
@@ -356,7 +379,8 @@ impl Supervisor {
                         return End::Removed;
                     }
                     let mode = self.mode.borrow_and_update().clone();
-                    if mode.quiet() != quiet.as_ref() {
+                    if !mode.accepts_socket(quiet.as_ref()) {
+                        session.client.close();
                         return End::Replace;
                     }
                     if !mode.is_foreground() {
@@ -630,8 +654,14 @@ async fn establish(
     )
     .await
     .map_err(|error| connect_failure(label, &error))?;
-    if quiet.is_some() {
-        // Nothing is asked of the server but notifications, which `attention` subscribes.
+    // On the quiet socket verify the same peer that will receive the notification cursor.
+    // Older servers omit the id from the probe. Read just their first config below.
+    if quiet.is_some()
+        && let Some(id) = tokio::time::timeout(SETUP_TIMEOUT, probe_identity(&client, label))
+            .await
+            .map_err(|_| timed_out(label))??
+    {
+        config::confirm(core, key, target, &id).await?;
         return Ok(Live {
             session: Rc::new(Session { client, generation }),
             config: None,
@@ -659,15 +689,37 @@ async fn establish(
     let (config, events) = tokio::time::timeout(SETUP_TIMEOUT, first)
         .await
         .map_err(|_| timed_out(label))??;
-    let environment = config::first(core, key, target, asked, &events)?;
+    let environment = config::first(core, key, target, asked, &events).await?;
     if let Some(window) = environment.capabilities.ws_ack_window {
         client.set_ack_window(u32::try_from(window).unwrap_or(1));
     }
     Ok(Live {
         session: Rc::new(Session { client, generation }),
-        config: Some(config),
-        quiet: None,
+        config: quiet.is_none().then_some(config),
+        quiet,
     })
+}
+
+async fn probe_identity(
+    client: &Client,
+    label: &str,
+) -> Result<Option<contracts::EnvironmentId>, Failure> {
+    let answer = match client
+        .call(methods::ServerProbe::METHOD.name(), &contracts::Empty {})
+        .await
+    {
+        Ok(answer) => answer,
+        Err(error) if crate::attention::unknown_method(&error) => return Ok(None),
+        Err(error) => return Err(rpc_failure(label, &error)),
+    };
+    let probe =
+        contracts::json::from_str::<contracts::ServerProbeOutput>(answer.get()).map_err(|_| {
+            Failure::new(
+                FailureReason::Unsupported,
+                format!("{label} sent an unreadable server identity."),
+            )
+        })?;
+    Ok(probe.environment_id)
 }
 
 async fn subscribe_config(client: &Client, label: &str) -> Result<Subscription, Failure> {

@@ -2,15 +2,14 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed step fails the test")]
 
-mod support;
-
 use std::path::Path;
 
-use support::{commit_all, git, git_env, init, remove, run, try_run, write, write_hook};
 use tokio_util::sync::CancellationToken;
 use vanish_git::lfs::{download, for_panel, status};
 use vanish_git::push::PushState;
 use vanish_git::{CommitDriver, Git, GitCommand, GitFailureReason, GitOptions};
+
+use crate::support::{commit_all, git, git_env, init, remove, run, try_run, write, write_hook};
 
 const OID: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
@@ -197,10 +196,42 @@ async fn a_mirror_clone_downloads_from_the_primary_and_checks_out_the_file() {
     assert!(before.installed);
     assert_eq!((before.missing_files, before.missing_bytes), (1, 3));
     assert!(before.download.is_none());
-    let after = download(&git, &work, None, &cancel).await.unwrap();
-    assert_eq!((after.missing_files, after.missing_bytes), (0, 0));
+    let trace = root.join("transfer-trace");
+    std::fs::create_dir(&trace).unwrap();
+    let mut env: Vec<_> = git_env().into_iter().map(|(k, v)| (k, Some(v))).collect();
+    env.push(("GIT_TRACE2_PARENT_SID".into(), None));
+    env.push((
+        "GIT_TRACE2_EVENT".into(),
+        Some(trace.clone().into_os_string()),
+    ));
+    let transfer = Git::new(GitOptions {
+        ceiling_directory: None,
+        env,
+    });
+    download(&transfer, &work, None, &cancel).await.unwrap();
+    // Git LFS may itself run ls-files. Only inspect the commands Vanish started.
+    let mut saw_pull = false;
+    for entry in std::fs::read_dir(&trace).unwrap() {
+        let log = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+        let events = log
+            .lines()
+            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok());
+        for event in events {
+            if event["event"] != "start" || event["sid"].as_str().unwrap().contains('/') {
+                continue;
+            }
+            let args = event["argv"].as_array().unwrap();
+            saw_pull |= args.windows(2).any(|p| p[0] == "lfs" && p[1] == "pull");
+            assert!(
+                !args.iter().any(|arg| arg == ":(top,attr:filter=lfs)"),
+                "transfer must leave pointer counts to the open panel"
+            );
+        }
+    }
+    assert!(saw_pull, "no Git transfer trace");
     let panel = for_panel(&git, &work, &cancel).await.unwrap();
-    assert_eq!(panel.large_files.unwrap(), Some(after));
+    let after = panel.large_files.unwrap().unwrap();
+    assert_eq!((after.missing_files, after.missing_bytes), (0, 0));
     assert_eq!(std::fs::read(work.join("large file.bin")).unwrap(), b"abc");
     assert_eq!(
         run(&work, &["config", "branch.main.remote"]).trim(),

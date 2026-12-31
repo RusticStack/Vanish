@@ -1,10 +1,13 @@
 //! Restore: make the working tree and index match a checkpoint.
 
 mod lfs;
+mod rewind;
+
+pub use rewind::RestorePlan;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
 use tokio_util::sync::CancellationToken;
 
@@ -14,6 +17,14 @@ use crate::git::GitCommand;
 
 const OPERATION: &str = "GitVcsDriver.checkpoints.restoreCheckpoint";
 const CLEAN_PASSES: usize = 4;
+// Each populated submodule has its own check and index copy. Git must neither recurse
+// ahead of that check nor expire a shared index still used by a saved copy.
+const RESTORE_CONFIG: [&str; 4] = [
+    "-c",
+    "submodule.recurse=false",
+    "-c",
+    "splitIndex.sharedIndexExpire=never",
+];
 
 /// What to restore.
 #[derive(Debug, Clone, Default)]
@@ -26,96 +37,25 @@ pub struct RestoreInput {
     pub exclude_paths: Vec<String>,
 }
 
+impl RestoreInput {
+    fn scope(&self) -> Vec<String> {
+        std::iter::once(".".to_owned())
+            .chain(excluded_pathspecs(&self.exclude_paths))
+            .collect()
+    }
+}
+
+struct Settings {
+    sparse: bool,
+    ignore_case: bool,
+    lfs: bool,
+}
+
 fn removed_something(stdout: &str) -> bool {
     stdout.lines().any(|line| line.starts_with("Removing "))
 }
 
 impl Checkpoints {
-    /// Makes the working tree and index match the checkpoint. False, changing nothing, when there
-    /// is no such checkpoint.
-    ///
-    /// # Errors
-    /// If git cannot restore or cannot remove every file the checkpoint lacks.
-    pub async fn restore(&self, input: RestoreInput) -> Result<bool, VcsError> {
-        let this = self.clone();
-        owned(move |cancel| async move { this.restore_task(&input, &cancel).await }).await
-    }
-
-    fn restore_task<'a>(
-        &'a self,
-        input: &'a RestoreInput,
-        cancel: &'a CancellationToken,
-    ) -> std::pin::Pin<Box<dyn Future<Output = Result<bool, VcsError>> + Send + 'a>> {
-        Box::pin(async move {
-            let cwd = input.cwd.as_path();
-            let mut commit = self
-                .resolve_checkpoint(cwd, &input.checkpoint_ref, cancel)
-                .await?;
-            if commit.is_none() && input.fallback_to_head {
-                commit = self.resolve_head(cwd, cancel).await?;
-            }
-            let Some(commit) = commit else {
-                return Ok(false);
-            };
-            // Folders with checkpoints of their own are another restore's to change.
-            let mut scope = vec![".".to_owned()];
-            scope.extend(excluded_pathspecs(&input.exclude_paths));
-
-            // Queued commands preserve user staging; a cancelled restore that already started
-            // changing files leaves a reset index behind.
-            let mutating = Arc::new(AtomicBool::new(false));
-            let result = self
-                .restore_files(cwd, &commit, &scope, &mutating, cancel)
-                .await;
-            if cancel.is_cancelled() {
-                if mutating.load(Ordering::Acquire) {
-                    let _ = self
-                        .reset_index(cwd, &scope, &CancellationToken::new())
-                        .await;
-                }
-                return Err(VcsError::Cancelled);
-            }
-            result?;
-            if !self.has_gitlinks(cwd, cancel).await? {
-                return Ok(true);
-            }
-            self.restore_submodules(input, cancel).await?;
-            Ok(true)
-        })
-    }
-
-    /// A submodule without this ref was not captured, and restoring it to HEAD would lose edits.
-    /// The root is already restored, so a failing submodule must not hide that from the caller.
-    async fn restore_submodules(
-        &self,
-        input: &RestoreInput,
-        cancel: &CancellationToken,
-    ) -> Result<(), VcsError> {
-        let submodules = match self.list_submodules(&input.cwd, cancel).await {
-            Ok(submodules) => submodules,
-            Err(VcsError::Cancelled) => return Err(VcsError::Cancelled),
-            Err(error) => {
-                tracing::warn!(cwd = %input.cwd.display(), %error, "submodule checkpoint restore failed");
-                return Ok(());
-            }
-        };
-        for cwd in submodules {
-            let child = RestoreInput {
-                cwd: cwd.clone(),
-                checkpoint_ref: input.checkpoint_ref.clone(),
-                ..RestoreInput::default()
-            };
-            match self.restore_task(&child, cancel).await {
-                Ok(_) => {}
-                Err(VcsError::Cancelled) => return Err(VcsError::Cancelled),
-                Err(error) => {
-                    tracing::warn!(cwd = %cwd.display(), %error, "submodule checkpoint restore failed");
-                }
-            }
-        }
-        Ok(())
-    }
-
     async fn recreate_workspace(&self, cwd: &Path) -> Result<(), VcsError> {
         tokio::fs::create_dir_all(cwd).await.map_err(|error| {
             VcsError::exit(
@@ -138,21 +78,22 @@ impl Checkpoints {
         self.recreate_workspace(cwd).await?;
         let command = GitCommand::new(OPERATION, cwd)
             .args(LONG_PATHS)
+            .args(RESTORE_CONFIG)
             .args(["reset", "--quiet", "--"])
             .args(scope);
         self.run(command, cancel).await?;
         Ok(())
     }
 
-    async fn restore_files(
+    async fn settings(
         &self,
         cwd: &Path,
         commit: &str,
         scope: &[String],
-        mutating: &Arc<AtomicBool>,
         cancel: &CancellationToken,
-    ) -> Result<(), VcsError> {
+    ) -> Result<Option<Settings>, VcsError> {
         let tracked = GitCommand::new(OPERATION, cwd)
+            .env("GIT_NO_LAZY_FETCH", "1")
             .args(["ls-files", "--cached"])
             .arg(format!("--with-tree={commit}"))
             .args(["-z", "--"])
@@ -172,35 +113,56 @@ impl Checkpoints {
             )
             .await?;
         // An empty index and checkpoint have nothing for git restore's pathspec to match.
-        if !tracked.stdout.is_empty() {
-            let config = GitCommand::new(OPERATION, cwd)
-                .args([
-                    "config",
-                    "--null",
-                    "--get-regexp",
-                    r"^(core\.(sparsecheckout|ignorecase|attributesfile)|filter\.lfs\.(process|smudge)|lfs\.storage|url\..+\.insteadof)$",
-                ])
-                .env_remove("GIT_CONFIG")
-                .env_remove("GIT_CONFIG_PARAMETERS")
-                .fail_on_output_limit()
-                .allow_failure();
-            let config = self.run(config, cancel).await?;
-            if !matches!(config.exit_code, 0 | 1) || config.stdout_invalid_utf8 {
-                return Err(VcsError::exit(
-                    OPERATION,
-                    "git config",
-                    cwd,
-                    config.exit_code,
-                    "Could not verify the checkout settings before restoring the checkpoint.",
-                ));
-            }
-            let sparse = enabled(&config.stdout, "core.sparsecheckout");
-            let ignore_case = enabled(&config.stdout, "core.ignorecase");
+        if tracked.stdout.is_empty() {
+            return Ok(None);
+        }
+        let config = GitCommand::new(OPERATION, cwd)
+            .args([
+                "config",
+                "--null",
+                "--get-regexp",
+                r"^(core\.(sparsecheckout|ignorecase|attributesfile)|filter\.lfs\.(process|smudge)|lfs\.storage|url\..+\.insteadof)$",
+            ])
+            .env_remove("GIT_CONFIG")
+            .env_remove("GIT_CONFIG_PARAMETERS")
+            .fail_on_output_limit()
+            .allow_failure();
+        let config = self.run(config, cancel).await?;
+        if !matches!(config.exit_code, 0 | 1) || config.stdout_invalid_utf8 {
+            return Err(VcsError::exit(
+                OPERATION,
+                "git config",
+                cwd,
+                config.exit_code,
+                "Could not verify the checkout settings before restoring the checkpoint.",
+            ));
+        }
+        Ok(Some(Settings {
+            sparse: enabled(&config.stdout, "core.sparsecheckout"),
+            ignore_case: enabled(&config.stdout, "core.ignorecase"),
+            lfs: attributes.may_use_lfs(cwd, &config.stdout).await
+                && lfs::check(self, cwd, commit, scope, &config.stdout, cancel).await?,
+        }))
+    }
 
-            let mut restore = GitCommand::new(OPERATION, cwd).args(LONG_PATHS);
-            if attributes.may_use_lfs(cwd, &config.stdout).await
-                && lfs::check(self, cwd, commit, scope, &config.stdout, cancel).await?
-            {
+    async fn restore_files(
+        &self,
+        cwd: &Path,
+        commit: &str,
+        scope: &[String],
+        mutating: &Arc<AtomicBool>,
+        cancel: &CancellationToken,
+    ) -> Result<(), VcsError> {
+        if let Some(Settings {
+            sparse,
+            ignore_case,
+            lfs,
+        }) = self.settings(cwd, commit, scope, cancel).await?
+        {
+            let mut restore = GitCommand::new(OPERATION, cwd)
+                .args(LONG_PATHS)
+                .args(RESTORE_CONFIG);
+            if lfs {
                 restore = restore.with_checkpoint_lfs().env("GIT_ATTR_SOURCE", commit);
             }
             let restore = restore.args(["restore", "--source", commit, "--worktree", "--staged"]);

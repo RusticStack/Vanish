@@ -6,6 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
@@ -22,7 +23,8 @@ use vanish_db::rusqlite::Connection;
 use vanish_github::branches::BranchOf;
 use vanish_github::model::State;
 use vanish_github::pull::{PullRef, PullRequest};
-use vanish_github::repo::{Locator, is_gitea};
+use vanish_github::repo::is_gitea;
+use vanish_github::source::BranchCheckout;
 
 use super::due::millis;
 use super::links::{self, pull_ref};
@@ -66,11 +68,21 @@ fn place(thread: &OrchestrationV2AppThread) -> Place {
     }
 }
 
+/// A view can be abandoned during gathering. A branch change or run end
+/// still deserves its own lookup even after the chat closes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Demand {
+    View,
+    Branch,
+    Refresh,
+}
+
+type Wanted = HashMap<ThreadId, Demand>;
+
 /// What is known of earlier lookups. Lost at a restart, which only makes the next look ask.
 #[derive(Default)]
 struct Lookups {
-    /// The threads to look up, and whether to ask again where there was none.
-    wanted: HashMap<ThreadId, bool>,
+    wanted: Wanted,
     places: HashMap<ThreadId, Place>,
     read_at: HashMap<Place, i64>,
     looked_at: Option<i64>,
@@ -78,7 +90,25 @@ struct Lookups {
 
 impl Lookups {
     fn want(&mut self, thread_id: &ThreadId, refresh: bool) {
-        *self.wanted.entry(thread_id.clone()).or_default() |= refresh;
+        let demand = self
+            .wanted
+            .entry(thread_id.clone())
+            .or_insert(Demand::Branch);
+        if refresh {
+            *demand = Demand::Refresh;
+        } else if *demand == Demand::View {
+            *demand = Demand::Branch;
+        }
+    }
+
+    fn opened(&mut self, thread_id: &ThreadId) {
+        self.wanted.entry(thread_id.clone()).or_insert(Demand::View);
+    }
+
+    fn take(&mut self, live: &Live) -> Wanted {
+        let mut wanted = std::mem::take(&mut self.wanted);
+        wanted.retain(|id, reason| *reason != Demand::View || live.viewers(id) > 0);
+        wanted
     }
 
     fn publication(&mut self, publication: &Publication) {
@@ -155,23 +185,31 @@ struct Candidate {
     thread: OrchestrationV2AppThread,
     project: ProjectRecord,
     sequence: u64,
-    refresh: bool,
+    demand: Demand,
     /// Its own checkouts of the project's tracked folders.
     folders: Vec<PathBuf>,
 }
 
+impl Candidate {
+    fn wanted(&self, live: &Live) -> bool {
+        self.demand != Demand::View || live.viewers(&self.thread.id) > 0
+    }
+}
+
+type Checkouts = HashMap<(PathBuf, bool), Option<Arc<BranchCheckout>>>;
+
 struct Lookup<'a> {
     candidate: &'a Candidate,
-    of: BranchOf,
-    /// Absent for a tracked folder, which has its own repository.
-    repository: Option<&'a Locator>,
+    checkout: Arc<BranchCheckout>,
+    branch: String,
+    folder: bool,
 }
 
 impl Lookup<'_> {
-    fn needs_gt(&self, live: &Live) -> bool {
-        // Keep GitHub branches together even if only one of their chats is open.
-        self.repository.is_none_or(|repo| is_gitea(&repo.host))
-            && wants_gitea(live, &self.candidate.thread)
+    fn wanted(&self, live: &Live) -> bool {
+        self.candidate.wanted(live)
+            && (!is_gitea(&self.checkout.repository.host)
+                || wants_gitea(live, &self.candidate.thread))
     }
 }
 
@@ -182,7 +220,7 @@ fn wants_gitea(live: &Live, thread: &OrchestrationV2AppThread) -> bool {
 fn candidate(
     conn: &Connection,
     thread_id: &ThreadId,
-    refresh: bool,
+    demand: Demand,
 ) -> Result<Option<Candidate>, Error> {
     let Some(thread) = reads::thread(conn, thread_id)? else {
         return Ok(None);
@@ -215,7 +253,7 @@ fn candidate(
         sequence: reads::latest_sequence(conn, Some(thread_id))?,
         thread,
         project,
-        refresh,
+        demand,
         folders,
     }))
 }
@@ -282,7 +320,7 @@ impl PullRequests {
                 views.mark_unchanged();
                 let open = self.live.open_threads();
                 for id in open.difference(&visible) {
-                    lookups.want(id, false);
+                    lookups.opened(id);
                 }
                 visible = open;
             }
@@ -300,7 +338,10 @@ impl PullRequests {
                 if at <= Instant::now() {
                     start_at = None;
                     let this = self.clone();
-                    let wanted = std::mem::take(&mut lookups.wanted);
+                    let wanted = lookups.take(&self.live);
+                    if wanted.is_empty() {
+                        continue;
+                    }
                     job.spawn(async move { this.find(wanted).await });
                 }
             }
@@ -348,13 +389,17 @@ impl PullRequests {
 
     /// Looks up the branch of a thread now, for a decision that depends on it.
     pub(crate) async fn look_up(&self, thread_id: &ThreadId) {
-        self.find(HashMap::from([(thread_id.clone(), true)])).await;
+        self.find(HashMap::from([(thread_id.clone(), Demand::Refresh)]))
+            .await;
     }
 
     /// The pull request of these threads' branches ended. A newer one may have taken its place,
     /// so its end is stored only when the branch still leads to it.
     pub(super) async fn find_successors(&self, threads: Vec<ThreadId>) {
-        let wanted = threads.into_iter().map(|id| (id, true)).collect();
+        let wanted = threads
+            .into_iter()
+            .map(|id| (id, Demand::Refresh))
+            .collect();
         let candidates = self.candidates(wanted).await;
         for candidate in &candidates {
             self.source.forget_branches(&checkout_of(candidate).await);
@@ -363,21 +408,22 @@ impl PullRequests {
     }
 
     /// Looks up the branches of these threads and stores what is new. Returns where it looked.
-    async fn find(&self, wanted: HashMap<ThreadId, bool>) -> Vec<(ThreadId, Place)> {
+    async fn find(&self, wanted: Wanted) -> Vec<(ThreadId, Place)> {
         let candidates = self.candidates(wanted).await;
         self.find_branches(&candidates).await;
         self.find_in_folders(&candidates).await;
         candidates
             .into_iter()
+            .filter(|candidate| candidate.wanted(&self.live))
             .map(|candidate| (candidate.thread.id.clone(), place(&candidate.thread)))
             .collect()
     }
 
-    async fn candidates(&self, wanted: HashMap<ThreadId, bool>) -> Vec<Candidate> {
+    async fn candidates(&self, wanted: Wanted) -> Vec<Candidate> {
         let read = self.env.store.read(move |conn| {
             wanted
                 .iter()
-                .filter_map(|(id, refresh)| candidate(conn, id, *refresh).transpose())
+                .filter_map(|(id, demand)| candidate(conn, id, *demand).transpose())
                 .collect::<Result<Vec<_>, _>>()
         });
         read.await.unwrap_or_else(|error| {
@@ -386,57 +432,86 @@ impl PullRequests {
         })
     }
 
-    async fn find_branches(&self, candidates: &[Candidate]) {
-        let github_only = self.source.without_gitea();
-        let mut repositories = HashMap::new();
-        for candidate in candidates {
-            let root = candidate.project.workspace_root.as_str();
-            let known = candidate.thread.branch_pull_request.as_ref();
-            match &candidate.thread.branch {
-                Some(_) => {
-                    // Looking up a remote can itself run gt. An open chat in the same project
-                    // must not enable it for other chats.
-                    let enabled = wants_gitea(&self.live, &candidate.thread);
-                    let key = (root, enabled);
-                    if let std::collections::hash_map::Entry::Vacant(slot) = repositories.entry(key)
-                    {
-                        let repository = if enabled {
-                            let wanted = || wants_gitea(&self.live, &candidate.thread);
-                            let read = self.source.repository(Path::new(root), None);
-                            let Some(repository) = while_needed(&self.live, wanted, read).await
-                            else {
-                                continue;
-                            };
-                            repository
-                        } else {
-                            github_only.repository(Path::new(root), None).await
-                        };
-                        slot.insert(repository);
-                    }
-                }
-                // Its branch is gone, and with it the pull request.
-                None if known.is_some_and(Option::is_some) => {
-                    self.save(candidate, None, None).await;
-                }
-                None => {}
+    /// Resolving an SSH address can itself run gt. The same checkout may
+    /// be in this pass for a closed chat as well as an open one.
+    async fn checkout(
+        &self,
+        cache: &mut Checkouts,
+        candidate: &Candidate,
+        cwd: &Path,
+    ) -> Option<Arc<BranchCheckout>> {
+        let enabled = wants_gitea(&self.live, &candidate.thread);
+        let wanted = || {
+            candidate.wanted(&self.live) && (!enabled || wants_gitea(&self.live, &candidate.thread))
+        };
+        if !wanted() {
+            return None;
+        }
+        let entry = cache.entry((cwd.to_owned(), enabled));
+        match entry {
+            std::collections::hash_map::Entry::Occupied(slot) => slot.get().clone(),
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                let source = if enabled {
+                    self.source.clone()
+                } else {
+                    self.source.without_gitea()
+                };
+                let result = while_needed(&self.live, wanted, source.branch_checkout(cwd)).await?;
+                let checkout = result.unwrap_or_else(|error| {
+                    tracing::info!(%error, "a branch repository was not read");
+                    None
+                });
+                slot.insert(checkout.map(Arc::new)).clone()
             }
         }
+    }
+
+    async fn find_branches(&self, candidates: &[Candidate]) {
+        let mut checkouts = Checkouts::new();
         let mut lookups = Vec::new();
-        for candidate in candidates {
-            let root = candidate.project.workspace_root.as_str();
-            let key = (root, wants_gitea(&self.live, &candidate.thread));
-            if let Some(branch) = &candidate.thread.branch
-                && let Some(Some(repository)) = repositories.get(&key)
-            {
-                lookups.push(Lookup {
-                    candidate,
-                    of: BranchOf {
-                        cwd: checkout_of(candidate).await,
-                        branch: branch.clone(),
-                    },
-                    repository: Some(repository),
-                });
-            }
+        for candidate in candidates
+            .iter()
+            .filter(|candidate| candidate.wanted(&self.live))
+        {
+            let Some(branch) = &candidate.thread.branch else {
+                if candidate
+                    .thread
+                    .branch_pull_request
+                    .as_ref()
+                    .is_some_and(Option::is_some)
+                {
+                    self.save(candidate, None, None).await;
+                }
+                continue;
+            };
+            let root = Path::new(&candidate.project.workspace_root);
+            let Some(project) = self.checkout(&mut checkouts, candidate, root).await else {
+                continue;
+            };
+            let cwd = checkout_of(candidate).await;
+            let checkout = if cwd == root {
+                project
+            } else {
+                // A linked worktree can have its own effective URLs and tracking refs.
+                let Some(local) = self.checkout(&mut checkouts, candidate, &cwd).await else {
+                    continue;
+                };
+                if local.repository.host != project.repository.host
+                    || !local
+                        .repository
+                        .name_with_owner()
+                        .eq_ignore_ascii_case(&project.repository.name_with_owner())
+                {
+                    continue;
+                }
+                local
+            };
+            lookups.push(Lookup {
+                candidate,
+                checkout,
+                branch: branch.clone(),
+                folder: false,
+            });
         }
         self.read_branches(&lookups).await;
     }
@@ -445,40 +520,41 @@ impl PullRequests {
         let github_only = self.source.without_gitea();
         let mut linked = HashSet::new();
         for refresh in [true, false] {
-            let (active, closed): (Vec<_>, Vec<_>) = lookups
+            let (gitea, github): (Vec<_>, Vec<_>) = lookups
                 .iter()
-                .filter(|lookup| lookup.candidate.refresh == refresh)
-                .partition(|lookup| lookup.needs_gt(&self.live));
-            for (gt, batch) in [(true, active), (false, closed)] {
+                .filter(|lookup| (lookup.candidate.demand == Demand::Refresh) == refresh)
+                .partition(|lookup| is_gitea(&lookup.checkout.repository.host));
+            for (source, mut batch) in [(&self.source, gitea), (&github_only, github)] {
+                batch.retain(|lookup| lookup.wanted(&self.live));
                 if batch.is_empty() {
                     continue;
                 }
-                let wanted: Vec<_> = batch.iter().map(|lookup| lookup.of.clone()).collect();
-                let answers = if gt {
-                    let interested = || batch.iter().any(|lookup| lookup.needs_gt(&self.live));
-                    let read = self.source.branch_pull_requests(&wanted, refresh);
-                    let Some(answers) = while_needed(&self.live, interested, read).await else {
-                        continue;
-                    };
-                    answers
-                } else {
-                    github_only.branch_pull_requests(&wanted, refresh).await
+                let wanted: Vec<_> = batch
+                    .iter()
+                    .map(|lookup| BranchOf {
+                        checkout: &lookup.checkout,
+                        branch: &lookup.branch,
+                    })
+                    .collect();
+                let interested = || batch.iter().any(|lookup| lookup.wanted(&self.live));
+                let read = source.branch_pull_requests(&wanted, refresh);
+                let Some(answers) = while_needed(&self.live, interested, read).await else {
+                    continue;
                 };
                 for (lookup, answer) in batch.into_iter().zip(answers) {
-                    let of = &lookup.of;
+                    if !lookup.wanted(&self.live) {
+                        continue;
+                    }
                     let detected = match answer {
                         Ok(detected) => detected,
                         Err(error) => {
-                            tracing::info!(branch = of.branch, %error, "a branch was not looked up");
+                            tracing::info!(branch = lookup.branch, %error, "a branch was not looked up");
                             continue;
                         }
                     };
                     let thread = &lookup.candidate.thread;
-                    if let Some(repository) = lookup.repository {
-                        if !is_gitea(&repository.host) || wants_gitea(&self.live, thread) {
-                            self.associate(lookup.candidate, of, repository, detected.as_ref())
-                                .await;
-                        }
+                    if !lookup.folder {
+                        self.associate(lookup, detected.as_ref()).await;
                         continue;
                     }
                     let Some(pull) = detected.filter(|pull| pull.state == State::Open) else {
@@ -497,13 +573,9 @@ impl PullRequests {
         }
     }
 
-    async fn associate(
-        &self,
-        candidate: &Candidate,
-        of: &BranchOf,
-        repository: &Locator,
-        detected: Option<&PullRequest>,
-    ) {
+    async fn associate(&self, lookup: &Lookup<'_>, detected: Option<&PullRequest>) {
+        let candidate = lookup.candidate;
+        let repository = &lookup.checkout.repository;
         let thread = &candidate.thread;
         let known = thread.branch_pull_request.clone().flatten();
         let name = repository.name_with_owner();
@@ -522,7 +594,7 @@ impl PullRequests {
             };
             let previous = known.as_ref().filter(|known| is_same(known, &found));
             let previous = previous.and_then(|known| known.snapshot.as_ref());
-            found.snapshot = Some(links::snapshot(pull, previous, self.env.clock.now()));
+            found.snapshot = Some(links::branch_snapshot(pull, previous, self.env.clock.now()));
             (pull, found)
         });
         let mut branch = found.as_ref().map(|(_, found)| found.clone());
@@ -534,7 +606,7 @@ impl PullRequests {
                 .is_some_and(|known| is_same(known, reference))
             && !self
                 .source
-                .checked_out_pull_request(&of.cwd, &of.branch, &pull.url)
+                .checked_out_pull_request(&lookup.checkout.cwd, &lookup.branch, &pull.url)
                 .await
         {
             branch = None;
@@ -552,7 +624,7 @@ impl PullRequests {
                 return;
             }
             match self.ended_on(known).await {
-                Ok(Some(ended)) if ended.head_branch == of.branch => {
+                Ok(Some(ended)) if ended.head_branch == lookup.branch => {
                     branch = Some(ThreadLinkedPullRequest {
                         snapshot: Some(ended),
                         ..known.clone()
@@ -590,7 +662,7 @@ impl PullRequests {
             }
             _ => false,
         };
-        if !unchanged || linked.is_some() {
+        if (!unchanged || linked.is_some()) && lookup.wanted(&self.live) {
             self.save(candidate, branch, linked).await;
         }
     }
@@ -669,20 +741,25 @@ impl PullRequests {
     /// open pull request there is linked like one the thread opened.
     async fn find_in_folders(&self, candidates: &[Candidate]) {
         let mut lookups = Vec::new();
+        let mut checkouts = Checkouts::new();
         for candidate in candidates {
             for cwd in &candidate.folders {
-                let Some(branch) = self.source.own_branch(cwd).await else {
+                let wanted = || candidate.wanted(&self.live);
+                let Some(Some(branch)) =
+                    while_needed(&self.live, wanted, self.source.own_branch(cwd)).await
+                else {
                     continue;
                 };
                 let thread = &candidate.thread;
                 if thread.worktree_path.is_none() || thread.branch.as_ref() == Some(&branch) {
+                    let Some(checkout) = self.checkout(&mut checkouts, candidate, cwd).await else {
+                        continue;
+                    };
                     lookups.push(Lookup {
                         candidate,
-                        of: BranchOf {
-                            cwd: cwd.clone(),
-                            branch,
-                        },
-                        repository: None,
+                        checkout,
+                        branch,
+                        folder: true,
                     });
                 }
             }
@@ -748,7 +825,7 @@ mod tests {
             thread,
             project,
             sequence: 0,
-            refresh: true,
+            demand: Demand::Refresh,
             folders: Vec::new(),
         }
     }
@@ -758,57 +835,41 @@ mod tests {
         let live = Live::default();
         let first = on_branch("thread:1");
         let second = on_branch("thread:2");
-        let forge = Locator {
-            host: "https://forge.example".into(),
-            owner: "o".into(),
-            name: "r".into(),
-        };
-        let github = Locator {
-            host: "github.com".into(),
-            ..forge.clone()
-        };
-        let of = BranchOf {
-            cwd: "work".into(),
-            branch: "feature".into(),
-        };
-        let lookups = [
-            Lookup {
-                candidate: &first,
-                of: of.clone(),
-                repository: Some(&forge),
-            },
-            Lookup {
-                candidate: &second,
-                of: of.clone(),
-                repository: Some(&forge),
-            },
-            Lookup {
-                candidate: &first,
-                of: of.clone(),
-                repository: None,
-            },
-            Lookup {
-                candidate: &second,
-                of: of.clone(),
-                repository: None,
-            },
-            Lookup {
-                candidate: &first,
-                of,
-                repository: Some(&github),
-            },
-        ];
-        let enabled = || lookups.each_ref().map(|lookup| lookup.needs_gt(&live));
-        assert_eq!(enabled(), [false; 5]);
         let view = live.view(&first.thread.id);
-        assert_eq!(enabled(), [true, false, true, false, false]);
-        let wanted = || lookups.iter().any(|lookup| lookup.needs_gt(&live));
+        assert!(wants_gitea(&live, &first.thread));
+        assert!(!wants_gitea(&live, &second.thread));
+        let wanted = || wants_gitea(&live, &first.thread);
         let reading = async move {
             drop(view);
             std::future::pending::<()>().await
         };
         assert_eq!(while_needed(&live, wanted, reading).await, None);
-        assert_eq!(enabled(), [false; 5]);
+        assert!(!wants_gitea(&live, &first.thread));
+    }
+
+    #[test]
+    fn ten_abandoned_views_leave_only_the_last_and_independent_requests() {
+        let live = Live::default();
+        let mut lookups = Lookups::default();
+        let ids: Vec<_> = (0..11)
+            .map(|i| ThreadId::new(format!("thread:{i}")).unwrap())
+            .collect();
+        for id in &ids[..10] {
+            let _view = live.view(id);
+            lookups.opened(id);
+        }
+        let _view = live.view(&ids[10]);
+        lookups.opened(&ids[10]);
+        let wanted = lookups.take(&live);
+        assert_eq!(wanted.len(), 1);
+        assert!(wanted.contains_key(&ids[10]));
+        lookups.opened(&ids[0]);
+        lookups.want(&ids[0], false);
+        lookups.want(&ids[1], true);
+        lookups.opened(&ids[1]);
+        let wanted = lookups.take(&live);
+        assert!(wanted[&ids[0]] == Demand::Branch);
+        assert!(wanted[&ids[1]] == Demand::Refresh);
     }
 
     #[test]

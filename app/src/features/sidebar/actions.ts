@@ -1,7 +1,7 @@
 // What a click, a menu line, a shortcut or a drop does to threads, with its question before
 // and its way back after.
 import { untracked } from "nsh";
-import { chatKey, client, confirm, currentChat, findProject, findThread, navigate, route, setting, type ChatRef } from "../../shell/api";
+import { chatKey, client, confirm, currentChat, findProject, findThread, localKey, navigate, route, setting, type ChatRef } from "../../shell/api";
 import { askedToFind } from "../../shell/find";
 import { askAboutWorktree, setWorkspaceChoice, type WorkspaceChoice } from "../../shell/git";
 import { openPalette } from "../../shell/Palette";
@@ -180,6 +180,6 @@ export function newThread() {
   const here = projectInUse();
   if (here) return startThread(here.server, here.projectId);
   // The first screen of a phone is the list itself, not a new chat.
-  if (onePage()) return startThread(untracked(() => client().connections()[0]?.server) ?? "local", null);
+  if (onePage()) return startThread(untracked(() => client().connections()[0]?.server) ?? localKey(), null);
   navigate({ name: "home" });
 }

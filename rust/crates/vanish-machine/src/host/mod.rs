@@ -3,6 +3,8 @@
 mod admission;
 mod alerts;
 mod cpu;
+#[cfg(any(unix, test))]
+mod headroom;
 #[cfg(unix)]
 mod linux;
 mod mounts;
@@ -19,7 +21,7 @@ use vanish_contracts::{
     HostResourcesSnapshot, ThreadId,
 };
 
-use crate::disk::{DiskSpace, SlowPaths, disk_space};
+use crate::disk::{Destination, DiskSpace, SlowPaths, destination, disk_space};
 use crate::live::{Live, Watch};
 use crate::time::now_ms;
 use mounts::Mount;
@@ -61,11 +63,18 @@ pub struct HostResources {
 
 struct Shared {
     folders: Vec<PathBuf>,
+    agent_slice: Option<String>,
     agent_groups: Box<dyn Fn() -> Option<AgentGroups> + Send + Sync>,
-    slow: SlowPaths,
+    space: SlowPaths<DiskSpace>,
+    destinations: SlowPaths<Destination>,
+    canonical: SlowPaths<PathBuf>,
+    drives: SlowPaths<Vec<Mount>>,
+    #[cfg(windows)]
+    queue: SlowPaths<u64>,
     capacity: tokio::sync::Mutex<Capacity>,
     snapshot: tokio::sync::Mutex<Snapshots>,
     pressure: tokio::sync::Mutex<PressureState>,
+    sampled: tokio::sync::watch::Sender<()>,
     admission: admission::Admission,
     disk_level: Mutex<Level>,
     live: Arc<Live<HostPressure>>,
@@ -107,6 +116,15 @@ impl HostResources {
         folders: impl IntoIterator<Item = PathBuf>,
         agent_groups: impl Fn() -> Option<AgentGroups> + Send + Sync + 'static,
     ) -> Self {
+        Self::for_agents(folders, None, agent_groups)
+    }
+
+    /// Placement needs only the target slice, even before there are any agent scopes to list.
+    pub fn for_agents(
+        folders: impl IntoIterator<Item = PathBuf>,
+        agent_slice: Option<String>,
+        agent_groups: impl Fn() -> Option<AgentGroups> + Send + Sync + 'static,
+    ) -> Self {
         let mut unique: Vec<PathBuf> = Vec::new();
         for folder in folders {
             if !unique.contains(&folder) {
@@ -116,11 +134,18 @@ impl HostResources {
         Self {
             shared: Arc::new(Shared {
                 folders: unique,
+                agent_slice,
                 agent_groups: Box::new(agent_groups),
-                slow: SlowPaths::default(),
+                space: SlowPaths::default(),
+                destinations: SlowPaths::default(),
+                canonical: SlowPaths::default(),
+                drives: SlowPaths::default(),
+                #[cfg(windows)]
+                queue: SlowPaths::default(),
                 capacity: tokio::sync::Mutex::default(),
                 snapshot: tokio::sync::Mutex::default(),
                 pressure: tokio::sync::Mutex::default(),
+                sampled: tokio::sync::watch::Sender::new(()),
                 admission: admission::Admission::default(),
                 disk_level: Mutex::new(Level::None),
                 live: Live::new(),
@@ -160,8 +185,8 @@ impl HostResources {
         }
         // Since the last snapshot, because a short look would miss bursts.
         let (now, before) = read_cpu_since(state.cpu.take()).await;
-        let agents = (self.shared.agent_groups)();
-        let memory = tokio::task::spawn_blocking(move || read_memory(agents.as_ref())).await;
+        let slice = self.shared.agent_slice.clone();
+        let memory = tokio::task::spawn_blocking(move || read_memory(slice.as_deref())).await;
         let (total, available) = memory.ok().flatten().unwrap_or((0, 0));
         let snapshot = HostResourcesSnapshot {
             sampled_at: now_ms(),
@@ -222,30 +247,32 @@ impl HostResources {
     /// The actual destination volume may be different from every drive in the gauge.
     /// For a worktree yet to be made, use the nearest existing parent.
     pub async fn free_at(&self, path: &Path) -> Option<u64> {
-        self.shared
-            .slow
-            .ask(path, DISK_LIMIT, |path| {
-                for ancestor in path.ancestors() {
-                    match disk_space(ancestor) {
-                        Ok(space) if space.total_bytes > 0 => return Some(space.free_bytes),
-                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                        _ => return None,
-                    }
-                }
-                None
-            })
-            .await
-            .flatten()
+        Some(
+            self.shared
+                .destinations
+                .ask(path, DISK_LIMIT, destination)
+                .await?
+                .free,
+        )
+    }
+
+    /// The volume of this destination and the bytes still available to this user.
+    pub async fn volume_at(&self, path: &Path) -> Option<(u64, u64)> {
+        let disk = self
+            .shared
+            .destinations
+            .ask(path, DISK_LIMIT, destination)
+            .await?;
+        Some((disk.volume?, disk.free))
     }
 
     async fn space(&self, path: &Path) -> Option<DiskSpace> {
-        let space = self
-            .shared
-            .slow
-            .ask(path, DISK_LIMIT, disk_space)
-            .await?
-            .ok()?;
-        (space.total_bytes > 0).then_some(space)
+        self.shared
+            .space
+            .ask(path, DISK_LIMIT, |path| {
+                disk_space(path).ok().filter(|space| space.total_bytes > 0)
+            })
+            .await
     }
 
     /// The space of the folders of Vanish, asked at the same time.
@@ -306,17 +333,17 @@ impl HostResources {
         for folder in &self.shared.folders {
             let real = self
                 .shared
-                .slow
-                .ask(folder, FOLDER_LIMIT, |path| path.canonicalize())
+                .canonical
+                .ask(folder, FOLDER_LIMIT, |path| path.canonicalize().ok())
                 .await;
-            let real = real.and_then(Result::ok).unwrap_or_else(|| folder.clone());
+            let real = real.unwrap_or_else(|| folder.clone());
             folders.push(real.to_string_lossy().into_owned());
         }
-        let ask = move |_: &Path| mounts::list(&folders);
+        let ask = move |_: &Path| Some(mounts::list(&folders));
         let all = Path::new("the list of drives");
         let mut drives = self
             .shared
-            .slow
+            .drives
             .ask(all, OTHER_DISKS_LIMIT, ask)
             .await
             .unwrap_or_default();
@@ -341,11 +368,14 @@ impl HostResources {
             }
         }
         let began = Instant::now();
-        let agents = (self.shared.agent_groups)();
-        let groups = agents.clone();
-        let stalls =
-            tokio::task::spawn_blocking(move || read_stalls(groups.as_ref(), protected)).await;
-        let mut sample = stalls.unwrap_or_default();
+        let source = Arc::clone(&self.shared);
+        let (agents, mut sample) = tokio::task::spawn_blocking(move || {
+            let agents = (source.agent_groups)();
+            let stalls = read_stalls(agents.as_ref(), protected);
+            (agents, stalls)
+        })
+        .await
+        .unwrap_or_default();
         sample.protected = protected;
         // Protection also needs the idle share on systems without stall counters.
         let previous = state.tracker.levels.cpu;
@@ -369,12 +399,11 @@ impl HostResources {
                     return None;
                 }
                 self.shared
-                    .slow
+                    .queue
                     .ask(Path::new("physical disk queue"), DISK_LIMIT, |_| {
                         crate::sys::disk_queue()
                     })
                     .await
-                    .flatten()
             };
             let (spaces, queue) = tokio::join!(self.own_spaces(), queue);
             sample.disk_queue = queue;
@@ -415,6 +444,7 @@ impl HostResources {
             report: state.tracker.report(sample.disk, agents),
         };
         state.last = Some(observed.clone());
+        let _ = self.shared.sampled.send(());
         observed
     }
 }
@@ -439,7 +469,7 @@ async fn read_cpu_since(
 type AgentCpu = Option<(Instant, HashMap<String, u64>)>;
 
 #[cfg(windows)]
-fn read_memory(_agents: Option<&AgentGroups>) -> Option<(u64, u64)> {
+fn read_memory(_slice: Option<&str>) -> Option<(u64, u64)> {
     crate::sys::memory().ok()
 }
 
@@ -521,7 +551,7 @@ mod tests {
 
     #[tokio::test]
     async fn placement_can_read_while_the_gauge_is_waiting_on_a_drive() {
-        let host = HostResources::new([], || None);
+        let host = HostResources::new([], || panic!("placement must not enumerate agents"));
         let drives = host.shared.snapshot.lock().await;
         let first = tokio::time::timeout(Duration::from_secs(10), host.capacity())
             .await
@@ -539,6 +569,13 @@ mod tests {
         let not_yet = Path::new(env!("CARGO_MANIFEST_DIR")).join("new project/worktrees/move");
         let host = HostResources::new([], || None);
         assert!(host.free_at(&not_yet).await.is_some());
+        let (volume, free) = host.volume_at(&not_yet).await.unwrap();
+        assert!(free > 0);
+        let (parent, _) = host
+            .volume_at(Path::new(env!("CARGO_MANIFEST_DIR")))
+            .await
+            .unwrap();
+        assert_eq!(volume, parent);
     }
 
     #[tokio::test]

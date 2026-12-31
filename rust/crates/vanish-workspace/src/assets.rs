@@ -228,20 +228,7 @@ fn open_media(path: &str) -> Option<Media> {
     {
         return None;
     }
-    let identity = match file_id::get_file_id(path).ok()? {
-        file_id::FileId::Inode {
-            device_id,
-            inode_number,
-        } => format!("{device_id}:{inode_number}"),
-        file_id::FileId::LowRes {
-            volume_serial_number,
-            file_index,
-        } => format!("{volume_serial_number}:{file_index}"),
-        file_id::FileId::HighRes {
-            volume_serial_number,
-            file_id,
-        } => format!("{volume_serial_number}:{file_id}"),
-    };
+    let identity = paths::file_identity(Path::new(path)).ok()?;
     Some(Media { file, identity })
 }
 

@@ -240,6 +240,8 @@ mod tests {
         settings: Mutex<Arc<ServerSettings>>,
         power: Mutex<PowerState>,
         asked_for_power: Mutex<usize>,
+        busy_until: Mutex<Option<Instant>>,
+        pulled: tokio::sync::Notify,
         /// How long the checks of the accounts take.
         slow: Duration,
         done: Mutex<Vec<(Job, u64)>>,
@@ -253,6 +255,13 @@ mod tests {
         async fn power(&self) -> PowerState {
             *self.asked_for_power.lock().unwrap() += 1;
             *self.power.lock().unwrap()
+        }
+
+        async fn background_busy(&self) -> bool {
+            self.busy_until
+                .lock()
+                .unwrap()
+                .is_some_and(|at| Instant::now() < at)
         }
 
         fn can_update(&self) -> bool {
@@ -278,6 +287,9 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push((job, self.started.elapsed().as_secs()));
+            if job == Job::Pulls {
+                self.pulled.notify_one();
+            }
             if job == Job::Accounts {
                 tokio::time::sleep(self.slow).await;
             }
@@ -298,6 +310,8 @@ mod tests {
                 settings: Mutex::new(Arc::new(serde_json::from_value(settings).unwrap())),
                 power: Mutex::default(),
                 asked_for_power: Mutex::default(),
+                busy_until: Mutex::default(),
+                pulled: tokio::sync::Notify::new(),
                 slow,
                 done: Mutex::default(),
             });
@@ -344,6 +358,22 @@ mod tests {
             }
             std::mem::take(&mut *self.fake.done.lock().unwrap())
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn unattended_pulls_wait_through_sustained_pressure_then_run_once() {
+        let bench = Bench::start(
+            json!({"defaultAutoPull": true, "protectThisPc": true}),
+            Duration::ZERO,
+        );
+        *bench.fake.busy_until.lock().unwrap() = Some(bench.fake.started + 2 * PAUSE);
+        tokio::time::timeout(3 * PAUSE, bench.fake.pulled.notified())
+            .await
+            .unwrap();
+        assert_eq!(
+            *bench.fake.done.lock().unwrap(),
+            [(Job::Pulls, 2 * PAUSE.as_secs())]
+        );
     }
 
     #[tokio::test(start_paused = true)]

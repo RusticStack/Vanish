@@ -57,11 +57,19 @@ pub struct ServerTarget {
     pub this_machine: bool,
     /// Refuse a host that is a different server than the one saved.
     pub environment_id: Option<String>,
+    /// The tunnel now at this address. A replacement can use the same local port.
+    pub link_generation: u64,
     /// Where its address may lead.
     pub reach: Reach,
 }
 
 impl ServerTarget {
+    pub(crate) fn same_route(&self, other: &Self) -> bool {
+        self.url == other.url
+            && self.link_generation == other.link_generation
+            && self.reach == other.reach
+    }
+
     pub fn new(key: ServerKey, label: impl Into<String>, url: impl Into<String>) -> Self {
         Self {
             key,
@@ -69,6 +77,7 @@ impl ServerTarget {
             url: url.into(),
             this_machine: false,
             environment_id: None,
+            link_generation: 0,
             reach: Reach::default(),
         }
     }
@@ -133,6 +142,8 @@ impl FailureReason {
 pub struct Failure {
     pub reason: FailureReason,
     pub message: String,
+    /// The different server that answered, before any work was sent.
+    pub replacement: Option<String>,
 }
 
 impl Failure {
@@ -140,6 +151,7 @@ impl Failure {
         Self {
             reason,
             message: message.into(),
+            replacement: None,
         }
     }
 }

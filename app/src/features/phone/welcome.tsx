@@ -9,7 +9,7 @@ import { AskNotices } from "./notices";
 export function Welcome(props: { onDone: () => void }) {
   const added = signal<string | null>(null);
   const save = (found: Reached) => {
-    Computers.add(found.host, found.port, found.name);
+    Computers.add(found.host, found.port, found.name, found.environmentId);
     added.set(found.name);
   };
   return (

@@ -8,6 +8,9 @@ use super::text;
 /// How long typing rests before it is written, in milliseconds.
 pub const SAVE_AFTER: u64 = 500;
 
+/// Read the file again before a further attempt can make this set any larger.
+const MAX_UNCONFIRMED: usize = 32;
+
 /// The server's name for a text: its length in UTF-16 units and its SHA-256.
 #[must_use]
 pub fn revision(text: &str) -> String {
@@ -35,18 +38,31 @@ pub struct Read {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Write {
     pub text: String,
-    /// The texts it may replace. `None` replaces whatever is there.
+    /// The revisions it may replace. `None` replaces whatever is there.
     pub replaces: Option<Vec<String>>,
 }
 
-/// Why a write did not happen.
+/// Why a write could not be confirmed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refusal {
     /// The file on disk is not the one that was edited.
     ChangedOnDisk,
+    /// The request was refused before the file could be changed.
+    Rejected(String),
     /// It may or may not have been written: the connection dropped.
     Unknown(String),
+    /// The write may have stopped part way, or the worker may still be writing.
     Failed(String),
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Verification {
+    #[default]
+    Idle,
+    Needed,
+    Reading {
+        retry: bool,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -61,14 +77,18 @@ struct Sent {
 #[derive(Debug, Clone, Default)]
 pub struct Document {
     disk: Read,
+    disk_revision: Option<String>,
     /// The text on disk with `\n` line ends, as the editor holds it.
     base: String,
     /// What must be on disk, including an undo while a write may still arrive.
     edited: Option<String>,
+    /// The revision of the last attempt while neither the edit nor its line endings changed.
+    edited_revision: Option<String>,
     breaks: usize,
     sent: Option<Sent>,
-    /// Texts a write may have left on disk without telling.
+    /// Distinct revisions a write may have left on disk without telling.
     maybe: Vec<String>,
+    verification: Verification,
     conflict: bool,
     failure: Option<String>,
     /// Counts the texts that came from outside: the editor starts over with each.
@@ -110,7 +130,7 @@ impl Document {
 
     #[must_use]
     pub fn saving(&self) -> bool {
-        self.sent.is_some()
+        self.sent.is_some() || matches!(self.verification, Verification::Reading { .. })
     }
 
     /// The file on disk was changed by someone else: the user has to choose.
@@ -131,7 +151,12 @@ impl Document {
             return;
         }
         self.breaks = text::edited_breaks(self.text(), &text, self.breaks);
-        let dirty = self.saving() || !self.maybe.is_empty() || text != self.base;
+        self.edited_revision = None;
+        let dirty = self.saving()
+            || self.needs_read()
+            || self.conflict
+            || !self.maybe.is_empty()
+            || text != self.base;
         self.edited = dirty.then_some(text);
         if self.edited.is_none() {
             self.conflict = false;
@@ -158,6 +183,8 @@ impl Document {
             return false;
         }
         self.maybe.clear();
+        self.disk_revision = None;
+        self.edited_revision = None;
         self.conflict = false;
         self.failure = None;
         let base = plain(&read.text);
@@ -173,12 +200,15 @@ impl Document {
 
     /// What to write now. Nothing while a write is on its way or the user has to choose.
     pub fn save(&mut self) -> Option<Write> {
-        if self.sent.is_some() || self.conflict || !self.editable() {
+        if self.sent.is_some() || self.needs_read() || self.conflict || !self.editable() {
             return None;
         }
         let write = self.write()?;
-        let mut replaces = vec![revision(&self.disk.text)];
-        replaces.extend(self.maybe.iter().map(|text| revision(text)));
+        let disk = self
+            .disk_revision
+            .get_or_insert_with(|| revision(&self.disk.text));
+        let mut replaces = vec![disk.clone()];
+        replaces.extend(self.maybe.iter().cloned());
         Some(Write {
             replaces: Some(replaces),
             ..write
@@ -187,7 +217,7 @@ impl Document {
 
     /// Writes the text on screen over whatever is on disk: the user chose it.
     pub fn overwrite(&mut self) -> Option<Write> {
-        if self.sent.is_some() || !self.editable() {
+        if self.sent.is_some() || self.needs_read() || !self.editable() {
             return None;
         }
         self.write()
@@ -215,6 +245,7 @@ impl Document {
         self.disk.bytes = sent.written.len() as u64;
         self.disk.text = sent.written;
         self.base = sent.text;
+        self.disk_revision = self.edited_revision.take();
         self.maybe.clear();
         self.conflict = false;
         self.failure = None;
@@ -228,21 +259,104 @@ impl Document {
         let Some(sent) = self.sent.take() else {
             return;
         };
-        if matches!(refusal, Refusal::Failed(_))
-            && self.maybe.is_empty()
-            && self.edited.as_ref() == Some(&self.base)
-        {
-            self.edited = None;
-            return;
-        }
+        let failed = matches!(refusal, Refusal::Failed(_));
         match refusal {
-            Refusal::ChangedOnDisk => self.conflict = self.unsaved(),
-            Refusal::Unknown(why) => {
-                self.maybe.push(sent.written);
+            Refusal::ChangedOnDisk => self.changed_on_disk(),
+            Refusal::Rejected(why) => {
+                if self.maybe.is_empty()
+                    && !self.conflict
+                    && self.edited.as_ref() == Some(&self.base)
+                {
+                    self.edited = None;
+                } else {
+                    self.failure = Some(why);
+                }
+            }
+            Refusal::Unknown(why) | Refusal::Failed(why) => {
+                let written = if self.edited.as_ref() == Some(&sent.text) {
+                    self.edited_revision
+                        .get_or_insert_with(|| revision(&sent.written))
+                        .clone()
+                } else {
+                    revision(&sent.written)
+                };
+                if self.disk_revision.as_ref() != Some(&written) && !self.maybe.contains(&written) {
+                    self.maybe.push(written);
+                }
+                if failed || self.conflict || self.maybe.len() >= MAX_UNCONFIRMED {
+                    self.verification = Verification::Needed;
+                }
                 self.failure = Some(why);
             }
-            Refusal::Failed(why) => self.failure = Some(why),
         }
+    }
+
+    /// A possibly partial write or too many lost replies require a fresh read before saving.
+    #[must_use]
+    pub fn needs_read(&self) -> bool {
+        self.verification != Verification::Idle
+    }
+
+    /// A retry requested during a read waits for that same answer.
+    pub fn verify(&mut self, retry: bool) -> bool {
+        match &mut self.verification {
+            Verification::Idle => false,
+            Verification::Needed => {
+                self.verification = Verification::Reading { retry };
+                true
+            }
+            Verification::Reading { retry: again } => {
+                *again |= retry;
+                false
+            }
+        }
+    }
+
+    /// A failed read proves nothing. Keep the error, text and every revision.
+    pub fn unavailable(&mut self) {
+        if matches!(self.verification, Verification::Reading { .. }) {
+            self.verification = Verification::Needed;
+        }
+    }
+
+    /// The worker finished and this is what is on disk. A missing file, or text unlike
+    /// anything we could have written, is a conflict. True to resume a waiting save.
+    pub fn verified(&mut self, read: Option<Read>) -> bool {
+        let Verification::Reading { retry } = self.verification else {
+            return false;
+        };
+        self.verification = Verification::Idle;
+        let Some(read) = read.filter(|read| !read.truncated && !read.read_only) else {
+            self.changed_on_disk();
+            return false;
+        };
+        if read.text != self.disk.text {
+            let base = plain(&read.text);
+            let current = revision(&read.text);
+            if self.edited.as_ref() != Some(&base) && !self.maybe.contains(&current) {
+                self.changed_on_disk();
+                return false;
+            }
+            self.base = base;
+            self.disk_revision = Some(current);
+            self.edited_revision = None;
+        }
+        self.disk = read;
+        self.maybe.clear();
+        self.conflict = false;
+        if self.edited.as_ref() == Some(&self.base) {
+            self.edited = None;
+            self.edited_revision = None;
+            self.failure = None;
+        }
+        retry && self.unsaved()
+    }
+
+    fn changed_on_disk(&mut self) {
+        self.maybe.clear();
+        self.edited_revision = None;
+        self.conflict = self.unsaved();
+        self.failure = None;
     }
 
     /// Drops the text on screen for the one on disk.
@@ -250,6 +364,9 @@ impl Document {
         if self.saving() {
             return;
         }
+        self.maybe.clear();
+        self.verification = Verification::Idle;
+        self.edited_revision = None;
         if self.edited.take().is_some() {
             self.breaks = self.base.matches('\n').count();
             self.generation += 1;
@@ -310,13 +427,17 @@ fn line(text: &str) -> &str {
 mod tests {
     use super::*;
 
-    fn open(text: &str) -> Document {
-        let mut file = Document::default();
-        file.read(Read {
+    fn read(text: &str) -> Read {
+        Read {
             text: text.to_owned(),
             bytes: text.len() as u64,
             ..Read::default()
-        });
+        }
+    }
+
+    fn open(text: &str) -> Document {
+        let mut file = Document::default();
+        file.read(read(text));
         file
     }
 
@@ -385,15 +506,158 @@ mod tests {
     }
 
     #[test]
-    fn a_rejected_write_leaves_its_undo_clean() {
+    fn only_a_proven_refusal_leaves_its_undo_clean() {
         let mut file = open("one");
         file.edit("two".to_owned());
         file.save().unwrap();
         file.edit("one".to_owned());
-        file.refused(Refusal::Failed("disk full".to_owned()));
+        file.refused(Refusal::Rejected("offline before sending".to_owned()));
         assert!(!file.unsaved());
         assert_eq!(file.failure(), None);
         assert!(file.save().is_none());
+    }
+
+    #[test]
+    fn a_refusal_before_sending_does_not_rule_out_an_earlier_lost_reply() {
+        let mut file = open("one");
+        file.edit("two".to_owned());
+        file.save().unwrap();
+        file.refused(Refusal::Unknown("offline".to_owned()));
+        file.edit("one".to_owned());
+        file.save().unwrap();
+        file.refused(Refusal::Rejected("busy".to_owned()));
+        assert!(file.unsaved());
+        assert_eq!(file.failure(), Some("busy"));
+        assert_eq!(
+            file.save().unwrap().replaces,
+            Some(vec![revision("one"), revision("two")])
+        );
+    }
+
+    fn uncertain_undo() -> Document {
+        let mut file = open("one\r\n");
+        file.edit("two\n".to_owned());
+        assert_eq!(file.save().unwrap().text, "two\r\n");
+        file.edit("one\n".to_owned());
+        file.refused(Refusal::Failed("disk full".to_owned()));
+        assert_eq!(file.failure(), Some("disk full"));
+        assert!(file.unsaved() && file.needs_read());
+        assert!(file.save().is_none() && file.overwrite().is_none());
+        assert!(file.verify(false));
+        file
+    }
+
+    #[test]
+    fn a_partial_write_or_an_external_edit_cannot_erase_the_undo() {
+        for disk in [
+            Some(read("tw")),
+            Some(read("two\n")),
+            Some(read("someone else\r\n")),
+            Some(Read {
+                truncated: true,
+                ..read("one\r\n")
+            }),
+            Some(Read {
+                read_only: true,
+                ..read("one\r\n")
+            }),
+            None,
+        ] {
+            let mut file = uncertain_undo();
+            assert!(!file.verify(true));
+            assert!(!file.verified(disk));
+            assert!(file.unsaved() && file.conflict());
+            assert_eq!(file.text(), "one\n");
+            file.edit("one\n".to_owned());
+            assert!(file.unsaved() && file.save().is_none());
+            assert_eq!(file.overwrite().unwrap().text, "one\r\n");
+        }
+    }
+
+    #[test]
+    fn a_write_that_failed_before_changing_the_file_is_clean_only_after_a_read() {
+        let mut file = uncertain_undo();
+        file.unavailable();
+        assert!(file.unsaved() && !file.saving() && file.needs_read());
+        assert_eq!(file.failure(), Some("disk full"));
+        assert!(file.verify(true));
+        assert!(!file.verified(Some(read("one\r\n"))));
+        assert_eq!(file.disk().text, "one\r\n");
+        assert!(!file.unsaved() && !file.conflict() && !file.needs_read());
+        assert_eq!(file.failure(), None);
+    }
+
+    #[test]
+    fn a_late_success_leaves_the_undo_ready_to_replace_just_that_revision() {
+        let mut file = uncertain_undo();
+        assert!(!file.verified(Some(read("two\r\n"))));
+        assert_eq!(file.disk().text, "two\r\n");
+        assert!(file.unsaved() && !file.conflict());
+        assert_eq!(file.failure(), Some("disk full"));
+        let undo = file.save().unwrap();
+        assert_eq!(undo.text, "one\r\n");
+        assert_eq!(undo.replaces, Some(vec![revision("two\r\n")]));
+        file.refused(Refusal::ChangedOnDisk);
+        assert!(file.conflict() && file.unsaved());
+        assert_eq!(file.text(), "one\n");
+    }
+
+    #[test]
+    fn typing_during_verification_resumes_only_after_that_read() {
+        let mut file = uncertain_undo();
+        file.edit("three\n".to_owned());
+        assert!(!file.verify(true));
+        assert!(file.verified(Some(read("two\r\n"))));
+        assert_eq!(file.save().unwrap().text, "three\r\n");
+        assert!(!file.saved());
+        assert_eq!(file.disk().text, "three\r\n");
+    }
+
+    #[test]
+    fn a_hundred_lost_replies_keep_one_distinct_written_revision() {
+        let mut file = open("a\r\n");
+        file.edit("b😀\n".to_owned());
+        for _ in 0..100 {
+            let write = file.save().unwrap();
+            assert_eq!(write.text, "b😀\r\n");
+            file.refused(Refusal::Unknown("offline".to_owned()));
+        }
+        assert_eq!(file.maybe, [revision("b😀\r\n")]);
+        assert!(!file.needs_read());
+        file.edit("c\n".to_owned());
+        let next = file.save().unwrap();
+        assert_eq!(
+            next.replaces,
+            Some(vec![revision("a\r\n"), revision("b😀\r\n")])
+        );
+        file.refused(Refusal::Unknown("offline".to_owned()));
+        assert_eq!(file.maybe, [revision("b😀\r\n"), revision("c\r\n")]);
+        assert_eq!(file.text(), "c\n");
+    }
+
+    #[test]
+    fn a_full_set_of_revisions_needs_a_read_without_forgetting_even_the_oldest() {
+        let mut file = open("base");
+        for n in 0..MAX_UNCONFIRMED {
+            file.edit(n.to_string());
+            file.save().unwrap();
+            file.refused(Refusal::Unknown("offline".to_owned()));
+        }
+        file.edit("keep me".to_owned());
+        assert!(file.needs_read() && file.save().is_none());
+        assert!(file.verify(true));
+        file.unavailable();
+        assert_eq!(file.maybe.len(), MAX_UNCONFIRMED);
+        assert!(file.unsaved() && file.verify(true));
+        let mut other = file.clone();
+        assert!(!other.verified(Some(read("unexpected"))));
+        assert!(other.conflict() && other.save().is_none());
+        assert_eq!(other.text(), "keep me");
+        assert!(file.verified(Some(read("0"))));
+        assert!(file.maybe.is_empty());
+        let next = file.save().unwrap();
+        assert_eq!(next.text, "keep me");
+        assert_eq!(next.replaces, Some(vec![revision("0")]));
     }
 
     #[test]

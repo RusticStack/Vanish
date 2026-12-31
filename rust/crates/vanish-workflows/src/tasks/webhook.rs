@@ -8,9 +8,9 @@ use vanish_db::rusqlite::{Connection, OptionalExtension as _, Transaction, param
 use wire::ScheduledTaskSchedule as Schedule;
 use wire::ScheduledTaskWebhookDeliveryOutcome as Outcome;
 
-use super::run::{Ran, Trigger, command_id, message_id};
+use super::run::{Ran, Trigger};
 use super::store::{self, Record};
-use super::{ScheduledTasks, TaskError, thread_mode};
+use super::{ScheduledTasks, TaskError};
 use crate::hook::{self, Request, filter, template};
 use crate::time;
 
@@ -221,7 +221,7 @@ fn release_replay(tx: &Transaction<'_>, delivery_id: &str) -> Result<(), TaskErr
 }
 
 /// A delivery that will not run: says why in the log and lets the sender's retry in.
-fn fail(tx: &Transaction<'_>, delivery_id: &str, reason: &str) -> Result<(), TaskError> {
+pub(super) fn fail(tx: &Transaction<'_>, delivery_id: &str, reason: &str) -> Result<(), TaskError> {
     tx.prepare_cached(
         "UPDATE scheduled_task_deliveries
          SET record = json_set(record, '$.outcome', 'dispatch_failed', '$.error', ?2)
@@ -287,7 +287,9 @@ struct Queued {
 fn next_queued(c: &Connection, task: &str) -> Result<Option<Queued>, TaskError> {
     Ok(c.prepare_cached(
         "SELECT delivery_id, task_created_at, prompt, request FROM scheduled_task_queue
-         WHERE task_id = ?1 AND state = 'dispatching' ORDER BY due_at, rowid LIMIT 1",
+         WHERE task_id = ?1 AND state = 'dispatching' AND NOT EXISTS (
+             SELECT 1 FROM scheduled_task_queue WHERE task_id = ?1 AND state = 'running'
+         ) ORDER BY due_at, rowid LIMIT 1",
     )?
     .query_row([task], |row| {
         Ok(Queued {
@@ -326,10 +328,17 @@ impl ScheduledTasks {
                 tasks.admit(tx, &logger, &call, at)
             })
             .await?;
-        // Accepted deliveries may wait in a queue or a window.
-        self.start_worker(&delivered.1);
-        self.inner.wake.notify_one();
-        Ok(delivered.0)
+        // Only the timer starts workers. At startup the launch host may not exist yet.
+        if matches!(
+            delivered,
+            Delivered::Accepted {
+                outcome: "accepted",
+                ..
+            }
+        ) {
+            self.inner.wake.notify_one();
+        }
+        Ok(delivered)
     }
 
     fn take(&self, task: &str, limit: Limit, now: i64) -> Slot {
@@ -342,24 +351,23 @@ impl ScheduledTasks {
         logger: &Logger,
         call: &HookCall,
         now: i64,
-    ) -> Result<(Delivered, String), TaskError> {
+    ) -> Result<Delivered, TaskError> {
         let id = call.task_id.as_str();
-        let answer = |delivered: Delivered| Ok((delivered, id.to_owned()));
         // A wrong token reads like an unknown hook, so the URL does not say which exist.
         let Some(record) = store::load(tx, id)?.filter(|r| {
             r.token
                 .as_ref()
                 .is_some_and(|t| hook::same_secret(&call.token, t))
         }) else {
-            return answer(Delivered::NotFound);
+            return Ok(Delivered::NotFound);
         };
         let task = &record.task;
         let Schedule::Webhook(webhook) = &task.schedule else {
-            return answer(Delivered::NotFound);
+            return Ok(Delivered::NotFound);
         };
-        let limited = |queue_full: bool| answer(Delivered::RateLimited { queue_full });
+        let limited = |queue_full: bool| Ok(Delivered::RateLimited { queue_full });
         let accepted = |outcome: &'static str| {
-            answer(Delivered::Accepted {
+            Ok(Delivered::Accepted {
                 delivery_id: logger.delivery_id.clone(),
                 outcome,
             })
@@ -375,7 +383,7 @@ impl ScheduledTasks {
         }
         if !task.enabled {
             logger.log(tx, Outcome::Disabled, Log::default())?;
-            return answer(Delivered::Disabled);
+            return Ok(Delivered::Disabled);
         }
         let verified = webhook.signature.is_some();
         if let Some(signature) = &webhook.signature {
@@ -384,7 +392,7 @@ impl ScheduledTasks {
             });
             if !fits {
                 logger.log(tx, Outcome::RejectedSignature, Log::default())?;
-                return answer(Delivered::RejectedSignature);
+                return Ok(Delivered::RejectedSignature);
             }
         }
         let refund = || self.memory().rates.refund(id, now);
@@ -494,7 +502,7 @@ impl ScheduledTasks {
             }
             if let Some(refused) = reserve()? {
                 refund();
-                return answer(refused);
+                return Ok(refused);
             }
             refund();
             claim_replay(tx, id, &replay_key, &logger.delivery_id, now)?;
@@ -547,7 +555,7 @@ impl ScheduledTasks {
         }
         refund();
         if let Some(refused) = reserve()? {
-            return answer(refused);
+            return Ok(refused);
         }
         claim_replay(tx, id, &replay_key, &logger.delivery_id, now)?;
         tx.prepare_cached(
@@ -571,26 +579,26 @@ impl ScheduledTasks {
     pub(super) async fn close_windows(
         &self,
         now: jiff::Timestamp,
-    ) -> Result<Vec<String>, TaskError> {
+    ) -> Result<(Vec<String>, Option<jiff::Timestamp>), TaskError> {
         let now = time::millis(now);
-        let tasks = |c: &Connection| -> Result<Vec<String>, TaskError> {
-            let mut statement = c.prepare_cached(
-                "SELECT DISTINCT task_id FROM scheduled_task_queue WHERE state = 'dispatching'",
-            )?;
-            let rows = statement.query_map([], |row| row.get(0))?;
-            Ok(rows.collect::<Result<_, _>>()?)
-        };
-        // Looked at before writing: an idle timer makes no write.
-        let due = self
+        let (tasks, due, next) = self
             .inner
             .db
             .read(move |c| {
-                Ok::<_, TaskError>(
-                    c.prepare_cached(
-                        "SELECT 1 FROM scheduled_task_queue WHERE state = 'pending' AND due_at <= ?1",
+                let mut statement = c.prepare_cached(
+                    "SELECT DISTINCT task_id FROM scheduled_task_queue
+                     WHERE state = 'dispatching' OR (state = 'pending' AND due_at <= ?1)",
+                )?;
+                let rows = statement.query_map([now], |row| row.get(0))?;
+                let tasks = rows.collect::<Result<Vec<String>, _>>()?;
+                let (due, next): (bool, Option<i64>) = c
+                    .prepare_cached(
+                        "SELECT COUNT(*) FILTER (WHERE due_at <= ?1) > 0,
+                            MIN(due_at) FILTER (WHERE due_at > ?1)
+                     FROM scheduled_task_queue WHERE state = 'pending'",
                     )?
-                    .exists([now])?,
-                )
+                    .query_row([now], |row| Ok((row.get(0)?, row.get(1)?)))?;
+                Ok::<_, TaskError>((tasks, due, next.map(time::from_millis)))
             })
             .await?;
         if due {
@@ -606,21 +614,7 @@ impl ScheduledTasks {
                 })
                 .await?;
         }
-        self.inner.db.read(tasks).await
-    }
-
-    pub(super) async fn next_window(&self) -> Result<Option<jiff::Timestamp>, TaskError> {
-        self.inner
-            .db
-            .read(|c| {
-                let due: Option<i64> = c
-                    .prepare_cached(
-                        "SELECT MIN(due_at) FROM scheduled_task_queue WHERE state = 'pending'",
-                    )?
-                    .query_row([], |row| row.get(0))?;
-                Ok(due.map(time::from_millis))
-            })
-            .await
+        Ok((tasks, next))
     }
 
     /// Makes sure one worker is draining a task's queue, in order.
@@ -693,8 +687,8 @@ impl ScheduledTasks {
             },
         };
         let delivery_id = queued.delivery_id;
-        let failed = match prompt {
-            Err(reason) => Some(reason),
+        let reason = match prompt {
+            Err(reason) => reason,
             Ok(prompt) => {
                 self.memory().starting.insert(task_id.to_owned());
                 let trigger = Trigger::Webhook {
@@ -703,91 +697,18 @@ impl ScheduledTasks {
                 };
                 let ran = self.run_held(task_id, trigger).await;
                 self.memory().starting.remove(task_id);
-                match ran {
-                    Ok(Ran::Done { failed: false, .. }) => None,
-                    Ok(Ran::Done { .. }) => Some("The run failed to start."),
-                    Ok(Ran::Refused(reason)) => Some(reason),
-                    Err(error) => {
-                        tracing::warn!(%error, task = task_id, "webhook dispatch failed");
-                        Some("The run failed to start.")
-                    }
+                self.inner.wake.notify_one();
+                match ran? {
+                    Ran::Done(_) | Ran::Pending => return Ok(()),
+                    Ran::Refused(reason) => reason,
                 }
             }
         };
         self.inner
             .db
-            .write(move |tx| {
-                if let Some(reason) = failed {
-                    fail(tx, &delivery_id, reason)?;
-                }
-                // Whatever happened, this delivery is done with the queue.
-                tx.prepare_cached("DELETE FROM scheduled_task_queue WHERE delivery_id = ?1")?
-                    .execute([&delivery_id])?;
-                Ok::<_, TaskError>(())
-            })
+            .write(move |tx| fail(tx, &delivery_id, reason))
             .await?;
         self.changed();
-        Ok(())
-    }
-
-    /// Deliveries a stopped server had not finished.
-    pub(super) async fn recover_queue(&self) -> Result<(), TaskError> {
-        let interrupted: Vec<(String, String)> = self
-            .inner
-            .db
-            .read(|c| {
-                let mut statement = c.prepare_cached(
-                    "SELECT delivery_id, task_id FROM scheduled_task_queue WHERE state = 'running'",
-                )?;
-                let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
-                Ok::<_, TaskError>(rows.collect::<Result<_, _>>()?)
-            })
-            .await?;
-        for (delivery, task) in interrupted {
-            let command = command_id(&task, &delivery);
-            let sent = self
-                .inner
-                .host
-                .command_thread(&command)
-                .await
-                .ok()
-                .flatten();
-            let message = message_id(&task, &delivery);
-            self.inner
-                .db
-                .write(move |tx| {
-                    let Some(thread) = sent else {
-                        tx.prepare_cached(
-                            "UPDATE scheduled_task_queue SET state = 'dispatching'
-                             WHERE delivery_id = ?1",
-                        )?
-                        .execute([&delivery])?;
-                        return Ok::<_, TaskError>(());
-                    };
-                    tx.prepare_cached("DELETE FROM scheduled_task_queue WHERE delivery_id = ?1")?
-                        .execute([&delivery])?;
-                    let Some(mut record) = store::load(tx, &task)? else {
-                        return Ok(());
-                    };
-                    if record.delivery_id.as_ref() == Some(&delivery) {
-                        if record.task.thread_id.is_none()
-                            && thread_mode(&record.task) != wire::ScheduledTaskThreadMode::NewThread
-                        {
-                            record.task.thread_id = Some(thread.clone());
-                        }
-                        record.task.last_run_status = wire::ScheduledTaskRunStatus::Succeeded;
-                        record.task.last_run_error = None;
-                        record.task.run_count += 1;
-                        record.pending_outcome = Some((thread, message));
-                        store::save(tx, &record)?;
-                    }
-                    Ok(())
-                })
-                .await?;
-        }
-        for task in self.close_windows(self.now().timestamp()).await? {
-            self.start_worker(&task);
-        }
         Ok(())
     }
 

@@ -699,7 +699,13 @@ async fn kills_a_shell_that_ignores_the_first_signals() {
 
 #[tokio::test]
 async fn closes_idle_and_stop_on_settle_terminals_and_reports_them() {
-    let f = fixture_with(|o| o.max_inactive_sessions = 1);
+    let f = fixture_with(|o| {
+        o.max_inactive_sessions = 1;
+        o.host = Arc::new(ShellTable {
+            command: Mutex::new(Ok(None)),
+            checks: mpsc::unbounded_channel().0,
+        });
+    });
     let mut metadata = f.manager.subscribe_metadata();
     assert!(matches!(
         metadata.next().await,
@@ -734,6 +740,100 @@ async fn closes_idle_and_stop_on_settle_terminals_and_reports_them() {
     let listed = f.manager.list_metadata();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].terminal_id, "term-4");
+    f.manager.shutdown().await;
+}
+
+struct ShellTable {
+    command: Mutex<io::Result<Option<&'static str>>>,
+    checks: mpsc::UnboundedSender<tokio::time::Instant>,
+}
+
+impl Host for ShellTable {
+    fn process_table(&self) -> io::Result<Vec<vanish_terminal::process::ProcessEntry>> {
+        use vanish_terminal::process::ProcessEntry;
+        let command = *self
+            .command
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map_err(|e| io::Error::from(e.kind()))?;
+        if command == Some("") {
+            return Ok(Vec::new());
+        }
+        let mut table = vec![ProcessEntry {
+            pid: FIRST_PID,
+            ppid: 1,
+            name: "bash".into(),
+        }];
+        if let Some(name) = command {
+            table.push(ProcessEntry {
+                pid: FIRST_PID + 100,
+                ppid: FIRST_PID,
+                name: name.into(),
+            });
+        }
+        Ok(table)
+    }
+
+    fn terminal_processes(&self, _thread: &str, _terminal: &str, pids: Option<&[u32]>) {
+        if pids.is_some() {
+            let _ = self.checks.send(tokio::time::Instant::now());
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn subprocess_checks_follow_the_terminal_and_wake_for_activity() {
+    use tokio::time::Instant;
+    let (checks, mut checked) = mpsc::unbounded_channel();
+    let host = Arc::new(ShellTable {
+        command: Mutex::new(Ok(None)),
+        checks,
+    });
+    let f = fixture_with(|options| options.host = host.clone());
+    f.open().await;
+    let start = checked.recv().await.unwrap();
+    let next = checked.recv().await.unwrap();
+    assert_eq!(next - start, Duration::from_secs(1));
+    let idle = checked.recv().await.unwrap();
+    assert_eq!(idle - next, Duration::from_secs(30));
+    *host.command.lock().unwrap() = Ok(Some("build"));
+    f.manager.write(write("build"), None).await.unwrap();
+    let active = checked.recv().await.unwrap();
+    assert_eq!(active - idle, Duration::from_secs(1));
+    assert_eq!(f.manager.list_metadata()[0].label, "build");
+    let stable = checked.recv().await.unwrap();
+    assert_eq!(stable - active, Duration::from_secs(1));
+    let child = checked.recv().await.unwrap();
+    assert_eq!(child - stable, Duration::from_secs(5));
+
+    let mut viewer = f.attach("a", 100, 24).await;
+    for _ in 0..3 {
+        let now = Instant::now();
+        f.fake.process(0).emit("progress").await;
+        until(&mut viewer, output_contains("progress")).await;
+        let refreshed = checked.recv().await.unwrap();
+        assert_eq!(refreshed - now, Duration::from_secs(1));
+    }
+    *host.command.lock().unwrap() = Err(io::ErrorKind::PermissionDenied.into());
+    f.manager.close_idle("thread-1", None, None).await;
+    assert_eq!(f.manager.list_metadata().len(), 1);
+    *host.command.lock().unwrap() = Ok(None);
+    checked.recv().await.unwrap();
+    assert!(!f.manager.list_metadata()[0].has_running_subprocess);
+    *host.command.lock().unwrap() = Err(io::ErrorKind::PermissionDenied.into());
+    assert!(f.manager.has_active_subprocess("thread-1").await);
+    f.manager.close_idle("thread-1", None, None).await;
+    assert_eq!(f.manager.list_metadata().len(), 1);
+    *host.command.lock().unwrap() = Ok(Some(""));
+    assert!(f.manager.has_active_subprocess("thread-1").await);
+    f.manager.close_idle("thread-1", None, None).await;
+    assert_eq!(f.manager.list_metadata().len(), 1, "the shell was missing");
+    *host.command.lock().unwrap() = Ok(None);
+    f.manager.close_idle("thread-1", None, None).await;
+    assert!(f.manager.list_metadata().is_empty());
+    tokio::time::advance(Duration::from_secs(65)).await;
+    assert!(checked.is_empty());
     f.manager.shutdown().await;
 }
 

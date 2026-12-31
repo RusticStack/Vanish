@@ -77,8 +77,8 @@ impl Host for PeerHost {
         Box::pin(self.repositories.move_key(folder, false))
     }
 
-    fn free_bytes(&self, folder: PathBuf) -> BoxFuture<'_, Option<u64>> {
-        Box::pin(async move { self.resources.free_at(&folder).await })
+    fn volume_at(&self, folder: PathBuf) -> BoxFuture<'_, Option<(u64, u64)>> {
+        Box::pin(async move { self.resources.volume_at(&folder).await })
     }
 
     fn project_blocked(&self, project: &ProjectId) -> Option<String> {

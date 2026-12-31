@@ -185,7 +185,7 @@ mod writers {
     use std::process::{Command, Stdio};
 
     use tokio::net::TcpListener;
-    use vanish_terminal::process::{RunInput, run};
+    use vanish_terminal::process::{ProcessTree, RunInput, TreeChild, run};
 
     use super::*;
 
@@ -204,7 +204,7 @@ mod writers {
         file
     }
 
-    // Both processes connect only after locking their file. The connection ends with the writer.
+    // The creation barrier precedes any write. Otherwise both processes connect holding their lock.
     #[test]
     #[ignore = "the workflow and its command start this program"]
     #[allow(
@@ -216,7 +216,12 @@ mod writers {
             return;
         };
         let child = std::env::var_os("VANISH_TEST_CHILD").is_some();
-        let _file = lock(if child { "child" } else { "parent" });
+        if Path::new("creating").exists() {
+            let mut connection = TcpStream::connect(address).unwrap();
+            let _ = connection.read(&mut [0]);
+            return;
+        }
+        let file = lock(if child { "child" } else { "parent" });
         if !child {
             let mut log = File::options()
                 .create(true)
@@ -236,6 +241,7 @@ mod writers {
             if connection.read_exact(&mut byte).is_ok() {
                 connection.write_all(&byte).unwrap();
             }
+            drop(file);
             return;
         }
         // The invented program starts a child in its own job or process group.
@@ -257,19 +263,25 @@ mod writers {
         if !Path::new("detach").exists() {
             writer.wait().unwrap();
         }
+        drop(file);
     }
 
-    async fn prepare() -> (Home, RunInput, TcpListener) {
+    async fn prepare(cleanup: bool) -> (Home, RunInput, TcpListener) {
         let exe = std::env::current_exe().unwrap().display().to_string();
         let argv = std::iter::once(exe.as_str())
             .chain(ARGS)
             .collect::<Vec<_>>();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap().to_string();
-        let yaml = format!(
-            "steps:\n  - id: a\n    run: {}\n    env: {{ VANISH_TEST_WRITERS: '{address}' }}\n",
+        let command = format!(
+            "run: {}\n    env: {{ VANISH_TEST_WRITERS: '{address}' }}\n",
             json!(argv)
         );
+        let yaml = if cleanup {
+            format!("steps:\n  - {{ id: hold, wait: {{}} }}\non_end:\n    {command}")
+        } else {
+            format!("concurrency: 1\nsteps:\n  - id: a\n    allow_failure: true\n    {command}")
+        };
         let home = Home::new(&[("cut.yaml", &yaml)]);
         let input = RunInput {
             command: exe,
@@ -281,23 +293,24 @@ mod writers {
         (home, input, listener)
     }
 
-    async fn ready(listener: &TcpListener) -> [TcpStream; 2] {
-        let accept = || async {
-            let (socket, _) = tokio::time::timeout(Duration::from_secs(15), listener.accept())
-                .await
-                .unwrap()
-                .unwrap();
-            let socket = socket.into_std().unwrap();
-            socket.set_nonblocking(false).unwrap();
-            socket
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .unwrap();
-            socket
-        };
-        [accept().await, accept().await]
+    async fn connected(listener: &TcpListener) -> TcpStream {
+        let (socket, _) = tokio::time::timeout(Duration::from_secs(15), listener.accept())
+            .await
+            .unwrap()
+            .unwrap();
+        let socket = socket.into_std().unwrap();
+        socket.set_nonblocking(false).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        socket
     }
 
-    fn exited(connections: [TcpStream; 2]) {
+    async fn ready(listener: &TcpListener) -> [TcpStream; 2] {
+        [connected(listener).await, connected(listener).await]
+    }
+
+    fn exited(connections: impl IntoIterator<Item = TcpStream>) {
         for mut connection in connections {
             match connection.read(&mut [0]) {
                 Ok(0) => {}
@@ -311,10 +324,130 @@ mod writers {
         }
     }
 
+    #[test]
+    #[ignore = "the crash test starts this server in a separate process"]
+    fn disposable_server() {
+        let Some(dir) = std::env::var_os("VANISH_TEST_SERVER_DIR").map(PathBuf::from) else {
+            return;
+        };
+        runtime().block_on(async {
+            let workflows = Workflows::open(
+                Database::open(dir.join("state.sqlite")).unwrap(),
+                StandIn::new(dir.clone()),
+                Arc::new(SystemClock),
+                Arc::new(Notify::new()),
+                Config {
+                    directory: dir.join("workflows"),
+                },
+            )
+            .await
+            .unwrap();
+            start(&workflows, "cut", json!({})).await;
+            std::future::pending::<()>().await;
+        });
+    }
+
+    fn launch_server(home: &Home) -> TreeChild {
+        ProcessTree::spawn(
+            tokio::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--ignored", "--exact", "writers::disposable_server"])
+                .env("VANISH_TEST_SERVER_DIR", home.dir.path())
+                .kill_on_drop(true),
+        )
+        .unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn killing_the_server_at_process_creation_also_requires_resume() {
+        let (home, _, listener) = prepare(false).await;
+        std::fs::write(home.file("creating"), "").unwrap();
+        let mut server = launch_server(&home);
+        let first = connected(&listener).await;
+        server.child.kill().await.unwrap();
+        let (_db, workflows) = home.open().await;
+        assert_eq!(workflows.run_due().await, None);
+        let runs = workflows.list(Default::default()).await.unwrap();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].status, Status::Paused);
+        assert!(home.log().is_empty());
+        let _ = first.shutdown(std::net::Shutdown::Write);
+        exited([first]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn killing_the_server_cannot_repeat_a_live_writer() {
+        let (home, _, listener) = prepare(false).await;
+        let mut server = launch_server(&home);
+        let writers = ready(&listener).await;
+        server.child.kill().await.unwrap();
+
+        // The writers hold their locks until the sockets are closed or the OS ends them.
+        let (db, workflows) = home.open().await;
+        assert_eq!(workflows.run_due().await, None);
+        let runs = workflows.list(Default::default()).await.unwrap();
+        assert_eq!(runs.len(), 1);
+        let run = &runs[0];
+        assert_eq!(run.status, Status::Paused);
+        assert!(run.resumes_at.is_none());
+        let next = start(&workflows, "cut", json!({})).await;
+        assert_eq!(
+            workflows.get(&next).await.unwrap().run.detail.as_deref(),
+            Some("queue cut")
+        );
+        workflows.cancel(&next, None).await.unwrap();
+        assert_eq!(home.log(), ["began"]);
+        workflows.close().await;
+        db.close().await.unwrap();
+        for connection in &writers {
+            let _ = connection.shutdown(std::net::Shutdown::Write);
+        }
+        exited(writers);
+        std::fs::write(home.file("go"), "").unwrap();
+        let (_db, workflows) = home.open().await;
+        home.clock.advance(Duration::from_secs(86_400));
+        assert_eq!(workflows.run_due().await, None);
+        assert_eq!(
+            workflows.get(&run.run_id).await.unwrap().run.status,
+            Status::Paused
+        );
+        workflows.resume(&run.run_id).await.unwrap();
+        ended(&workflows, &run.run_id, Status::Completed).await;
+        assert_eq!(home.log(), ["began", "began", "ran"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn interrupted_cleanup_can_be_retried_without_reopening_a_cancelled_run() {
+        let (home, _, listener) = prepare(true).await;
+        let (db, workflows) = home.open().await;
+        let id = start(&workflows, "cut", json!({})).await;
+        workflows
+            .cancel(&id, Some("done".to_owned()))
+            .await
+            .unwrap();
+        let connections = ready(&listener).await;
+        workflows.close().await;
+        exited(connections);
+        db.close().await.unwrap();
+
+        std::fs::write(home.file("go"), "").unwrap();
+        let (_db, workflows) = home.open().await;
+        assert_eq!(workflows.run_due().await, None);
+        let paused = workflows.get(&id).await.unwrap();
+        assert_eq!(paused.run.status, Status::Paused);
+        assert_eq!(paused.run.ended_at, None);
+        assert!(paused.run.resumes_at.is_none());
+        assert_eq!(home.log(), ["began"]);
+        workflows.resume(&id).await.unwrap();
+        let done = ended(&workflows, &id, Status::Cancelled).await;
+        assert_eq!(done.run.detail.as_deref(), Some("done"));
+        assert!(!open_step(&done, "hold"));
+        assert_eq!(home.log(), ["began", "began", "ran"]);
+    }
+
     pub(super) fn restart(orderly: bool) {
         let first = runtime();
         let (home, id, connections) = first.block_on(async {
-            let (home, _, listener) = prepare().await;
+            let (home, _, listener) = prepare(false).await;
             let (_db, workflows) = home.open().await;
             let id = start(&workflows, "cut", json!({})).await;
             let connections = ready(&listener).await;
@@ -338,7 +471,13 @@ mod writers {
         std::fs::write(home.file("go"), "").unwrap();
         runtime().block_on(async {
             let (_db, workflows) = home.open().await;
-            workflows.run_due().await;
+            assert_eq!(workflows.run_due().await, None);
+            let paused = workflows.get(&id).await.unwrap();
+            assert_eq!(paused.run.status, Status::Paused);
+            assert!(paused.run.resumes_at.is_none());
+            assert!(paused.run.detail.unwrap().contains("safe to retry"));
+            assert_eq!(home.log(), ["began"]);
+            workflows.resume(&id).await.unwrap();
             ended(&workflows, &id, Status::Completed).await;
         });
         assert_eq!(home.log(), ["began", "began", "ran"]);
@@ -346,7 +485,7 @@ mod writers {
 
     #[tokio::test]
     async fn dropping_the_command_does_not_need_another_runtime_turn() {
-        let (_home, input, listener) = prepare().await;
+        let (_home, input, listener) = prepare(false).await;
         let mut command = Box::pin(run(input));
         let connections = tokio::select! {
             result = &mut command => panic!("command ended early: {result:?}"),
@@ -359,7 +498,7 @@ mod writers {
 
     #[tokio::test]
     async fn a_successful_command_can_leave_a_program_running() {
-        let (home, input, listener) = prepare().await;
+        let (home, input, listener) = prepare(false).await;
         std::fs::write(home.file("detach"), "").unwrap();
         assert_eq!(run(input).await.unwrap().code, Some(0));
         let [parent, mut child] = ready(&listener).await;
@@ -372,7 +511,7 @@ mod writers {
 }
 
 #[test]
-fn a_command_cut_off_by_a_restart_runs_again() {
+fn a_command_cut_off_by_a_restart_waits_for_explicit_resume() {
     writers::restart(false);
 }
 
@@ -447,13 +586,16 @@ async fn retries_wait_their_delay_and_a_failure_pauses_until_resumed() {
         "resume_after: [1h]\nsteps:\n  - {{ id: t, run: '{test}', retry: {{ times: 1, delay: 30s }} }}\n"
     );
     let home = Home::new(&[("flaky.yaml", &yaml)]);
-    let (_db, workflows) = home.open().await;
+    let (db, workflows) = home.open().await;
     let run = start(&workflows, "flaky", json!({})).await;
     until(&workflows, &run, "the first failure", |d| {
         d.steps[0].detail.is_some()
     })
     .await;
     // Not before its time.
+    workflows.close().await;
+    db.close().await.unwrap();
+    let (_db, workflows) = home.open().await;
     assert!(workflows.run_due().await.is_some());
     assert_eq!(home.log().len(), 1);
     home.clock.advance(Duration::from_secs(30));
@@ -466,10 +608,42 @@ async fn retries_wait_their_delay_and_a_failure_pauses_until_resumed() {
     assert!(paused.run.detail.unwrap().contains("code 7"));
     assert!(paused.run.resumes_at.is_some());
     std::fs::write(home.file("ready"), "").unwrap();
-    home.clock.advance(Duration::from_secs(3600));
+    // The wake lands between selecting due runs and looking up the next deadline.
+    home.clock
+        .advance_after_next_read(Duration::from_secs(3600));
+    assert_eq!(
+        workflows.run_due().await.map(vanish_workflows::time::iso),
+        paused.run.resumes_at
+    );
     workflows.run_due().await;
     ended(&workflows, &run, Status::Completed).await;
     assert_eq!(workflows.run_due().await, None, "nothing left to wake for");
+}
+
+#[tokio::test]
+async fn resuming_does_not_repeat_writes_from_an_allowed_failure() {
+    let (writer, condition) = if cfg!(windows) {
+        (
+            "echo once>> log & exit /b 7",
+            "if not exist ready exit /b 1",
+        )
+    } else {
+        ("echo once >> log; exit 7", "test -f ready")
+    };
+    let yaml = format!(
+        "steps:\n  - {{ id: write, run: '{writer}', allow_failure: true }}\n  - {{ id: check, run: '{condition}' }}\n"
+    );
+    let home = Home::new(&[("once.yaml", &yaml)]);
+    let (_db, workflows) = home.open().await;
+    let run = start(&workflows, "once", json!({})).await;
+    until(&workflows, &run, "the failed check", |d| {
+        d.run.status == Status::Paused
+    })
+    .await;
+    std::fs::write(home.file("ready"), "").unwrap();
+    workflows.resume(&run).await.unwrap();
+    ended(&workflows, &run, Status::Completed).await;
+    assert_eq!(home.log(), ["once"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -606,6 +780,123 @@ async fn an_agent_on_another_computer_is_asked_again_there() {
     assert_eq!(places, [Some("laptop"), Some("laptop")]);
 }
 
+/// A lost launch reply and a lost stop reply are different cuts through the same cancellation.
+#[tokio::test]
+async fn cancellation_follows_the_original_agent_launch_across_restart() {
+    use support::Stop;
+    use tokio::sync::{mpsc, oneshot};
+    use vanish_workflows::host::{AgentLaunch, AgentTurn};
+
+    enum Reply {
+        Pending,
+        Answered,
+        Late,
+        Lost,
+    }
+
+    for delivery in [Reply::Pending, Reply::Answered, Reply::Late, Reply::Lost] {
+        let yaml = "steps:\n  - { id: far, agent: Look., environment: laptop, project: one }\n";
+        let home = Home::new(&[("far.yaml", yaml)]);
+        let (sent, started) = oneshot::channel();
+        let (reply, held) = oneshot::channel();
+        let (stops, mut requests) = mpsc::unbounded_channel();
+        {
+            let mut seen = home.host.seen.lock().unwrap();
+            seen.started = Some(sent);
+            seen.reply = Some(held);
+            seen.stops = Some(stops);
+            seen.hold_stop = true;
+        }
+        let (db, workflows) = home.open().await;
+        let run = start(&workflows, "far", json!({})).await;
+        let within = Duration::from_secs(10);
+        let start = tokio::time::timeout(within, started)
+            .await
+            .unwrap()
+            .unwrap();
+        let key = format!("{run}/far/0");
+        assert_eq!(start.key, key);
+        let by_key = Stop::Launch(AgentLaunch {
+            key: key.clone(),
+            environment: Some("laptop".to_owned()),
+            thread_id: None,
+        });
+        let by_turn = Stop::Turn(AgentTurn {
+            thread_id: "thread-1".to_owned(),
+            turn_id: key,
+            environment_id: Some("laptop".to_owned()),
+        });
+        let mut reply = Some(reply);
+        let answered = matches!(delivery, Reply::Answered);
+        let late = matches!(delivery, Reply::Late);
+        if answered {
+            reply.take().unwrap().send(()).unwrap();
+            until(&workflows, &run, "the launch reply", |d| {
+                d.steps[0].thread_id.is_some()
+            })
+            .await;
+        } else if matches!(delivery, Reply::Lost) {
+            drop(reply.take());
+            until(&workflows, &run, "the failed launch", |d| {
+                d.run.status == Status::Paused
+            })
+            .await;
+        }
+        workflows.cancel(&run, None).await.unwrap();
+        workflows.cancel(&run, None).await.unwrap();
+        if !matches!(delivery, Reply::Lost) {
+            assert!(start.cancelled.load(std::sync::atomic::Ordering::Acquire));
+        }
+        let first = tokio::time::timeout(within, requests.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(&first, if answered { &by_turn } else { &by_key });
+        if late {
+            reply.take().unwrap().send(()).unwrap();
+            assert_eq!(
+                tokio::time::timeout(within, requests.recv())
+                    .await
+                    .unwrap()
+                    .unwrap(),
+                by_turn
+            );
+        }
+        workflows.close().await;
+        db.close().await.unwrap();
+
+        // Even a changed file and a disabled scheduler cannot lose or redirect the old stop.
+        std::fs::write(home.file("far.yaml"), yaml.replace("laptop", "desktop")).unwrap();
+        {
+            let mut seen = home.host.seen.lock().unwrap();
+            seen.hold_stop = false;
+            seen.off = true;
+        }
+        let (db, workflows) = home.open().await;
+        assert_eq!(workflows.run_due().await, None);
+        let retry = tokio::time::timeout(within, requests.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(retry, if answered || late { by_turn } else { by_key });
+        // The run gate follows the completed stop's database commit.
+        workflows.reload().await.unwrap();
+        let left: i64 = db
+            .read(|c| {
+                Ok::<_, vanish_db::Error>(c.query_row(
+                    "SELECT COUNT(*) FROM workflow_agent_stops",
+                    [],
+                    |row| row.get(0),
+                )?)
+            })
+            .await
+            .unwrap();
+        assert_eq!(left, 0);
+        assert_eq!(home.host.seen.lock().unwrap().agents.len(), 1);
+        assert!(requests.try_recv().is_err());
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn places_in_a_pool_and_concurrency_are_kept_and_cancelling_gives_them_back() {
     let yaml = "concurrency: 2
@@ -665,6 +956,34 @@ async fn schedules_skip_what_was_missed_by_too_much() {
     home.clock.set("2026-07-03T22:00:00Z");
     assert_eq!(workflows.run_due().await, due("2026-07-04T10:30:00Z"));
     assert_eq!(workflows.list(Default::default()).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_step_becoming_due_during_the_pass_still_has_a_deadline() {
+    let home = Home::new(&[("nap.yaml", "steps:\n  - { id: a, sleep: 1m }\n")]);
+    let (_db, workflows) = home.open().await;
+    assert_eq!(workflows.run_due().await, None);
+    let run = start(&workflows, "nap", json!({})).await;
+    home.clock.advance_after_next_read(Duration::from_secs(61));
+    let due = "2026-07-01T10:01:00Z".parse().unwrap();
+    assert_eq!(workflows.run_due().await, Some(due));
+    assert_eq!(workflows.run_due().await, None);
+    ended(&workflows, &run, Status::Completed).await;
+}
+
+#[tokio::test]
+async fn a_removed_schedule_no_longer_wakes_the_timer() {
+    let late = "on: { daily: '18:00' }\nsteps:\n  - { id: a, wait: {} }\n";
+    let early = "on: { daily: '13:00' }\nsteps:\n  - { id: a, wait: {} }\n";
+    let home = Home::new(&[("late.yaml", late), ("early.yaml", early)]);
+    let (_db, workflows) = home.open().await;
+    let due = |at: &str| Some(at.parse().unwrap());
+    assert_eq!(workflows.run_due().await, due("2026-07-01T11:00:00Z"));
+    // A bad file keeps old trigger rows around until a successful reload.
+    std::fs::remove_file(home.file("early.yaml")).unwrap();
+    std::fs::write(home.file("bad.yaml"), "steps: [").unwrap();
+    workflows.reload().await.unwrap();
+    assert_eq!(workflows.run_due().await, due("2026-07-01T16:00:00Z"));
 }
 
 #[tokio::test(flavor = "multi_thread")]

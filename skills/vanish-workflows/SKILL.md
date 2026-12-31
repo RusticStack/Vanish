@@ -86,7 +86,9 @@ Durations are `500ms`, `30s`, `5m`, `2h`, `1d`, or combined (`1h30m`).
 ## Steps
 
 Every step that does something has an `id`, unique in its list. A finished step never runs twice,
-also across restarts; a step cut off by a restart runs again. Any step takes `if:`
+also across restarts. If the server stops before recording a command's result, the run pauses
+even with `resume_after`. Check the command's effects and that its children have exited before
+resuming to retry it. Any step takes `if:`
 (`if: ${{ steps.ok.output.choice == 'yes' }}`) and `pool: { name: builders, limit: 4 }` (hold one
 of `limit` places shared by all runs; `limit: 1` is a lock).
 

@@ -1,14 +1,13 @@
 //! What happens because time passed: retries and timeouts, and schedules. Waits on a pull request
 //! follow the readings of the host.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use jiff::Timestamp;
+use jiff::{Timestamp, ZonedDateTime};
 use serde_json::{Value, json};
 use vanish_contracts::pull::{PullPage, parse_number, valid_number};
-use vanish_db::rusqlite::OptionalExtension as _;
 use vanish_github::model::{Check, CheckStatus, Mergeability, State as PrState};
 use vanish_github::pull::{Detail, PullRef, PullRequest};
 
@@ -126,10 +125,25 @@ impl Workflows {
 
     /// Does what is due and says when to look again. `None` when nothing is waiting for time.
     pub async fn run_due(&self) -> Option<Timestamp> {
-        if self.enabled().is_err() || self.memory().closed {
+        self.run_due_at(&self.now()).await
+    }
+
+    pub(crate) async fn run_due_at(&self, cutoff: &ZonedDateTime) -> Option<Timestamp> {
+        // The peer directory is ready now. A stop still has to reach it if workflows were disabled.
+        let stops = {
+            let mut memory = self.memory();
+            if memory.closed {
+                return None;
+            }
+            std::mem::take(&mut memory.stops_on_restart)
+        };
+        for stop in stops {
+            self.stop_agent(stop, None);
+        }
+        if self.enabled().is_err() {
             return None;
         }
-        match self.try_run_due().await {
+        match self.try_run_due(cutoff).await {
             Ok(next) => next,
             Err(error) => {
                 tracing::warn!(%error, "could not run due workflows");
@@ -138,12 +152,12 @@ impl Workflows {
         }
     }
 
-    async fn try_run_due(&self) -> Result<Option<Timestamp>, Error> {
-        {
+    async fn try_run_due(&self, cutoff: &ZonedDateTime) -> Result<Option<Timestamp>, Error> {
+        let now = time::millis(cutoff.timestamp());
+        let next_schedule = {
             let _gate = self.inner.gate.lock().await;
-            let now = self.now_ms();
-            let first = !std::mem::replace(&mut self.memory().recovered, true);
-            let (resume, drive) = self
+            let first = !self.memory().recovered;
+            let (resume, drive, triggers) = self
                 .read(move |c| {
                     let resume = store::strings(
                         c,
@@ -169,7 +183,14 @@ impl Workflows {
                             [],
                         )?);
                     }
-                    Ok((resume, drive))
+                    let mut statement =
+                        c.prepare_cached("SELECT id, next_at FROM workflow_triggers")?;
+                    let triggers = statement
+                        .query_map([], |row| {
+                            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                        })?
+                        .collect::<Result<HashMap<_, _>, _>>()?;
+                    Ok((resume, drive, triggers))
                 })
                 .await?;
             let driven = drive.clone();
@@ -178,10 +199,11 @@ impl Workflows {
                 self.resume_locked(&run).await?;
                 queue.push_back(run);
             }
-            self.fire_schedules(&mut queue).await?;
+            let next = self.fire_schedules(cutoff, triggers, &mut queue).await?;
             if !queue.is_empty() {
                 self.pump(queue).await;
             }
+            self.memory().recovered = true;
             // A step the file no longer reaches must not keep the timer awake.
             if !driven.is_empty() {
                 let driven = store::encode(&driven)?;
@@ -196,10 +218,10 @@ impl Workflows {
                 })
                 .await?;
             }
-        }
+            next
+        };
         self.follow_pull_requests().await?;
-        let now = self.now_ms();
-        let stored = self
+        let steps = self
             .read(move |c| {
                 let due: Option<i64> = c
                     .prepare_cached(
@@ -213,47 +235,10 @@ impl Workflows {
                                  AND (r.ended_at IS NULL OR r.ending = 1))",
                     )?
                     .query_row([now], |row| row.get(0))?;
-                Ok((
-                    due,
-                    store::strings(c, "SELECT next_at FROM workflow_triggers", [])?,
-                ))
+                Ok(due.map(time::from_millis))
             })
             .await?;
-        let (steps, triggers) = stored;
-        let schedules: HashSet<String> = self
-            .loaded()
-            .latest()
-            .flat_map(|d| {
-                d.triggers
-                    .iter()
-                    .filter(|t| matches!(t, Trigger::Schedule { .. }))
-                    .filter_map(|t| state_id(d, t))
-            })
-            .collect();
-        let next_schedule = if schedules.is_empty() {
-            None
-        } else {
-            triggers
-                .iter()
-                .filter_map(|at| time::parse(at))
-                .filter(|at| time::millis(*at) > now)
-                .min()
-        };
-        Ok([steps.map(time::from_millis), next_schedule]
-            .into_iter()
-            .flatten()
-            .min())
-    }
-
-    async fn next_of(&self, id: String) -> Result<Option<String>, Error> {
-        self.read(move |c| {
-            Ok(
-                c.prepare_cached("SELECT next_at FROM workflow_triggers WHERE id = ?1")?
-                    .query_row([id], |row| row.get(0))
-                    .optional()?,
-            )
-        })
-        .await
+        Ok(steps.into_iter().chain(next_schedule).min())
     }
 
     async fn set_next(&self, id: String, at: Timestamp) -> Result<(), Error> {
@@ -267,8 +252,14 @@ impl Workflows {
         .await
     }
 
-    async fn fire_schedules(&self, queue: &mut Queue) -> Result<(), Error> {
+    async fn fire_schedules(
+        &self,
+        now: &ZonedDateTime,
+        triggers: HashMap<String, String>,
+        queue: &mut Queue,
+    ) -> Result<Option<Timestamp>, Error> {
         let loaded = self.loaded();
+        let mut earliest = None;
         for definition in loaded.latest() {
             for trigger in &definition.triggers {
                 let (Trigger::Schedule { when, .. }, Some(id)) =
@@ -276,13 +267,11 @@ impl Workflows {
                 else {
                     continue;
                 };
-                let now = self.now();
-                let due = self.next_of(id.clone()).await?;
-                let due = due.as_deref().and_then(time::parse);
+                let due = triggers.get(&id).and_then(|at| time::parse(at));
                 if let Some(due) = due.filter(|due| *due <= now.timestamp()) {
                     // A time of day missed by too much is skipped for one that is still on time.
                     let slot = if schedule::is_missed(when, due, now.timestamp()) {
-                        schedule::current_slot(when, &now)
+                        schedule::current_slot(when, now)
                     } else {
                         Some(due)
                     };
@@ -300,15 +289,17 @@ impl Workflows {
                             tracing::warn!(%error, trigger = id, "a scheduled run did not start");
                         }
                     }
-                } else if due.is_some() {
+                } else if let Some(at) = due {
+                    earliest = Some(earliest.map_or(at, |old: Timestamp| old.min(at)));
                     continue;
                 }
-                if let Some(next) = schedule::next_run(when, &now, due) {
+                if let Some(next) = schedule::next_run(when, now, due) {
                     self.set_next(id, next).await?;
+                    earliest = Some(earliest.map_or(next, |old| old.min(next)));
                 }
             }
         }
-        Ok(())
+        Ok(earliest)
     }
 
     /// Gives each open wait on a pull request a task that follows it, and stops those of waits

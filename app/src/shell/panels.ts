@@ -145,6 +145,12 @@ const read = Storage.getItem(KEY)
   })
   .catch((error) => console.warn("the open panels could not be read", error));
 
+export async function hasDraftPanels(key: string) {
+  await read;
+  const state = untracked(states).get(key);
+  return !!state && (state.terminal || state.surfaces.length > 0);
+}
+
 function save() {
   if (saving !== null) return;
   saving = setTimeout(() => {

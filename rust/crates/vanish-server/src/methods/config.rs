@@ -1,9 +1,11 @@
 //! The server's config, settings and shortcuts, and the streams that keep a client up to date.
 
-use std::net::TcpStream;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+mod probes;
 
+use std::sync::Arc;
+
+pub(crate) use probes::Probes;
+use probes::{Answer, Tools};
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, broadcast};
 use vanish_contracts::{
@@ -12,7 +14,6 @@ use vanish_contracts::{
     ServerSettingsOperation, ServerSettingsPatch, ServerUpdateSettingsInput,
     ServerUpsertKeybindingInput, SubscribeServerConfigInput, methods as m,
 };
-use vanish_machine::InstalledEditors;
 use vanish_providers::view::ConfigView;
 use vanish_settings::keybindings::ConfigState;
 use vanish_settings::ownership::iso_now;
@@ -20,15 +21,11 @@ use vanish_settings::ownership::iso_now;
 use crate::rpc::{End, Out, blocking};
 use crate::server::Server;
 
-const ASK_AGAIN: Duration = Duration::from_secs(10);
-const SSH_PORT: u16 = 22;
-/// The server asks itself, so silence means that nobody listens.
-const SSH_ANSWERS_WITHIN: Duration = Duration::from_millis(300);
 /// Changes of settings and shortcuts are written in the order they came: threads keep none.
 static CHANGES: Mutex<()> = Mutex::const_new(());
 
-pub(super) async fn probe(_: Arc<Server>, _: Empty) -> Result<Value, Never> {
-    Ok(json!({ "serverTime": iso_now() }))
+pub(super) async fn probe(server: Arc<Server>, _: Empty) -> Result<Value, Never> {
+    Ok(json!({ "serverTime": iso_now(), "environmentId": server.environment.id }))
 }
 
 /// Where the settings file is and why it is not in use, if it is not.
@@ -41,7 +38,7 @@ fn settings_file_failure(server: &Server) -> Option<Value> {
 fn load(
     server: &Server,
     omit_keybindings: bool,
-    installed: &InstalledEditors,
+    tools: &Tools,
     providers: &[ServerProvider],
 ) -> Result<Value, ServerGetConfigError> {
     let keybindings = if omit_keybindings {
@@ -68,7 +65,7 @@ fn load(
         "keybindings": keybindings.keybindings,
         "issues": keybindings.issues,
         "providers": providers,
-        "availableEditors": installed.editors,
+        "availableEditors": tools.editors,
         "observability": {
             "logsDirectoryPath": server.paths.logs_dir.to_string_lossy(),
             "localTracingEnabled": true,
@@ -83,17 +80,16 @@ fn load(
     }
     let folders = server.workspaces.folders();
     config["newProjectsRoot"] = folders.named_projects_root().into();
-    if let Some(root) = folders.scratch_root() {
-        config["scratchWorkspaceRoot"] = root.into();
+    if let Some(root) = &tools.scratch {
+        config["scratchWorkspaceRoot"] = root.as_str().into();
     }
     let on_tailnet = server.on_tailnet.get();
     if let Some((on_tailnet, address)) = on_tailnet.and_then(|own| Some((own, own.address()?))) {
         config["directEndpoints"] =
             json!([{ "kind": "tailnet", "httpBaseUrl": format!("http://{address}/") }]);
         // An editor on another computer opens files here through SSH.
-        let ssh = (address.ip(), SSH_PORT).into();
-        if let Some(name) = on_tailnet.name()
-            && TcpStream::connect_timeout(&ssh, SSH_ANSWERS_WITHIN).is_ok()
+        if tools.ssh == Some(address.ip())
+            && let Some(name) = on_tailnet.name()
         {
             let mut target = json!({ "kind": "tailscale", "host": name });
             if let Ok(user) = std::env::var("USERNAME").or_else(|_| std::env::var("USER")) {
@@ -106,10 +102,10 @@ fn load(
 }
 
 pub(super) async fn get(server: Arc<Server>, _: Empty) -> Result<Value, ServerGetConfigError> {
-    let installed = server.machine.editors.installed().await;
+    let answer = probes::get(&server).await;
     blocking(move || {
         let statuses = server.providers.statuses(ConfigView::default());
-        load(&server, false, &installed, statuses.first())
+        load(&server, false, &answer.tools, statuses.first())
     })
     .await
 }
@@ -143,30 +139,17 @@ async fn snapshot(
     server: &Arc<Server>,
     omit_keybindings: bool,
     providers: &[ServerProvider],
+    answer: Option<Arc<Answer>>,
 ) -> Result<Value, End<ServerGetConfigError>> {
-    let installed = server.machine.editors.installed().await;
     let (server, providers) = (Arc::clone(server), providers.to_vec());
     blocking(move || {
-        let config = load(&server, omit_keybindings, &installed, &providers)?;
+        let unknown = Tools::default();
+        let tools = answer.as_ref().map_or(&unknown, |answer| &answer.tools);
+        let config = load(&server, omit_keybindings, tools, &providers)?;
         Ok(json!({ "version": 1, "type": "snapshot", "config": config }))
     })
     .await
     .map_err(End::Failed)
-}
-
-/// Resolves when Git, which was too slow for the snapshot, has said whether chats may live
-/// outside a project.
-async fn scratch_answered(server: &Arc<Server>) {
-    if server.workspaces.folders().is_scratch_known() {
-        return std::future::pending().await;
-    }
-    loop {
-        tokio::time::sleep(ASK_AGAIN).await;
-        let folders = Arc::clone(server.workspaces.folders());
-        if blocking(move || folders.scratch_root().is_some() || folders.is_scratch_known()).await {
-            return;
-        }
-    }
 }
 
 pub(super) async fn subscribe(
@@ -187,7 +170,6 @@ pub(super) async fn subscribe(
         async move { providers.look_again(false).await }
     });
     let mut statuses = server.providers.statuses(ConfigView::from(&input));
-    let providers = statuses.first().to_vec();
     let mut pressure = (input.host_pressure == Some(true)).then(|| {
         if input.host_pressure_on_demand == Some(true) {
             server.machine.resources.watch_alerts(
@@ -198,25 +180,13 @@ pub(super) async fn subscribe(
             server.machine.resources.watch_pressure()
         }
     });
-    let began = Instant::now();
-    let installed = server.machine.editors.installed().await;
-    tracing::debug!(
-        microseconds = began.elapsed().as_micros(),
-        "wait for installed editors before the first config"
-    );
     let mut on_tailnet = server.on_tailnet.get().cloned();
-    let first = blocking({
-        let server = Arc::clone(&server);
-        move || load(&server, omit_keybindings, &installed, &providers)
-    })
-    .await
-    .map_err(End::Failed)?;
-    out.send(&json!({ "version": 1, "type": "snapshot", "config": first }))
+    let mut answer = probes::ready(&server);
+    out.send(&snapshot(&server, omit_keybindings, statuses.first(), answer.clone()).await?)
         .await?;
 
     let mut label = server.environment.label();
-    let mut late_scratch = std::pin::pin!(scratch_answered(&server));
-    let mut is_scratch_late = true;
+    let mut late = std::pin::pin!(probes::next(&server, answer.clone()));
     loop {
         let event = tokio::select! {
             Some(_) = newest(&mut settings_changes) => {
@@ -225,15 +195,18 @@ pub(super) async fn subscribe(
                 if std::mem::replace(&mut label, now.clone()) == now {
                     settings_updated(&server).await?
                 } else {
-                    snapshot(&server, omit_keybindings, statuses.first()).await?
+                    snapshot(&server, omit_keybindings, statuses.first(), answer.clone()).await?
                 }
             }
-            () = &mut late_scratch, if is_scratch_late => {
-                is_scratch_late = false;
-                snapshot(&server, omit_keybindings, statuses.first()).await?
+            available = &mut late => {
+                answer = Some(available);
+                late.set(probes::next(&server, answer.clone()));
+                snapshot(&server, omit_keybindings, statuses.first(), answer.clone()).await?
             }
             Some(()) = async { on_tailnet.as_mut()?.changed().await } => {
-                snapshot(&server, omit_keybindings, statuses.first()).await?
+                answer = probes::ready(&server);
+                late.set(probes::next(&server, answer.clone()));
+                snapshot(&server, omit_keybindings, statuses.first(), answer.clone()).await?
             }
             Ok(()) = file_failure.changed() => settings_updated(&server).await?,
             Some(state) = newest(&mut keybindings_changes), if !omit_keybindings => json!({

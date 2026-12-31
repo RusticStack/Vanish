@@ -27,6 +27,7 @@ const ATTENTION: &str = "orchestration.subscribeAttention";
 const SHELL: &str = "orchestration.subscribeShell";
 const THREAD: &str = "orchestration.subscribeThread";
 const CONFIG: &str = "subscribeServerConfig";
+const PROBE: &str = "server.probe";
 const ACTIVITY: &str = "server.reportClientActivity";
 const FOLDER: &str = "subscribeVcsStatus";
 const DISPATCH: &str = "orchestration.dispatchCommand";
@@ -50,6 +51,10 @@ enum Push {
 
 struct Fake {
     config: Value,
+    probe_has_id: bool,
+    sequence: u64,
+    config_gate: Option<Arc<tokio::sync::Notify>>,
+    observed: Option<std::sync::mpsc::Sender<(String, Value)>>,
     projects: Vec<Value>,
     rows: Vec<Value>,
     /// What the list missed since the sequence it asks from.
@@ -57,6 +62,8 @@ struct Fake {
     projection: Value,
     requests: Mutex<Vec<(String, Value)>>,
     dispatched: Option<std::sync::mpsc::Sender<()>>,
+    hold_reply: bool,
+    shell_gate: Option<(std::sync::mpsc::Sender<()>, tokio::sync::Notify)>,
     active: Mutex<Vec<String>>,
     push: broadcast::Sender<Push>,
     /// Socket reads that carried data, which is what a phone's radio would have sent.
@@ -80,12 +87,18 @@ impl Fake {
         rows.insert(0, first);
         Self {
             config: fixture(include_str!("../tests/fixtures/server-config.json")),
+            probe_has_id: true,
+            sequence: 100,
+            config_gate: None,
+            observed: None,
             projects: vec![project],
             rows,
             since: Vec::new(),
             projection,
             requests: Mutex::default(),
             dispatched: None,
+            hold_reply: false,
+            shell_gate: None,
             active: Mutex::default(),
             push: broadcast::Sender::new(1024),
             received: AtomicUsize::new(0),
@@ -144,15 +157,37 @@ impl Service for Fake {
             .lock()
             .unwrap()
             .push((request.tag.clone(), payload.clone()));
-        if request.tag == "server.probe" {
+        if let Some(observed) = &self.observed {
+            let _ = observed.send((request.tag.clone(), payload.clone()));
+        }
+        if request.tag == CONFIG
+            && let Some(gate) = &self.config_gate
+        {
+            gate.notified().await;
+        }
+        if request.tag == PROBE {
+            if self.probe_has_id {
+                return Exit::success(
+                    &json!({"environmentId": self.config["environment"]["environmentId"]}),
+                );
+            }
             return Exit::success(&json!({}));
         }
         if let Some(exit) = transfers::answer(&request.tag) {
             return exit;
         }
+        if request.tag == SHELL
+            && let Some((heard, resume)) = &self.shell_gate
+        {
+            let _ = heard.send(());
+            resume.notified().await;
+        }
         if request.tag == DISPATCH {
             if let Some(sent) = &self.dispatched {
                 let _ = sent.send(());
+            }
+            if self.hold_reply {
+                return std::future::pending().await;
             }
             return Exit::success(&json!({ "sequence": 102 }));
         }
@@ -168,7 +203,7 @@ impl Service for Fake {
             }
             SHELL => vec![
                 json!({ "kind": "snapshot", "snapshot": {
-                    "schemaVersion": 2, "snapshotSequence": 100, "projects": self.projects,
+                    "schemaVersion": 2, "snapshotSequence": self.sequence, "projects": self.projects,
                     "threads": self.rows, "archivedThreads": [],
                 }}),
                 json!({ "kind": "synchronized" }),
@@ -179,7 +214,7 @@ impl Service for Fake {
                         "projection": self.projection }),
                 json!({ "kind": "synchronized" }),
             ],
-            ATTENTION => vec![json!({ "kind": "synchronized", "sequence": 100 })],
+            ATTENTION => vec![json!({ "kind": "synchronized", "sequence": self.sequence })],
             FOLDER => Vec::new(),
             _ => return Exit::die("Unknown request tag"),
         };
@@ -256,7 +291,15 @@ impl AsyncWrite for Counted {
 /// The fake on its own runtime, heartbeats as the client asks for them.
 struct Host {
     address: SocketAddr,
+    destination: Arc<Mutex<Arc<Fake>>>,
     _runtime: tokio::runtime::Runtime,
+}
+
+impl Host {
+    /// Future sockets through the same address now reach a different server.
+    fn repoint(&self, server: &Arc<Fake>) {
+        *self.destination.lock().unwrap() = server.clone();
+    }
 }
 
 fn host(fake: &Arc<Fake>) -> Host {
@@ -267,11 +310,12 @@ fn host(fake: &Arc<Fake>) -> Host {
         .unwrap();
     let listener = runtime.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
     let address = listener.local_addr().unwrap();
-    let fake = fake.clone();
+    let destination = Arc::new(Mutex::new(fake.clone()));
+    let next = destination.clone();
     runtime.spawn(async move {
         loop {
             let (stream, _) = listener.accept().await.unwrap();
-            let fake = fake.clone();
+            let fake = next.lock().unwrap().clone();
             tokio::spawn(async move {
                 if transfers::is_plain(&stream).await {
                     return transfers::serve(stream).await;
@@ -301,6 +345,7 @@ fn host(fake: &Arc<Fake>) -> Host {
     });
     Host {
         address,
+        destination,
         _runtime: runtime,
     }
 }
@@ -389,10 +434,10 @@ fn in_the_background_only_the_keep_alive_wakes_the_client() {
             .iter()
             .map(|(tag, _)| tag.as_str())
             .collect::<Vec<_>>(),
-        [ATTENTION]
+        [PROBE, ATTENTION]
     );
     // What waits while the user is at a computer stays with the server.
-    assert_eq!(fake.requests()[0].1["whileAway"], true);
+    assert_eq!(fake.requests()[1].1["whileAway"], true);
 
     fake.push.send(attention(101)).unwrap();
     let mut notices = Vec::new();
@@ -424,10 +469,10 @@ fn in_the_background_only_the_keep_alive_wakes_the_client() {
     fake.take_requests();
     client.set_mode(quiet(Duration::from_secs(1)));
     until("the new quiet connection", || {
-        !fake.requests().is_empty() && fake.active() == [ATTENTION]
+        fake.requests().len() >= 2 && fake.active() == [ATTENTION]
     });
     settle();
-    assert_eq!(fake.requests()[0].1["afterSequence"], 102);
+    assert_eq!(fake.requests()[1].1["afterSequence"], 102);
     let (wakeups, (received, sent)) = (client.wakeups(), fake.frames());
     std::thread::sleep(Duration::from_secs(6));
     let pings = fake.frames().0 - received;
@@ -440,7 +485,113 @@ fn in_the_background_only_the_keep_alive_wakes_the_client() {
         woke <= (pings as u64 + 1) * 4,
         "{woke} wake-ups for {pings} pings"
     );
-    assert_eq!(fake.requests().len(), 1);
+    assert_eq!(fake.requests().len(), 2);
+}
+
+#[test]
+fn a_parked_phone_ignores_network_wakes_and_resumes_both_lists() {
+    let a = Arc::new(Fake::small());
+    let b = Arc::new(Fake::small());
+    let east = host(&a);
+    let west = host(&b);
+    let (wake, changes) = std::sync::mpsc::channel();
+    let client = Client::start(Options {
+        on_changes: Box::new(move || {
+            let _ = wake.send(());
+        }),
+        ..Options::default()
+    })
+    .unwrap();
+    client.set_mode(Mode::Parked);
+    client.set_alerts(true);
+    for (name, address) in [("east", east.address), ("west", west.address)] {
+        client.add_server(ServerTarget::new(
+            ServerKey::new(name),
+            name,
+            format!("ws://{address}"),
+        ));
+    }
+    let wait = |phase: Phase, generation, list: bool| {
+        loop {
+            let servers = client.servers();
+            if servers.len() == 2
+                && servers.iter().all(|server| {
+                    server.connection.phase == phase
+                        && server.connection.generation == generation
+                        && (!list || server.chats.status == SyncStatus::Live)
+                })
+            {
+                return;
+            }
+            changes.recv_timeout(Duration::from_secs(30)).unwrap();
+            let _ = client.take_changes();
+        }
+    };
+    let parked_hour = |cursor| {
+        client.wake(Wake::Online);
+        client.wake(Wake::Foreground);
+        client.wake(Wake::NetworkChanged);
+        client.retry(ServerKey::new("east"));
+        client
+            .answer(move |core| async move {
+                tokio::time::pause();
+                tokio::time::advance(Duration::from_secs(3600)).await;
+                tokio::time::resume();
+                assert!(!*core.attention.borrow());
+                core.with(|state| {
+                    for server in state.servers.values() {
+                        assert!(server.session.borrow().is_none());
+                        assert_eq!(server.connection.phase, Phase::Offline);
+                        assert!(server.connection.retry_at.is_none());
+                        assert_eq!(server.attention_cursor, cursor);
+                        assert!(matches!(
+                            &*server.commands.borrow(),
+                            crate::core::CommandSession::Unavailable
+                        ));
+                    }
+                });
+                Ok(())
+            })
+            .wait()
+            .unwrap();
+    };
+    wait(Phase::Offline, 0, false);
+    parked_hour(None);
+    assert_eq!((a.frames(), b.frames()), ((0, 0), (0, 0)));
+    client.set_alerts(false);
+    client.answer(|_| async { Ok(()) }).wait().unwrap();
+    client.set_mode(Mode::Foreground);
+    wait(Phase::Connected, 1, true);
+    client.set_mode(Mode::Parked);
+    wait(Phase::Offline, 1, false);
+    parked_hour(None);
+    for fake in [&a, &b] {
+        assert_eq!(
+            fake.requests()
+                .iter()
+                .filter(|(tag, _)| tag == CONFIG)
+                .count(),
+            1
+        );
+        assert!(!fake.requests().iter().any(|(tag, _)| tag == ATTENTION));
+    }
+    client.set_mode(Mode::Foreground);
+    wait(Phase::Connected, 2, true);
+    for fake in [&a, &b] {
+        let requests = fake.requests();
+        let resumed = requests.iter().rfind(|(tag, _)| tag == SHELL).unwrap();
+        assert_eq!(resumed.1["afterSequence"], 100);
+    }
+
+    // Permission can also go away while an alert socket is waiting for the network.
+    client.set_mode(Mode::Background(Quiet::default()));
+    wait(Phase::Connected, 3, false);
+    client.wake(Wake::Offline);
+    wait(Phase::Offline, 3, false);
+    client.set_mode(Mode::Parked);
+    parked_hour(Some(100));
+    client.set_mode(Mode::Foreground);
+    wait(Phase::Connected, 4, true);
 }
 
 #[test]
@@ -690,6 +841,8 @@ fn a_server_that_moves_keeps_its_list_and_connects_at_the_new_address() {
 }
 
 mod device;
+mod display_cache;
+mod identity;
 mod later;
 mod measure;
 mod preview;

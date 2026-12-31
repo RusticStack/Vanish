@@ -423,6 +423,217 @@ async fn the_agent_of_a_sleeping_chat_is_not_told_what_wakes_it() {
     assert!(server.told("thread:1").await.is_empty());
 }
 
+const GITEA: &str = "https://git.example:3080/Code";
+
+async fn watching_gitea() -> chats::Server {
+    let mut server = server(vec![thread("thread:1", json!({}))]).await;
+    std::fs::write(server.fake.dir.path().join("feature"), "aaaaaaa").unwrap();
+    std::fs::write(server.fake.dir.path().join("comments-offline"), "").unwrap();
+    server
+        .send(
+            "thread.pull-request.watch",
+            "thread:1",
+            json!({
+                "host": GITEA, "repository": "o/r", "number": 1, "watching": true,
+                "link": { "url": format!("{GITEA}/o/r/pulls/1"), "source": "manual" },
+            }),
+        )
+        .await;
+    assert_eq!(server.quiet().await, Some(MINUTE / 2));
+    assert!(*server.pulls.checks_running().borrow());
+    server
+}
+
+#[tokio::test]
+async fn a_gitea_outage_releases_the_hold_but_only_account_loss_ends_the_watch() {
+    let server = watching_gitea().await;
+    let folder = server.fake.dir.path();
+    std::fs::write(folder.join("offline"), "").unwrap();
+    server.after(MINUTE / 2).await;
+    assert_eq!(server.quiet().await, Some(MINUTE));
+    assert!(*server.pulls.checks_running().borrow());
+    server.after(MINUTE).await;
+    assert_eq!(server.quiet().await, Some(2 * MINUTE));
+    assert!(!*server.pulls.checks_running().borrow());
+    std::fs::remove_file(folder.join("offline")).unwrap();
+    server.after(2 * MINUTE).await;
+    assert!(*server.pulls.checks_running().borrow());
+    assert_eq!(server.quiet().await, Some(MINUTE / 2));
+
+    std::fs::write(folder.join("logout"), "").unwrap();
+    assert!(server.gt.discover().await.accounts.is_empty());
+    let calls = server.fake.count("gt pr ");
+    for _ in 0..7 {
+        server.after(MINUTE / 2).await;
+        assert!(!*server.pulls.checks_running().borrow());
+        assert!(server.link("thread:1").await["watch"].is_object());
+    }
+    server.after(MINUTE / 2).await;
+    assert!(server.link("thread:1").await["watch"].is_null());
+    assert!(!*server.pulls.checks_running().borrow());
+    assert_eq!(server.quiet().await, None);
+    assert_eq!(server.fake.count("gt pr "), calls);
+    let told = server.told("thread:1").await;
+    assert_eq!(told.len(), 1);
+    assert!(told[0].contains("gt auth login"));
+}
+
+#[tokio::test]
+async fn a_terminal_gitea_pull_wakes_once_without_reading_five_hundred_comments() {
+    for state in ["merged", "closed"] {
+        let mut server = watching_gitea().await;
+        let before = server.fake.count("gt pr comment ") + server.fake.count("gt pr review ");
+        std::fs::write(server.fake.dir.path().join("many-comments"), "").unwrap();
+        std::fs::write(server.fake.dir.path().join("state"), state).unwrap();
+        server
+            .send(
+                "thread.snooze",
+                "thread:1",
+                json!({ "snoozedUntil": UNTIL_CHANGE }),
+            )
+            .await;
+        server.after(MINUTE / 2).await;
+        let woken = json!(server.thread("thread:1").await);
+        assert_eq!(woken["snoozeNews"]["text"], format!("#1: {state}"));
+        let link = server.link("thread:1").await;
+        assert_eq!(link["snapshot"]["state"], state);
+        assert!(link["watch"].is_null());
+        assert!(!*server.pulls.checks_running().borrow());
+        assert_eq!(server.after(60 * MINUTE).await, 0);
+        assert!(server.told("thread:1").await.is_empty());
+        assert_eq!(
+            server.fake.count("gt pr comment ") + server.fake.count("gt pr review "),
+            before
+        );
+        assert_eq!(server.fake.count("gt pr list "), 0);
+    }
+}
+
+#[tokio::test]
+async fn partial_gitea_remarks_keep_checks_and_retry_the_unread_cursor_once() {
+    let mut server = watching_gitea().await;
+    let before = server.link("thread:1").await;
+    server
+        .send(
+            "thread.snooze",
+            "thread:1",
+            json!({ "snoozedUntil": UNTIL_CHANGE }),
+        )
+        .await;
+    let comments = server.fake.count("gt pr comment ");
+    server.after(MINUTE / 2).await;
+    let failed = server.link("thread:1").await;
+    assert_eq!(failed["snapshot"]["checksState"], "pending");
+    assert_eq!(
+        failed["watch"]["remarksThrough"],
+        before["watch"]["remarksThrough"]
+    );
+    assert_eq!(failed["watch"]["remarkIds"], before["watch"]["remarkIds"]);
+    assert_eq!(server.fake.count("gt pr comment "), comments + 1);
+    std::fs::remove_file(server.fake.dir.path().join("comments-offline")).unwrap();
+    server.after(MINUTE / 2).await;
+    let read = server.link("thread:1").await;
+    assert_ne!(
+        read["watch"]["remarksThrough"],
+        before["watch"]["remarksThrough"]
+    );
+    assert_eq!(server.fake.count("gt pr comment "), comments + 2);
+    assert!(server.told("thread:1").await.is_empty());
+    assert!(json!(server.thread("thread:1").await)["snoozeNews"].is_object());
+}
+
+#[tokio::test]
+async fn only_the_last_view_can_discover_a_gitea_branch_in_a_shared_checkout() {
+    let server = server(Vec::new()).await;
+    let root = server.fake.dir.path().join("work");
+    checkout(&root);
+    chats::git(
+        &root,
+        &["remote", "set-url", "origin", &format!("{GITEA}/o/r.git")],
+    );
+    std::fs::write(server.fake.dir.path().join("feature"), "aaaaaaa").unwrap();
+    let ids: Vec<_> = (0..11)
+        .map(|i| vanish_contracts::ThreadId::new(format!("thread:{i}")).unwrap())
+        .collect();
+    let threads = ids
+        .iter()
+        .map(|id| thread(id.as_str(), json!({ "branch": "feature" })))
+        .collect();
+    write(&server.store, threads).await;
+    assert_eq!(server.quiet().await, None);
+    assert!(server.fake.calls().is_empty());
+
+    for id in &ids[..10] {
+        let _view = server.pulls.viewing(id);
+    }
+    let view = server.pulls.viewing(&ids[10]);
+    server.quiet().await;
+    for id in &ids[..10] {
+        assert!(
+            server
+                .thread(id.as_str())
+                .await
+                .branch_pull_request
+                .flatten()
+                .is_none()
+        );
+    }
+    let latest = server
+        .thread(ids[10].as_str())
+        .await
+        .branch_pull_request
+        .flatten()
+        .unwrap();
+    assert_eq!(latest.url, format!("{GITEA}/o/r/pulls/1"));
+    assert_eq!(server.fake.count("gt pr list "), 1);
+    assert_eq!(server.fake.count("gt pr view "), 1);
+    assert_eq!(server.fake.count("gt pr checks "), 1);
+    drop(view);
+    assert_eq!(server.quiet().await, None);
+    assert_eq!(server.after(60 * MINUTE).await, 0);
+}
+
+#[tokio::test]
+async fn dropping_a_slow_gitea_view_cancels_only_its_read() {
+    let mut slow = link("o/r", 1);
+    slow["host"] = json!(GITEA);
+    slow["url"] = json!(format!("{GITEA}/o/r/pulls/1"));
+    let server = server(vec![thread("thread:1", json!({ "pullRequests": [slow] }))]).await;
+    assert_eq!(server.quiet().await, None);
+    let gate = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    std::fs::write(
+        server.fake.dir.path().join("hold-1"),
+        gate.local_addr().unwrap().port().to_string(),
+    )
+    .unwrap();
+    server
+        .fake
+        .routes(detail_routes(Vec::new(), Vec::new()))
+        .unwrap();
+    server.world(&[("o/r", pull("o/r", 1))]);
+    let id = vanish_contracts::ThreadId::new("thread:1").unwrap();
+    let view = server.pulls.viewing(&id);
+    let mut fast = server
+        .pulls
+        .follow(vanish_github::pull::PullRef::new(GITEA, "o/r", 2));
+    let mut github = server.pulls.follow(reference("o/r", 1));
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let (_held, _) = gate.accept().await.unwrap();
+        let other = fast.recv().await.unwrap().unwrap();
+        assert_eq!(other.checks[0].status, CheckStatus::Failure);
+        assert_eq!(github.recv().await.unwrap().unwrap().pull_request.number, 1);
+        drop(view);
+        server.quiet().await;
+    })
+    .await
+    .expect("a delayed CLI held another reading or outlived its last view");
+    assert_eq!(server.fake.count("gt pr checks 1 "), 0);
+    assert_eq!(server.fake.count("gt pr checks 2 "), 1);
+    assert_eq!(server.fake.count("gt pr list "), 0);
+}
+
 #[tokio::test]
 async fn an_agent_can_link_a_gitea_pull_request_without_opening_the_chat() {
     let server = server(vec![thread("thread:1", json!({}))]).await;

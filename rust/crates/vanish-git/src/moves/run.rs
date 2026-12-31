@@ -4,6 +4,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use sha2::{Digest as _, Sha256};
 use tokio_util::sync::CancellationToken;
 
 use super::error::MoveError;
@@ -107,6 +108,48 @@ impl<'a> Run<'a> {
         separator: u8,
         mut on_record: impl FnMut(&str) + Send,
     ) -> Result<(), MoveError> {
+        self.byte_records(command, separator, |record| {
+            on_record(&String::from_utf8_lossy(record))
+        })
+        .await
+    }
+
+    /// Hash the names as Git writes them, before decoding. Stat-only index refreshes
+    /// leave this digest alone, and two different non-UTF-8 names stay distinct.
+    pub(super) async fn index_entries(
+        self,
+        root: &Path,
+        env: &[(OsString, Option<OsString>)],
+        mut entry: impl FnMut(&str) + Send,
+    ) -> Result<[u8; 32], MoveError> {
+        let listing = command(
+            root,
+            [
+                "--no-optional-locks",
+                "ls-files",
+                "-v",
+                "--stage",
+                "-z",
+                "--full-name",
+            ],
+        )
+        .envs(env);
+        let mut stamp = Sha256::new();
+        self.byte_records(listing, 0, |record| {
+            stamp.update(record);
+            stamp.update([0]);
+            entry(&String::from_utf8_lossy(record));
+        })
+        .await?;
+        Ok(stamp.finalize().into())
+    }
+
+    async fn byte_records(
+        self,
+        command: GitCommand,
+        separator: u8,
+        mut on_record: impl FnMut(&[u8]) + Send,
+    ) -> Result<(), MoveError> {
         let step = subcommand(&command.args);
         let mut pending = Vec::new();
         let mut sink = |stream: OutputStream, chunk: &[u8]| {
@@ -119,7 +162,7 @@ impl<'a> Run<'a> {
                 // The last piece has no separator after it yet.
                 if pieces.peek().is_some() {
                     if !pending.is_empty() {
-                        on_record(&String::from_utf8_lossy(&pending));
+                        on_record(&pending);
                     }
                     pending.clear();
                 }
@@ -130,7 +173,7 @@ impl<'a> Run<'a> {
             .await
             .map_err(|cause| Self::step_failed(step, cause))?;
         if !pending.is_empty() {
-            on_record(&String::from_utf8_lossy(&pending));
+            on_record(&pending);
         }
         Ok(())
     }

@@ -2,7 +2,7 @@
 // revision is still drawn in the viewport, with neither intro nor setup over it.
 import { cleanup, effect, signal, type ListRef, type ViewRef } from "nsh";
 import type { EditorRef } from "nsh/base";
-import { Diagnostics } from "vanish-native";
+import { Diagnostics, Live, type ChatFeed, type ChatState } from "vanish-native";
 
 // copy.mjs replaces this with the revision from the measurement-only native binding.
 const revision: string = "";
@@ -28,6 +28,31 @@ function drawn(check: (current: () => boolean) => Promise<void>) {
 let listed = false;
 let matched = false;
 let live = false;
+let chatLive = false;
+
+function ready() {
+  if (!live || !chatLive) return;
+  if (typing) readyToType.set(true);
+  // Leaving the foreground saves the open chat immediately. Its normal timer takes two minutes.
+  if (revision === "0") Live.setVisible(false);
+}
+
+// Read the recorded prompt through the same timeline as the open chat, even offline.
+export function measuredChat(state: () => ChatState, feed: ChatFeed) {
+  let loaded = false;
+  effect(() => {
+    if (chatLive || !state().loaded) return;
+    if (feed.text("1e319acb-d1af-455b-8abc-ebe24b1e95ac") !== "Show me what you can do") return;
+    if (!loaded) Diagnostics.note("chat message loaded");
+    loaded = true;
+    if (state().live) {
+      chatLive = true;
+      Diagnostics.note("chat synchronized");
+      ready();
+    }
+  });
+}
+
 export function measuredRow<T extends { ref(view: ViewRef): void }>(title: () => string, placed: T) {
   const cell = signal<ViewRef | null>(null);
   effect(() => {
@@ -50,7 +75,7 @@ export function measuredRow<T extends { ref(view: ViewRef): void }>(title: () =>
       if (!live && text === liveTitle) {
         live = true;
         Diagnostics.note("live title on screen");
-        if (typing) readyToType.set(true);
+        ready();
       }
     });
   });

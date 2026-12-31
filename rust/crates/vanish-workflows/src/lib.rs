@@ -26,7 +26,7 @@ use time::Clock;
 use workflow::{HookRequest, Started, Workflows};
 pub use yaml::{Pos, Problem};
 
-/// The longest sleep. A machine that slept, or a clock that was set, is noticed within it.
+/// Check the wall clock this often while a deadline is pending, in case the machine slept.
 const LONGEST_SLEEP: Duration = Duration::from_secs(60);
 /// The shortest, so that something that stays due cannot keep a core busy.
 const SHORTEST_SLEEP: Duration = Duration::from_millis(50);
@@ -40,19 +40,33 @@ pub async fn run_timer(
     wake: Arc<Notify>,
 ) {
     loop {
-        let next = [tasks.run_due().await, workflows.run_due().await]
-            .into_iter()
-            .flatten()
-            .min();
+        let cutoff = clock.now();
+        let next = [
+            tasks.run_due_at(&cutoff).await,
+            workflows.run_due_at(&cutoff).await,
+        ]
+        .into_iter()
+        .flatten()
+        .min();
         let Some(next) = next else {
             wake.notified().await;
             continue;
         };
-        let left = time::millis(next) - time::millis(clock.now().timestamp());
-        let left = Duration::from_millis(u64::try_from(left).unwrap_or(0));
-        tokio::select! {
-            () = wake.notified() => {}
-            () = tokio::time::sleep(left.clamp(SHORTEST_SLEEP, LONGEST_SLEEP)) => {}
+        loop {
+            let now = clock.now().timestamp();
+            if next > cutoff.timestamp() && now >= next {
+                break;
+            }
+            let left = time::millis(next) - time::millis(now);
+            let left = Duration::from_millis(u64::try_from(left).unwrap_or(0));
+            tokio::select! {
+                () = wake.notified() => break,
+                () = tokio::time::sleep(left.clamp(SHORTEST_SLEEP, LONGEST_SLEEP)) => {
+                    if next <= cutoff.timestamp() {
+                        break;
+                    }
+                }
+            }
         }
     }
 }

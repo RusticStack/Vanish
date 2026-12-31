@@ -86,9 +86,10 @@ impl Editors {
 
 fn look_up() -> InstalledEditors {
     let env = editor_env();
+    let mut scan = find::Scan::default();
     let has = |editor: &&table::Editor| match editor.style {
         Style::FileManager => file_manager::opener(&env).is_some(),
-        _ => find::find(editor, &env).is_some(),
+        _ => scan.find(editor, &env).is_some(),
     };
     InstalledEditors {
         editors: EDITORS.iter().filter(has).map(|editor| editor.id).collect(),
@@ -127,7 +128,7 @@ fn plan(input: &LaunchEditorInput, env: &HostEnv) -> Result<Plan, Error> {
         return file_manager::plan(&target, has_position, reveal, opener, env)
             .map(Plan::FileManager);
     }
-    let program = find::find(editor, env).ok_or_else(|| {
+    let program = find::Scan::default().find(editor, env).ok_or_else(|| {
         Error::ExternalLauncherCommandNotFoundError(ExternalLauncherCommandNotFoundError {
             tag: Default::default(),
             editor: editor_id,

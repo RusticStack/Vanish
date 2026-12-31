@@ -4,7 +4,6 @@ use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::SystemTime;
 
 use tokio::sync::{OwnedMutexGuard, mpsc};
 use tokio_util::sync::CancellationToken;
@@ -14,7 +13,6 @@ use vanish_contracts::{
     ThreadId,
 };
 use vanish_git::driver::GitDriver;
-use vanish_github::repo::Locator;
 
 use super::machine::Machine;
 use super::pump::Command;
@@ -44,7 +42,6 @@ pub(super) struct Entry {
     pub instance_id: ProviderInstanceId,
     pub driver: ProviderDriverKind,
     pub cwd: Option<String>,
-    pub primary: Option<((SystemTime, u64), Locator)>,
     pub record: Box<OrchestrationV2ProviderSession>,
     pub provider_thread: Box<OrchestrationV2ProviderThread>,
     /// Cloned into each [`super::SessionHold`].

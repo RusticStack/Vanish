@@ -37,10 +37,11 @@ use crate::{
     lend, shell_sync,
 };
 
+mod local;
 mod queue;
 
 pub(crate) use queue::Subscription;
-use queue::{Readers, Work, reserve};
+use queue::{Edits, Readers, Work, reserve};
 
 pub(crate) type Job = Box<dyn FnOnce(&Rc<Core>) + Send>;
 
@@ -153,6 +154,8 @@ pub struct Client {
     shared: Arc<Shared>,
     stop: watch::Sender<bool>,
     readers: Readers,
+    edits: Edits,
+    mode: watch::Sender<Mode>,
     focus: watch::Sender<bool>,
     used: Arc<tokio::sync::Notify>,
     thread: Option<JoinHandle<()>>,
@@ -180,6 +183,7 @@ impl Client {
             saves_power: options.saves_power,
         };
         let (jobs, mut queue) = mpsc::channel::<Job>(queue::CAPACITY);
+        let (mode, mut modes) = watch::channel(Mode::default());
         let (focus, mut focus_changes) = watch::channel(true);
         let used = Arc::<tokio::sync::Notify>::default();
         let usage = used.clone();
@@ -199,11 +203,18 @@ impl Client {
                     let publisher = Task::spawn(core.clone().publish());
                     loop {
                         tokio::select! {
+                            // A phone can start with no screen. Apply its mode before a queued
+                            // server addition can open the first socket.
+                            biased;
+                            _ = stopped.wait_for(|stop| *stop) => break,
+                            Ok(()) = modes.changed() => {
+                                let mode = modes.borrow_and_update().clone();
+                                set_mode(&core, mode);
+                            }
                             job = queue.recv() => match job {
                                 Some(job) => job(&core),
                                 None => break,
                             },
-                            _ = stopped.wait_for(|stop| *stop) => break,
                             Ok(()) = focus_changes.changed() => {
                                 let focused = *focus_changes.borrow_and_update();
                                 activity::set_focused(&core, focused);
@@ -219,6 +230,8 @@ impl Client {
             jobs: Some(jobs),
             shared,
             stop,
+            mode,
+            edits: Edits::default(),
             focus,
             used,
             readers: Readers::default(),
@@ -318,6 +331,46 @@ impl Client {
         });
     }
 
+    /// Reconcile the complete set of remote connections on their owning thread. The UI's
+    /// published snapshots can be a frame behind a tunnel that has already started opening.
+    pub fn set_remote_servers(&self, targets: Vec<ServerTarget>) {
+        self.run(move |core| {
+            let gone = core.with(|state| {
+                state
+                    .servers
+                    .iter()
+                    .filter(|(key, server)| {
+                        !server.target.this_machine
+                            && !targets.iter().any(|target| target.key == **key)
+                    })
+                    .map(|(key, _)| key.clone())
+                    .collect::<Vec<_>>()
+            });
+            for key in gone {
+                remove_server(core, key);
+            }
+            for target in targets {
+                let existing = core.with(|state| {
+                    let Some(server) = state.servers.get_mut(&target.key) else {
+                        return Some(target);
+                    };
+                    if !server.target.this_machine {
+                        update_target(
+                            server,
+                            target,
+                            &mut state.changes,
+                            core.mode.borrow().lists_live(),
+                        );
+                    }
+                    None
+                });
+                if let Some(target) = existing {
+                    add_server(core, target);
+                }
+            }
+        });
+    }
+
     /// Reads an address on a worker while restoring the saved list. The client can connect
     /// before the UI asks for the rest of the result. Select the address on the client
     /// thread in case the server was stopped while the worker was looking for it.
@@ -340,7 +393,12 @@ impl Client {
                         .filter(|server| Rc::ptr_eq(&server.target, &added))
                         .ok_or(CommandError::Stopped)?;
                     if let Some(url) = address(&info) {
-                        set_address(server, url);
+                        set_address(
+                            server,
+                            url,
+                            &mut state.changes,
+                            core.mode.borrow().lists_live(),
+                        );
                     }
                     Ok(info)
                 })
@@ -354,7 +412,12 @@ impl Client {
         self.run(move |core| {
             core.with(|state| {
                 if let Some(server) = state.servers.get_mut(&key) {
-                    set_address(server, url);
+                    set_address(
+                        server,
+                        url,
+                        &mut state.changes,
+                        core.mode.borrow().lists_live(),
+                    );
                 }
             });
         });
@@ -362,21 +425,7 @@ impl Client {
 
     /// Disconnects and forgets a server, its cache included.
     pub fn remove_server(&self, key: ServerKey) {
-        self.run(move |core| {
-            let removed = core.with(|state| {
-                let removed = state.servers.remove(&key).is_some();
-                if removed {
-                    state.feeds.retain(|_, (server, _)| *server != key);
-                    state.changes.server_list = true;
-                    state.changes.server(&key).connection = true;
-                }
-                removed
-            });
-            if removed {
-                let core = core.clone();
-                tokio::task::spawn_local(async move { cache::remove_server(&core, &key).await });
-            }
-        });
+        self.run(move |core| remove_server(core, key));
     }
 
     /// Tries now instead of waiting out the backoff, or checks a connection that looks fine.
@@ -418,11 +467,17 @@ impl Client {
     }
 
     /// Says how much to follow: everything, only the lists and notifications (minimised window),
-    /// or one quiet connection for notifications (phone in the background). Coming back to
+    /// one quiet connection for notifications, or no connection on a parked phone. Coming back to
     /// [`Mode::Foreground`] catches up from where each list and chat stopped. An app that starts
     /// in the background says so before it adds a server.
     pub fn set_mode(&self, mode: Mode) {
-        self.run(move |core| set_mode(core, mode));
+        self.mode.send_if_modified(|old| {
+            if *old == mode {
+                return false;
+            }
+            *old = mode;
+            true
+        });
     }
 
     /// Whether the app has the keyboard. A window that is seen but was left some minutes ago
@@ -438,10 +493,14 @@ impl Client {
         self.used.notify_one();
     }
 
-    /// Whether the waiting message of `run` is being edited. Until it no longer is, or this client
-    /// is gone, its server does not send it.
-    pub fn set_editing(&self, chat: ChatKey, run: Id, editing: bool) {
-        self.run(move |core| activity::set_editing(core, chat, run, editing));
+    /// Each editor that opens successfully must close once. The server holds the message
+    /// while any editor remains. False means the editor must not open.
+    pub fn set_editing(&self, chat: ChatKey, run: Id, editing: bool) -> bool {
+        if let Err(error) = self.edits.change(&self.jobs(), chat, run, editing) {
+            self.shared.refused(error);
+            return false;
+        }
+        true
     }
 
     /// Ask for detailed pressure on this server while the card and app are visible.
@@ -720,21 +779,95 @@ fn signal(server: &Server, control: Control) {
     let _ = server.control.try_send(control);
 }
 
-fn set_address(server: &mut Server, url: String) {
-    let control = if server.target.url == url {
-        Control::Retry
-    } else {
-        server.target = Rc::new(ServerTarget {
-            url,
-            ..(*server.target).clone()
-        });
-        Control::Moved
-    };
-    // During restore no socket exists. The supervisor reads the latest target on
-    // entry. A queued move would cancel that first connection as soon as it opened.
-    if !server.tasks.is_empty() {
-        signal(server, control);
+fn remove_server(core: &Rc<Core>, key: ServerKey) {
+    let disposable = core.with(|state| {
+        let Some(server) = state.servers.remove(&key) else {
+            return false;
+        };
+        state.feeds.retain(|_, (server, _)| *server != key);
+        state.changes.server_list = true;
+        state.changes.server(&key).connection = true;
+        // A pre-migration list may still hold the only copy of a command.
+        !server.tasks.is_empty() && !server.later_dirty && server.later_error.is_none()
+    });
+    if disposable {
+        let core = core.clone();
+        tokio::task::spawn_local(async move { cache::remove_server(&core, &key).await });
     }
+}
+
+fn update_target(
+    server: &mut Server,
+    mut target: ServerTarget,
+    changes: &mut Changes,
+    lists_live: bool,
+) {
+    let previous = &server.target;
+    if previous.environment_id.is_some() {
+        target.environment_id.clone_from(&previous.environment_id);
+    }
+    let pin_changed = previous.environment_id != target.environment_id;
+    let moved = !previous.same_route(&target)
+        || (pin_changed
+            && target
+                .environment_id
+                .as_deref()
+                .zip(server.bound.as_ref())
+                .is_some_and(|(new, bound)| new != bound.as_str()));
+    let renamed = previous.label != target.label;
+    if !moved && !pin_changed && !renamed {
+        return;
+    }
+    server.target = Rc::new(target);
+    if !moved && !renamed {
+        return;
+    }
+    let key = &server.target.key;
+    changes.server_list = true;
+    changes.server(key).connection = true;
+    // While restoring, the supervisor has yet to read its first address.
+    if moved && !server.tasks.is_empty() {
+        if let Some(session) = server.session.send_replace(None) {
+            session.client.close();
+            server.connection.phase = if server.target.url.is_empty() {
+                crate::Phase::Available
+            } else {
+                crate::Phase::Connecting
+            };
+        }
+        server.unsynced(lists_live);
+        if server.shell.view.status == crate::SyncStatus::Live {
+            server
+                .shell
+                .set_status(crate::SyncStatus::Cached, changes.server(key));
+        }
+        for (thread, entry) in &mut server.chats {
+            if entry.status == crate::SyncStatus::Live {
+                entry.status = crate::SyncStatus::Cached;
+                let chat = ChatKey {
+                    server: key.clone(),
+                    thread: thread.clone(),
+                };
+                changes.chat(&chat).status = true;
+            }
+        }
+        signal(server, Control::Moved);
+    }
+}
+
+fn set_address(server: &mut Server, url: String, changes: &mut Changes, lists_live: bool) {
+    if server.target.url == url {
+        // The local launcher may have started a replacement on the same port.
+        if server.target.this_machine && !server.tasks.is_empty() {
+            signal(server, Control::Retry);
+        }
+        return;
+    }
+    let target = ServerTarget {
+        url,
+        ..(*server.target).clone()
+    };
+    update_target(server, target, changes, lists_live);
 }
 
 fn add_server(core: &Rc<Core>, target: ServerTarget) -> Rc<ServerTarget> {
@@ -743,15 +876,22 @@ fn add_server(core: &Rc<Core>, target: ServerTarget) -> Rc<ServerTarget> {
     let (control, signals) = mpsc::channel(16);
     core.with(|state| {
         state.feeds.retain(|_, (server, _)| *server != key);
+        let bound = state
+            .servers
+            .get(&key)
+            .and_then(|server| server.bound.clone());
         state.servers.insert(
             key.clone(),
             Server {
                 target: target.clone(),
+                bound,
+                restored: Rc::default(),
                 connection: ConnectionStatus::default(),
                 config: None,
                 clock_ahead: 0,
                 shell: ShellStore::default(),
                 session: watch::Sender::new(None),
+                commands: watch::Sender::new(crate::core::CommandSession::Waiting),
                 control,
                 chats: Default::default(),
                 pending: Default::default(),
@@ -796,6 +936,7 @@ fn add_server(core: &Rc<Core>, target: ServerTarget) -> Rc<ServerTarget> {
             core.with(|state| {
                 if let Some(server) = state.servers.get_mut(&key) {
                     server.tasks = tasks;
+                    server.restored.notify_waiters();
                 }
             });
         }
@@ -844,6 +985,20 @@ fn close_chat(core: &Rc<Core>, key: ChatKey) {
             entry.status = crate::SyncStatus::Cached;
             changes.status = true;
         }
+        // No stream will echo a receipt until the next open. An acknowledged message
+        // must not keep this snapshot alive in the meantime.
+        let server = state.servers.get_mut(&key.server)?;
+        if let Some(pending) = server.pending.get_mut(&key.thread)
+            && pending.visible.len() > pending.sending.len()
+        {
+            if pending.sending.is_empty() {
+                server.pending.remove(&key.thread);
+            } else {
+                Arc::make_mut(&mut pending.visible)
+                    .retain(|message| pending.sending.contains(&message.message_id));
+            }
+            state.changes.chat(&key).status = true;
+        }
         Some(())
     });
     if last.is_none() {
@@ -886,7 +1041,8 @@ fn close_chat(core: &Rc<Core>, key: ChatKey) {
 }
 
 fn follow_attention(core: &Core) {
-    let wanted = core.alerts.get() || core.mode.borrow().notifies();
+    let mode = core.mode.borrow();
+    let wanted = mode.notifies() || (mode.is_foreground() && core.alerts.get());
     core.attention
         .send_if_modified(|now| std::mem::replace(now, wanted) != wanted);
 }
@@ -900,10 +1056,17 @@ fn set_mode(core: &Rc<Core>, mode: Mode) {
         for server in state.servers.values_mut() {
             // A quiet connection is a different one. Forgetting the session here keeps
             // anything from subscribing on the old one.
-            if old.quiet() != mode.quiet() {
-                server.session.send_replace(None);
+            if !mode.accepts_socket(old.quiet()) {
+                if let Some(session) = server.session.send_replace(None) {
+                    session.client.close();
+                }
+                server.unsynced(mode.lists_live());
             }
-            if old.is_foreground() && !core.alerts.get() && server.shell.held {
+            if old.is_foreground()
+                && mode.notifies()
+                && !core.alerts.get()
+                && server.shell.view.status == crate::SyncStatus::Live
+            {
                 // What was on screen needs no notification.
                 server.attention_cursor = server
                     .attention_cursor

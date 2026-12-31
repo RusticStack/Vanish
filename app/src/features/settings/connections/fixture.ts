@@ -3,7 +3,7 @@
 import { signal, untracked } from "nsh";
 import type { ConnectionsData, DiscoveredHost, LoadBalancing, Machine, Probe, SshPrompt, SshTarget, TailscaleState } from "./data";
 
-export type ConnectionsScenario = "content" | "failed" | "no-tailscale" | "worker";
+export type ConnectionsScenario = "content" | "failed" | "no-tailscale" | "worker" | "replacement";
 
 const STEP = 60;
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
@@ -66,6 +66,13 @@ export function fixtureConnections(scenario: ConnectionsScenario = "content"): C
   const machines = signal<readonly Machine[]>(
     scenario === "no-tailscale" ? invented(Date.now()).filter((item) => item.kind !== "tailscale") : phase() === "ready" ? invented(Date.now()) : [],
   );
+  if (scenario === "replacement") {
+    const diagnosis = { headline: "A different Vanish server answered.", hops: [], steps: [], facts: [] };
+    machines.set([
+      { ...local, phase: "failed", diagnosis, replacement: "replacement-id" },
+      machine("laptop", "tailscale", "Harbor laptop", "harbor-laptop", { phase: "failed", diagnosis }),
+    ]);
+  }
   if (scenario === "worker") {
     machines.set([local, machine("build", "ssh", "build", "ada@build.harbor.example:2222", {
       hint: "Connected. Claude setup failed. Choose Try now in the menu to retry.",
@@ -156,6 +163,9 @@ export function fixtureConnections(scenario: ConnectionsScenario = "content"): C
       if (enabled) void connect(id, get(id)?.kind === "wsl" ? ["Starting Vanish there…"] : ["Connecting…"]);
     },
     setPinned: async (id, pinned) => patch(id, { pinned }),
+    selectLocalServer: async (id) => {
+      if (id !== get(local.id)?.replacement) throw new Error("The server changed.");
+    },
     rename: async (id, label) => (id === local.id ? patch(id, { address: label || local.address }) : patch(id, { label })),
     setIcon: async (id, icon) => patch(id, { icon }),
     retry: async (id) => {

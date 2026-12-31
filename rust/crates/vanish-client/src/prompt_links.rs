@@ -12,7 +12,8 @@ use vanish_contracts::{
 };
 
 use crate::composer::{find_model, without_context_links};
-use crate::sidebar::{PullRequestKey, is_about};
+use crate::contracts::pull::chains::key as pull_key;
+use crate::sidebar::is_about;
 use crate::snapshot::ServerSnapshot;
 use crate::{Id, ProjectShell, ServerConfig, ServerKey, ThreadShell};
 
@@ -369,7 +370,7 @@ pub fn chat_of(
     repository: &LinkedRepository,
     number: u64,
 ) -> Option<(ServerKey, Id)> {
-    let key = PullRequestKey::new(&repository.host, &repository.path, number);
+    let key = pull_key(&repository.host, &repository.path, number);
     // A side chat has the pull requests of its parent.
     let stands = |thread: &ThreadShell| {
         thread.archived_at.is_none() && thread.lineage.side_chat != Some(true)

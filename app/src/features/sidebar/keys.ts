@@ -4,7 +4,7 @@ import { untracked } from "nsh";
 import { askPlace, chatInFront, type ChatRef, client, type Command, findThread, modHeld, registerCommands, setSetting, setting } from "../../shell/api";
 import { openProjectSettings } from "../../shell/project-settings";
 import { act, newThreadIn, openDraft, openThread } from "./actions";
-import { sidebarData, type Action, type MenuState, type Row } from "./data";
+import { sidebarData, type Action, type Destination, type MenuState } from "./data";
 import { becomeProject, copy, scheduledMoves, threadBeside } from "./menus";
 import { askMove } from "./move-dialog";
 import { switchRecent, useRecent } from "./recent";
@@ -16,26 +16,17 @@ import { lastUndo, undo, useUndoKeys } from "./undo";
 export const jumpHints = () => setting("sidebarOpen") && modHeld();
 
 /** A thread or an unsent chat; the other rows lead nowhere. */
-function openRow(row: Row) {
-  if (row.thread) openThread({ server: row.thread.server, thread: row.thread.thread });
-  else if (row.draft) openDraft(row.draft.draft);
-}
-
-function rows(): Row[] {
-  const data = sidebarData();
-  return untracked(() => data.keys().map((key) => data.row(key)));
+function openRow(row: Destination | null) {
+  if (row?.chat) openThread(row.chat);
+  else if (row?.draft) openDraft(row.draft);
 }
 
 function jump(number: number) {
-  const found = rows().find((row) => row.jump === number);
-  if (found) openRow(found);
+  openRow(untracked(() => sidebarData().jump(number)));
 }
 
 function step(by: 1 | -1) {
-  const list = rows().filter((row) => row.thread || row.draft);
-  if (list.length === 0) return;
-  const at = list.findIndex((row) => row.thread?.open || row.draft?.open);
-  openRow(list[at < 0 ? (by === 1 ? 0 : list.length - 1) : (at + by + list.length) % list.length]!);
+  openRow(untracked(() => sidebarData().step(by === -1)));
 }
 
 /** What a menu over the chat in front offers. Asked once for all commands that want to know it now. */

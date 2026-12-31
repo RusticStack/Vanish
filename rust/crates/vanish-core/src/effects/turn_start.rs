@@ -237,8 +237,14 @@ impl Effects {
                     ),
                     None => None,
                 };
-                self.start_leased(thread_id, run_id, will_retry, admission.as_ref())
-                    .await
+                self.start_leased(
+                    thread_id,
+                    run_id,
+                    will_retry,
+                    admission.as_ref(),
+                    cwd.as_deref(),
+                )
+                .await
             };
             match (started, admission.as_mut()) {
                 (Err(Failure::NotAdmitted), Some(admission)) => admission.retry().await?,
@@ -366,6 +372,7 @@ impl Effects {
         run_id: &RunId,
         will_retry: bool,
         admission: Option<&Admission>,
+        leased: Option<&str>,
     ) -> Result<(), Failure> {
         let (thread, run) = (thread_id.clone(), run_id.clone());
         let load = self
@@ -410,26 +417,45 @@ impl Effects {
         {
             return Ok(());
         }
-        let manual_resume = loaded.run.manual_continuation_of_run_id.is_some()
-            && wire(&loaded.attempt.reason) != "steering_restart";
-        let unsent = manual_resume
-            .then(|| loaded.unsent_source())
-            .flatten()
-            .map(|source| (source.id.clone(), source.user_message_id.clone()));
-        let unsent_message = unsent
-            .as_ref()
-            .and_then(|(_, message_id)| loaded.messages.get(message_id))
-            .cloned();
-        let provider_message = unsent_message
-            .clone()
-            .unwrap_or_else(|| loaded.message.clone());
+        let manual_resume = loaded.manual_resume();
+        let (unsent, provider_message) = match loaded.prompts.unsent.take() {
+            Some((run, message)) => {
+                loaded.run.import_destination = loaded
+                    .runs
+                    .iter()
+                    .find(|source| source.id == run)
+                    .and_then(|source| source.import_destination.clone());
+                (Some(run), message)
+            }
+            None => (None, loaded.message.clone()),
+        };
+        // A moved instruction can carry a manual history handoff. Its approval belongs to
+        // this prompt, independently of how the provider loads the rest of the conversation.
+        let moved = loaded.run.import_destination.is_some()
+            || (thread_id.as_str().starts_with("thread:import:")
+                && provider_message.id.as_str().strip_suffix(":continue")
+                    == Some(thread_id.as_str()));
+        if moved && let Err(message) = self.check_import(&loaded, &policy, leased).await {
+            self.refuse(
+                &loaded,
+                Refusal {
+                    signal: "import-destination-changed",
+                    title: "Check the destination before continuing",
+                    class: "validation_error",
+                    message,
+                    code: None,
+                },
+            )
+            .await?;
+            return Ok(());
+        }
         if self
             .refuse_before_opening(&loaded, &provider_message)
             .await?
         {
             return Ok(());
         }
-        if starts_import(&loaded) && !self.choose_offered_model(&mut loaded).await? {
+        if !moved && starts_import(&loaded) && !self.choose_offered_model(&mut loaded).await? {
             return Ok(());
         }
         let compaction = is_compaction_command(
@@ -496,12 +522,38 @@ impl Effects {
         };
         let request = send::Request {
             provider_message,
-            unsent: unsent
-                .filter(|_| unsent_message.is_some())
-                .map(|(id, _)| id),
+            unsent,
             manual_resume,
         };
         self.run_start(start, handoffs, request, admission).await
+    }
+
+    async fn check_import(
+        &self,
+        loaded: &Loaded,
+        policy: &RuntimePolicy,
+        leased: Option<&str>,
+    ) -> Result<(), String> {
+        let Some(destination) = &loaded.run.import_destination else {
+            return Err("This older move has no confirmed destination. Check the account and folder, then send a new instruction.".to_owned());
+        };
+        let target = &destination.target;
+        if leased != Some(&destination.worktree_path)
+            || policy.cwd.as_deref() != leased
+            || policy.runtime_mode != target.runtime_mode
+            || policy.interaction_mode != target.interaction_mode
+            || loaded.run.provider_instance_id != target.instance_id
+            || loaded.run.model_selection.instance_id != target.instance_id
+            || loaded.run.model_selection.model != target.model
+            || loaded.provider_thread.driver != target.driver
+            || loaded.provider_thread.provider_instance_id != target.instance_id
+        {
+            return Err("The account, model or folder changed. Review the destination and send a new instruction.".to_owned());
+        }
+        self.inner
+            .host
+            .check_import(&loaded.thread.id, destination, true)
+            .await
     }
 
     /// Gives the run and its thread a model that the account has. False: the start ended here.
@@ -730,13 +782,7 @@ impl Effects {
         if !message.attachments.is_empty() || !message.text.trim_start().starts_with('/') {
             return Ok(false);
         }
-        let has_conversation = loaded.thread.forked_from.is_some()
-            || loaded.messages.values().any(|message| {
-                !message.attachments.is_empty()
-                    || !message.text.trim().eq_ignore_ascii_case("/compact")
-            });
-        let empty_compaction =
-            message.text.trim().eq_ignore_ascii_case("/compact") && !has_conversation;
+        let empty_compaction = loaded.prompts.empty_compaction;
         // Preparation may select a new provider; account commands still target the last
         // native session.
         let native: Vec<_> = loaded

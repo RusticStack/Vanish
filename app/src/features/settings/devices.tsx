@@ -20,7 +20,7 @@ function Part(props: { title: string; there: boolean; what: string; missing: str
 /** What one server's computer has. It is looked at only while this page is open. */
 function Computer(props: { server: string; label: string }) {
   const devices = new Devices(props.server);
-  const list = liveValue<DeviceList>({ now: () => devices.now(), onChange: (listener) => devices.onChange(() => listener(devices.now())) });
+  const list = liveValue<DeviceList>({ now: () => devices.now(), onChange: (listener) => devices.onChange(listener) });
   const reading = signal(false);
   const refresh = async () => {
     reading.set(true);

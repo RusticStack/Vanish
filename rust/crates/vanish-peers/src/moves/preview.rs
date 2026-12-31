@@ -21,6 +21,7 @@ impl Departures {
         &self,
         thread: &OrchestrationV2AppThread,
         no_project: bool,
+        instruction_revision: i64,
     ) -> Result<ThreadHandoffPreview, String> {
         let project_id = thread.project_id.clone();
         let store = &self.threads.env().store;
@@ -68,7 +69,7 @@ impl Departures {
             ]
         };
         omissions.push("Only recent messages move (up to 2,000 or 4 MiB). Older text and missing or excess attachments (200 MiB total) may be left behind.".to_owned());
-        let revision = revision(cwd, &mut files.untracked);
+        let revision = revision(cwd, &mut files.untracked, instruction_revision);
         let untracked_count = files.untracked.len() as u64;
         let mut bytes = 0;
         files.untracked.truncate(MAX_PATHS);
@@ -98,9 +99,10 @@ pub(super) fn scratch_files(found: &[scratch::Found]) -> Preview {
     files
 }
 
-fn revision(cwd: &str, paths: &mut [String]) -> String {
+fn revision(cwd: &str, paths: &mut [String], instruction_revision: i64) -> String {
     paths.sort_unstable();
     let mut digest = Sha256::new();
+    digest.update(instruction_revision.to_le_bytes());
     digest.update(cwd.as_bytes());
     for name in paths {
         digest.update([0]);
@@ -113,10 +115,16 @@ fn revision(cwd: &str, paths: &mut [String]) -> String {
         .collect()
 }
 
-pub(super) fn check(cwd: &str, paths: &mut [String], accepted: Option<&str>) -> Result<(), Halt> {
-    if accepted.is_some_and(|expected| expected != revision(cwd, paths)) {
+pub(super) fn check(
+    cwd: &str,
+    paths: &mut [String],
+    instruction_revision: i64,
+    accepted: Option<&str>,
+) -> Result<(), Halt> {
+    if accepted.is_some_and(|expected| expected != revision(cwd, paths, instruction_revision)) {
         return Err(Halt::Blocked(
-            "The files included in this move changed. Review them and move again.".to_owned(),
+            "The files or instructions for this move changed. Review them and move again."
+                .to_owned(),
         ));
     }
     Ok(())
@@ -129,13 +137,14 @@ mod tests {
     #[test]
     fn new_paths_beyond_the_sample_require_review_even_after_reordering() {
         let mut paths: Vec<_> = (0..100).map(|i| format!("dir/file {i}")).collect();
-        let accepted = revision("work", &mut paths);
+        let accepted = revision("work", &mut paths, 1);
         paths.reverse();
-        assert!(check("work", &mut paths, Some(&accepted)).is_ok());
-        assert!(check("other", &mut paths, Some(&accepted)).is_err());
+        assert!(check("work", &mut paths, 1, Some(&accepted)).is_ok());
+        assert!(check("work", &mut paths, 2, Some(&accepted)).is_err());
+        assert!(check("other", &mut paths, 1, Some(&accepted)).is_err());
         paths.push("private.txt".to_owned());
         assert!(matches!(
-            check("work", &mut paths, Some(&accepted)),
+            check("work", &mut paths, 1, Some(&accepted)),
             Err(Halt::Blocked(_))
         ));
     }

@@ -23,7 +23,7 @@ const CAPACITY: usize = 512;
 const FOUND_TTL: Duration = Duration::from_secs(15 * 60);
 const MISSING_TTL: Duration = Duration::from_secs(60);
 /// Every project may be asked about at once.
-const GIT_PROCESSES: usize = 4;
+pub const GIT_PROCESSES: usize = 4;
 const TIMEOUT: Duration = Duration::from_secs(10);
 const SSH_TIMEOUT: Duration = Duration::from_secs(5);
 const OUTPUT_MAX: usize = 1024 * 1024;
@@ -64,10 +64,51 @@ fn config_stamp(cwd: &str) -> Option<ConfigStamp> {
     .flatten()
 }
 
+#[derive(Default)]
+struct Project {
+    current: Option<Arc<Cached>>,
+    // The last published answer survives a refresh, even if Git fails.
+    shown: Option<Arc<Cached>>,
+}
+
+#[derive(Default)]
+struct Cache {
+    projects: HashMap<String, Project>,
+    recent: HashMap<String, Arc<Cached>>,
+    invalidations: u64,
+}
+
+impl Cache {
+    fn get(&self, cwd: &str) -> Option<&Arc<Cached>> {
+        match self.projects.get(cwd) {
+            Some(project) => project.current.as_ref(),
+            None => self.recent.get(cwd),
+        }
+    }
+
+    fn insert(&mut self, cwd: &str, answer: Cached) {
+        if let Some(project) = self.projects.get_mut(cwd) {
+            project.current = Some(Arc::new(answer));
+            return;
+        }
+        if self.recent.len() >= CAPACITY
+            && !self.recent.contains_key(cwd)
+            && let Some(evict) = self
+                .recent
+                .iter()
+                .min_by_key(|(_, entry)| entry.until)
+                .map(|(root, _)| root.clone())
+        {
+            self.recent.remove(&evict);
+        }
+        self.recent.insert(cwd.to_owned(), Arc::new(answer));
+    }
+}
+
 pub struct RepositoryIdentities {
     git: Arc<dyn Git>,
     ssh: Box<SshConfig>,
-    cache: Mutex<HashMap<String, Cached>>,
+    cache: Mutex<Cache>,
     running: Mutex<usize>,
     freed: Condvar,
 }
@@ -536,7 +577,7 @@ impl RepositoryIdentities {
         };
         let (code, listed) = run(&["remote", "-v"])?;
         if code != 0 {
-            return Ok(None);
+            return Err(Unavailable);
         }
         // Exits 1 when no key matches.
         let filter = r"^(vanish\.(primaryremote|mirrorremote)|remote\..*\.(url|gh-resolved)|include(if\..*)?\.path)$";
@@ -628,12 +669,67 @@ impl RepositoryIdentities {
             .is_some_and(|found| found.until > Instant::now())
     }
 
+    /// Pin exactly the current projects. Return each folder that needs Git once.
+    #[must_use]
+    pub fn track_projects<'a>(&self, roots: impl Iterator<Item = &'a str>) -> Vec<String> {
+        let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut previous = std::mem::take(&mut cache.projects);
+        let mut stale = Vec::new();
+        let now = Instant::now();
+        for root in roots {
+            if cache.projects.contains_key(root) {
+                continue;
+            }
+            let project = previous.remove(root).unwrap_or_else(|| Project {
+                current: cache.recent.remove(root),
+                shown: None,
+            });
+            if project
+                .current
+                .as_ref()
+                .is_none_or(|answer| answer.until <= now)
+            {
+                stale.push(root.to_owned());
+            }
+            cache.projects.insert(root.to_owned(), project);
+        }
+        stale
+    }
+
+    /// Show completed lookups to all shells together. No answer from Git leaves the old one.
+    #[must_use]
+    pub fn publish_projects(&self) -> bool {
+        let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut changed = false;
+        for Project { current, shown } in cache.projects.values_mut() {
+            if let Some(answer) = current
+                && shown.as_ref().is_none_or(|old| !Arc::ptr_eq(old, answer))
+            {
+                changed |= shown
+                    .as_ref()
+                    .is_none_or(|old| old.identity != answer.identity);
+                *shown = Some(Arc::clone(answer));
+            }
+        }
+        changed
+    }
+
+    /// The published answer, distinguishing an unknown folder from a known missing repository.
+    #[must_use]
+    pub fn project(&self, cwd: &str) -> Option<Option<RepositoryIdentity>> {
+        let cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+        Some(cache.projects.get(cwd)?.shown.as_ref()?.identity.clone())
+    }
+
     /// The next answer for `cwd` comes from Git.
     pub fn invalidate(&self, cwd: &str) {
-        self.cache
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(cwd);
+        let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+        cache.invalidations = cache.invalidations.wrapping_add(1);
+        if let Some(project) = cache.projects.get_mut(cwd) {
+            project.current = None;
+        } else {
+            cache.recent.remove(cwd);
+        }
     }
 
     /// A short-lived hint for the list of potential move destinations.
@@ -661,9 +757,11 @@ impl RepositoryIdentities {
         picker: bool,
     ) -> Result<Option<RepositoryIdentity>, Unavailable> {
         let config = config_stamp(cwd);
-        if !refresh {
+        let invalidations = {
             let cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some(found) = cache.get(cwd).filter(|found| found.until > Instant::now()) {
+            if !refresh
+                && let Some(found) = cache.get(cwd).filter(|found| found.until > Instant::now())
+            {
                 let unchanged = config.is_some() && found.config == config;
                 let usable = if picker {
                     unchanged
@@ -677,7 +775,8 @@ impl RepositoryIdentities {
                     return Ok(found.identity.clone());
                 }
             }
-        }
+            cache.invalidations
+        };
         let identity = self.read(cwd)?;
         if config.is_some() && config_stamp(cwd) != config {
             return Err(Unavailable);
@@ -688,15 +787,12 @@ impl RepositoryIdentities {
             MISSING_TTL
         };
         let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
-        if cache.len() >= CAPACITY {
-            let now = Instant::now();
-            cache.retain(|_, found| found.until > now);
-            if cache.len() >= CAPACITY {
-                cache.clear();
-            }
+        // A remote change can race an older read. Its discovery pass will ask again.
+        if cache.invalidations != invalidations {
+            return Ok(identity);
         }
         cache.insert(
-            cwd.to_owned(),
+            cwd,
             Cached {
                 identity: identity.clone(),
                 until: Instant::now() + ttl,

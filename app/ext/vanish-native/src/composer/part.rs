@@ -1,51 +1,39 @@
-//! A piece of the composer's state that TSX hears about when it differs.
+//! A piece of the composer's state that TSX reads again when it differs.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use nsh_core::prelude::*;
 
-use crate::live;
+use crate::live::Listeners;
 
+#[derive(Default)]
 pub struct Part<T> {
     value: RefCell<T>,
-    next: Cell<u64>,
-    listeners: RefCell<Vec<(u64, Callback<T>)>>,
+    listeners: Listeners<()>,
 }
 
-impl<T: Default> Default for Part<T> {
-    fn default() -> Self {
-        Self {
-            value: RefCell::default(),
-            next: Cell::new(0),
-            listeners: RefCell::default(),
-        }
-    }
-}
-
-impl<T: JsValue + Clone + PartialEq + 'static> Part<T> {
+impl<T: Clone + PartialEq> Part<T> {
     pub fn now(&self) -> T {
         self.value.borrow().clone()
     }
 
     pub fn set(&self, value: T) {
-        if *self.value.borrow() == value {
-            return;
+        if *self.value.borrow() != value {
+            self.value.replace(value);
+            self.listeners.post(&());
         }
-        for (_, listener) in self.listeners.borrow().iter() {
-            live::tell(listener, value.clone());
-        }
-        self.value.replace(value);
     }
 
-    pub fn on_change(self: &Rc<Self>, listener: Callback<T>) -> Stop {
-        let id = self.next.get();
-        self.next.set(id + 1);
-        self.listeners.borrow_mut().push((id, listener));
+    pub fn on_change(self: &Rc<Self>, listener: Callback<()>) -> Stop
+    where
+        T: 'static,
+    {
+        let id = self.listeners.add(listener);
         let part = Rc::downgrade(self);
         Stop::new(move || {
             if let Some(part) = part.upgrade() {
-                part.listeners.borrow_mut().retain(|(held, _)| *held != id);
+                part.listeners.remove(id);
             }
         })
     }

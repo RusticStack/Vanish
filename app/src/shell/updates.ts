@@ -183,7 +183,8 @@ async function comeBack(popOut: (chat: ChatRef) => void) {
 /** Call once as the app starts. `popOut` opens a chat in a window of its own. */
 export function useUpdates(popOut: (chat: ChatRef) => void) {
   void comeBack(popOut);
-  const canAsk = () => client().connections().some((one) => one.connected && (onPhone() || one.server === "local"));
+  const local = LocalServer.key();
+  const canAsk = () => client().connections().some((one) => one.connected && (onPhone() || one.server === local));
   effect(() => {
     if (!inFront() || !settingsLoaded() || setting("firstRunPending") || !canAsk()) return;
     void kept.ready.then(() => {

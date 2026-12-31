@@ -8,7 +8,7 @@ use tokio::time::Instant;
 use vanish_contracts::{OrchestrationV2ShellStreamItem as Item, Rpc, methods};
 use vanish_rpc::{Acks, CallError};
 
-use crate::core::{Core, Session};
+use crate::core::{CommandSession, Core, Session};
 use crate::errors::refusal;
 use crate::later;
 use crate::mode::{Mode, while_wanted};
@@ -93,6 +93,13 @@ async fn follow_sessions(core: &Rc<Core>, key: &ServerKey) {
                 Outcome::SessionEnded
             }
         };
+        core.with(|state| {
+            if let Some(server) = state.servers.get(key)
+                && server.is_current(&session)
+            {
+                server.unsynced(core.mode.borrow().lists_live());
+            }
+        });
         match outcome {
             Outcome::Resubscribe => failures = 0,
             Outcome::SessionEnded => {
@@ -116,7 +123,7 @@ async fn follow_sessions(core: &Rc<Core>, key: &ServerKey) {
     }
 }
 
-async fn follow(core: &Rc<Core>, key: &ServerKey, session: &Session) -> Outcome {
+async fn follow(core: &Rc<Core>, key: &ServerKey, session: &Rc<Session>) -> Outcome {
     let Some(after) = core.with(|state| {
         let (server, changes) = state.server(key)?;
         let config = server.config.as_deref();
@@ -180,10 +187,18 @@ async fn follow(core: &Rc<Core>, key: &ServerKey, session: &Session) -> Outcome 
             let marker = matches!(item, Item::Synchronized(_));
             let applied = core.with(|state| {
                 let (server, changes) = state.server(key)?;
-                if matches!(item, Item::Synchronized(_)) {
+                if !core.mode.borrow().lists_live() || !server.is_current(session) {
+                    return None;
+                }
+                if marker {
                     server.shell.cached_version = None;
                 }
                 let applied = server.shell.apply(item, changes);
+                if marker && applied == Applied::Ok {
+                    server
+                        .commands
+                        .send_replace(CommandSession::Ready(session.clone()));
+                }
                 server.shell.current_at = crate::time::now().epoch_millis();
                 server.list_unsaved.notify_one();
                 Some(applied)

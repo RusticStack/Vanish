@@ -30,9 +30,8 @@ enum Need {
 impl Demand {
     fn now(&mut self) -> Need {
         let working = *self.working.borrow_and_update();
-        let protected = *self.protected.borrow_and_update();
         let gauge = *self.gauge_until.borrow_and_update();
-        if working || protected {
+        if working {
             Need::Active
         } else if let Some(until) = gauge.filter(|at| *at > Instant::now()) {
             Need::Gauge(until)
@@ -41,11 +40,12 @@ impl Demand {
         }
     }
 
-    async fn changed(&mut self) {
+    /// Changing protection invalidates the last observation.
+    async fn changed(&mut self) -> bool {
         tokio::select! {
-            Ok(()) = self.working.changed() => {}
-            Ok(()) = self.protected.changed() => {}
-            Ok(()) = self.gauge_until.changed() => {}
+            Ok(()) = self.working.changed() => false,
+            Ok(()) = self.protected.changed() => true,
+            Ok(()) = self.gauge_until.changed() => false,
             else => pending().await,
         }
     }
@@ -76,6 +76,7 @@ impl HostResources {
 
     async fn alerts(self, mut demand: Demand, publish: Publisher<HostPressure>) {
         let mut readings = None;
+        let mut sampled = self.shared.sampled.subscribe();
         let mut alarm = Alarm::default();
         let mut check = Some(Instant::now());
         loop {
@@ -93,24 +94,36 @@ impl HostResources {
             }
             let next = tokio::select! {
                 biased;
-                () = demand.changed() => continue,
+                policy = demand.changed() => {
+                    if policy {
+                        check = Some(Instant::now());
+                    }
+                    continue;
+                }
                 () = due(deadline) => {
                     if need != Need::Alerts {
                         continue;
                     }
                     Arc::new(self.sample_pressure().await.report)
                 }
+                // An admission can be the first to see a shortage while nobody is working.
+                Ok(()) = sampled.changed(), if need == Need::Alerts => {
+                    let state = self.shared.pressure.lock().await;
+                    let Some(last) = &state.last else { continue };
+                    Arc::new(last.report.clone())
+                }
                 Some(next) = async { readings.as_mut()?.next().await } => next,
                 () = alarm.wait(), if need == Need::Alerts => {
                     // A reading made before this signal could miss it entirely.
                     let state = self.shared.pressure.lock().await;
-                    check = Some(state.last.as_ref().map_or_else(Instant::now, |last| last.refresh));
+                    let at = state.last.as_ref().map_or_else(Instant::now, |last| last.refresh);
+                    check = Some(check.map_or(at, |due| due.min(at)));
                     continue;
                 }
             };
-            let severe =
-                [next.memory, next.disk, next.cpu, next.io].contains(&HostPressureLevel::Severe);
-            check = severe.then(|| Instant::now() + CHECK_RECOVERY);
+            let recover = next.memory != HostPressureLevel::None
+                || [next.disk, next.cpu, next.io].contains(&HostPressureLevel::Severe);
+            check = recover.then(|| Instant::now() + CHECK_RECOVERY);
             publish.send_if_modified(|previous| {
                 if previous.as_deref() == Some(&*next) {
                     return false;
@@ -229,7 +242,44 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn detailed_readings_stop_on_lease_expiry_except_for_work_or_protection() {
+    async fn an_admission_updates_idle_listeners_and_both_memory_warnings_recover() {
+        for level in [HostPressureLevel::Elevated, HostPressureLevel::Severe] {
+            let host = HostResources::new([], || panic!("the shared sample is fresh"));
+            host.protect(true);
+            let mut sample = Observation {
+                refresh: Instant::now() + Duration::from_secs(3600),
+                protected: true,
+                availability: Availability::Room,
+                report: Tracker::default().report(None, Vec::new()),
+            };
+            host.shared.pressure.lock().await.last = Some(sample.clone());
+            let (_work, working) = watch::channel(false);
+            let (_gauges, gauge_until) = watch::channel(None);
+            let mut viewer = host.watch_alerts(working, gauge_until);
+            assert_eq!(viewer.next().await.unwrap().memory, HostPressureLevel::None);
+            assert!(!host.shared.live.is_watched());
+
+            sample.report.memory = level;
+            sample.availability = Availability::Busy;
+            host.shared.pressure.lock().await.last = Some(sample.clone());
+            host.shared.sampled.send(()).unwrap();
+            assert_eq!(viewer.next().await.unwrap().memory, level);
+            assert!(host.background_busy().await);
+
+            let warned = Instant::now();
+            sample.report.memory = HostPressureLevel::None;
+            sample.availability = Availability::Room;
+            host.shared.pressure.lock().await.last = Some(sample);
+            let recovered = tokio::time::timeout(CHECK_RECOVERY * 2, viewer.next()).await;
+            assert_eq!(recovered.unwrap().unwrap().memory, HostPressureLevel::None);
+            assert_eq!(warned.elapsed(), CHECK_RECOVERY);
+            assert!(!host.background_busy().await);
+            assert!(!host.shared.live.is_watched());
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn protection_alone_never_keeps_the_gauge_running() {
         let (workers, working) = watch::channel(false);
         let (protect, protected) = watch::channel(false);
         let (gauges, gauge_until) = watch::channel(None);
@@ -249,10 +299,11 @@ mod tests {
         demand.changed().await;
         assert_eq!(demand.now(), Need::Active);
         protect.send(true).unwrap();
+        assert!(demand.changed().await);
         workers.send(false).unwrap();
-        assert_eq!(demand.now(), Need::Active);
+        assert_eq!(demand.now(), Need::Alerts);
         protect.send(false).unwrap();
-        demand.changed().await;
+        assert!(demand.changed().await);
         assert_eq!(demand.now(), Need::Alerts);
     }
 }

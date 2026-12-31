@@ -70,13 +70,13 @@ pub(super) struct Work {
 
 impl Work {
     /// A view or workflow can go away while an earlier batch is being read.
-    pub(super) fn wanted(&self, live: &Live, followed: &HashSet<PullRef>) -> bool {
+    pub(super) fn wanted(&self, live: &Live, followed: impl FnOnce(&PullRef) -> bool) -> bool {
         !self.pull.is_gitea()
             || !self.watches.is_empty()
             || !self.sleepers.is_empty()
-            || followed.contains(&self.pull)
             || self.links.iter().any(|(id, _)| live.viewers(id) > 0)
             || self.branches.iter().any(|(id, _)| live.viewers(id) > 0)
+            || followed(&self.pull)
     }
 }
 
@@ -219,9 +219,14 @@ impl Tracker {
 
     /// Whether checks of a watched pull request run.
     pub(super) fn checks_running(&self) -> bool {
-        self.targets
-            .iter()
-            .any(|target| target.watch.checks_pending == Some(true))
+        self.targets.iter().any(|target| {
+            // A stored pending check can outlive the account or the connection.
+            target.watch.checks_pending == Some(true)
+                && !(target.pull.is_gitea()
+                    && self.pulls.get(&target.pull).is_some_and(|memory| {
+                        memory.missing || memory.backoff.is_some_and(Backoff::repeated)
+                    }))
+        })
     }
 
     fn needs(
@@ -282,7 +287,8 @@ impl Tracker {
             let until = memory.backoff.map_or(next, |backoff| backoff.until);
             sooner(&mut at, next.max(until));
         }
-        // A watch reads on while the badge backs off: what fails for good ends it.
+        // A missing installation or account ends a watch after repeated attempts.
+        // Back off a Gitea outage without giving up on the watch.
         for every in need
             .watched
             .into_iter()
@@ -291,6 +297,13 @@ impl Tracker {
             let next = memory
                 .tried_at
                 .map_or(now, |tried_at| due::next(self.base, tried_at, every));
+            let next = if pull.is_gitea() {
+                memory
+                    .backoff
+                    .map_or(next, |backoff| next.max(backoff.until))
+            } else {
+                next
+            };
             sooner(&mut at, next);
         }
         let paused = self.paused.get(&pull.host).copied().unwrap_or(i64::MIN);
@@ -479,7 +492,9 @@ mod tests {
         assert!(matches!(&due, Due::Now(work) if work.len() == 1 && work[0].pull == pull));
         let other = live.view(&other_id);
         drop(view);
-        assert!(matches!(&due, Due::Now(work) if !work[0].wanted(&live, &none)));
+        assert!(
+            matches!(&due, Due::Now(work) if !work[0].wanted(&live, |pull| none.contains(pull)))
+        );
         drop(other);
         // A late failure from a read that already started must not leave a retry.
         tracker.merge(
@@ -575,7 +590,7 @@ mod tests {
         let due = tracker.due(0, false, &followed, &live);
         assert!(matches!(&due, Due::Now(work) if
             work.iter().map(|item| item.pull.number).collect::<HashSet<_>>() == HashSet::from([1, 2, 3, 5])
-             && work.iter().all(|item| item.wanted(&live, &followed))
+             && work.iter().all(|item| item.wanted(&live, |pull| followed.contains(pull)))
         ));
         assert!(tracker.replace(Vec::new(), 0).is_empty());
         assert!(matches!(

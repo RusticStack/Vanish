@@ -9,7 +9,7 @@ import { draftGroup, setDraftGroup } from "../../shell/draft-group";
 import { approveWorktreeCommands, clearWorkspaceChoice, keepRepositories, workspaceChoice } from "../../shell/git";
 import { nextNewChat } from "../../shell/new-chat";
 import type { AgentRequest, Attachment, Composing, ModelSelection, Outgoing, Target } from "./data";
-import { contentsOf, forgetLater, readLater, sendLater, waitingAt } from "./later";
+import { forgetLater, readLater, sendLater, waitingAt } from "./later";
 import { deliveryFor, tooLong } from "./logic";
 import type { QuestionFlow } from "./question";
 import { answerOnce, setSeveralModels, severalModels, type ComposerState, type Editing } from "./state";
@@ -62,8 +62,12 @@ export function outbox(options: {
     try {
       const [pending] = await Promise.all([readMessage(target), readLater()]);
       if (pending) {
+        const confirmed = !pending.deferred || waitingAt(key)?.id === pending.id;
         if (pending.arrived || pending.missingFiles) forgetLater(key);
-        if (pending.models.length && !pending.arrived && !untracked(() => severalModels(target)).length) setSeveralModels(target, pending.models);
+        if (confirmed && !pending.arrived) {
+          if (pending.freshContext && untracked(() => draft(key)).trim() === pending.text) state.fresh.set(true);
+          if (pending.models.length && !untracked(() => severalModels(target)).length) setSeveralModels(target, pending.models);
+        }
       }
       ready.set(true);
     } catch (error) {
@@ -86,15 +90,21 @@ export function outbox(options: {
     return true;
   };
 
-  const giveBack = async ({ id, text, contexts, runtimeMode, interactionMode }: Outgoing, error: unknown, contents: string) => {
-    state.retry = { id, contents };
+  const unchanged = ({ text, contexts, attachments }: Outgoing) => {
+    const now = untracked(() => draftContexts(key));
+    const files = untracked(data.attachments);
+    return text === untracked(() => draft(key)).trim()
+      && contexts.length === now.length && contexts.every((item, index) => item === now[index])
+      && attachments.length === files.length && attachments.every((id, index) => files[index]?.id === id);
+  };
+  const giveBack = async (id: string, message: Outgoing, error: unknown) => {
     batch(() => {
-      restoreDraft(key, text);
-      restoreContexts(key, contexts);
+      restoreDraft(key, message.text);
+      restoreContexts(key, message.contexts);
     });
     await savedMessage(target, id);
-    if (onPhone() && !untracked(data.connected) && contentsOf(key, data.attachments()) === contents) {
-      return sendLater({ key, target, id, contents, modes: { runtimeMode, interactionMode } });
+    if (onPhone() && !untracked(data.connected) && unchanged(message)) {
+      return sendLater({ key, target, id });
     }
     forgetLater(key);
     toast({ type: "error", title: "Message not sent", description: errorText(error) });
@@ -117,9 +127,8 @@ export function outbox(options: {
   };
 
   /** One chat for each model, side by side. Those that did not get it stay chosen. */
-  const deliverToModels = async (message: Outgoing, models: readonly ModelSelection[]) => {
-    const workspace = { ...workspaceChoice(target.server, target.projectId), mode: "worktree" as const };
-    const problems = await data.sendToModels({ ...message, workspace, interactionMode: "default" }, models);
+  const deliverToModels = async (id: string, models: readonly ModelSelection[]) => {
+    const problems = await data.sendToModels(id);
     const left = models.filter((_, index) => problems[index] !== null);
     const started = models.length - left.length;
     batch(() => {
@@ -134,12 +143,12 @@ export function outbox(options: {
 
   /** The user is asked about the project's commands. */
   const asking = signal(false);
-  const deliver = async (intent: Intent) => {
+  const deliver = async (intent: Intent, deferred: boolean, resume: string | null = null) => {
     const written = () => untracked(() => draft(key)).trim();
     const text = written();
     const { projectId } = target;
     const models = untracked(() => severalModels(target));
-    if (!target.chat && projectId !== null && (models.length > 0 || workspaceChoice(target.server, projectId).mode === "worktree")) {
+    if (!deferred && !target.chat && projectId !== null && (models.length > 0 || workspaceChoice(target.server, projectId).mode === "worktree")) {
       // A project's own commands for new worktrees run only after the user agreed to them.
       if (untracked(asking)) return;
       asking.set(true);
@@ -160,32 +169,40 @@ export function outbox(options: {
     const contexts = untracked(() => draftContexts(key));
     const waited = waitingAt(key);
     const revision = untracked(() => draft(key));
-    const contents = contentsOf(key, data.attachments());
+    const workspace = target.chat ? null : workspaceChoice(target.server, target.projectId);
     const message: Outgoing = {
-      id: waited?.id ?? (state.retry && state.retry.contents === contents ? state.retry.id : crypto.randomUUID()),
+      resume,
       text,
       attachments: data.attachments().map((file) => file.id),
       selection: data.selection(),
-      runtimeMode: waited?.modes?.runtimeMode ?? data.runtimeMode(),
-      interactionMode: waited?.modes?.interactionMode ?? data.interactionMode(),
-      wasAway: waited?.modes !== undefined,
+      runtimeMode: data.runtimeMode(),
+      interactionMode: models.length ? "default" : data.interactionMode(),
+      wasAway: deferred && data.blocked() === null,
       delivery: deliveryFor(data.turn(), data.followUp(), intent === "alternate"),
       freshContext: state.fresh(),
       compactFirst: compacts() && !/^\/compact(\s|$)/i.test(text),
       contexts,
-      workspace: target.chat ? null : workspaceChoice(target.server, target.projectId),
+      workspace: workspace && models.length ? { ...workspace, mode: "worktree" } : workspace,
       group: target.chat ? null : draftGroup(key),
     };
     let done: (() => void) | undefined;
+    let id = "";
     let retired = false;
     state.sending.set(true);
     asking.set(false);
     try {
       done = holdMessage(key);
-      message.id = await data.stage(message, models);
-      if (revision !== untracked(() => draft(key)) || contentsOf(key, data.attachments()) !== contents || waited !== waitingAt(key)) {
-        await savedMessage(target, message.id);
+      if (deferred && !(await flushDrafts())) throw new Error("The changes to your draft could not be saved.");
+      id = await data.stage(message, models, deferred);
+      if (revision !== untracked(() => draft(key)) || !unchanged(message) || waited !== waitingAt(key)
+          || (resume !== null && waited?.id !== resume) || message.freshContext !== untracked(state.fresh)) {
+        await savedMessage(target, id);
         throw new Error("Your draft changed while it was being saved. Check it and send again.");
+      }
+      if (deferred) {
+        await sendLater({ key, target, id });
+        if (!unchanged(message) || message.freshContext !== untracked(state.fresh)) forgetLater(key);
+        return;
       }
       batch(() => {
         setDraft(key, "");
@@ -195,13 +212,11 @@ export function outbox(options: {
       retired = true;
       if (!(await flushDrafts())) throw new Error("The changes to your draft could not be saved.");
       if (models.length > 0) {
-        await deliverToModels(message, models);
-        delete state.retry;
+        await deliverToModels(id, models);
         forgetLater(key);
         return;
       }
-      const chat = await data.send(message);
-      delete state.retry;
+      const chat = await data.send(id);
       // At once: the panels beside the unsent chat are those of the sent one.
       batch(() => {
         forgetLater(key);
@@ -214,12 +229,13 @@ export function outbox(options: {
         goOn(intent, chat);
       });
     } catch (error) {
-      if (message.freshContext) state.fresh.set(true);
-      if (retired) await giveBack(message, error, contents);
+      if (retired && message.freshContext) state.fresh.set(true);
+      if (retired) await giveBack(id, message, error);
       else {
         forgetLater(key);
         await flushDrafts();
-        toast({ type: "error", title: "Message not sent", description: errorText(error) });
+        if (resume !== null) toast({ type: "warning", title: "Check the changed draft before sending it again", description: errorText(error) });
+        else toast({ type: "error", title: "Message not sent", description: errorText(error) });
       }
     } finally {
       done?.();
@@ -301,15 +317,15 @@ export function outbox(options: {
     }
   };
 
-  const send = (intent: Intent): void =>
+  const send = (intent: Intent, resume: string | null = null): void =>
     untracked(() => {
       release();
-      const question = options.question();
+      const question = resume === null ? options.question() : null;
       if (question) {
         if (question.complete() && !waitsForFiles(intent)) question.forward();
         return;
       }
-      const editing = state.editing();
+      const editing = resume === null ? state.editing() : null;
       if (editing) {
         if (!state.sending() && !waitsForFiles(intent)) void saveEdit(editing, intent);
         return;
@@ -320,12 +336,27 @@ export function outbox(options: {
         toast({ type: "info", title: "Still reading this draft", description: "Check the draft once it loads, then send again." });
         return;
       }
+      if (state.sending()) {
+        toast({ type: "info", title: "Still sending your previous message", description: "Send again once it is through." });
+        return;
+      }
       if (!data.connected()) {
+        if (text && options.approvals().length) {
+          forgetLater(key);
+          toast({ type: "warning", title: "Not connected: request not declined", description: "Your reason is kept. Review the request when the computer is back." });
+          return;
+        }
+        if (target.chat && /^\/clear$/i.test(text)) {
+          batch(() => {
+            forgetLater(key);
+            state.fresh.set(true);
+            setDraft(key, "");
+          });
+          return;
+        }
         // A phone is away often, and is put back into the pocket after sending.
-        if (onPhone() && hasContent() && tooLong(text.length) === null) {
-          // Before the chat is read, what it shows as its modes is a guess.
-          const modes = data.blocked() === null ? { runtimeMode: data.runtimeMode(), interactionMode: data.interactionMode() } : undefined;
-          return sendLater({ key, target, id: waitingAt(key)?.id ?? crypto.randomUUID(), contents: contentsOf(key, data.attachments()), modes });
+        if (onPhone() && hasContent() && tooLong(text.length) === null && !(target.chat && /^\/(side|btw|fork)(\s|$)/i.test(text))) {
+          return void deliver(intent, true);
         }
         toast({ type: "warning", title: "Not connected: message not sent", description: "Your text is kept. Send it again once the server is back." });
         return;
@@ -337,11 +368,8 @@ export function outbox(options: {
         return;
       }
       if (data.blocked() !== null || tooLong(text.length) !== null) return;
-      if (state.sending()) {
-        toast({ type: "info", title: "Still sending your previous message", description: "Send again once it is through." });
-        return;
-      }
       if (waitsForFiles(intent)) return;
+      if (resume !== null) return void deliver(intent, false, resume);
       const command = /^\/(side|btw|fork|clear)(?:\s+([\s\S]*))?$/i.exec(text);
       if (command && target.chat) {
         const [, name, rest = ""] = command;
@@ -369,11 +397,11 @@ export function outbox(options: {
       const approvals = options.approvals();
       if (approvals.length > 0 && text) {
         void refuse(approvals, text).then((done) => {
-          if (!done) void deliver(intent);
+          if (!done) void deliver(intent, false);
         });
         return;
       }
-      void deliver(intent);
+      void deliver(intent, false);
     });
 
   effect(() => {

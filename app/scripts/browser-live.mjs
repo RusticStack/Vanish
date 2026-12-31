@@ -52,7 +52,7 @@ try {
   await show("thread-crates");
   console.log(`server ${server.url}, process ${server.pid}`);
   // A program without a window has no folder for its own files unless it is told one.
-  result = await test("BrowserLive.test.tsx", { ...server, env: { ...server.env, VANISH_HOME: here.at("app") } }, options);
+  result = await test("BrowserLive.test.tsx", server, options);
 } finally {
   await server.stop();
   site.close();

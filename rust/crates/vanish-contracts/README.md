@@ -31,9 +31,12 @@ would repeat another is an alias of it.
   Keep the Gitea instance's scheme, port and base path when building a URL with `pull::page_url`.
   Parsing a link gives no permission to contact its site.
 - `ThreadLinkedPullRequest.snapshot` is the state of the pull request of a chat's branch. It is
-  absent for a linked one, whose state is in `pullRequests`.
+  absent for a linked one, whose state is in `pullRequests`. Open Gitea snapshots can include
+  `headSha` so that a branch list can keep checks for that commit. Older snapshots omit it.
 - SSH servers have no types here: the app keeps them, with the types of `vanish-ssh`.
 - Keybinding defaults are in `vanish-settings`.
+- `thread.settle` and `thread.snooze` accept `expectedLatestRunId` for the turn the user saw,
+  or `expectedNoRuns` for an empty chat. Older clients may omit both.
 - An app and a server of version 0.1.0 still understand this one. What their types require is sent
   although nothing here reads it, such as `picks` in a thread's `opens`, or `cwd` and the flags of
   `observability` in the config, which the server adds by itself. A stored event may lose fields, but

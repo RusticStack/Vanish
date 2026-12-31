@@ -52,13 +52,14 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
     let mut thread = (*change.thread).clone();
     let kind = match client.as_ref() {
         OrchestrationV2Command::ThreadSettle(command) => {
-            return settle(
+            check_run(
                 plan,
                 &change,
                 command.expected_latest_run_id.as_ref(),
-                command.settled_at,
-                false,
-            );
+                command.expected_no_runs,
+                "settlement",
+            )?;
+            return settle(plan, &change, command.settled_at, false);
         }
         OrchestrationV2Command::ThreadUnsettle(command) => {
             let restored = match &command.restore_unsettled_at {
@@ -80,6 +81,13 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
             ThreadEvent::ThreadUnsettled
         }
         OrchestrationV2Command::ThreadSnooze(command) => {
+            check_run(
+                plan,
+                &change,
+                command.expected_latest_run_id.as_ref(),
+                command.expected_no_runs,
+                "snoozing",
+            )?;
             let until = DateTimeUtc::parse(&command.snoozed_until)
                 .filter(|until| *until > now)
                 .ok_or_else(|| {
@@ -210,25 +218,36 @@ pub(super) fn snooze_blocker(
     Ok(Some("has a queued run"))
 }
 
+/// An offline choice can reach the server after another device has already finished a turn.
+fn check_run(
+    plan: &PlanBuilder<'_>,
+    change: &Change,
+    expected: Option<&RunId>,
+    empty: Option<bool>,
+    action: &str,
+) -> Result<(), Error> {
+    if expected.is_some() || empty == Some(true) {
+        let latest = plan.decision().view.newest_run(&change.thread_id)?;
+        if latest.as_ref().map(|run| &run.id) != expected
+            || (empty == Some(true) && latest.is_some())
+        {
+            return Err(change.refuse(format!("The thread received another run before {action}.")));
+        }
+    }
+    Ok(())
+}
+
 /// Settles a thread that has nothing left to do. Its message questions are closed, its queued
 /// wakes are cancelled and its sessions end.
 fn settle(
     plan: &mut PlanBuilder<'_>,
     change: &Change,
-    expected_latest_run: Option<&RunId>,
     settled_at: Option<DateTimeUtc>,
     automatic: bool,
 ) -> Result<(), Error> {
     let view = plan.decision().view;
     let now = plan.decision().now;
     let thread_id = &change.thread_id;
-    if let Some(expected) = expected_latest_run
-        && view
-            .newest_run(thread_id)?
-            .is_none_or(|run| run.id != *expected)
-    {
-        return Err(change.refuse("The thread received another run before settlement."));
-    }
     let mut wakes = Vec::new();
     let mut user_queued = false;
     let mut running = false;
@@ -466,7 +485,7 @@ fn auto_settle(
     }
     change.command_type = "thread.settle".to_owned();
     change.ensure_not_archived()?;
-    settle(plan, &change, None, command.settled_at, true)
+    settle(plan, &change, command.settled_at, true)
 }
 
 fn is_recent(at: DateTimeUtc, now: DateTimeUtc) -> bool {

@@ -7,16 +7,20 @@ import {
   attempt,
   chatWidths,
   contextId,
+  copyContexts,
   currentChat,
   draft,
   draftCarries,
   draftContexts,
   draftKey,
+  flushDrafts,
+  holdMessage,
   navigate,
   provideKeyContext,
   putContext,
   readContexts,
   readDraft,
+  readMessage,
   registerCommands,
   registerRegion,
   removeContext,
@@ -41,7 +45,7 @@ import { AddSecretDialog, type PastedKey } from "./add-secret";
 import { AttachmentStrip } from "./attachments";
 import { composing, provideComposing, type Files, type Modes, type ModelSelection, type NewFile, type Notice, type QueuedMessage, type Stashed, type Suggestion, type Target } from "./data";
 import { Field, type FieldHandle, type OpenTrigger } from "./field";
-import { fixtureComposing } from "./fixture";
+import { fixtureComposing, recoverFixture } from "./fixture";
 import { AttachButton, MoreMenu, PermissionMenu, PlanSwitch, RoundButton, StopButton, UsageMeter, type OtherMessage } from "./footer";
 import { forgetLater, isSentLater } from "./later";
 import { deliveryFor, footerStep, LARGE_PASTE, modelRoom, tokenText, tooLong } from "./logic";
@@ -61,6 +65,7 @@ import { TextFileDialog } from "./text-file";
 
 provideComposing(Live.fixtures() ? fixtureComposing : nativeComposing);
 if (Live.fixtures()) provideDraftFiles({
+  recover: recoverFixture,
   move: (from, to) => {
     fixtureComposing(from).moveTo(to);
     return fixtureComposing(to).attachments().length;
@@ -314,7 +319,10 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
   const edit = ({ runId }: QueuedMessage) => {
     const slot = editKey(runId);
     const before = data.openQueued(runId, slot);
-    if (!before) return;
+    if (!before) {
+      toast({ type: "warning", title: "Could not hold the message for editing", description: "Check whether it is still waiting, then try again." });
+      return;
+    }
     clearContexts(slot);
     for (const context of before.contexts) putContext(slot, context);
     setDraft(slot, before.text);
@@ -384,10 +392,27 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
   };
   const unstash = async (entry: Stashed) => {
     const back = async () => {
-      await Promise.all([readDraft(key), readContexts(key), readContexts(stashKey(entry.id))]);
-      const text = await data.unstash(entry.id);
-      moveContexts(stashKey(entry.id), key);
-      if (text) appendDraft(key, text);
+      const release = holdMessage(key);
+      try {
+        const source = stashKey(entry.id);
+        await Promise.all([readMessage(target), readContexts(source)]);
+        const before = untracked(() => draft(key));
+        const { text, missing, files, generation } = await data.unstash(entry.id, before);
+        if (untracked(() => draft(key)) !== before) throw new Error("The draft changed. Take the prompt back again to finish restoring it.");
+        const retire = copyContexts(source, key);
+        draftCarries(key, "files", files);
+        if (text) appendDraft(key, text);
+        const saved = untracked(() => draft(key));
+        const contexts = untracked(() => draftContexts(key));
+        if (!(await flushDrafts()) || saved !== untracked(() => draft(key)) || contexts !== untracked(() => draftContexts(key))) {
+          throw new Error("The draft changed or could not be saved. Take the prompt back again to finish restoring it.");
+        }
+        await data.finishUnstash(entry.id, generation);
+        retire();
+        if (missing.length) toast({ type: "warning", title: "Some original files are missing", description: missing.join(", "), timeout: 0 });
+      } finally {
+        release();
+      }
     };
     await attempt("Could not take the prompt back", back());
     queueMicrotask(() => {
@@ -428,13 +453,16 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     }
     if (state.editing()) add("editing", "Editing a waiting message", null, "Cancel");
     if (state.fresh()) add("fresh", "Your next message starts a fresh session", "The agent will not see earlier messages.", "Keep the session");
-    if (later()) add("held", "Sent once your computer is back", "It goes out while Vanish is open.", "Cancel");
+    if (later() && (!state.sending() || data.connected())) add("held", "Sent once your computer is back", "It goes out while Vanish is open.", "Cancel");
     else if (out.held()) add("held", "Sending once the files are uploaded", null, "Cancel");
     return [...data.notices(), ...own];
   };
   const act = (notice: Notice, action: string | null) => {
     if (notice.id === "editing") cancelEdit();
-    else if (notice.id === "fresh") state.fresh.set(false);    else if (notice.id === "held") release();
+    else if (notice.id === "fresh") {
+      release();
+      state.fresh.set(false);
+    } else if (notice.id === "held") release();
     else if (action === "reconnect") data.reconnect();
     else if (action === "disconnect") void attempt("Could not disconnect", data.disconnect()).then((done) => done && navigate({ name: "home" }));
     else if (action === "set-up") openAccounts(target.server);
@@ -474,7 +502,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     const disabled = !hasContent() || why !== null;
     if (refuses()) {
       const reason = approvals()[0]!.approval!.supportsFeedback;
-      return { icon: "arrow-up", label: reason ? "Decline with this reason" : "Decline and send", hint: reason ? "Declines the request and tells the agent why" : "Declines the request and sends your message", disabled };
+      return { icon: "arrow-up", label: reason ? "Decline with this reason" : "Decline and send", hint: !data.connected() ? "Reconnect to decline this request" : reason ? "Declines the request and tells the agent why" : "Declines the request and sends your message", disabled: disabled || !data.connected() };
     }
     if (!running()) return { icon: "arrow-up", label: out.compacts() ? "Compact and send" : "Send", hint: why ?? (out.compacts() ? `Summarizes ${tokenText(data.compaction()!)} tokens of history, then sends` : "Send"), disabled };
     const delivery = deliveryFor(data.turn(), data.followUp(), false);

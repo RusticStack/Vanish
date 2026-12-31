@@ -24,6 +24,8 @@ export interface KeyRule {
 /** Reads are signals. A command shows its effect at once, takes it back when it fails, and
  *  then rejects with the text to show: `attempt()` of `live.ts` shows it. */
 export interface Client {
+  /** Fixed for the lifetime of this app. Fixtures keep the original key. */
+  readonly localKey?: string;
   connections(): readonly Connection[];
   projects(): readonly Project[];
   /** By `chatKey`: every thread that is not archived and not a subagent's. */
@@ -52,6 +54,8 @@ export interface Client {
 }
 
 let current: Client | null = null;
+
+export const localKey = () => current?.localKey ?? "local";
 
 /** Set once at startup, before anything renders. */
 export function provideClient(client: Client) {

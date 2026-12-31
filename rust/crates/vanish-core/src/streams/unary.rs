@@ -12,13 +12,6 @@ use crate::model::Error;
 use crate::read::Identities;
 use crate::store::{decode, reads};
 
-fn stored(error: serde_json::Error) -> Error {
-    Error::StoredRecord {
-        table: "projection",
-        cause: error.to_string(),
-    }
-}
-
 /// One item in full, with the live tail of a command that still runs.
 pub(super) fn turn_item(
     conn: &Connection,
@@ -48,12 +41,7 @@ pub(super) fn turn_item(
 }
 
 pub(super) fn archived(conn: &Connection, identities: &Identities) -> Result<Archived, Error> {
-    let mut projects = Vec::new();
-    for project in reads::projects(conn)? {
-        if let Some(row) = crate::read::project_row(conn, &project.project_id, identities)? {
-            projects.push(serde_json::from_value(row).map_err(stored)?);
-        }
-    }
+    let projects = crate::read::snapshot::project_rows(conn, identities)?;
     Ok(Archived {
         schema_version: 2,
         snapshot_sequence: reads::latest_sequence(conn, None)?,

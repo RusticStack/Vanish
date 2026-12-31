@@ -1157,13 +1157,15 @@ pub struct ComposerRecovery {
     pub restored: bool,
     pub arrived: bool,
     pub missing_files: bool,
+    pub deferred: bool,
+    pub fresh_context: bool,
 }
 
 /// A message as it stands in the composer.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ComposerMessage {
-    /// Sent again with the same id, it is no second message.
-    pub id: String,
+    /// Only a queued message carries a previously confirmed attempt id.
+    pub resume: Option<String>,
     pub text: String,
     pub attachments: Vec<String>,
     pub selection: Option<ComposerModelSelection>,
@@ -1197,6 +1199,22 @@ pub struct ComposerQueuedEdit {
     pub selection: Option<ComposerModelSelection>,
     /// Null when it keeps the modes it waits with, or the server knows only those of the chat.
     pub modes: Option<ComposerModes>,
+}
+
+/// The live associations to publish after saving a draft handover.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ComposerMovedIds {
+    pub source: Option<String>,
+    pub destination: Option<String>,
+}
+
+/// A pending restore, acknowledged after its draft has been saved.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ComposerRestoredPrompt {
+    pub generation: String,
+    pub text: String,
+    pub missing: Vec<String>,
+    pub files: u32,
 }
 
 /// A message put aside.

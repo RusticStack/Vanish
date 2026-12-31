@@ -301,13 +301,15 @@ async fn decisions_use_indexes() {
         .flat_map(|source| statements_in(source))
         .flat_map(|sql| match sql.as_str() {
             // The start of the statements `handoff/reads.rs` puts together, with their ends.
-            "SELECT row, id, run_id, type, ordinal FROM items" => vec![
-                format!("{sql} WHERE thread_id = ?1 ORDER BY ordinal, id"),
-                format!("{sql} WHERE thread_id = ?1 AND run_id IS NULL"),
-                format!(
-                    "{sql} WHERE run_id IN (SELECT value FROM json_each(?2)) AND +thread_id = ?1"
-                ),
-            ],
+            "SELECT {columns} FROM items" => ["body, ordinal, id", "row, id, run_id, type, ordinal"]
+                .into_iter().flat_map(|columns| {
+                    let sql = sql.replace("{columns}", columns);
+                    [
+                        format!("{sql} WHERE thread_id = ?1 ORDER BY ordinal, id"),
+                        format!("{sql} WHERE thread_id = ?1 AND run_id IS NULL ORDER BY ordinal, id"),
+                        format!("{sql} WHERE run_id IN (SELECT value FROM json_each(?2)) AND +thread_id = ?1 ORDER BY ordinal, id"),
+                    ]
+                }).collect(),
             _ => vec![sql],
         })
         .collect();

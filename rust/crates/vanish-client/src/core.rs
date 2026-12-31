@@ -29,6 +29,20 @@ pub(crate) struct Session {
     pub generation: u64,
 }
 
+/// A notification socket or a new connection still catching up cannot replay commands.
+pub(crate) enum CommandSession {
+    Waiting,
+    Unavailable,
+    Ready(Rc<Session>),
+}
+
+#[derive(Default)]
+pub(crate) struct PendingMessages {
+    pub visible: Arc<Vec<PendingMessage>>,
+    /// A receipt can precede the chat stream. Only these ids still need the chat when closed.
+    pub sending: HashSet<Id>,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Control {
     Retry,
@@ -54,15 +68,19 @@ impl Drop for Task {
 
 pub(crate) struct Server {
     pub target: Rc<ServerTarget>,
+    /// The environment this saved key belongs to, also while no config or list is cached.
+    pub bound: Option<vanish_contracts::EnvironmentId>,
+    pub restored: Rc<Notify>,
     pub connection: ConnectionStatus,
     pub config: Option<Arc<ServerConfig>>,
     pub clock_ahead: i64,
     pub shell: ShellStore,
     pub session: watch::Sender<Option<Rc<Session>>>,
+    pub commands: watch::Sender<CommandSession>,
     pub control: mpsc::Sender<Control>,
     pub chats: HashMap<Id, ChatEntry>,
     /// Messages sent and not yet in the chat, per thread.
-    pub pending: HashMap<Id, Arc<Vec<PendingMessage>>>,
+    pub pending: HashMap<Id, PendingMessages>,
     /// Threads a launch is still creating.
     pub launching: HashSet<Id>,
     /// Settled or snoozed while the server was away.
@@ -183,6 +201,7 @@ pub(crate) struct Core {
     pub pending_writer: Arc<tokio::sync::Mutex<()>>,
     pub cache: Arc<tokio::sync::Mutex<crate::cache::DiskCache>>,
     pub cache_reads: Arc<tokio::sync::Semaphore>,
+    pub cache_queue: tokio::sync::Mutex<()>,
     pub mode: watch::Sender<Mode>,
     /// Whether the app shows alerts in front too.
     pub alerts: Cell<bool>,
@@ -203,6 +222,7 @@ impl Core {
             pending_writer: Arc::default(),
             cache: Arc::default(),
             cache_reads: Arc::new(tokio::sync::Semaphore::new(2)),
+            cache_queue: Default::default(),
             settings,
             mode: watch::Sender::new(Mode::default()),
             alerts: Cell::new(false),
@@ -262,7 +282,8 @@ impl Core {
             for key in changes.chats.keys() {
                 let snapshot = state.servers.get(&key.server).and_then(|server| {
                     let entry = server.chats.get(&key.thread)?;
-                    Some(entry.snapshot(key, server.pending.get(&key.thread)))
+                    let pending = server.pending.get(&key.thread).map(|p| &p.visible);
+                    Some(entry.snapshot(key, pending))
                 });
                 match snapshot {
                     Some(snapshot) => published.chats.insert(key.clone(), Arc::new(snapshot)),
@@ -281,10 +302,42 @@ impl Core {
 }
 
 impl Server {
+    pub fn is_current(&self, session: &Session) -> bool {
+        self.session
+            .borrow()
+            .as_deref()
+            .is_some_and(|live| std::ptr::eq(live, session))
+    }
+
+    pub fn ready_session(&self) -> Option<Rc<Session>> {
+        match &*self.commands.borrow() {
+            CommandSession::Ready(session) if self.is_current(session) => Some(session.clone()),
+            _ => None,
+        }
+    }
+
+    pub fn unsynced(&self, lists_live: bool) {
+        let next = if lists_live
+            && matches!(
+                self.connection.phase,
+                crate::Phase::Connecting | crate::Phase::Reconnecting | crate::Phase::Connected
+            ) {
+            CommandSession::Waiting
+        } else {
+            CommandSession::Unavailable
+        };
+        self.commands.send_if_modified(|old| {
+            if std::mem::discriminant(old) == std::mem::discriminant(&next) {
+                return false;
+            }
+            *old = next;
+            true
+        });
+    }
+
     /// What the server calls itself, once it has answered.
     pub fn environment_id(&self) -> Option<String> {
-        let config = self.config.as_ref()?;
-        Some(config.environment.environment_id.to_string())
+        self.bound.as_ref().map(ToString::to_string)
     }
 
     fn snapshot(&self) -> ServerSnapshot {

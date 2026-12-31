@@ -1,6 +1,6 @@
 //! What recovery reads: which threads hold unfinished work, and of such a thread only that work.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde::de::DeserializeOwned;
 use vanish_contracts::{
@@ -117,6 +117,59 @@ pub(super) const UNFINISHED: &str = concat!(
        SELECT thread_id FROM outbox WHERE status IN ('pending', 'running'))
      ORDER BY updated_at, id"
 );
+
+const SHARED: &str = concat!(
+    "SELECT s.id, b.thread_id FROM provider_sessions AS s INDEXED BY provider_sessions_live
+       CROSS JOIN session_threads AS b ON b.session_id = s.id
+       WHERE s.",
+    live_session!(),
+    " AND EXISTS (SELECT 1 FROM session_threads WHERE session_id = s.id LIMIT 1 OFFSET 1)"
+);
+
+/// A session must not be stopped on disk until every sibling has decided whether to continue.
+/// A thread can bind several sessions, so join their groups transitively.
+pub(super) fn groups(conn: &Connection, size: usize) -> Result<Vec<Vec<ThreadId>>, Error> {
+    let ids = thread_ids(conn, UNFINISHED)?;
+    if ids.len() <= size {
+        return Ok(if ids.is_empty() {
+            Vec::new()
+        } else {
+            vec![ids]
+        });
+    }
+    let mut groups: Vec<_> = (0..ids.len().div_ceil(size)).collect();
+    let mut statement = conn.prepare_cached(SHARED)?;
+    let mut rows = statement.query([])?;
+    let mut first = HashMap::new();
+    let positions: HashMap<_, _> = ids
+        .iter()
+        .enumerate()
+        .map(|(i, id)| (id.as_str(), i / size))
+        .collect();
+    while let Some(row) = rows.next()? {
+        let Some(&group) = positions.get(row.get::<_, String>(1)?.as_str()) else {
+            continue;
+        };
+        let previous = *first.entry(row.get::<_, String>(0)?).or_insert(group);
+        let a = root(&mut groups, previous);
+        let b = root(&mut groups, group);
+        groups[a.max(b)] = a.min(b);
+    }
+    let mut result = vec![Vec::new(); groups.len()];
+    for (i, id) in ids.into_iter().enumerate() {
+        result[root(&mut groups, i / size)].push(id);
+    }
+    result.retain(|group| !group.is_empty());
+    Ok(result)
+}
+
+fn root(groups: &mut [usize], mut at: usize) -> usize {
+    while groups[at] != at {
+        groups[at] = groups[groups[at]];
+        at = groups[at];
+    }
+    at
+}
 
 /// Threads whose session is live and has work of its own, and those whose continuation is still
 /// starting.
@@ -274,7 +327,8 @@ const PROVIDER_THREADS: &str = concat!(
 
 /// The conditions every query here uses, for the query plan test.
 #[cfg(test)]
-pub(super) const OF_THREAD: [(&str, &str); 3] = [
+pub(super) const OF_THREAD: [(&str, &str); 4] = [
+    ("shared sessions", SHARED),
     ("runs", RUNS),
     ("sessions", SESSIONS),
     ("provider threads", PROVIDER_THREADS),

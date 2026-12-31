@@ -15,6 +15,8 @@ Go to **Settings → Scheduled tasks** and press **New task**. Choose:
 
 You can also ask an agent to set up a task for you.
 
+If the chat refuses a prompt, the task shows the reason. A missing reply leaves the delivery pending while Vanish checks whether the server accepted it. Wait for the result before starting another run.
+
 A webhook task shows its address after you save it. The prompt can use what was sent: `{{body}}`, `{{body.path}}`, `{{headers.name}}`, `{{query.name}}` or `{{request}}`. Filters and a signature turn away requests you do not want.
 
 ## Workflows
@@ -26,6 +28,10 @@ A workflow is one `.yaml` file in the folder `workflows` of the [data folder](co
 A step with an agent can also work on [another of your computers](other-computers.md). Ask an agent to write such a file: it can look up the id that the step needs. The run itself stays on this computer. When the other one cannot be reached as the step begins, the run pauses; once the agent works there, the run waits for it, even if that computer sleeps in between.
 
 A run starts from a trigger in the file, from another workflow, or from an agent: ask one with **Full access** to start it. When a step fails, the run pauses. **Resume** runs only that step again.
+
+If the server stops before it records the result of a command, the run waits for you, even during cleanup. The command might already have changed files, or a program it started might still be running. Check what finished and wait for those programs to exit before choosing **Resume**. This can run the command again.
+
+If you cancel a remote step while the other computer is offline, Vanish remembers the stop request and retries it when the computer is reachable. The step can keep running there until the request arrives.
 
 ### Example: fix failing tests at night
 
@@ -92,7 +98,7 @@ steps:
 | `input` | A JSON Schema for what a start has to give. |
 | `on` | Triggers, see below. |
 | `concurrency` | How many runs go on at once. Later ones wait. |
-| `resume_after` | When a paused run tries again by itself. `[5m, 20m, 80m]` if missing. A failed agent step always waits for you. |
+| `resume_after` | When a paused run tries again by itself. `[5m, 20m, 80m]` if missing. A failed agent step or a command with an unknown result waits for you. |
 | `asks` | The kinds of questions, each with its name in the list. |
 | `result` | What the run gives back. |
 | `on_end` | One command that runs however the run ends. |

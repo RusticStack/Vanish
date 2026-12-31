@@ -149,19 +149,24 @@ impl Live {
         if live::client().is_some() {
             return Ok(());
         }
-        let client = live::start(Options {
+        let options = Options {
             cache_dir: folder(nsh_core::cache_dir()).map(|dir| dir.join("client")),
             state_dir: folder(nsh_core::data_dir()).map(|dir| dir.join("pending")),
             saves_power: vanish_launch::saves_power,
             ..Options::default()
-        })?;
-        if computers::on_phone() {
+        };
+        let local = (!computers::on_phone())
+            .then(|| vanish_client::Client::local_server(options.state_dir.as_deref()))
+            .transpose()
+            .map_err(|why| format!("Could not read the selected local server. {why}"))?;
+        let client = live::start(options)?;
+        let Some(local) = local else {
             computers::start(&client);
             return Ok(());
-        }
+        };
         let named = asked("VANISH_SERVER");
         let managed = named.is_none();
-        server::add(&client, named);
+        server::add(&client, local, named);
         if managed {
             machines::start(folder(nsh_core::data_dir()));
         } else {

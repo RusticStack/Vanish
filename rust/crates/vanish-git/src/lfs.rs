@@ -293,7 +293,7 @@ pub async fn download(
     cwd: &Path,
     confirmed: Option<&str>,
     cancel: &CancellationToken,
-) -> Result<Status, GitCommandError> {
+) -> Result<(), GitCommandError> {
     let plan = Plan::read(git, cwd, Check::Files, cancel).await?;
     let primary = plan.primary.as_deref().ok_or_else(|| {
         GitCommandError::new(
@@ -329,7 +329,7 @@ pub async fn download(
             "Git LFS skipped checkout. Set up Git LFS in this clone, then download the large files again.",
         ));
     }
-    status(git, cwd, cancel).await
+    Ok(())
 }
 
 /// Called immediately before every push, including pushes without a panel open.

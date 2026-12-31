@@ -83,6 +83,9 @@ pub struct Saved {
 #[serde(rename_all = "camelCase")]
 pub struct SavedComputer {
     pub id: String,
+    /// What answered the address check, before the first WebSocket opened.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment_id: Option<String>,
     /// `host:port`.
     pub address: String,
     pub label: String,
@@ -111,7 +114,30 @@ impl SavedComputer {
         let key = ServerKey::new(&self.id);
         let mut target = ServerTarget::new(key, &self.label, format!("ws://{}", self.address));
         target.reach = Reach::Tailnet;
+        target.environment_id.clone_from(&self.environment_id);
         target
+    }
+
+    fn edit(
+        &mut self,
+        address: String,
+        label: String,
+        known: Option<String>,
+        answer: Option<String>,
+    ) -> Result<bool, &'static str> {
+        let expected = self.environment_id.as_ref().or(known.as_ref());
+        if expected.zip(answer.as_ref()).is_some_and(|(a, b)| a != b) {
+            return Err(
+                "A different Vanish server answered. Remove this connection and add the new server separately.",
+            );
+        }
+        let before = self.clone();
+        self.environment_id = expected.cloned();
+        self.address = address;
+        if !label.is_empty() {
+            self.label = label;
+        }
+        Ok(*self != before)
     }
 }
 
@@ -162,8 +188,10 @@ fn change<T>(change: impl FnOnce(&mut Saved) -> T) -> Result<T, String> {
     let mut held = lock();
     let mut saved = held.get_or_insert_with(read).clone();
     let result = change(&mut saved);
-    write(&saved)?;
-    *held = Some(saved);
+    if held.as_ref() != Some(&saved) {
+        write(&saved)?;
+        *held = Some(saved);
+    }
     Ok(result)
 }
 
@@ -178,9 +206,13 @@ pub fn start(client: &Client) {
 
 /// Connects to every saved computer.
 pub fn connect(client: &Client) {
-    for computer in saved().computers {
-        client.add_server(computer.target());
-    }
+    client.set_remote_servers(
+        saved()
+            .computers
+            .iter()
+            .map(SavedComputer::target)
+            .collect(),
+    );
 }
 
 /// `host:port` from what was typed or pasted: a name, an address, or a link to one. The port in
@@ -289,6 +321,7 @@ pub struct ComputerAnswer {
     pub said: Option<String>,
     /// The computer's own name.
     pub name: Option<String>,
+    pub environment_id: Option<String>,
 }
 
 thread_local! {
@@ -390,6 +423,7 @@ impl Computers {
                 problem: None,
                 said: None,
                 name: Some(found.label),
+                environment_id: found.environment_id.map(|id| id.to_string()),
             },
             Ok(Err(trouble)) => ComputerAnswer {
                 said: matches!(trouble, Trouble::NotLetIn(_)).then(|| trouble.to_string()),
@@ -401,7 +435,12 @@ impl Computers {
 
     /// Saves a computer and connects to it. Gives its id; an address that is saved already keeps
     /// the one it has.
-    pub fn add(host: String, port: String, label: String) -> Result<String, String> {
+    pub fn add(
+        host: String,
+        port: String,
+        label: String,
+        environment_id: Option<String>,
+    ) -> Result<String, String> {
         let address = authority(&host, &port).ok_or("This is not an address.")?;
         let label = match label.trim() {
             "" => address.split(['.', ':']).next().unwrap_or(&address),
@@ -411,6 +450,7 @@ impl Computers {
             // Never one that was used before: what is kept of a computer goes by its id.
             id: vanish_client::new_id().to_string(),
             label: label.to_owned(),
+            environment_id,
             address,
         };
         let (computer, added) = change(|saved| {
@@ -424,32 +464,40 @@ impl Computers {
             }
         })?;
         if let (true, Some(client)) = (added, live::client()) {
-            client.add_server(computer.target());
+            connect(&client);
             settled(&client);
         }
         Ok(computer.id)
     }
 
     /// The computer is now called differently or has another address.
-    pub fn edit(id: String, host: String, port: String, label: String) -> Result<(), String> {
+    pub fn edit(
+        id: String,
+        host: String,
+        port: String,
+        label: String,
+        environment_id: Option<String>,
+    ) -> Result<(), String> {
         let address = authority(&host, &port).ok_or("This is not an address.")?;
         let label = label.trim().to_owned();
-        let (before, after) = change(|saved| {
+        let known = live::client()
+            .and_then(|client| client.server(&ServerKey::new(&id)))
+            .and_then(|server| {
+                server
+                    .config
+                    .as_ref()
+                    .map(|config| config.environment.environment_id.to_string())
+            });
+        let changed = change(|saved| {
             let computer = saved
                 .computers
                 .iter_mut()
-                .find(|computer| computer.id == id)?;
-            let before = computer.clone();
-            computer.address = address;
-            if !label.is_empty() {
-                computer.label = label;
-            }
-            Some((before, computer.clone()))
-        })?
-        .ok_or("This computer was removed.")?;
-        if let (true, Some(client)) = (before != after, live::client()) {
-            // Adding it again under its key replaces the connection and keeps what is known.
-            client.add_server(after.target());
+                .find(|computer| computer.id == id)
+                .ok_or("This computer was removed.")?;
+            computer.edit(address, label, known, environment_id)
+        })??;
+        if let (true, Some(client)) = (changed, live::client()) {
+            connect(&client);
             settled(&client);
         }
         Ok(())
@@ -501,8 +549,12 @@ impl Computers {
 
 /// Without a computer there is nothing to stay connected to.
 fn keep() -> bool {
+    device::keep(wants_service())
+}
+
+pub(crate) fn wants_service() -> bool {
     let saved = saved();
-    device::keep(saved.stay_connected && !saved.computers.is_empty())
+    saved.stay_connected && !saved.computers.is_empty()
 }
 
 fn settled(client: &Client) {
@@ -535,5 +587,51 @@ mod tests {
         assert_eq!(short("pc:8264"), "pc");
         assert_eq!(short("pc:9000"), "pc:9000");
         assert_eq!(short("[fd7a::1]:8264"), "fd7a::1");
+    }
+
+    #[test]
+    fn an_address_or_label_edit_keeps_the_saved_computer_identity() {
+        let mut old: SavedComputer =
+            serde_json::from_str(r#"{"id":"known","address":"pc:8264","label":"Desk"}"#).unwrap();
+        assert!(old.target().environment_id.is_none());
+        let original = Some("original".to_owned());
+        let other = Some("other".to_owned());
+        let address = "pc:8264".to_owned();
+        assert!(
+            old.edit(
+                address.clone(),
+                String::new(),
+                original.clone(),
+                other.clone()
+            )
+            .is_err()
+        );
+        assert!(old.target().environment_id.is_none());
+        assert!(
+            old.edit(
+                address,
+                "New name".into(),
+                original.clone(),
+                original.clone()
+            )
+            .unwrap()
+        );
+        assert_eq!(old.label, "New name");
+        let mut loaded: SavedComputer =
+            serde_json::from_slice(&serde_json::to_vec(&old).unwrap()).unwrap();
+        let renamed = "renamed:8264".to_owned();
+        assert!(
+            loaded
+                .edit(renamed.clone(), "Wrong".into(), None, other)
+                .is_err()
+        );
+        assert_eq!(loaded, old);
+        assert!(loaded.edit(renamed, String::new(), None, original).unwrap());
+        assert_eq!(loaded.address, "renamed:8264");
+        assert_eq!(loaded.label, old.label);
+        let target = loaded.target();
+        assert_eq!(target.environment_id.as_deref(), Some("original"));
+        assert_eq!(target.reach, Reach::Tailnet);
+        assert_eq!(target.key, old.target().key);
     }
 }

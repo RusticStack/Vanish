@@ -16,12 +16,19 @@ use vanish_ssh::{
     Stopped, TunnelState,
 };
 
-struct Sshd(Child);
+struct Sshd {
+    child: Child,
+    stop: Command,
+}
 
 impl Drop for Sshd {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        if std::thread::panicking() {
+            // The server lives past sshd. Ask it to exit before its socket disappears.
+            let _ = self.stop.status();
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
 
@@ -34,7 +41,7 @@ fn key(file: &Path) -> String {
     std::fs::read_to_string(file.with_extension("pub")).unwrap()
 }
 
-fn start_sshd(folder: &Path, home: &Path) -> (Sshd, u16) {
+fn start_sshd(folder: &Path, home: &Path, program: &Path) -> Sshd {
     let free = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let port = free.local_addr().unwrap().port();
     drop(free);
@@ -45,7 +52,7 @@ fn start_sshd(folder: &Path, home: &Path) -> (Sshd, u16) {
     let config = format!(
         "Port {port}\nListenAddress 127.0.0.1\nHostKey {at}/host\nAuthorizedKeysFile {at}/authorized_keys\n\
          PidFile none\nStrictModes no\nUsePAM no\nPasswordAuthentication no\n\
-         SetEnv HOME={} SHELL=/bin/bash\n",
+         SetEnv HOME={} SHELL=/bin/bash VANISH_REPLAY=1\n",
         home.display()
     );
     std::fs::write(folder.join("sshd_config"), config).unwrap();
@@ -63,14 +70,20 @@ fn start_sshd(folder: &Path, home: &Path) -> (Sshd, u16) {
         .stdin(Stdio::null())
         .stderr(std::fs::File::create(folder.join("sshd.log")).unwrap())
         .spawn();
-    let sshd = Sshd(sshd.unwrap());
+    let mut stop = Command::new(program);
+    stop.arg("end-when-idle")
+        .arg(home.join(".vanish/ssh/server.sock"));
+    let sshd = Sshd {
+        child: sshd.unwrap(),
+        stop,
+    };
     let deadline = Instant::now() + Duration::from_secs(10);
     while std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
         let log = std::fs::read_to_string(folder.join("sshd.log")).unwrap();
         assert!(Instant::now() < deadline, "sshd does not listen: {log}");
         std::thread::sleep(Duration::from_millis(50));
     }
-    (sshd, port)
+    sshd
 }
 
 async fn environment(connection: &Connection) -> serde_json::Value {
@@ -108,11 +121,14 @@ async fn the_real_server_is_installed_used_and_stopped_over_ssh() {
     let home = folder.path().join("home");
     std::fs::create_dir(&home).unwrap();
     // As nvm and others are set up: after the line that ends the file for other shells.
-    let profile =
-        "echo Welcome\ncase $- in *i*) ;; *) return ;; esac\nexport PATH=\"$HOME/tools:$PATH\"\n";
+    let profile = r#"echo Welcome
+case $- in *i*) ;; *) return ;; esac
+export PATH="$HOME/tools:$PATH"
+export VANISH_ENVIRONMENT_LABEL="${PATH%%:*}"
+"#;
     std::fs::write(home.join(".bashrc"), profile).unwrap();
     std::fs::write(home.join(".bash_profile"), ". ~/.bashrc\n").unwrap();
-    let (_sshd, _port) = start_sshd(folder.path(), &home);
+    let _sshd = start_sshd(folder.path(), &home, &program);
 
     let app = |version: &str, program: &Path| {
         let options = SshOptions {
@@ -129,7 +145,12 @@ async fn the_real_server_is_installed_used_and_stopped_over_ssh() {
         };
         SshServers::new(options, install).unwrap()
     };
-    let version = "0.1.0";
+    let version = env!("CARGO_PKG_VERSION");
+    let mut next = semver::Version::parse(version).unwrap();
+    next.patch += 1;
+    let busy_version = next.to_string();
+    next.patch += 1;
+    let final_version = next.to_string();
     let servers = app(version, &program);
     let far = SshTarget::parse("far", "", "").unwrap();
     let log = || std::fs::read_to_string(folder.path().join("sshd.log")).unwrap();
@@ -141,19 +162,11 @@ async fn the_real_server_is_installed_used_and_stopped_over_ssh() {
     println!("installed and started after {:?}", started.elapsed());
     let first = environment(&connection).await;
     assert_eq!(first["serverVersion"], version, "{first}");
+    // Let the test profile report the first entry through the server's own descriptor.
+    assert_eq!(first["label"], home.join("tools").to_str().unwrap());
 
     let state = home.join(".vanish/ssh");
     let pid = std::fs::read_to_string(state.join("pid")).unwrap();
-    let variables = std::fs::read(format!("/proc/{}/environ", pid.trim())).unwrap();
-    let variables = String::from_utf8_lossy(&variables).into_owned();
-    let path = variables
-        .split('\0')
-        .find(|variable| variable.starts_with("PATH="))
-        .unwrap();
-    assert!(
-        path.contains(&format!("{}/tools", home.display())),
-        "{path}"
-    );
 
     // Claude's Node.js and worker, when they lie beside the server program.
     let with_claude = program.with_file_name("claude.tar.zst").is_file();
@@ -196,7 +209,7 @@ async fn the_real_server_is_installed_used_and_stopped_over_ssh() {
         program.display()
     );
     std::fs::write(&busy, script).unwrap();
-    let servers = app("0.1.1", &busy);
+    let servers = app(&busy_version, &busy);
     let connection = servers.connect(&far).await.unwrap();
     let used = connection.state().borrow().clone();
     assert!(
@@ -208,7 +221,7 @@ async fn the_real_server_is_installed_used_and_stopped_over_ssh() {
     assert!(ended.unwrap().success());
     let mut states = connection.state();
     let renewed = states.wait_for(|state| {
-        matches!(state, TunnelState::Connected(server) if server.version.as_deref() == Some("0.1.1"))
+        matches!(state, TunnelState::Connected(server) if server.version.as_ref() == Some(&busy_version))
     });
     let asks = async {
         loop {
@@ -225,7 +238,7 @@ async fn the_real_server_is_installed_used_and_stopped_over_ssh() {
     servers.disconnect(&far).await;
 
     // Where no agent works the next one takes over at once and leaves nothing of the old one.
-    let servers = app("0.2.0", &program);
+    let servers = app(&final_version, &program);
     let started = Instant::now();
     servers.connect(&far).await.unwrap();
     println!("replaced after {:?}", started.elapsed());
@@ -235,7 +248,7 @@ async fn the_real_server_is_installed_used_and_stopped_over_ssh() {
     );
     let versions = std::fs::read_dir(home.join(".vanish/server/versions")).unwrap();
     let versions: Vec<_> = versions.map(|entry| entry.unwrap().file_name()).collect();
-    assert_eq!(versions, ["0.2.0"]);
+    assert_eq!(versions, [final_version.as_str()]);
     if with_claude {
         let files = servers.ensure_claude(&far, || panic!("sent again")).await;
         assert_eq!(files.unwrap(), ClaudeFiles::Present);

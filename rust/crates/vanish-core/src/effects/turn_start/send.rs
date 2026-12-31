@@ -334,59 +334,19 @@ impl Effects {
     /// hands history over as text only.
     async fn unanswered_attachments(&self, start: &Start) -> Result<Vec<ChatAttachment>, Error> {
         let loaded = &start.loaded;
-        let thread_id = &loaded.provider_thread.id;
-        let mut unanswered: Vec<RunId> = Vec::new();
-        for handoff in &start.handoffs {
-            if handoff.thread_id != loaded.thread.id || &handoff.to_provider_thread_id != thread_id
-            {
-                continue;
-            }
-            // Merge-back ranges number another thread's runs, so only this thread's provider
-            // threads count.
-            let covered: Vec<_> = loaded
-                .runs
-                .iter()
-                .filter(|run| {
-                    run.ordinal >= handoff.covered_run_ordinals.from
-                        && run.ordinal <= handoff.covered_run_ordinals.to
-                        && run.ordinal < loaded.run.ordinal
-                        && run.provider_thread_id.as_ref().is_some_and(|id| {
-                            id == thread_id || handoff.from_provider_thread_ids.contains(id)
-                        })
-                })
-                .collect();
-            let answered = covered
-                .iter()
-                .filter(|run| wire(&run.status) == "completed" && !loaded.is_slash_run(run))
-                .map(|run| run.ordinal)
-                .max()
-                .unwrap_or(0);
-            unanswered.extend(
-                covered
-                    .iter()
-                    .filter(|run| {
-                        run.provider_thread_id.as_ref() != Some(thread_id)
-                            && matches!(wire(&run.status).as_str(), "failed" | "interrupted")
-                            && run.ordinal > answered
-                    })
-                    .map(|run| run.id.clone()),
-            );
-        }
-        if unanswered.is_empty() {
+        let groups: Vec<_> = start
+            .handoffs
+            .iter()
+            .filter_map(|handoff| loaded.unanswered(handoff))
+            .collect();
+        if groups.is_empty() {
             return Ok(Vec::new());
         }
         let thread = loaded.thread.id.clone();
         self.inner
             .env
             .store
-            .read(move |conn| {
-                let view = View::new(conn);
-                let mut items = Vec::new();
-                for run_id in &unanswered {
-                    items.extend(view.run_turn_items(&thread, run_id)?);
-                }
-                Ok(start_context::request_attachments(items.iter(), |_| true))
-            })
+            .read(move |conn| start_context::unanswered_attachments(conn, &thread, groups))
             .await
     }
 
@@ -972,6 +932,19 @@ impl Effects {
     }
 
     async fn start_session_turn(&self, start: &Start, parcel: &Parcel) -> Result<(), Error> {
+        // Opening a session and capturing a baseline can take minutes. A reopened
+        // session must pass the same check before receiving anything.
+        if let Some(destination) = &start.loaded.run.import_destination
+            && let Err(message) = self
+                .inner
+                .host
+                .check_import(&start.loaded.thread.id, destination, false)
+                .await
+        {
+            let mut error = ProviderError::new(ProviderErrorKind::TurnStart, message);
+            error.refused_before_prompt = true;
+            return Err(Error::Provider(error));
+        }
         self.inner
             .sessions
             .start_turn(

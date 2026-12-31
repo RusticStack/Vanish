@@ -1,6 +1,9 @@
 //! What a turn start reads, and what follows from it. Every function here is synchronous and reads
 //! at most the rows it names.
 
+#[cfg(test)]
+mod tests;
+
 use std::collections::{HashMap, HashSet};
 
 use serde_json::json;
@@ -9,8 +12,8 @@ use vanish_contracts::{
     OrchestrationV2CheckpointScope, OrchestrationV2ContextHandoff, OrchestrationV2ContextTransfer,
     OrchestrationV2ConversationMessage, OrchestrationV2ExecutionNode,
     OrchestrationV2ProviderSession, OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn,
-    OrchestrationV2Run, OrchestrationV2RunAttempt, OrchestrationV2TurnItem, RunAttemptId, RunId,
-    ThreadId, TurnItemId,
+    OrchestrationV2Run, OrchestrationV2RunAttempt, OrchestrationV2RunStatus as RunStatus,
+    OrchestrationV2TurnItem, RunAttemptId, RunId, ThreadId, TurnItemId,
 };
 use vanish_db::rusqlite::Connection;
 
@@ -44,12 +47,17 @@ pub(super) struct Loaded {
     pub transfers: Vec<OrchestrationV2ContextTransfer>,
     /// The rows of this run.
     pub run_items: Vec<OrchestrationV2TurnItem>,
-    /// The prompts of the fresh-context runs, which tell scheduled ones apart.
-    pub fresh_prompts: Vec<OrchestrationV2TurnItem>,
-    /// The request of every run that has one; empty when no part of this start looks at them.
-    pub messages: HashMap<MessageId, OrchestrationV2ConversationMessage>,
+    boundary: u64,
+    pub prompts: Prompts,
     pub session: Option<OrchestrationV2ProviderSession>,
     pub project: Option<ProjectRecord>,
+}
+
+#[derive(Default)]
+pub(super) struct Prompts {
+    slash: HashSet<MessageId>,
+    pub unsent: Option<(RunId, OrchestrationV2ConversationMessage)>,
+    pub empty_compaction: bool,
 }
 
 pub(super) enum Load {
@@ -108,44 +116,18 @@ pub(super) fn load(conn: &Connection, thread_id: &ThreadId, run_id: &RunId) -> R
     }
     let view = View::new(conn);
     let run_items = view.run_turn_items(thread_id, run_id)?;
-    let mut fresh_prompts = Vec::new();
-    for fresh in runs
-        .iter()
-        .filter(|other| other.fresh_context == Some(true) && other.id != run.id)
-    {
-        fresh_prompts.extend(
-            view.run_turn_items(thread_id, &fresh.id)?
-                .into_iter()
-                .filter(|item| item.item_type() == "user_message"),
-        );
-    }
-    fresh_prompts.extend(
-        run_items
-            .iter()
-            .filter(|item| item.item_type() == "user_message")
-            .cloned(),
-    );
-    let handoffs = reads::context_handoffs(conn, thread_id)?;
-    // Only handoffs, a resend and a slash command look at the requests of other runs, and reading
-    // them all would make every start of a long chat pay for its whole length.
-    let mut messages = HashMap::new();
-    if !handoffs.is_empty()
-        || run.manual_continuation_of_run_id.is_some()
-        || message.text.trim_start().starts_with('/')
-    {
-        for source in &runs {
-            if let Some(message) = reads::message(conn, &source.user_message_id)? {
-                messages.insert(message.id.clone(), message);
-            }
-        }
-    }
+    let fresh_prompts = view.context_prompts(
+        runs.iter()
+            .filter(|other| other.fresh_context == Some(true) && other.id != run.id),
+    )?;
+    let boundary = context_boundary_ordinal(&runs, fresh_prompts.iter().chain(&run_items));
     let session = reads::provider_sessions(conn, thread_id)?
         .into_iter()
         .find(|session| Some(&session.id) == provider_thread.provider_session_id.as_ref());
     let project = reads::project(conn, &thread.project_id)?;
-    Ok(Load::Ready(Box::new(Loaded {
+    let mut loaded = Box::new(Loaded {
         turns: reads::provider_turns(conn, thread_id)?,
-        handoffs,
+        handoffs: reads::context_handoffs(conn, thread_id)?,
         transfers: reads::context_transfers(conn, thread_id)?,
         thread,
         run,
@@ -158,11 +140,13 @@ pub(super) fn load(conn: &Connection, thread_id: &ThreadId, run_id: &RunId) -> R
         attempts,
         provider_threads,
         run_items,
-        fresh_prompts,
-        messages,
+        boundary,
+        prompts: Prompts::default(),
         session,
         project,
-    })))
+    });
+    loaded.prompts = loaded.prior_prompts(conn)?;
+    Ok(Load::Ready(loaded))
 }
 
 /// Whether a run's request was a command to the provider, not a prompt.
@@ -191,12 +175,71 @@ impl Loaded {
         self.runs.iter().find(|run| &run.id == run_id)
     }
 
-    fn message_of(&self, run: &OrchestrationV2Run) -> Option<&OrchestrationV2ConversationMessage> {
-        self.messages.get(&run.user_message_id)
+    pub(super) fn manual_resume(&self) -> bool {
+        self.run.manual_continuation_of_run_id.is_some()
+            && self.attempt.reason.as_str() != "steering_restart"
     }
 
-    pub(super) fn is_slash_run(&self, run: &OrchestrationV2Run) -> bool {
-        self.message_of(run).is_some_and(is_slash_request)
+    /// Only undelivered handoffs can have been deferred by a slash command. A manual
+    /// continuation needs one body. An empty /compact is decided at the first other prompt.
+    fn prior_prompts(&self, conn: &Connection) -> Result<Prompts, Error> {
+        let unsent = self.manual_resume().then(|| self.unsent_source()).flatten();
+        let mut wanted = HashSet::new();
+        if let Some(source) = unsent {
+            wanted.insert(&source.user_message_id);
+        }
+        for handoff in &self.handoffs {
+            if handoff.delivery.is_none()
+                && handoff.status.as_str() == "ready"
+                && (handoff.to_provider_thread_id == self.provider_thread.id
+                    || self.thread.lineage.side_chat == Some(true))
+                && let Some(source) = self.run_by_id(&handoff.target_run_id)
+                && source.status == RunStatus::Completed
+            {
+                wanted.insert(&source.user_message_id);
+            }
+        }
+        if let Some(first) = self.rewound_handoff()
+            && first.delivery.is_none()
+        {
+            for kept in self.kept_accepted_after(first.covered_run_ordinals.to) {
+                wanted.insert(&kept.user_message_id);
+            }
+        }
+        let compact = |m: &OrchestrationV2ConversationMessage| {
+            m.attachments.is_empty() && m.text.trim().eq_ignore_ascii_case("/compact")
+        };
+        let mut prompts = Prompts {
+            empty_compaction: self.thread.forked_from.is_none() && compact(&self.message),
+            ..Prompts::default()
+        };
+        let ids: Vec<_> = if prompts.empty_compaction {
+            self.runs
+                .iter()
+                .rev()
+                .filter(|r| r.id != self.run.id)
+                .map(|r| &r.user_message_id)
+                .collect()
+        } else {
+            wanted.iter().copied().collect()
+        };
+        reads::visit_messages(conn, &self.thread.id, &ids, |message| {
+            prompts.empty_compaction &= compact(&message);
+            if wanted.remove(&message.id) {
+                if is_slash_request(&message) {
+                    prompts.slash.insert(message.id.clone());
+                }
+                if let Some(source) = unsent.filter(|run| run.user_message_id == message.id) {
+                    prompts.unsent = Some((source.id.clone(), message));
+                }
+            }
+            prompts.empty_compaction || !wanted.is_empty()
+        })?;
+        Ok(prompts)
+    }
+
+    fn is_slash_run(&self, run: &OrchestrationV2Run) -> bool {
+        self.prompts.slash.contains(&run.user_message_id)
     }
 
     pub(super) fn delivered_attempts(&self) -> HashSet<&RunAttemptId> {
@@ -217,7 +260,7 @@ impl Loaded {
     }
 
     pub(super) fn boundary(&self) -> u64 {
-        context_boundary_ordinal(&self.runs, &self.fresh_prompts)
+        self.boundary
     }
 
     fn kept_accepted_after(&self, ordinal: u64) -> Vec<&OrchestrationV2Run> {
@@ -261,6 +304,18 @@ impl Loaded {
         })
     }
 
+    fn rewound_handoff(&self) -> Option<&OrchestrationV2ContextHandoff> {
+        self.handoff_at_rewind_boundary().filter(|handoff| {
+            handoff
+                .delivery
+                .as_ref()
+                .is_none_or(|delivery| wire(&delivery.status) == "pending")
+                && self.runs.iter().any(|source| {
+                    source.id == handoff.target_run_id && wire(&source.status) == "rolled_back"
+                })
+        })
+    }
+
     pub(super) fn handoffs(&self) -> Handoffs {
         let boundary = self.boundary();
         let subagent_results: HashSet<_> = self
@@ -277,15 +332,7 @@ impl Loaded {
             })
             .map(|transfer| transfer.id.as_str().to_owned())
             .collect();
-        let first = self.handoff_at_rewind_boundary().filter(|handoff| {
-            handoff
-                .delivery
-                .as_ref()
-                .is_none_or(|delivery| wire(&delivery.status) == "pending")
-                && self.runs.iter().any(|source| {
-                    source.id == handoff.target_run_id && wire(&source.status) == "rolled_back"
-                })
-        });
+        let first = self.rewound_handoff();
         let kept = first.map(|handoff| self.kept_accepted_after(handoff.covered_run_ordinals.to));
         let rewound = first.filter(|_| kept.as_ref().is_some_and(Vec::is_empty));
         // Slash commands defer inline delivery, so the rewound handoff stays pending until a
@@ -801,6 +848,101 @@ pub(super) fn missed_history(
             })
             .collect(),
     )
+}
+
+/// A switch can leave requests on the old thread unanswered. Only a later
+/// completed prompt in the same handoff can have answered them.
+#[derive(Default)]
+pub(super) struct Unanswered {
+    failed: Vec<(u64, RunId)>,
+    later: Vec<(u64, MessageId)>,
+}
+
+impl Loaded {
+    pub(super) fn unanswered(&self, handoff: &OrchestrationV2ContextHandoff) -> Option<Unanswered> {
+        let target = &self.provider_thread.id;
+        if handoff.thread_id != self.thread.id
+            || &handoff.to_provider_thread_id != target
+            || handoff
+                .from_provider_thread_ids
+                .iter()
+                .all(|id| id == target)
+        {
+            return None;
+        }
+        // Merge-backs number another chat's runs, so check the provider thread as well.
+        let mut group = Unanswered::default();
+        for run in self.runs.iter().filter(|run| {
+            run.ordinal >= handoff.covered_run_ordinals.from
+                && run.ordinal <= handoff.covered_run_ordinals.to
+                && run.ordinal < self.run.ordinal
+                && run
+                    .provider_thread_id
+                    .as_ref()
+                    .is_some_and(|id| id == target || handoff.from_provider_thread_ids.contains(id))
+        }) {
+            if run.provider_thread_id.as_ref() != Some(target)
+                && matches!(run.status, RunStatus::Failed | RunStatus::Interrupted)
+            {
+                group.failed.push((run.ordinal, run.id.clone()));
+            } else if run.status == RunStatus::Completed && !group.failed.is_empty() {
+                group.later.push((run.ordinal, run.user_message_id.clone()));
+            }
+        }
+        (!group.failed.is_empty()).then_some(group)
+    }
+}
+
+/// Opening a session can change which handoffs go along. Only then read the
+/// remaining prompts and files. A slash command leaves earlier files outstanding.
+pub(super) fn unanswered_attachments(
+    conn: &Connection,
+    thread: &ThreadId,
+    groups: Vec<Unanswered>,
+) -> Result<Vec<ChatAttachment>, Error> {
+    let ids: Vec<_> = groups
+        .iter()
+        .flat_map(|group| group.later.iter().map(|(_, id)| id))
+        .collect();
+    let mut slash = HashSet::new();
+    reads::visit_messages(conn, thread, &ids, |message| {
+        if is_slash_request(&message) {
+            slash.insert(message.id);
+        }
+        true
+    })?;
+    let mut unanswered = Vec::new();
+    for group in groups {
+        let answered = group
+            .later
+            .iter()
+            .rev()
+            .find(|(_, id)| !slash.contains(id))
+            .map_or(0, |(ordinal, _)| *ordinal);
+        unanswered.extend(
+            group
+                .failed
+                .into_iter()
+                .filter(|(ordinal, _)| *ordinal > answered)
+                .map(|(_, id)| id),
+        );
+    }
+    if unanswered.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids = serde_json::to_string(&unanswered).map_err(|error| Error::StoredRecord {
+        table: "unanswered runs",
+        cause: error.to_string(),
+    })?;
+    // Follow the requested run ids on items_run_type, in the handoff's order.
+    let items = View::new(conn).bodies(
+        "items",
+        "SELECT i.body FROM json_each(?1) wanted CROSS JOIN items AS i
+           ON i.run_id = wanted.value AND +i.thread_id = ?2 AND i.type = 'user_message'
+         ORDER BY wanted.key, i.ordinal, i.row",
+        [ids.as_str(), thread.as_str()],
+    )?;
+    Ok(request_attachments(items.iter(), |_| true))
 }
 
 /// The files of the user requests among some rows.

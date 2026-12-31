@@ -11,10 +11,6 @@ use super::rows::{BETWEEN, SLOT, slotted};
 use crate::model::{Error, ProjectRecord};
 use crate::store::{decode, reads};
 
-/// Finds the repository a project folder belongs to. Reading it is git's work, not storage's.
-pub type RepositoryIdentities<'a> =
-    &'a dyn Fn(&str) -> Option<vanish_contracts::RepositoryIdentity>;
-
 fn stored(error: serde_json::Error) -> Error {
     Error::StoredRecord {
         table: "shell",
@@ -25,7 +21,7 @@ fn stored(error: serde_json::Error) -> Error {
 /// The project as a shell snapshot lists it.
 pub(crate) fn project_shell(
     project: &ProjectRecord,
-    repository: RepositoryIdentities<'_>,
+    repository: &super::Identities,
 ) -> Result<OrchestrationProjectShell, Error> {
     let mut row = json!({
         "id": project.project_id,
@@ -55,11 +51,15 @@ pub(crate) fn project_shell(
     serde_json::from_value(row).map_err(stored)
 }
 
-fn live_projects(conn: &Connection) -> Result<Vec<ProjectRecord>, Error> {
-    Ok(reads::projects(conn)?
+pub(crate) fn project_rows(
+    conn: &Connection,
+    identities: &super::Identities,
+) -> Result<Vec<OrchestrationProjectShell>, Error> {
+    reads::projects(conn)?
         .into_iter()
         .filter(|project| project.deleted_at.is_none())
-        .collect())
+        .map(|project| project_shell(&project, identities))
+        .collect()
 }
 
 /// The stored text of one column for every thread listed, oldest change first.
@@ -163,12 +163,12 @@ impl ShellText {
     pub(crate) fn read(
         conn: &Connection,
         compact: bool,
-        repository: RepositoryIdentities<'_>,
+        repository: &super::Identities,
     ) -> Result<Self, Error> {
         let sequence = reads::latest_sequence(conn, None)?;
         let mut projects = Vec::new();
-        for project in live_projects(conn)? {
-            let row = serde_json::to_value(project_shell(&project, repository)?).map_err(stored)?;
+        for project in project_rows(conn, repository)? {
+            let row = serde_json::to_value(project).map_err(stored)?;
             projects.push(if compact {
                 let mut row = row;
                 if let Some(row) = row.as_object_mut() {

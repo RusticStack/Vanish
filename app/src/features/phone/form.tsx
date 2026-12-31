@@ -53,6 +53,7 @@ export interface Reached {
   host: string;
   port: string;
   name: string;
+  environmentId: string | null;
 }
 
 export function ComputerForm(props: { host?: string; port?: string; label?: string; submitLabel: string; onReached: (computer: Reached) => void | Promise<void> }) {
@@ -78,7 +79,7 @@ export function ComputerForm(props: { host?: string; port?: string; label?: stri
     if (mine !== round) return;
     if (answer.problem) return attempt.set({ ...asked, state: "failed", problem: answer.problem, said: answer.said });
     attempt.set(null);
-    await props.onReached({ ...asked, name: untracked(label).trim() || answer.name || asked.host });
+    await props.onReached({ ...asked, name: untracked(label).trim() || answer.name || asked.host, environmentId: answer.environmentId ?? null });
   };
   return (
     <View class="gap-4">

@@ -18,7 +18,7 @@ env:
 jobs:
   measure:
     runs-on: windows-2025
-    timeout-minutes: 140
+    timeout-minutes: 180
     env:
       COMPARE: ${{ inputs.compare }}
     steps:
@@ -33,23 +33,10 @@ jobs:
       - uses: ./.github/actions/nsh
       - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
         shell: powershell
-      - name: Build the instrumented copy
+      - name: Build requested apps with the shipping runner profile
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/measure-target
-        run: |
-          node app/scripts/measure/copy.mjs measurement
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Set-Location measurement
-          & $env:NSH package --target windows --out "$env:RUNNER_TEMP/package" .
-      - name: Build the original with the same probes
-        if: env.COMPARE == 'true'
-        env:
-          CARGO_TARGET_DIR: ${{ runner.temp }}/measure-target
-        run: |
-          node app/scripts/measure/copy.mjs previous original/app
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Set-Location previous
-          & $env:NSH package --target windows --out "$env:RUNNER_TEMP/before" .
+        run: node app/scripts/measure/build.mjs
       - name: Build the fixture server
         working-directory: rust
         run: cargo build --locked --release -p vanish-client --example fake_server

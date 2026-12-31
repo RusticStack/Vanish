@@ -1,7 +1,7 @@
 //! Android: the connection that outlives the screen.
 //!
 //! The process has one `vanish-client`. While a screen shows it follows everything; with none
-//! it is in [`Mode::Background`]: one quiet connection that only receives notifications. The
+//! it is parked, or in [`Mode::Background`] for notifications while the service runs. The
 //! foreground service (app/android/java) keeps the process for that, reports what Android
 //! only tells Java classes, and shows the notifications this module words.
 
@@ -94,11 +94,18 @@ pub fn look_again() {
 pub fn keep(on: bool) -> bool {
     // Asked for again it would start over, and say for a moment that nothing is connected.
     let kept = lock().kept;
-    if on != kept && !jni::service(on) && on {
+    if on && !jni::notifications_enabled() {
+        lock().set_kept(false);
+        if kept {
+            jni::service(false);
+        }
         return false;
     }
     if !on {
-        lock().kept = false;
+        lock().set_kept(false);
+    }
+    if on != kept && !jni::service(on) && on {
+        return false;
     }
     let Some(dir) = dir() else { return false };
     let file = dir.join(KEPT);
@@ -151,11 +158,17 @@ pub fn changes(client: &Client) -> Changes {
 /// The screen says whether it can be seen; the service says so too while it runs.
 pub fn set_visible(visible: bool) {
     let mut host = lock();
+    let restored = visible && !host.visible && !host.kept;
     host.visible(visible);
     // Tailscale may have been switched on or off meanwhile.
     if visible {
         let network = host.network;
         host.network(network);
+    }
+    drop(host);
+    if restored && computers::wants_service() {
+        // Android may have granted notifications in system settings while we were away.
+        keep(true);
     }
 }
 
@@ -193,6 +206,23 @@ fn drain(woken: Receiver<()>) {
 }
 
 impl Host {
+    fn background(&self) -> Mode {
+        if self.kept && jni::notifications_enabled() {
+            Mode::Background(quiet())
+        } else {
+            Mode::Parked
+        }
+    }
+
+    fn set_kept(&mut self, kept: bool) {
+        self.kept = kept;
+        if !self.visible
+            && let Some(client) = &self.client
+        {
+            client.set_mode(self.background());
+        }
+    }
+
     fn start(&mut self) -> Option<Arc<Client>> {
         if let Some(client) = &self.client {
             return Some(client.clone());
@@ -215,7 +245,7 @@ impl Host {
         self.client = Some(client.clone());
         // Before the server: nothing more than notifications is asked for without a screen.
         if !self.visible {
-            client.set_mode(Mode::Background(quiet()));
+            client.set_mode(self.background());
         }
         computers::connect(&client);
         self.online = self.network && tailnet_up();
@@ -243,7 +273,7 @@ impl Host {
                     screen();
                 }
             } else {
-                client.set_mode(Mode::Background(quiet()));
+                client.set_mode(self.background());
                 memory::give_back();
             }
         }

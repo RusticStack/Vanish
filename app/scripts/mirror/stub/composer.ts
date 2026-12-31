@@ -379,7 +379,7 @@ interface ComposerGroup {
 }
 
 export interface ComposerMessage {
-  id: string;
+  resume?: string | null;
   text: string;
   attachments: (string)[];
   selection?: ComposerModelSelection | null;
@@ -402,6 +402,8 @@ interface ComposerRecovery {
   restored: boolean;
   arrived: boolean;
   missingFiles: boolean;
+  deferred: boolean;
+  freshContext: boolean;
 }
 
 interface ComposerStashed {
@@ -457,7 +459,7 @@ export class ComposerFiles {
   constructor(_server: string, _thread: string, _slot: string) {}
   close: () => void = () => {};
   attachments: () => ComposerAttachment[] = () => [];
-  onAttachments: (listener: (value: ComposerAttachment[]) => void) => () => void = none;
+  onAttachments: (listener: () => void) => () => void = none;
   attach: (files: ComposerFile[], resize: boolean) => Promise<string> = idle;
   detach: (id: string) => void = () => {};
   retryAttachment: (id: string) => void = () => {};
@@ -485,35 +487,35 @@ export class Composer {
   static dropFiles = (_place: ComposerPlace) => {};
   close: () => void = () => {};
   status: () => ComposerStatus = () => ({ connected: false, server: "", givenUp: false, blocked: null, started: false });
-  onStatus: (listener: (value: ComposerStatus) => void) => () => void = none;
+  onStatus: (listener: () => void) => () => void = none;
   turn: () => ComposerTurn = () => ({ phase: "idle", runId: null, canSteer: false, stopTimedOut: false, canResume: false });
-  onTurn: (listener: (value: ComposerTurn) => void) => () => void = none;
+  onTurn: (listener: () => void) => () => void = none;
   requests: () => (ComposerRequest)[] = () => [];
-  onRequests: (listener: (value: (ComposerRequest)[]) => void) => () => void = none;
+  onRequests: (listener: () => void) => () => void = none;
   queue: () => (ComposerQueuedMessage)[] = () => [];
-  onQueue: (listener: (value: (ComposerQueuedMessage)[]) => void) => () => void = none;
+  onQueue: (listener: () => void) => () => void = none;
   goal: () => ComposerGoal | null = () => null;
-  onGoal: (listener: (value: ComposerGoal | null) => void) => () => void = none;
+  onGoal: (listener: () => void) => () => void = none;
   notices: () => (ComposerNotice)[] = () => [];
-  onNotices: (listener: (value: (ComposerNotice)[]) => void) => () => void = none;
+  onNotices: (listener: () => void) => () => void = none;
   context: () => ComposerContextUse | null = () => null;
-  onContext: (listener: (value: ComposerContextUse | null) => void) => () => void = none;
+  onContext: (listener: () => void) => () => void = none;
   compaction: () => number | null = () => null;
-  onCompaction: (listener: (value: number | null) => void) => () => void = none;
+  onCompaction: (listener: () => void) => () => void = none;
   providers: () => (ComposerProvider)[] = () => [];
-  onProviders: (listener: (value: (ComposerProvider)[]) => void) => () => void = none;
+  onProviders: (listener: () => void) => () => void = none;
   favorites: () => (string)[] = () => [];
-  onFavorites: (listener: (value: (string)[]) => void) => () => void = none;
+  onFavorites: (listener: () => void) => () => void = none;
   choice: () => ComposerChoice = () => ({ selection: null, runtimeMode: "full-access", interactionMode: "default" });
-  onChoice: (listener: (value: ComposerChoice) => void) => () => void = none;
+  onChoice: (listener: () => void) => () => void = none;
   switchable: () => (string)[] = () => [];
-  onSwitchable: (listener: (value: (string)[]) => void) => () => void = none;
+  onSwitchable: (listener: () => void) => () => void = none;
   machines: () => (ComposerMachine)[] = () => [];
-  onMachines: (listener: (value: (ComposerMachine)[]) => void) => () => void = none;
+  onMachines: (listener: () => void) => () => void = none;
   attachments: () => (ComposerAttachment)[] = () => [];
-  onAttachments: (listener: (value: (ComposerAttachment)[]) => void) => () => void = none;
+  onAttachments: (listener: () => void) => () => void = none;
   stashed: () => (ComposerStashed)[] = () => [];
-  onStashed: (listener: (value: (ComposerStashed)[]) => void) => () => void = none;
+  onStashed: (listener: () => void) => () => void = none;
   setFavorite: (model: string, on: boolean) => Promise<void> = idle;
   setSelection: (selection: ComposerModelSelection) => Promise<void> = idle;
   setRuntimeMode: (mode: ComposerRuntimeMode) => Promise<void> = idle;
@@ -534,12 +536,12 @@ export class Composer {
   storeSecret: (name: string, value: string) => Promise<string> = idle;
   workIn: (worktree: string | null) => void = () => {};
   skills: () => string | null = () => null;
-  onSkills: (listener: (value: string | null) => void) => () => void = none;
+  onSkills: (listener: () => void) => () => void = none;
   suggest: (marker: ComposerSuggestionMarker, query: string, atStart: boolean, skills: boolean) => Promise<(ComposerSuggestion)[]> = idle;
-  send: (message: ComposerMessage) => Promise<ComposerChat> = idle;
-  stage = async (message: ComposerMessage, _models: ComposerModelSelection[]) => message.id;
+  send: (id: string) => Promise<ComposerChat> = idle;
+  stage: (message: ComposerMessage, models: ComposerModelSelection[], deferred: boolean) => Promise<string> = idle;
   startLike: (thread: string) => void = () => {};
-  sendToModels: (message: ComposerMessage, models: ComposerModelSelection[]) => Promise<(string | null)[]> = idle;
+  sendToModels: (id: string) => Promise<(string | null)[]> = idle;
   stop: () => Promise<void> = idle;
   resume: () => Promise<void> = idle;
   sendQueued: (runId: string) => Promise<void> = idle;
@@ -558,26 +560,41 @@ export class Composer {
   answerHandoff: (request: string, selection?: string | null, prompt?: string | null, revision?: string | null) => Promise<void> = idle;
   act: (notice: string, action: string | null) => Promise<void> = idle;
   nextPrompt: () => string | null = () => null;
-  onNextPrompt: (listener: (value: string | null) => void) => () => void = none;
+  onNextPrompt: (listener: () => void) => () => void = none;
   dismissNextPrompt: () => void = () => {};
   setGoal: (action: ComposerGoalAction) => Promise<void> = idle;
   stash: (text: string, slot: string | null) => Promise<string | null> = async () => null;
-  unstash: (id: string) => Promise<string> = idle;
+  unstash: (id: string, before: string) => Promise<{ generation: string; text: string; files: number; missing: string[] }> = idle;
+  finishUnstash: (id: string, generation: string) => Promise<void> = idle;
   dropStashed: (id: string) => Promise<void> = idle;
   startSideChat: (text: string) => Promise<ComposerChat> = idle;
   fork: () => Promise<ComposerChat> = idle;
 }
 
 const nextIds = new Map<string, string>();
+let nextNumber = 0;
 const nextOf = (server: string, project: string | null) => `${server}-${project ?? ""}`;
 export const NewChats = {
   id(server: string, project: string | null) {
     const of = nextOf(server, project);
-    if (!nextIds.has(of)) nextIds.set(of, `next-${of}${nextIds.size > 0 ? `-${nextIds.size}` : ""}`);
+    if (!nextIds.has(of)) {
+      const number = nextNumber++;
+      nextIds.set(of, `next-${of}${number > 0 ? `-${number}` : ""}`);
+    }
     return nextIds.get(of)!;
   },
-  handOver(server: string, from: string | null, to: string | null) {
-    nextIds.set(nextOf(server, to), this.id(server, from));
-    nextIds.delete(nextOf(server, from));
+  known(server: string, project: string | null) {
+    return nextIds.get(nextOf(server, project)) ?? null;
+  },
+  async handOver(server: string, from: string | null, to: string | null, observed: boolean) {
+    const moved = this.known(server, from);
+    if (moved) {
+      nextIds.set(nextOf(server, to), moved);
+      nextIds.delete(nextOf(server, from));
+    }
+    return { source: moved && observed && !from?.includes("#") ? this.id(server, from) : null, destination: this.known(server, to) };
+  },
+  async retire(server: string, project: string) {
+    nextIds.delete(nextOf(server, project));
   },
 };

@@ -117,7 +117,10 @@ impl ProcessTree {
         #[cfg(windows)]
         let _ = FORCE_KILL_AFTER;
         #[cfg(windows)]
-        let members = self.job.retain_others(child.id());
+        let members = self.job.retain_others(child.id()).unwrap_or_else(|error| {
+            tracing::warn!(%error, "cannot wait for all job members before termination");
+            Vec::new()
+        });
         self.kill();
         #[cfg(windows)]
         let early = end_early(child);
@@ -213,6 +216,10 @@ impl OwnedChild {
         if let (Some(tree), Some(program)) = (&self.tree, self.child.id()) {
             return tree.members(program);
         }
+        #[cfg(unix)]
+        if let (Some(_), Some(program)) = (&self.tree, self.child.id()) {
+            return Members::launched(program);
+        }
         Members::default()
     }
 
@@ -275,25 +282,44 @@ impl Drop for Branch {
 }
 
 /// Tells which processes a program has, without keeping any of them. A process stays one of them
-/// when what started it has ended. Always empty on Linux, where no system object tells.
+/// when what started it has ended. Linux also checks the scope or supervisor of the launch.
 #[derive(Debug, Clone, Default)]
 pub struct Members {
     #[cfg(windows)]
     job: Weak<crate::sys::Job>,
-    #[cfg(windows)]
+    #[cfg(unix)]
+    started: Option<u64>,
     program: u32,
 }
 
 impl Members {
-    /// The program itself first, also when it has ended, and then the others that run now.
+    /// Record the identity while the provider still owns this process.
+    #[cfg(unix)]
+    pub fn launched(program: u32) -> Self {
+        Self {
+            program,
+            started: super::table::started(program),
+        }
+    }
+
+    /// The program first and, on Windows, its job members. None if enumeration failed.
     #[must_use]
-    pub fn pids(&self) -> Vec<u32> {
+    pub fn pids(&self) -> Option<Vec<u32>> {
         #[cfg(windows)]
         if let Some(job) = self.job.upgrade() {
-            let others = job.pids().into_iter().filter(|pid| *pid != self.program);
-            return std::iter::once(self.program).chain(others).collect();
+            let pids = job
+                .pids()
+                .inspect_err(|error| tracing::debug!(%error, "cannot enumerate job members"))
+                .ok()?;
+            let others = pids.into_iter().filter(|pid| *pid != self.program);
+            return Some(std::iter::once(self.program).chain(others).collect());
         }
-        Vec::new()
+        #[cfg(unix)]
+        if self.program != 0 {
+            return (self.started? == super::table::started(self.program)?)
+                .then(|| vec![self.program]);
+        }
+        Some(Vec::new())
     }
 }
 
@@ -318,11 +344,11 @@ mod tests {
         let mut shell = OwnedChild::spawn(&mut command).unwrap();
         let (members, program) = (shell.members(), shell.child.id().unwrap());
         shell.child.wait().await.unwrap();
-        let pids = members.pids();
+        let pids = members.pids().unwrap();
         assert_eq!(pids[0], program);
         assert!(pids.len() > 1, "{pids:?}");
         drop(shell);
-        assert!(members.pids().is_empty());
+        assert!(members.pids().unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -343,7 +369,10 @@ mod tests {
         let job = crate::sys::Job::new().unwrap();
         job.assign(child.raw_handle().unwrap()).unwrap();
         let tree = ProcessTree { job: Arc::new(job) };
-        assert!(!tree.job.pids().contains(early), "ping came before the job");
+        assert!(
+            !tree.job.pids().unwrap().contains(early),
+            "ping came before the job"
+        );
         tree.end(&mut child).await;
         let left = crate::sys::process_table().unwrap();
         assert!(!left.iter().any(|(pid, _, _)| pid == early));

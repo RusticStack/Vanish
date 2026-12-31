@@ -1,7 +1,7 @@
 //! One terminal session and what clients see of it.
 
 use std::collections::VecDeque;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
 use jiff::Timestamp;
 
@@ -64,10 +64,8 @@ pub(crate) struct Deltas {
 
 /// What the last subprocess checks saw, to check an unchanged terminal less often.
 pub(crate) struct Quiet {
-    pub terminal: Weak<Terminal>,
-    pub mark: u64,
-    pub process_key: Option<String>,
-    pub idle_snapshots: u8,
+    pub pids: Vec<u32>,
+    pub unchanged: bool,
 }
 
 pub(crate) struct Session {
@@ -117,6 +115,13 @@ impl Session {
         self.sequence += 1;
         self.updated_at = now();
         self.sequence
+    }
+
+    /// Only the first input or output after two matching snapshots shortens the wait.
+    pub fn wake_poll(&mut self, changed: &tokio::sync::Notify) {
+        if self.quiet.take().is_some_and(|last| last.unchanged) {
+            changed.notify_one();
+        }
     }
 
     pub fn activity_mark(&self) -> u64 {
@@ -278,6 +283,7 @@ impl Session {
     pub fn detach(&mut self) -> Option<Arc<Terminal>> {
         let terminal = self.terminal.take()?;
         terminal.release_paste();
+        self.quiet = None;
         self.status = Status::Exited;
         self.has_running_subprocess = false;
         self.child_label = None;

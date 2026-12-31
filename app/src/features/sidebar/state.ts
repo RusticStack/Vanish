@@ -209,12 +209,10 @@ export function selectTo(key: string) {
   const open = untracked(currentChat);
   const from = anchor ?? (open ? rowKey(open) : key);
   const data = sidebarData();
-  const threads = untracked(() => data.keys().filter((item) => data.row(item).kind === "thread"));
-  const a = threads.indexOf(from);
-  const b = threads.indexOf(key);
-  if (b < 0) return;
+  const threads = untracked(() => data.threadRange(from, key));
+  if (!threads.length) return;
   anchor = from;
-  selected.set(new Set(a < 0 ? [key] : threads.slice(Math.min(a, b), Math.max(a, b) + 1)));
+  selected.set(new Set(threads));
 }
 
 /** One row of the selection: the menu of it is the menu of all. */

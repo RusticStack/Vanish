@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::{Duration, SystemTime};
 
+use tokio::sync::watch;
 use vanish_client::ServerKey;
 use vanish_client::contracts::AssetResource;
 
@@ -27,7 +28,7 @@ pub struct Place {
 }
 
 enum Known {
-    Asked,
+    Asked(watch::Receiver<()>),
     Address {
         url: Option<String>,
         until: SystemTime,
@@ -42,7 +43,7 @@ enum Known {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Picture {
     pub url: Option<String>,
-    /// Nobody asked the servers yet.
+    /// Ask or join a request for this checkout.
     pub open: bool,
 }
 
@@ -56,13 +57,12 @@ pub fn known(places: &[Place]) -> Picture {
         for place in places {
             match known.get(place) {
                 Some(Known::Failed { until }) if *until > SystemTime::now() => {}
-                None | Some(Known::Failed { .. }) => {
+                None | Some(Known::Failed { .. } | Known::Asked(_)) => {
                     return Picture {
                         url: None,
                         open: true,
                     };
                 }
-                Some(Known::Asked) => break,
                 Some(Known::Address { url: Some(url), .. }) => {
                     return Picture {
                         url: Some(url.clone()),
@@ -77,24 +77,34 @@ pub fn known(places: &[Place]) -> Picture {
 }
 
 /// Asks for what `known` leaves open.
-pub async fn look_for(places: Vec<Place>) {
-    for place in places {
-        let without = KNOWN.with_borrow(|known| match known.get(&place)? {
+pub async fn look_for(places: impl AsRef<[Place]>) {
+    for place in places.as_ref() {
+        // A regrouped project can await the same checkout under a new key. Closing the
+        // sender also wakes these readers if the first request was cancelled.
+        while let Some(mut wait) = KNOWN.with_borrow(|known| match known.get(place) {
+            Some(Known::Asked(wait)) if wait.has_changed().is_ok() => Some(wait.clone()),
+            _ => None,
+        }) {
+            let _ = wait.changed().await;
+        }
+        let without = KNOWN.with_borrow(|known| match known.get(place)? {
             Known::Failed { until } => (*until > SystemTime::now()).then_some(true),
             Known::Address { url, .. } => Some(url.is_none()),
-            Known::Asked => Some(false),
+            Known::Asked(_) => None,
         });
         match without {
             Some(true) => continue,
             Some(false) => return,
             None => {}
         }
-        KNOWN.with_borrow_mut(|known| known.insert(place.clone(), Known::Asked));
-        let answer = ask(&place).await.unwrap_or_else(|| Known::Failed {
+        let (reading, wait) = watch::channel(());
+        KNOWN.with_borrow_mut(|known| known.insert(place.clone(), Known::Asked(wait)));
+        let answer = ask(place).await.unwrap_or_else(|| Known::Failed {
             until: SystemTime::now() + PAUSE,
         });
         let found = matches!(&answer, Known::Address { url: Some(_), .. });
-        KNOWN.with_borrow_mut(|known| known.insert(place, answer));
+        KNOWN.with_borrow_mut(|known| known.insert(place.clone(), answer));
+        drop(reading);
         if found {
             return;
         }
@@ -137,6 +147,31 @@ pub fn failed(places: &[Place]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_recreated_badge_waits_for_the_same_checkout() {
+        let places = [Place {
+            server: ServerKey::new("shared"),
+            folder: "same folder".into(),
+            chosen: None,
+        }];
+        let (reading, wait) = watch::channel(());
+        KNOWN.with_borrow_mut(|known| known.insert(places[0].clone(), Known::Asked(wait)));
+        assert!(known(&places).open);
+        let join = async {
+            look_for(&places).await;
+            assert_eq!(known(&places).url.as_deref(), Some("shared picture"));
+        };
+        let answer = async {
+            let picture = Known::Address {
+                url: Some("shared picture".into()),
+                until: SystemTime::now() + PAUSE,
+            };
+            KNOWN.with_borrow_mut(|known| known.insert(places[0].clone(), picture));
+            drop(reading);
+        };
+        tokio::join!(biased; join, answer);
+    }
 
     #[test]
     fn the_first_checkout_with_a_picture_gives_it() {

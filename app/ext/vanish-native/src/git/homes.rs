@@ -115,7 +115,7 @@ struct Data {
 struct Panel {
     folder: Folder,
     data: RefCell<Data>,
-    listeners: Listeners<GitRemoteState>,
+    listeners: Listeners<()>,
     read: RefCell<Option<Kept<()>>>,
     grace: RefCell<Option<Kept<()>>>,
 }
@@ -322,9 +322,7 @@ impl Panel {
     }
 
     fn post(&self) {
-        if !self.listeners.is_empty() {
-            self.listeners.post(&self.now());
-        }
+        self.listeners.post(&());
     }
 
     fn reviewed(&self, revision: u32) -> Result<std::cell::Ref<'_, Data>, String> {
@@ -409,7 +407,7 @@ impl GitRemotes {
     }
 
     /// Follow changes while the panel or dialog is visible.
-    pub fn on_change(&self, #[args(state)] listener: Callback<GitRemoteState>) -> Stop {
+    pub fn on_change(&self, listener: Callback<()>) -> Stop {
         let Some(panel) = &self.panel else {
             return Stop::new(|| {});
         };

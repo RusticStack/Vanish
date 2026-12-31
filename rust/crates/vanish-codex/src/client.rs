@@ -373,7 +373,7 @@ impl Codex {
 
     /// The processes of the app-server, see [`Members::pids`].
     #[must_use]
-    pub fn processes(&self) -> Vec<u32> {
+    pub fn processes(&self) -> Option<Vec<u32>> {
         self.0.members.pids()
     }
 

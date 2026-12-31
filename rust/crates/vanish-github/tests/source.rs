@@ -177,6 +177,290 @@ fn lookup(branch: &str) -> ChangeRequestLookup<'_> {
 }
 
 #[tokio::test]
+async fn turn_instructions_share_git_reads_and_follow_the_current_ssh_mapping() -> Test {
+    let fake = Fake::new()?;
+    let root = fake.dir.path();
+    let work = root.join("turn checkout");
+    std::fs::create_dir(&work)?;
+    let global = root.join("gitconfig");
+    std::fs::write(&global, "")?;
+    let env = vec![
+        (
+            "GIT_CONFIG_GLOBAL".into(),
+            Some(global.as_os_str().to_owned()),
+        ),
+        ("GIT_CONFIG_NOSYSTEM".into(), Some("1".into())),
+    ];
+    let run = |args: &[&str]| git(&env, &work, args);
+    run(&["init", "--quiet", "--initial-branch=main"])?;
+    let trace = root.join("git.log");
+    let mut traced = env.clone();
+    traced.push(("GIT_TRACE".into(), Some(trace.as_os_str().to_owned())));
+    let git = Git::new(GitOptions {
+        env: traced,
+        ..Default::default()
+    });
+    let source = SourceControl::new(
+        vanish_github::Providers::new(fake.github.clone(), fake.gitea()),
+        git.clone(),
+        GitDriver::new(
+            git,
+            DriverPaths {
+                home_dir: root.to_owned(),
+                worktrees_dir: root.join("worktrees"),
+            },
+        ),
+    );
+    let calls = || {
+        let log = std::fs::read_to_string(&trace).unwrap_or_default();
+        ["git config --local", "git remote -v", "gh-resolved"]
+            .map(|query| log.lines().filter(|line| line.contains(query)).count())
+    };
+    for _ in 0..20 {
+        assert!(source.turn_repository(&work).await.is_none());
+    }
+    assert_eq!(calls(), [1, 1, 0]);
+    run(&["remote", "add", "origin", "https://github.com/x/mirror.git"])?;
+    run(&["remote", "add", "primary", "git@ssh.example:o/r.git"])?;
+    run(&["config", "--local", "vanish.primaryRemote", "primary"])?;
+    let nested = work.join("subfolder");
+    std::fs::create_dir(&nested)?;
+    let mut starts = tokio::task::JoinSet::new();
+    for index in 0..20 {
+        let source = source.clone();
+        let work = if index % 2 == 0 {
+            work.clone()
+        } else {
+            nested.clone()
+        };
+        starts.spawn(async move { source.turn_repository(&work).await });
+    }
+    for found in starts.join_all().await {
+        let found = found.ok_or("no primary")?;
+        assert_eq!(found.host, "https://git.example:3080/Code");
+        assert_eq!(found.name_with_owner(), "o/r");
+    }
+    assert_eq!(calls(), [2, 2, 0]);
+    assert_eq!(fake.count("gt auth status "), 1);
+    assert_eq!(fake.count("gt config get ssh_host "), 2);
+    std::fs::write(root.join("swap-ssh"), "")?;
+    source.gitea_discovery().await;
+    assert_eq!(
+        source
+            .turn_repository(&work)
+            .await
+            .ok_or("no rerouted primary")?
+            .host,
+        "https://git.example:3080/code"
+    );
+    std::fs::write(root.join("ssh-unavailable"), "")?;
+    source.gitea_discovery().await;
+    assert!(source.turn_repository(&work).await.is_none());
+    std::fs::remove_file(root.join("ssh-unavailable"))?;
+    assert_eq!(
+        source
+            .turn_repository(&work)
+            .await
+            .ok_or("cached failed gt call")?
+            .host,
+        "https://git.example:3080/code"
+    );
+    std::fs::write(root.join("logout"), "")?;
+    source.gitea_discovery().await;
+    assert!(source.turn_repository(&work).await.is_none());
+    std::fs::remove_file(root.join("logout"))?;
+    source.gitea_discovery().await;
+    assert_eq!(
+        source
+            .turn_repository(&work)
+            .await
+            .ok_or("no resumed primary")?
+            .host,
+        "https://git.example:3080/code"
+    );
+    run(&["config", "--local", "vanish.primaryRemote", "origin"])?;
+    std::fs::write(&global, "[broken")?;
+    assert!(source.turn_repository(&work).await.is_none());
+    std::fs::write(&global, "")?;
+    assert_eq!(
+        source
+            .turn_repository(&work)
+            .await
+            .ok_or("cached a failed read")?
+            .name_with_owner(),
+        "x/mirror"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn discovery_keeps_checkout_identity_and_tracking_together() -> Test {
+    use vanish_github::branches::BranchOf;
+    let world = world()?;
+    let found = pull(1, "feature", &world.feature);
+    world.fake.routes(
+        json!([{ "when": ["pullRequests(headRefName"], "body": { "data": {
+        "b0": { "pullRequests": { "nodes": [found] } },
+    } } }]),
+    )?;
+    world.git(&world.work, &["switch", "--quiet", "feature"])?;
+    let trace = world.fake.dir.path().join("trace.jsonl");
+    let mut env = world.env.clone();
+    env.push((
+        "GIT_TRACE2_EVENT".into(),
+        Some(trace.clone().into_os_string()),
+    ));
+    let git = Git::new(GitOptions {
+        env,
+        ..GitOptions::default()
+    });
+    let source = SourceControl::new(
+        world.fake.github.clone(),
+        git.clone(),
+        GitDriver::new(
+            git,
+            DriverPaths {
+                worktrees_dir: world.fake.dir.path().join("worktrees"),
+                home_dir: world.fake.dir.path().to_owned(),
+            },
+        ),
+    );
+    let read = async || -> Result<_, Box<dyn std::error::Error>> {
+        std::fs::write(&trace, "")?;
+        let checkout = source
+            .branch_checkout(&world.work)
+            .await?
+            .ok_or("no checkout")?;
+        assert_eq!(checkout.repository.name_with_owner(), "o/r");
+        let of = BranchOf {
+            checkout: &checkout,
+            branch: "feature",
+        };
+        let rows = source.branch_pull_requests(&[of], false).await;
+        let calls: Vec<_> = std::fs::read_to_string(&trace)?
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .filter(|row| row["event"] == "start")
+            .map(|row| row["argv"].clone())
+            .collect();
+        assert!(!calls.is_empty() && calls.len() <= 4, "{calls:?}");
+        Ok(rows.into_iter().next().ok_or("no answer")??)
+    };
+    for _ in 0..2 {
+        assert_eq!(read().await?.ok_or("no pull")?.number, 1);
+    }
+    assert_eq!(world.fake.count("graphql"), 1);
+
+    // A changed upstream, then a changed URL with that same upstream.
+    world.git(
+        &world.work,
+        &["remote", "add", "fork", "git@github.com:me/r.git"],
+    )?;
+    assert_eq!(read().await?.ok_or("no pull")?.number, 1);
+    let before = world.fake.count("graphql");
+    let mut node = forked(&world.feature);
+    node["headRefName"] = json!("feature");
+    world.fake.routes(
+        json!([{ "when": ["pullRequests(headRefName"], "body": {"data": {
+        "b0": { "pullRequests": { "nodes": [node] } },
+    }} }]),
+    )?;
+    world.git(&world.work, &["config", "branch.feature.remote", "fork"])?;
+    let pull = read().await?.ok_or("no fork")?;
+    assert_eq!(pull.head_repository.as_deref(), Some("me/r"));
+    world.git(
+        &world.work,
+        &["remote", "set-url", "fork", "git@github.com:them/r.git"],
+    )?;
+    assert!(read().await?.is_none());
+    assert_eq!(world.fake.count("graphql"), before + 2);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_mirror_merge_cannot_vouch_for_an_ambiguous_ssh_primary() -> Test {
+    let world = world()?;
+    let run = |args: &[&str]| world.git(&world.work, args);
+    run(&["remote", "set-url", "origin", "git@github-work:o/r.git"])?;
+    run(&["remote", "add", "mirror", "https://github.com/o/r.git"])?;
+    run(&["config", "vanish.primaryRemote", "origin"])?;
+    run(&["config", "vanish.mirrorRemote", "mirror"])?;
+    let mut mirror = pull(1, "feature", &world.feature);
+    mirror["state"] = json!("MERGED");
+    world.fake.routes(
+        json!([{ "when": ["pullRequests(headRefName"], "body": { "data": {
+        "repository": { "pullRequests": { "nodes": [mirror] } },
+    } } }]),
+    )?;
+    let alias = "ssh://github-work/o/r.git";
+    let canonical = "https://github.com/o/r.git";
+    let check = async |source: &SourceControl, address: &str| {
+        source
+            .verified_branch_pull_request(&world.work, "feature", address)
+            .await
+    };
+    assert!(check(&world.source, alias).await.is_none());
+    assert!(check(&world.source, canonical).await.is_none());
+    assert!(world.fake.calls().is_empty());
+
+    let git = Git::new(GitOptions {
+        env: world.env.clone(),
+        ..GitOptions::default()
+    });
+    let source = SourceControl::new(
+        vanish_github::Providers::new(world.fake.github.clone(), world.fake.gitea()),
+        git.clone(),
+        GitDriver::new(
+            git,
+            DriverPaths {
+                home_dir: world.fake.dir.path().to_owned(),
+                worktrees_dir: world.fake.dir.path().join("checkout trees"),
+            },
+        ),
+    );
+    let file = |name| world.fake.dir.path().join(name);
+    std::fs::write(file("feature"), &world.feature)?;
+    std::fs::write(file("github-alias"), "")?;
+    let (repo, open) = check(&source, alias).await.ok_or("no Gitea pull")?;
+    assert_eq!(repo.host, "https://git.example:3080/Code");
+    assert_eq!(open.state, vanish_github::model::State::Open);
+    assert_eq!(open.head_sha.as_deref(), Some(world.feature.as_str()));
+    std::fs::write(file("state"), "merged")?;
+    let (_, merged) = check(&source, alias).await.ok_or("no merge")?;
+    assert_eq!(merged.state, vanish_github::model::State::Merged);
+    std::fs::write(file("change-ssh"), "")?;
+    assert!(check(&source, alias).await.is_none());
+    std::fs::write(file("duplicate-ssh"), "")?;
+    assert!(check(&source, alias).await.is_none());
+    assert_eq!(world.fake.count("graphql"), 0);
+
+    for signal in ["change-ssh", "duplicate-ssh"] {
+        std::fs::remove_file(file(signal))?;
+    }
+    let gate = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await?;
+    std::fs::write(file("hold-list"), gate.local_addr()?.port().to_string())?;
+    let switch = async {
+        let (mut pending, _) = gate.accept().await?;
+        run(&["config", "--unset", "vanish.mirrorRemote"])?;
+        run(&["config", "vanish.primaryRemote", "mirror"])?;
+        tokio::io::AsyncWriteExt::write_all(&mut pending, &[1]).await?;
+        Test::Ok(())
+    };
+    let (answer, changed) = tokio::time::timeout(Duration::from_secs(30), async {
+        tokio::join!(check(&source, alias), switch)
+    })
+    .await?;
+    changed?;
+    assert!(answer.is_none(), "the primary changed during the read");
+    assert!(check(&source, alias).await.is_none());
+    let (repo, merged) = check(&source, canonical).await.ok_or("no GitHub merge")?;
+    assert_eq!(repo.host, "github.com");
+    assert_eq!(merged.state, vanish_github::model::State::Merged);
+    assert_eq!(world.fake.count("graphql"), 1);
+    Ok(())
+}
+
+#[tokio::test]
 async fn confirming_a_move_rechecks_the_ssh_alias_even_if_the_accounts_are_the_same() -> Test {
     let fake = Fake::new()?;
     let gt = fake.gitea();
@@ -319,14 +603,14 @@ async fn gitea_origin_beats_a_github_mirror_and_a_primary_change_invalidates_the
     assert_eq!(prepared.branch, "feature");
     assert!(
         source
-            .verified_branch_pull_request(&world.work, &lookup("feature"))
+            .verified_branch_pull_request(&world.work, "feature", "ssh://ssh.example/o/r.git")
             .await
             .is_some()
     );
     std::fs::write(world.fake.dir.path().join("offline"), "")?;
     assert!(
         source
-            .verified_branch_pull_request(&world.work, &lookup("feature"))
+            .verified_branch_pull_request(&world.work, "feature", "ssh://ssh.example/o/r.git")
             .await
             .is_none()
     );

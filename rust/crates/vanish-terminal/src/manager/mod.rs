@@ -126,8 +126,8 @@ struct Inner {
     state: Mutex<State>,
     persist: Arc<Persist>,
     thread_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
-    /// Wakes the subprocess poll, which sleeps while nothing runs.
-    started: Arc<Notify>,
+    /// Wake the subprocess check when the next deadline might have changed.
+    poll_changed: Arc<Notify>,
     kills: Mutex<Vec<JoinHandle<()>>>,
     poll: Mutex<Option<AbortHandle>>,
 }
@@ -213,6 +213,7 @@ impl Inner {
             })?;
         session.cols = grid.cols;
         session.rows = grid.rows;
+        session.wake_poll(&self.poll_changed);
         session.advance();
         // Renderers draw the PTY grid, so every size change reaches them.
         let body = EventBody::Activity {
@@ -548,7 +549,7 @@ impl TerminalManager {
             generations: AtomicU64::new(0),
             state: Mutex::default(),
             thread_locks: Mutex::default(),
-            started: Arc::default(),
+            poll_changed: Arc::default(),
             kills: Mutex::default(),
             poll: Mutex::default(),
         });
@@ -652,6 +653,7 @@ impl TerminalManager {
             // Controls embedded in an unfinished CSI have already run before the clear.
             session.pending.drop_executed_controls();
             session.history.clear();
+            session.wake_poll(&self.inner.poll_changed);
             let sequence = session.advance();
             session.reset_generation(generation);
             let replay = session.pending.replay().into_owned();

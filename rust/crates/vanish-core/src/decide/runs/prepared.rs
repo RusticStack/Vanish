@@ -7,8 +7,8 @@ use vanish_contracts::{
     OrchestrationV2ExecutionNode, OrchestrationV2ExecutionNodeStatus as NodeStatus,
     OrchestrationV2ProviderThread, OrchestrationV2Run, OrchestrationV2RunAttempt,
     OrchestrationV2RunAttemptStatus as AttemptStatus, OrchestrationV2RunStatus as RunStatus,
-    OrchestrationV2ThreadHandoff, OrchestrationV2ThreadLaunchWorkspaceStrategy as Workspace,
-    OrchestrationV2TurnItem, OrchestrationV2TurnItemCommandExecution, OrchestrationV2TurnItemError,
+    OrchestrationV2ThreadLaunchWorkspaceStrategy as Workspace, OrchestrationV2TurnItem,
+    OrchestrationV2TurnItemCommandExecution, OrchestrationV2TurnItemError,
     OrchestrationV2TurnItemStatus as ItemStatus, RunId, ThreadId, lit,
 };
 
@@ -297,19 +297,7 @@ pub(super) fn retry(
     let Some(thread) = plan.thread(thread_id)? else {
         return Err(policy::thread_not_found(thread_id));
     };
-    let moved = match &thread.handoff {
-        Some(OrchestrationV2ThreadHandoff::Departing(handoff)) => Some((&handoff.label, false)),
-        Some(OrchestrationV2ThreadHandoff::Departed(handoff)) => Some((&handoff.label, true)),
-        _ => None,
-    };
-    if let Some((label, departed)) = moved {
-        return Err(Error::ThreadMoved {
-            command_id: command.command_id.clone(),
-            thread_id: thread_id.clone(),
-            label: label.clone(),
-            departed,
-        });
-    }
+    crate::decide::thread_state::ensure_not_moved(&thread, &command.command_id)?;
     let nothing = || {
         refused(format!(
             "Run {} has no workspace preparation to retry.",

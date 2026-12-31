@@ -1,9 +1,9 @@
 // Messages sent while their computer was away: each stays its chat's draft and goes out once the
 // computer is back (send-later.tsx).
 import { signal, untracked } from "nsh";
-import { draft, draftContexts, flushDrafts } from "../../shell/api";
+import { draft, draftContexts, flushDrafts, restoreContexts, restoreDraft, type DraftContext } from "../../shell/api";
 import { loadPart, readPart, writePart } from "../../shell/draft-storage";
-import type { Attachment, Modes, Target } from "./data";
+import type { Target } from "./data";
 
 export interface Later {
   /** The draft that holds the message. */
@@ -11,10 +11,9 @@ export interface Later {
   target: Target;
   /** Sent with it each time, also by the next run of the app: the server takes an id once. */
   id: string;
-  /** Do not send an edit made while the server was away without the user's agreement. */
+  /** Old queue entries lack the confirmed intent and require review. */
+  confirmed?: boolean;
   contents?: string;
-  /** What it was sent with. The user may change the chat elsewhere before it goes out. */
-  modes?: Modes;
 }
 
 const NAME = "vanish.send-later";
@@ -27,8 +26,6 @@ loadPart(NAME, (stored) => {
 });
 
 export const readLater = () => readPart(NAME);
-export const contentsOf = (key: string, files: readonly Attachment[]) =>
-  JSON.stringify([draft(key).trim(), draftContexts(key), files.map((file) => [file.preparedId ?? file.id, file.name, file.sizeBytes])]);
 
 function change(list: readonly Later[]) {
   kept.set(list);
@@ -46,7 +43,20 @@ export function forgetLater(key: string) {
   if (isSentLater(key)) change(sentLater().filter((item) => item.key !== key));
 }
 
-export function sendLater(message: Later) {
-  if (!isSentLater(message.key)) change([...sentLater(), message]);
-  void flushDrafts();
+/** An older version could put the queue on disk ahead of the actual draft. */
+export async function recoverLater(item: Later) {
+  const { key, contents } = item;
+  if (contents) {
+    const [text, contexts] = JSON.parse(contents) as [string, DraftContext[]];
+    if (typeof text !== "string" || !Array.isArray(contexts)) throw new Error("Unreadable message to send later");
+    if (!draft(key)) restoreDraft(key, text);
+    if (draft(key).trim() === text && !draftContexts(key).length) restoreContexts(key, contexts);
+  }
+  if (!(await flushDrafts())) throw new Error("Could not save the recovered draft");
+  if (waitingAt(key) === item) forgetLater(key);
+}
+
+export async function sendLater({ key, target, id }: Pick<Later, "key" | "target" | "id">) {
+  change([...sentLater().filter((item) => item.key !== key), { key, target, id, confirmed: true }]);
+  await flushDrafts();
 }

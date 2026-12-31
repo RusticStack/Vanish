@@ -11,15 +11,24 @@ scheme, port and case-sensitive base path. Use `vanish_contracts::pull` to read 
 
 Only an active account with a credential in `gt auth status` can authorize a Gitea request.
 An SSH alias comes from `gt` for a known instance. A message link cannot authorize a host.
-Discovery in Settings asks afresh. Other callers share the result for up to 30 seconds, with
-no timer. The CLI's diagnostics stay out of messages, logs and stored errors.
+Settings asks afresh. Cleanup confirms the effective primary before and after the read.
+An SSH alias inferred from its name alone cannot authorize cleanup. Other callers share
+discovery for up to 30 seconds, with no timer. The CLI's diagnostics stay out of messages,
+logs and stored errors.
+
+For optional instructions at the start of a turn, chats in the same checkout share Git reads.
+A confirmed absence of remotes counts as an answer. A failed read is retried on the next turn.
+Local config or branch changes invalidate the answer, and it expires after 30 seconds to pick up
+changes to global settings. Each turn checks the current Gitea discovery result. Operations
+that use the primary still look it up afresh.
 
 ## Waiting on a pull request
 
 `Providers::states` batches GitHub pull requests in groups of 25. Clones of a `GitHub` share
-quota and pauses (`Error::is_rate_limited`, `Error::retry_at`). Gitea reads a list per instance
-and repository with `gt pr list`. Ask for checks and remarks only where needed. A pending
-`gt pr checks` can return usable JSON with exit code 8.
+quota and pauses (`Error::is_rate_limited`, `Error::retry_at`). Gitea uses `gt pr list` for
+discovery and summaries. For checks, `checked_gitea` goes straight to `gt pr view` and, if
+open, `gt pr checks`. A pending check can return usable JSON with exit code 8. An incomplete
+comment read leaves the unread position unchanged and preserves the checks.
 
 ## The rest
 

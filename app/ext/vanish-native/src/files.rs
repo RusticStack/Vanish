@@ -11,6 +11,7 @@ mod clipboard {
     }
 }
 mod comparison;
+mod diagram;
 mod explorer;
 mod folder;
 mod inside;
@@ -96,7 +97,13 @@ async fn address(
 
 /// Bytes as an address that has them in itself.
 fn as_url(kind: &str, bytes: &[u8]) -> String {
-    format!("data:{kind};base64,{}", BASE64_STANDARD.encode(bytes))
+    let len = "data:;base64,".len() + kind.len() + bytes.len().div_ceil(3) * 4;
+    let mut url = String::with_capacity(len);
+    url.push_str("data:");
+    url.push_str(kind);
+    url.push_str(";base64,");
+    BASE64_STANDARD.encode_string(bytes, &mut url);
+    url
 }
 
 /// All bytes of a file of a folder. `None`: there are more than `most`.

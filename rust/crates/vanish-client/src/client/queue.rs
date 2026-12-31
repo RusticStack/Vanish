@@ -8,6 +8,7 @@ use parking_lot::Mutex;
 use tokio::sync::mpsc::{OwnedPermit, Sender, error::TrySendError};
 
 use super::{ChatKey, CommandError, Core, Job, ServerKey, Task, close_chat, open_chat};
+use crate::{Id, activity};
 
 const COMMANDS: usize = 4096;
 const LIFECYCLE: usize = 512;
@@ -63,6 +64,51 @@ impl Readers {
             }
             end.send(Box::new(move |core| close_chat(core, key)));
         }
+    }
+}
+
+struct Editing {
+    readers: usize,
+    end: OwnedPermit<Job>,
+}
+
+#[derive(Default)]
+pub(super) struct Edits(Mutex<HashMap<(ChatKey, Id), Editing>>);
+
+impl Edits {
+    pub fn change(
+        &self,
+        jobs: &Sender<Job>,
+        chat: ChatKey,
+        run: Id,
+        editing: bool,
+    ) -> Result<(), CommandError> {
+        use std::collections::hash_map::Entry;
+
+        let mut edits = self.0.lock();
+        match edits.entry((chat, run)) {
+            Entry::Vacant(slot) if editing => {
+                let start = reserve(jobs, Work::Control)?;
+                let end = reserve(jobs, Work::Control)?;
+                let (chat, run) = slot.key().clone();
+                slot.insert(Editing { readers: 1, end });
+                start.send(Box::new(move |core| {
+                    activity::set_editing(core, chat, run, true)
+                }));
+            }
+            Entry::Occupied(mut held) if editing => held.get_mut().readers += 1,
+            Entry::Occupied(mut held) => {
+                held.get_mut().readers -= 1;
+                if held.get().readers == 0 {
+                    let ((chat, run), edit) = held.remove_entry();
+                    edit.end.send(Box::new(move |core| {
+                        activity::set_editing(core, chat, run, false)
+                    }));
+                }
+            }
+            Entry::Vacant(_) => {}
+        }
+        Ok(())
     }
 }
 

@@ -94,7 +94,8 @@ export interface Document extends InstanceState<FileState> {
 }
 
 const documents = new Kept<Document>(12, (document) => {
-  if (document.shown > 0 || document.state().unsaved) return false;
+  // The change notification can still be on its way when a tab closes.
+  if (document.shown > 0 || document.rust.state().unsaved) return false;
   document.end();
   document.archive?.rust.dispose();
   document.database?.rust.dispose();

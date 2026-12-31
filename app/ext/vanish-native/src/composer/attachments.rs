@@ -15,7 +15,7 @@ use vanish_client::composer::{
 use vanish_client::contracts::ChatAttachment;
 use vanish_client::{ChatKey, CommandError, Id, Phase};
 
-use super::state::{Shared, Stale, keep_running, now};
+use super::state::{Shared, Stale, Target, keep_running, now};
 use super::types::{ComposerAttachment, ComposerAttachmentKind, ComposerAttachmentState};
 use crate::live::{self, Kept};
 
@@ -161,7 +161,7 @@ pub fn loading() {
 const UPLOAD_LASTS: i64 = 23 * 60 * 60 * 1000;
 
 pub enum Stage {
-    Preparing,
+    Preparing(logic::Preparing),
     /// On its way, or waiting for the connection.
     Uploading(u8),
     Ready {
@@ -184,6 +184,14 @@ pub struct Item {
 }
 
 impl Item {
+    pub(super) fn selection_id(&self, deferred: bool) -> Result<&str, &'static str> {
+        match &self.prepared {
+            Some(file) => Ok(&file.id),
+            None if deferred && matches!(self.stage, Stage::Preparing(_)) => Ok(&self.id),
+            None => Err("An attachment is no longer ready. Check the message and try again."),
+        }
+    }
+
     fn new(prepared: Prepared) -> Self {
         Self {
             id: vanish_client::new_id(),
@@ -229,7 +237,7 @@ impl Item {
         let prepared = self.prepared.as_ref();
         let image = prepared.is_some_and(|file| file.kind == FileKind::Image);
         let (state, progress, problem) = match &self.stage {
-            Stage::Preparing => (ComposerAttachmentState::Preparing, None, None),
+            Stage::Preparing(_) => (ComposerAttachmentState::Preparing, None, None),
             Stage::Uploading(percent) => (
                 ComposerAttachmentState::Uploading,
                 Some(u32::from(*percent)),
@@ -295,8 +303,12 @@ fn address(path: &Path) -> String {
 }
 
 /// Gives the composers what an earlier run kept for them.
-pub fn restore(kept: logic::Kept) {
+pub fn restore(kept: logic::Kept, changed: bool) {
     KEPT.set(Some(kept));
+    if changed {
+        SAVES.with_borrow_mut(|saves| saves.revision += 1);
+        schedule();
+    }
     for shared in Shared::all() {
         shared.take_kept();
         // What was attached or chosen before that was read.
@@ -307,22 +319,23 @@ pub fn restore(kept: logic::Kept) {
     }
 }
 
-fn of_chat(chat: &ChatKey) -> Option<Rc<Shared>> {
-    let mut all = Shared::all().into_iter();
-    all.find(|shared| shared.slot.is_none() && shared.chat().as_ref() == Some(chat))
+fn of_chat(chat: &ChatKey) -> Rc<Shared> {
+    Shared::of(Target {
+        server: chat.server.clone(),
+        thread: Some(chat.thread.clone()),
+        project: None,
+    })
 }
 
 /// Whether a chat's composer can take more files.
 pub fn has_room(chat: &ChatKey, files: usize) -> bool {
-    let held = of_chat(chat).map_or(0, |shared| shared.local.borrow().items.len());
+    let held = of_chat(chat).local.borrow().items.len();
     held + files <= logic::MAX_ATTACHMENTS
 }
 
 /// Puts the files of a message that was taken back into its chat's composer.
 pub fn give_back(chat: &ChatKey, files: Vec<Prepared>) {
-    if let Some(shared) = of_chat(chat) {
-        shared.add(files);
-    }
+    of_chat(chat).add(files);
 }
 
 impl Shared {
@@ -331,13 +344,14 @@ impl Shared {
         self.keep();
     }
 
-    fn publish_attachments(&self) {
+    pub(super) fn publish_attachments(&self) {
+        let Some(parts) = self.visible() else { return };
         let items = self.local.borrow().items.iter().map(Item::view).collect();
-        self.parts.attachments.set(items);
+        parts.attachments.set(items);
     }
 
     /// Its name on disk.
-    fn name(&self) -> String {
+    pub(super) fn name(&self) -> String {
         let target = &self.target;
         let place = match (&target.thread, &target.project) {
             (Some(thread), _) => format!("{}/{thread}", target.server),
@@ -399,13 +413,22 @@ impl Shared {
         flush().await
     }
 
-    pub async fn stage_pending(&self, pending: logic::PendingSend) -> Result<(), String> {
+    pub async fn stage_pending(&self, mut pending: logic::PendingSend) -> Result<(), String> {
         let writer = WRITER.with(Rc::clone);
         let _guard = writer.lock().await;
         self.snapshot();
         let name = self.name();
         let written = write_snapshot(Some((&name, &pending))).await?;
         let current = SAVES.with_borrow(|saves| saves.revision == written);
+        let staged_inputs = pending.preparing.len();
+        pending.preparing.retain(|input| {
+            self.local
+                .borrow()
+                .items
+                .iter()
+                .any(|item| *item.id == *input.id && matches!(item.stage, Stage::Preparing(_)))
+        });
+        let current = current && staged_inputs == pending.preparing.len();
         self.local.borrow_mut().pending = Some(pending);
         self.snapshot();
         // A file or choice may have changed while the proposed send was on its way.
@@ -465,17 +488,23 @@ impl Shared {
                     .map(|name| name.to_string_lossy().into_owned())
                     .unwrap_or_default(),
             };
+            let source = Arc::new(file);
             self.local.borrow_mut().items.push(Item {
                 id: id.clone(),
                 name,
                 prepared: None,
-                stage: Stage::Preparing,
+                stage: Stage::Preparing(logic::Preparing {
+                    id: id.to_string(),
+                    source: source.clone(),
+                    place,
+                    resize,
+                }),
                 work: None,
                 held: false,
             });
             waiting.push((
                 id,
-                logic::prepare(&client, folder.clone(), file, place, resize),
+                logic::prepare(&client, folder.clone(), source, place, resize),
             ));
         }
         // Not held while waiting: the app may stop its client meanwhile.
@@ -516,9 +545,12 @@ impl Shared {
     }
 
     /// Puts a file that was read in its place and uploads it.
-    fn take_in(self: &Rc<Self>, id: &Id, prepared: Prepared) -> Result<(), String> {
+    fn take_in(self: &Rc<Self>, id: &Id, mut prepared: Prepared) -> Result<(), String> {
+        // The selection existed before decoding or resizing. Keep that identity across restart.
+        prepared.id = id.to_string();
         let refused = {
             let mut local = self.local.borrow_mut();
+            local.finished_input(id);
             let others = local.items.iter().filter(|item| item.id != *id);
             let files: Vec<&Prepared> = others.filter_map(|item| item.prepared.as_ref()).collect();
             let pictures: u64 = files
@@ -570,7 +602,9 @@ impl Shared {
     }
 
     fn forget(&self, id: &Id) {
-        self.local.borrow_mut().items.retain(|item| item.id != *id);
+        let mut local = self.local.borrow_mut();
+        local.finished_input(id);
+        local.items.retain(|item| item.id != *id);
     }
 
     fn upload(self: &Rc<Self>, id: &Id) {
@@ -658,6 +692,7 @@ impl Shared {
     pub fn detach(&self, id: &str) {
         let item = {
             let mut local = self.local.borrow_mut();
+            local.finished_input(id);
             let at = local.items.iter().position(|item| *item.id == *id);
             at.map(|at| local.items.remove(at))
         };
@@ -842,6 +877,34 @@ impl Shared {
             self.upload(&id);
         }
         self.show_attachments();
+    }
+
+    /// A retry after a failed field save may find some or all of these copies in the journal.
+    pub fn restore_stashed(self: &Rc<Self>, mut files: Vec<Prepared>) -> Result<(), String> {
+        let local = self.local.borrow();
+        files.retain(|file| {
+            !local.items.iter().any(|item| {
+                item.prepared
+                    .as_ref()
+                    .is_some_and(|kept| kept.id == file.id)
+            })
+        });
+        let pictures: u64 = local
+            .items
+            .iter()
+            .filter_map(|item| item.prepared.as_ref())
+            .chain(&files)
+            .filter(|file| file.kind == FileKind::Image)
+            .map(|file| file.size)
+            .sum();
+        if local.items.len() + files.len() > logic::MAX_ATTACHMENTS
+            || pictures > logic::MAX_PICTURES
+        {
+            return Err("The draft and prompt have too many attachments together. The prompt is still in the stash.".into());
+        }
+        drop(local);
+        self.add(files);
+        Ok(())
     }
 
     /// Moves the files to the composer of another machine.
@@ -1032,7 +1095,7 @@ fn discard(prepared: &Prepared) {
 
 #[cfg(test)]
 mod tests {
-    use super::super::state::Local;
+    use super::super::state::{Local, Target};
     use super::*;
 
     fn file(id: &str) -> ChatAttachment {
@@ -1065,8 +1128,125 @@ mod tests {
     }
 
     #[test]
+    fn files_come_back_to_a_closed_chat_and_its_answer_keeps_its_own_files() {
+        let key = ChatKey {
+            server: vanish_client::ServerKey::new("home"),
+            thread: "away".into(),
+        };
+        let chat = of_chat(&key);
+        chat.enter();
+        let answer = || {
+            Shared::at(
+                Target {
+                    server: key.server.clone(),
+                    thread: Some(key.thread.clone()),
+                    project: None,
+                },
+                Some("answer".into()),
+            )
+        };
+        answer().start_with(vec![file("waiting")]);
+        chat.leave();
+        drop(chat);
+        let mut prepared = uploaded("mine").prepared.unwrap();
+        prepared.owned = false;
+        give_back(&key, vec![prepared]);
+        assert!(!has_room(&key, logic::MAX_ATTACHMENTS));
+        let chat = of_chat(&key);
+        let slot = answer();
+        chat.enter();
+        slot.enter();
+        let files = chat.parts().attachments.now();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].prepared_id.as_deref(), Some("mine"));
+        assert_eq!(slot.parts().attachments.now().len(), 1);
+        assert!(slot.local.borrow().items[0].held);
+        assert!(slot.local.borrow().items[0].prepared.is_none());
+        chat.start_with(Vec::new());
+        slot.start_with(Vec::new());
+        chat.leave();
+        slot.leave();
+    }
+
+    #[test]
+    fn selection_survives_preparation_and_another_set_of_chip_handles() {
+        let draft = Shared::of(Target {
+            server: vanish_client::ServerKey::new("local"),
+            thread: Some("prepared".into()),
+            project: None,
+        });
+        let id = vanish_client::new_id();
+        let chip = Item {
+            id: id.clone(),
+            name: "queue.log".into(),
+            prepared: None,
+            stage: Stage::Preparing(logic::Preparing {
+                id: id.to_string(),
+                source: Arc::new(NewFile::Path("a folder/queue.log".into())),
+                place: ServerPlace::Elsewhere,
+                resize: false,
+            }),
+            work: None,
+            held: false,
+        };
+        assert!(chip.selection_id(false).is_err());
+        let selection = chip.selection_id(true).unwrap().to_owned();
+        draft.local.borrow_mut().items.push(chip);
+        draft
+            .take_in(&id, uploaded("decoded").prepared.unwrap())
+            .unwrap();
+        let local = draft.local.borrow();
+        let prepared = &local.items[0];
+        assert_eq!(prepared.selection_id(false).unwrap(), selection);
+        let reopened = Item::new(prepared.prepared.clone().unwrap());
+        assert_ne!(reopened.id, id);
+        assert_eq!(reopened.selection_id(false).unwrap(), selection);
+        assert_ne!(
+            uploaded("replacement").selection_id(false).unwrap(),
+            selection
+        );
+    }
+
+    #[test]
+    fn discard_moves_the_failed_attempt_until_undo_or_forget() {
+        let server = vanish_client::ServerKey::new("local");
+        let draft = Shared::of(Target {
+            server: server.clone(),
+            thread: Some("receipt".into()),
+            project: None,
+        });
+        let away = Shared::of(Target {
+            server,
+            thread: None,
+            project: Some("#discarded-test".into()),
+        });
+        let pending = logic::PendingSend {
+            preparing: vec![],
+            intent: None,
+            id: "sent".into(),
+            text: "Review".into(),
+            contexts: serde_json::json!([]),
+            files: vec![],
+            destinations: Vec::new(),
+            restored: true,
+        };
+        draft.local.borrow_mut().pending = Some(pending.clone());
+        draft.hand_over(&away).unwrap();
+        assert!(draft.local.borrow().pending.is_none());
+        assert_eq!(away.local.borrow().pending.as_ref(), Some(&pending));
+        away.hand_over(&draft).unwrap();
+        assert_eq!(draft.local.borrow().pending.as_ref(), Some(&pending));
+        draft.hand_over(&away).unwrap();
+        away.drop_files();
+        assert!(draft.local.borrow().pending.is_none());
+        assert!(away.local.borrow().pending.is_none());
+    }
+
+    #[test]
     fn a_late_receipt_retires_only_the_unchanged_restored_draft() {
         let receipt = logic::PendingSend {
+            preparing: vec![],
+            intent: None,
             id: "sent".into(),
             text: "Review".into(),
             contexts: serde_json::json!([]),
@@ -1169,6 +1349,8 @@ mod tests {
     #[test]
     fn a_failed_stage_leaves_the_previous_restored_message_for_an_unrelated_save() {
         let mut previous = logic::PendingSend {
+            preparing: vec![],
+            intent: None,
             id: "original".into(),
             text: "A".into(),
             contexts: serde_json::json!([]),

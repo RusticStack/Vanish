@@ -69,26 +69,6 @@ export function useReveal(list: () => ListRef | null) {
 /** Whether other rows are listed under this one. */
 const isHead = (row: Row) => row.folder != null || row.shelf != null || row.group != null || row.workspace != null || row.fold != null;
 
-/** Whether `above`, a heading somewhere above `row`, is one that lists it. */
-function lists(above: Row, row: Row): boolean {
-  if (above.folder || above.shelf) return true;
-  if (row.workspace) return row.depth === 2 && above.fold?.kind === "children";
-  if (row.fold) return above.workspace != null && (row.fold.kind === "agents" || above.depth === 1);
-  if (above.group) return row.thread?.group === above.group.group;
-  return above.workspace != null || above.fold != null;
-}
-
-/** The heading a row is listed under. */
-function parent(keys: readonly string[], at: number): number {
-  const row = sidebarData().row(keys[at]!);
-  if (row.folder || row.shelf) return -1;
-  for (let index = at - 1; index >= 0; index--) {
-    const above = sidebarData().row(keys[index]!);
-    if (isHead(above) && lists(above, row)) return index;
-  }
-  return -1;
-}
-
 /** Folds or unfolds a heading. False for another row, and when it is that way already. */
 function fold(row: Row, open: boolean): boolean {
   const { group, folder, shelf, workspace } = row;
@@ -105,18 +85,13 @@ function fold(row: Row, open: boolean): boolean {
 const KEYS = ["up", "down", "left", "right", "home", "end"] as const;
 type Key = (typeof KEYS)[number];
 
-function target(key: Key, keys: readonly string[], at: number): number {
-  const places = keys.flatMap((id, index) => (["divider", "projects"].includes(sidebarData().row(id).kind) ? [] : [index]));
-  const here = places.indexOf(at);
-  const row = sidebarData().row(keys[at]!);
-  switch (key) {
-    case "down": return places[here + 1] ?? at;
-    case "up": return places[here - 1] ?? at;
-    case "home": return places[0]!;
-    case "end": return places.at(-1)!;
-    case "right": return fold(row, true) || !isHead(row) ? -1 : (places[here + 1] ?? at);
-    case "left": return fold(row, false) ? -1 : parent(keys, at);
-  }
+function target(key: Key, here: string): string | null {
+  const data = sidebarData();
+  if (key !== "left" && key !== "right") return data.focus(here, key);
+  const row = data.row(here);
+  if (fold(row, key === "right")) return null;
+  if (key === "left") return data.focus(here, "parent");
+  return isHead(row) ? data.focus(here, "down") : null;
 }
 
 function focusRow(box: ListRef, key: string, index: number) {
@@ -130,21 +105,26 @@ function focusRow(box: ListRef, key: string, index: number) {
 
 /** Gives the focus to the open chat's row, else to the first. */
 export function focusRows(box: ListRef) {
-  const keys = untracked(() => sidebarData().keys());
+  const data = sidebarData();
+  const keys = untracked(data.keys);
   const open = untracked(currentChat);
-  const index = Math.max(0, open ? keys.indexOf(rowKey(open)) : 0);
-  if (keys.length === 0) box.focus();
-  else focusRow(box, keys[index]!, index);
+  const key = open && rowKey(open);
+  const chosen = key && keys.includes(key) ? key : untracked(() => data.focus("", "home"));
+  const at = chosen === null ? -1 : keys.indexOf(chosen);
+  if (at < 0) box.focus();
+  else focusRow(box, keys[at]!, at);
 }
 
 function go(key: Key, box: ListRef | null) {
   untracked(() => {
-    const keys = sidebarData().keys();
+    const data = sidebarData();
+    const keys = data.keys();
     if (!box || keys.length === 0) return;
-    const at = focused === null ? -1 : keys.indexOf(focused);
-    if (at < 0) return focusRows(box);
-    const index = target(key, keys, at);
-    if (index >= 0) focusRow(box, keys[index]!, index);
+    if (focused === null || !keys.includes(focused)) return focusRows(box);
+    const next = target(key, focused);
+    if (next === null) return;
+    const index = keys.indexOf(next);
+    if (index >= 0) focusRow(box, next, index);
   });
 }
 

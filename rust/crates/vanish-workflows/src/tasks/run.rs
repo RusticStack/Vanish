@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use jiff::Timestamp;
+use jiff::{Timestamp, ZonedDateTime};
 use vanish_contracts as wire;
 use vanish_db::rusqlite::params;
 use vanish_terminal::process::{self, OutputMode, RunError, RunInput, TimeoutBehavior};
@@ -11,8 +11,8 @@ use wire::ScheduledTaskRunStatus as Status;
 use wire::ScheduledTaskThreadMode as ThreadMode;
 use wire::{ScheduledTaskSendMode as SendMode, ThreadId};
 
-use super::store::{self, Record};
-use super::{ScheduledTasks, TaskError, next_run_at, thread_mode};
+use super::store::{self, Record, RunKey};
+use super::{ScheduledTasks, TaskError, next_run_at, thread_mode, webhook};
 use crate::host::{HostError, Launch, Message, Occurrence, TurnChange};
 use crate::schedule::{self, When};
 use crate::time;
@@ -22,6 +22,7 @@ const INTERRUPTED: &str = "Run was interrupted by a server restart.";
 const MISSED: &str = "Missed a scheduled run because the server was not running at that time.";
 const RUNNING: &str = "Schedule task is already running.";
 const GATE_TIMEOUT: Duration = Duration::from_secs(60);
+const RECEIPT_RETRY: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone)]
 pub(super) enum Trigger {
@@ -38,18 +39,14 @@ pub(super) enum Trigger {
 
 #[derive(Debug)]
 pub(super) enum Ran {
-    Done {
-        thread: Option<ThreadId>,
-        failed: bool,
-    },
+    Done(Option<ThreadId>),
+    /// The original command is still awaiting a readable receipt.
+    Pending,
     /// A queued delivery the task no longer takes.
     Refused(&'static str),
 }
 
-const NOTHING: Ran = Ran::Done {
-    thread: None,
-    failed: false,
-};
+const NOTHING: Ran = Ran::Done(None);
 
 pub(super) fn command_id(task: &str, delivery_id: &str) -> String {
     format!("scheduled-task:{task}:webhook:{delivery_id}")
@@ -59,12 +56,22 @@ pub(super) fn message_id(task: &str, delivery_id: &str) -> String {
     format!("scheduled-task-message:{task}:webhook:{delivery_id}")
 }
 
+fn run_ids(id: &str, key: RunKey) -> (String, String) {
+    let RunKey { millis, scheduled } = key;
+    let kind = if scheduled { "scheduled" } else { "manual" };
+    (
+        format!("scheduled-task:{id}:{millis}:{kind}"),
+        format!("scheduled-task-message:{id}:{millis}:{kind}"),
+    )
+}
+
 /// Holds a task while a run of it is being started.
 struct Starting<'a>(&'a ScheduledTasks, String);
 
 impl Drop for Starting<'_> {
     fn drop(&mut self) {
         self.0.memory().starting.remove(&self.1);
+        self.0.inner.wake.notify_one();
     }
 }
 
@@ -117,6 +124,7 @@ fn record_finished(
     task.next_run_at = next_after_run(task, now, due.as_deref());
     task.updated_at = time::iso(now.timestamp());
     task.run_count += 1;
+    record.command = None;
     match &finished.thread {
         Ok((thread, queued)) => {
             task.last_run_status = Status::Succeeded;
@@ -137,7 +145,11 @@ fn record_finished(
 impl ScheduledTasks {
     /// Starts everything that is due and says when to look again.
     pub async fn run_due(&self) -> Option<Timestamp> {
-        match self.try_run_due().await {
+        self.run_due_at(&self.now()).await
+    }
+
+    pub(crate) async fn run_due_at(&self, cutoff: &ZonedDateTime) -> Option<Timestamp> {
+        match self.try_run_due(cutoff).await {
             Ok(next) => next,
             Err(error) => {
                 tracing::warn!(%error, "could not run scheduled tasks");
@@ -146,24 +158,41 @@ impl ScheduledTasks {
         }
     }
 
-    async fn try_run_due(&self) -> Result<Option<Timestamp>, TaskError> {
-        let now = self.now();
+    async fn try_run_due(&self, now: &ZonedDateTime) -> Result<Option<Timestamp>, TaskError> {
         let at = now.timestamp();
-        for task in self.close_windows(at).await? {
+        let (queued, mut next) = self.close_windows(at).await?;
+        for task in queued {
             self.start_worker(&task);
         }
-        let records = self.inner.db.read(store::all).await?;
-        let mut next: Option<Timestamp> = self.next_window().await?;
+        let (records, scheduled) = self.inner.db.read(move |c| store::due(c, at)).await?;
+        next = next.into_iter().chain(scheduled).min();
         for record in records {
             let task = &record.task;
+            let id = task.id.as_str();
+            if self.memory().starting.contains(id) {
+                continue;
+            }
+            // A running row without a starter has an uncertain outcome. Never send
+            // another occurrence while its original command is unresolved.
+            if task.last_run_status == Status::Running {
+                let retry = task
+                    .last_run_at
+                    .as_deref()
+                    .and_then(time::parse)
+                    .filter(|start| *start <= at)
+                    .map_or(at, |start| time::after(start, RECEIPT_RETRY));
+                if retry > at {
+                    next = Some(next.map_or(retry, |n| n.min(retry)));
+                } else if !self.recover_run(record).await? {
+                    let retry = time::after(at, RECEIPT_RETRY);
+                    next = Some(next.map_or(retry, |n| n.min(retry)));
+                }
+                continue;
+            }
             let Some(due) = task.next_run_at.as_deref().and_then(time::parse) else {
                 continue;
             };
-            let id = task.id.as_str().to_owned();
-            if !task.enabled
-                || task.last_run_status == Status::Running
-                || self.memory().starting.contains(&id)
-            {
+            if !task.enabled {
                 continue;
             }
             if due > at {
@@ -173,13 +202,14 @@ impl ScheduledTasks {
             let when = When::from(&task.schedule);
             let mut slot = None;
             if schedule::is_missed(&when, due, at) {
-                slot = schedule::current_slot(&when, &now);
+                slot = schedule::current_slot(&when, now);
                 if slot.is_none() {
-                    self.reschedule(task, &now, Some(MISSED)).await?;
+                    self.reschedule(task, now, Some(MISSED)).await?;
                     continue;
                 }
             }
             // Reserved here, so the next look does not start it again before the run does.
+            let id = id.to_owned();
             if !self.memory().starting.insert(id.clone()) {
                 continue;
             }
@@ -191,7 +221,6 @@ impl ScheduledTasks {
                     tracing::warn!(%error, task = id, "scheduled run failed");
                 }
                 drop(held);
-                tasks.inner.wake.notify_one();
             });
         }
         Ok(next)
@@ -263,8 +292,8 @@ impl ScheduledTasks {
             .await?
             .ok_or_else(|| TaskError::new("Schedule task was deleted or replaced.", id))?;
         let thread = match ran {
-            Ran::Done { thread, .. } => thread,
-            Ran::Refused(_) => None,
+            Ran::Done(thread) => thread,
+            Ran::Pending | Ran::Refused(_) => None,
         };
         Ok((
             wire::ScheduledTaskRunNowResult {
@@ -417,6 +446,22 @@ impl ScheduledTasks {
             Trigger::Webhook { delivery_id, .. } => Some(delivery_id.clone()),
             _ => None,
         };
+        let scheduled = matches!(trigger, Trigger::Scheduled { .. });
+        let key = record
+            .command
+            .filter(|key| {
+                scheduled
+                    && key.scheduled
+                    && task
+                        .next_run_at
+                        .as_deref()
+                        .and_then(time::parse)
+                        .is_some_and(|due| time::millis(due) <= key.millis)
+            })
+            .unwrap_or(RunKey {
+                millis: time::millis(started_at),
+                scheduled,
+            });
         let (seen_at, mark, delivery_id) = (task.updated_at.clone(), started.clone(), delivery);
         let marked = self
             .inner
@@ -434,6 +479,8 @@ impl ScheduledTasks {
                 record.task.last_run_queued = Some(false);
                 record.task.last_run_error = None;
                 record.task.updated_at = mark;
+                record.pending_outcome = None;
+                record.command = delivery_id.is_none().then_some(key);
                 record.delivery_id.clone_from(&delivery_id);
                 if let Some(delivery) = &delivery_id {
                     tx.prepare_cached(
@@ -449,8 +496,7 @@ impl ScheduledTasks {
             return Ok(NOTHING);
         };
         self.changed();
-        self.dispatch(record.task, trigger, started, started_at)
-            .await
+        self.dispatch(record.task, trigger, started, key).await
     }
 
     /// Sends the prompt of a task marked running and records what came of it.
@@ -459,10 +505,9 @@ impl ScheduledTasks {
         active: wire::ScheduledTask,
         trigger: Trigger,
         started: String,
-        started_at: Timestamp,
+        key: RunKey,
     ) -> Result<Ran, TaskError> {
         let id = active.id.as_str().to_owned();
-        let millis = time::millis(started_at);
         let (command, message, prompt) = match &trigger {
             Trigger::Webhook {
                 delivery_id,
@@ -472,16 +517,9 @@ impl ScheduledTasks {
                 message_id(&id, delivery_id),
                 prompt.clone(),
             ),
-            other => {
-                let kind = match other {
-                    Trigger::Manual => "manual",
-                    _ => "scheduled",
-                };
-                (
-                    format!("scheduled-task:{id}:{millis}:{kind}"),
-                    format!("scheduled-task-message:{id}:{millis}:{kind}"),
-                    active.prompt.clone(),
-                )
+            _ => {
+                let (command, message) = run_ids(&id, key);
+                (command, message, active.prompt.clone())
             }
         };
         let mode = thread_mode(&active);
@@ -527,38 +565,67 @@ impl ScheduledTasks {
         let thread = match thread {
             Err(error) => match host.command_thread(&command).await {
                 Ok(Some(thread)) => Ok((thread, false)),
-                _ => Err(error),
+                Err(refusal @ HostError::Rejected(_)) => Err(refusal),
+                Ok(None) if !matches!(error, HostError::Starting) => Err(error),
+                // Leave both the task and any delivery marked running under this key.
+                _ => return Ok(Ran::Pending),
             },
             ok => ok,
         };
-        let failed = thread.is_err();
         let launched = active.thread_id.is_none() && mode != ThreadMode::NewThread;
         let finished = Finished {
-            started: started.clone(),
-            thread: thread.clone(),
-            message: message.clone(),
-            scheduled: matches!(trigger, Trigger::Scheduled { .. }),
+            started,
+            thread,
+            message,
+            scheduled: key.scheduled,
         };
         let delivery = match trigger {
             Trigger::Webhook { delivery_id, .. } => Some(delivery_id),
             _ => None,
         };
+        self.finish(active, finished, delivery, launched).await
+    }
+
+    async fn finish(
+        &self,
+        active: wire::ScheduledTask,
+        finished: Finished,
+        delivery: Option<String>,
+        launched: bool,
+    ) -> Result<Ran, TaskError> {
+        let id = active.id.as_str().to_owned();
+        let thread = finished
+            .thread
+            .as_ref()
+            .ok()
+            .map(|(thread, _)| thread.clone());
+        let started = finished.started.clone();
+        let message = finished.message.clone();
         let now = self.now();
         let task_id = id.clone();
         let written = self
             .inner
             .db
             .write(move |tx| {
-                if let Some(delivery) = &delivery {
-                    tx.prepare_cached("DELETE FROM scheduled_task_queue WHERE delivery_id = ?1")?
-                        .execute(params![delivery])?;
-                }
                 let Some(mut record) = store::load(tx, &task_id)? else {
                     return Ok::<_, TaskError>(false);
                 };
                 // The same id may have been deleted and created again meanwhile.
-                if record.task.created_at != active.created_at {
+                if record.task.created_at != active.created_at
+                    || record.delivery_id != delivery
+                    || !record_finished(&mut record, &finished, &active, &now)
+                {
                     return Ok(false);
+                }
+                if let Some(delivery) = &delivery {
+                    if finished.thread.is_err() {
+                        webhook::fail(tx, delivery, "The run failed to start.")?;
+                    } else {
+                        tx.prepare_cached(
+                            "DELETE FROM scheduled_task_queue WHERE delivery_id = ?1",
+                        )?
+                        .execute(params![delivery])?;
+                    }
                 }
                 if launched
                     && record.task.thread_id.is_none()
@@ -567,43 +634,42 @@ impl ScheduledTasks {
                 {
                     record.task.thread_id = Some(thread.clone());
                 }
-                let written = record_finished(&mut record, &finished, &active, &now);
                 store::save(tx, &record)?;
-                Ok(written)
+                Ok(true)
             })
             .await?;
         self.changed();
-        let thread = thread.ok().map(|(thread, _)| thread);
-        if let Some(thread) = &thread {
+        if written && let Some(thread) = &thread {
             // A thread deleted before the binding landed already ran its task cleanup.
             if launched
-                && host
+                && self
+                    .inner
+                    .host
                     .thread(thread)
                     .await
                     .is_ok_and(|t| t.is_none_or(|t| t.deleted))
             {
                 self.delete_for_thread(thread).await?;
-            } else if written {
+            } else {
                 self.watch_turn(&id, thread.clone(), message, started);
             }
         }
-        Ok(Ran::Done { thread, failed })
+        Ok(Ran::Done(thread))
     }
 
     /// Follows a sent prompt to the end of its turn.
     fn watch_turn(&self, id: &str, thread: ThreadId, message: String, started: String) {
         let tasks = self.clone();
         let task_id = id.to_owned();
+        // A short-lived watch may finish on another worker before spawn returns.
+        let mut memory = self.memory();
         let watch = tokio::spawn(async move {
             if let Err(error) = tasks.follow(&task_id, &thread, &message, &started).await {
                 tracing::warn!(%error, task = task_id, "could not record a scheduled run's end");
             }
+            tasks.memory().finish_watch(&task_id, tokio::task::id());
         });
-        if let Some(old) = self
-            .memory()
-            .watches
-            .insert(id.to_owned(), watch.abort_handle())
-        {
+        if let Some(old) = memory.watches.insert(id.to_owned(), watch.abort_handle()) {
             old.abort();
         }
     }
@@ -685,34 +751,96 @@ impl ScheduledTasks {
         }
     }
 
-    /// Picks up runs, deliveries and watches a stopped server left.
+    /// Restores state only. The first due pass is the server's signal that launches are ready.
     pub(super) async fn recover(&self) -> Result<(), TaskError> {
-        for record in self.inner.db.read(store::all).await? {
+        for mut record in self.inner.db.read(store::all).await? {
+            // Older servers marked the task interrupted before separately recovering
+            // the queue. A crash between those writes still needs its receipt checked.
+            if record.task.last_run_status == Status::Failed
+                && record.task.last_run_error.as_deref() == Some(INTERRUPTED)
+                && let Some(delivery) = record.delivery_id.clone()
+            {
+                record = self
+                    .inner
+                    .db
+                    .write(move |tx| {
+                        if tx
+                            .prepare_cached(
+                                "SELECT 1 FROM scheduled_task_queue
+                        WHERE delivery_id = ?1 AND state = 'running'",
+                            )?
+                            .exists([delivery])?
+                        {
+                            record.task.last_run_status = Status::Running;
+                            record.task.last_run_error = None;
+                            store::save(tx, &record)?;
+                        }
+                        Ok::<_, TaskError>(record)
+                    })
+                    .await?;
+            }
             if record.task.last_run_status == Status::Running {
                 self.recover_run(record).await?;
-            }
-        }
-        self.recover_queue().await?;
-        for record in self.inner.db.read(store::all).await? {
-            if let (Some((thread, message)), Some(started)) =
+            } else if let (Some((thread, message)), Some(started)) =
                 (record.pending_outcome, record.task.last_run_at)
             {
                 self.watch_turn(record.task.id.as_str(), thread, message, started);
             }
         }
-        self.inner.wake.notify_one();
         Ok(())
     }
 
-    /// A run the server stopped in the middle of. It is run again only if nothing was sent.
-    async fn recover_run(&self, record: Record) -> Result<(), TaskError> {
+    /// False while we cannot tell whether the command was committed.
+    async fn recover_run(&self, record: Record) -> Result<bool, TaskError> {
         let task = &record.task;
         let id = task.id.as_str().to_owned();
         let now = self.now();
-        let started = task.last_run_at.as_deref().and_then(time::parse);
+        let Some(stamp) = task.last_run_at.as_deref() else {
+            return Ok(false);
+        };
+        let Some(at) = time::parse(stamp) else {
+            return Ok(false);
+        };
+        for scheduled in [true, false] {
+            let (command, message) = match &record.delivery_id {
+                Some(_) if scheduled => continue,
+                Some(delivery) => (command_id(&id, delivery), message_id(&id, delivery)),
+                None if record.command.is_some_and(|key| key.scheduled != scheduled) => continue,
+                None => run_ids(
+                    &id,
+                    record.command.unwrap_or(RunKey {
+                        millis: time::millis(at),
+                        scheduled,
+                    }),
+                ),
+            };
+            let thread = match self.inner.host.command_thread(&command).await {
+                Ok(Some(thread)) => Ok((thread, false)),
+                Ok(None) => continue,
+                Err(refusal @ HostError::Rejected(_)) => Err(refusal),
+                Err(error) => {
+                    tracing::warn!(%error, task = id, "could not check a scheduled command");
+                    return Ok(false);
+                }
+            };
+            let launched = task.enabled
+                && task.thread_id.is_none()
+                && task.last_run_at.as_ref() == Some(&task.updated_at)
+                && thread_mode(task) != ThreadMode::NewThread;
+            let finished = Finished {
+                started: stamp.to_owned(),
+                thread,
+                message,
+                scheduled,
+            };
+            self.finish(record.task, finished, record.delivery_id, launched)
+                .await?;
+            return Ok(true);
+        }
+        // Only a missing receipt allows a retry.
         let when = When::from(&task.schedule);
-        let recovery = started
-            .map_or(now.timestamp(), |s| s.max(now.timestamp()))
+        let recovery = at
+            .max(now.timestamp())
             .to_zoned_datetime(now.time_zone().clone());
         let slot = task
             .enabled
@@ -728,8 +856,7 @@ impl ScheduledTasks {
         });
         // A slot after the interrupted run started was never sent.
         let unsent_slot = slot.filter(|slot| {
-            started.is_some_and(|s| s < *slot)
-                && !later.is_some_and(|later| scheduled_next.is_some_and(|n| n >= later))
+            at < *slot && !later.is_some_and(|later| scheduled_next.is_some_and(|n| n >= later))
         });
         let next = unsent_slot
             .map(time::iso)
@@ -739,56 +866,48 @@ impl ScheduledTasks {
         let retry_at = match &when {
             When::Once { run_at } if next.is_none() && task.enabled => time::parse(run_at),
             _ => slot
-                .filter(|slot| {
-                    started.is_some_and(|s| s >= *slot)
-                        && scheduled_next.is_some_and(|n| n <= *slot)
-                })
-                .or_else(|| {
-                    scheduled_next
-                        .filter(|due| has_interval_slot && started.is_some_and(|s| *due <= s))
-                }),
+                .filter(|slot| at >= *slot && scheduled_next.is_some_and(|n| n <= *slot))
+                .or_else(|| scheduled_next.filter(|due| has_interval_slot && *due <= at)),
         };
-        // The thread a send of this run went to, and whether it was the timer's.
-        let mut sent: Option<(ThreadId, String, bool)> = None;
-        if record.delivery_id.is_none()
-            && let Some(started) = started
-        {
-            let millis = time::millis(started);
-            for (kind, scheduled) in [("scheduled", true), ("manual", false)] {
-                let command = format!("scheduled-task:{id}:{millis}:{kind}");
-                if let Ok(Some(thread)) = self.inner.host.command_thread(&command).await {
-                    let message = format!("scheduled-task-message:{id}:{millis}:{kind}");
-                    sent = Some((thread, message, scheduled));
-                    break;
-                }
-            }
-        }
-        let retry = retry_at.filter(|_| sent.is_none());
-        let keep_cadence = sent.as_ref().is_some_and(|(_, _, scheduled)| *scheduled);
-        let next = match retry {
-            Some(at) => Some(time::iso(at)),
-            None if keep_cadence => next_after_run(task, &now, task.next_run_at.as_deref()),
-            None => next,
-        };
-        // Bind the thread the run started, unless the task was edited while it ran.
-        let unedited = task.enabled && task.last_run_at.as_ref() == Some(&task.updated_at);
-        let bind = sent
-            .filter(|_| unedited && thread_mode(task) != ThreadMode::NewThread)
-            .map(|(thread, ..)| thread);
-        let counted = retry.is_none() && record.delivery_id.is_none();
+        let next = retry_at.map(time::iso).or(next);
+        let counted = retry_at.is_none() && record.delivery_id.is_none();
         let stamp = time::iso(now.timestamp());
-        self.update(&id, move |record| {
-            let task = &mut record.task;
-            task.last_run_status = Status::Failed;
-            task.last_run_error = Some(INTERRUPTED.to_owned());
-            task.next_run_at = next;
-            task.updated_at = stamp;
-            task.thread_id = task.thread_id.take().or(bind);
-            task.run_count += u64::from(counted);
-        })
-        .await?;
+        self.inner
+            .db
+            .write(move |tx| {
+                let Some(mut current) = store::load(tx, &id)? else {
+                    return Ok::<_, TaskError>(());
+                };
+                let task = &mut current.task;
+                if task.last_run_status != Status::Running
+                    || task.created_at != record.task.created_at
+                    || task.last_run_at != record.task.last_run_at
+                    || current.delivery_id != record.delivery_id
+                {
+                    return Ok(());
+                }
+                if let Some(delivery) = &current.delivery_id {
+                    tx.prepare_cached(
+                        "UPDATE scheduled_task_queue SET state = 'dispatching'
+                     WHERE delivery_id = ?1 AND state = 'running'",
+                    )?
+                    .execute([delivery])?;
+                }
+                task.last_run_status = Status::Failed;
+                task.last_run_error = Some(INTERRUPTED.to_owned());
+                if task.next_run_at == record.task.next_run_at {
+                    task.next_run_at = next;
+                }
+                task.updated_at = stamp;
+                task.run_count += u64::from(counted);
+                current.command = record
+                    .command
+                    .filter(|key| key.scheduled && retry_at.is_some());
+                store::save(tx, &current)
+            })
+            .await?;
         self.changed();
-        Ok(())
+        Ok(true)
     }
 }
 

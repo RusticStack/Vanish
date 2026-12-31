@@ -45,6 +45,24 @@ function AgentAddress(props: { url: string }) {
 
 function ThisComputer(props: { machine: Machine }) {
   const data = connectionsData();
+  const selected = signal<string | null>(null);
+  const replacement = () => props.machine.replacement;
+  const replace = async () => {
+    const id = replacement();
+    if (!id || !(await confirm({
+      title: "Use the replacement server?",
+      description: `After you quit and reopen Vanish, this computer will use server ${id}. Drafts and pending changes stay with the original server. Choosing a server you used before resumes its own waiting changes.`,
+      confirmLabel: "Use after restart",
+    }))) return;
+    if (await attempt("Could not save the selected server", () => data.selectLocalServer(id))) selected.set(id);
+  };
+  const description = () => {
+    if (!props.machine.enabled) return "Off. Agents run only on the computers below.";
+    if (replacement()) return selected() === replacement()
+      ? "Quit and reopen Vanish to use the selected server."
+      : "Vanish couldn't match this server to the saved connection. Reconnect to the original to send waiting changes.";
+    return props.machine.diagnosis?.headline ?? "Agents run here.";
+  };
   const tailscale = () => data.tailscale();
   const toggle = async (enabled: boolean) => {
     const { id } = props.machine;
@@ -65,7 +83,10 @@ function ThisComputer(props: { machine: Machine }) {
     })[tailscale().phase];
   return (
     <SettingsGroup title="This computer">
-      <SettingsRow title={thisName(props.machine)} description={props.machine.enabled ? "Agents run here." : "Off. Agents run only on the computers below."}>
+      <SettingsRow title={thisName(props.machine)} description={description()}>
+        <If when={replacement() && selected() !== replacement()}>
+          <Button size="sm" variant="outline" label="Use replacement…" onPress={() => void replace()} />
+        </If>
         <Switch checked={props.machine.enabled} accessibilityLabel="Run agents on this computer" onChange={(enabled) => void toggle(enabled)} />
         <Menu align="end" trigger={<Button size="icon-xs" variant="ghost-muted" icon="ellipsis" accessibilityLabel="More for this computer" hint="More" />} items={[iconEntry(props.machine, data), { label: "Rename…", icon: "pencil", disabled: props.machine.phase !== "connected", onSelect: () => void rename() }]} />
       </SettingsRow>

@@ -58,7 +58,8 @@ pub struct Decision<'a> {
 /// Decides one command. The receipt was already checked: see [`crate::dispatch`].
 pub fn decide(command: &Command, decision: &Decision<'_>) -> Result<Plan, Error> {
     let mut plan = PlanBuilder::new(decision);
-    route(command)(&mut plan, command)?;
+    let (planner, _) = route(command);
+    planner(&mut plan, command)?;
     if let Some(task) = &decision.context.cancelled_task {
         let mut meta = plan.meta(&task.thread_id)?.node(&task.id);
         meta.occurred_at = task.updated_at;
@@ -69,12 +70,36 @@ pub fn decide(command: &Command, decision: &Decision<'_>) -> Result<Plan, Error>
 
 type Planner = fn(&mut PlanBuilder<'_>, &Command) -> Result<(), Error>;
 
-/// Which module plans a command.
-fn route(command: &Command) -> Planner {
+/// Which live processes a decision can affect.
+#[derive(Clone, Copy)]
+pub(crate) enum FactScope<'a> {
+    Stored,
+    Providers,
+    Thread(&'a vanish_contracts::ThreadId),
+    All,
+}
+
+pub(crate) fn fact_scope(command: &Command) -> FactScope<'_> {
+    route(command).1
+}
+
+/// Keep each command's live reads beside the decision that needs them.
+fn route(command: &Command) -> (Planner, FactScope<'_>) {
+    use FactScope::{Providers, Stored};
     use OrchestrationV2Command as C;
     use ServerCommand as S;
+    let thread = FactScope::Thread(command.thread_id());
     match command {
         Command::Client(command) => match command.as_ref() {
+            C::ThreadCreate(create) if create.initial_message.is_some() => {
+                (metadata::decide, Providers)
+            }
+            C::ThreadMetadataUpdate(change)
+                if change.worktree_path.is_some() || change.continuation.is_some() =>
+            {
+                (metadata::decide, thread)
+            }
+            C::ThreadRuntimeModeSet(_) => (metadata::decide, thread),
             C::ThreadCreate(_)
             | C::ThreadArchive(_)
             | C::ThreadUnarchive(_)
@@ -93,60 +118,68 @@ fn route(command: &Command) -> Planner {
             | C::ThreadPullRequestWatch(_)
             | C::ThreadPullRequestSync(_)
             | C::ThreadTitleRegenerationComplete(_)
-            | C::ThreadRuntimeModeSet(_)
-            | C::ThreadInteractionModeSet(_) => metadata::decide,
-            C::MessageDispatch(_) | C::NotificationDeliveryAccept(_) => messages::decide,
-            C::QueuedMessagePromoteToSteer(_)
-            | C::QueueResume(_)
+            | C::ThreadInteractionModeSet(_) => (metadata::decide, Stored),
+            C::MessageDispatch(_) => (messages::decide, thread),
+            C::NotificationDeliveryAccept(_) => (messages::decide, Stored),
+            C::QueuedMessagePromoteToSteer(_) => (queue::decide, thread),
+            C::QueueResume(_)
             | C::QueuedRunStart(_)
             | C::QueuedRunReorder(_)
-            | C::QueuedRunCancel(_)
-            | C::QueuedRunEdit(_) => queue::decide,
+            | C::QueuedRunCancel(_) => (queue::decide, Stored),
+            C::QueuedRunEdit(_) => (queue::decide, Providers),
             C::PreparedRunRelease(_)
             | C::PreparedRunProgress(_)
             | C::PreparedRunFail(_)
             | C::PreparedRunRetry(_)
-            | C::CheckpointRollback(_)
-            | C::ProviderSessionDetach(_) => runs::decide,
-            C::RuntimeRequestRespond(_) | C::ThreadUserInputDismiss(_) => requests::decide,
-            C::ThreadStop(_) | C::RunInterrupt(_) | C::SubagentStop(_) => stop::decide,
-            C::DelegatedTaskRequest(_)
+            | C::ProviderSessionDetach(_) => (runs::decide, Stored),
+            C::CheckpointRollback(_) => (runs::decide, Providers),
+            C::RuntimeRequestRespond(_) => (requests::decide, thread),
+            C::ThreadUserInputDismiss(_) => (requests::decide, Stored),
+            C::ThreadStop(_) | C::RunInterrupt(_) => (stop::decide, thread),
+            C::SubagentStop(_) => (stop::decide, Stored),
+            C::DelegatedTaskRequest(_) => (delegation::decide, Providers),
+            C::ThreadCreatedRecord(_)
             | C::DelegatedTaskWakePolicy(_)
             | C::DelegatedTaskCompletionDeliveryAcknowledge(_)
-            | C::DelegatedTaskCompletionDeliveryDispose(_)
-            | C::ThreadCreatedRecord(_) => delegation::decide,
-            C::ThreadFork(_) | C::ThreadMergeBack(_) => fork::decide,
-            C::ProviderSwitch(_) | C::ThreadModelSelectionSet(_) => provider_switch::decide,
+            | C::DelegatedTaskCompletionDeliveryDispose(_) => (delegation::decide, Stored),
+            C::ThreadFork(_) | C::ThreadMergeBack(_) => (fork::decide, Stored),
+            C::ProviderSwitch(_) | C::ThreadModelSelectionSet(_) => {
+                (provider_switch::decide, thread)
+            }
+            C::ThreadAutoSettle(_) => (settlement::decide, thread),
             C::ThreadSettle(_)
-            | C::ThreadAutoSettle(_)
             | C::ThreadUnsettle(_)
             | C::ThreadSnooze(_)
             | C::ThreadUnsnooze(_)
-            | C::ThreadAutoSettleSet(_) => settlement::decide,
+            | C::ThreadAutoSettleSet(_) => (settlement::decide, Stored),
         },
         Command::Server(command) => match command.as_ref() {
-            S::ThreadWorkspaceMove { .. }
-            | S::ThreadProjectAdoptFolder { .. }
+            S::ThreadWorkspaceMove { .. } | S::ThreadPullRequestWatchSync { wake: Some(_), .. } => {
+                (metadata::decide, thread)
+            }
+            S::ThreadProjectAdoptFolder { .. }
             | S::ThreadPullRequestWatchChecksReopen { .. }
-            | S::ThreadPullRequestWatchSync { .. } => metadata::decide,
-            S::ThreadPullRequestSnoozeEnd { .. } => settlement::decide,
-            S::RunOutputSubmit { .. } | S::CheckpointRollbackFail { .. } => runs::decide,
+            | S::ThreadPullRequestWatchSync { .. } => (metadata::decide, Stored),
+            S::ThreadPullRequestSnoozeEnd { .. } => (settlement::decide, Stored),
+            S::RunOutputSubmit { .. } | S::CheckpointRollbackFail { .. } => (runs::decide, Stored),
             S::RuntimeRequestDeliveryFail { .. }
             | S::SecretRequestRecord { .. }
-            | S::HandoffRequestRecord { .. } => requests::decide,
+            | S::HandoffRequestRecord { .. } => (requests::decide, Stored),
             S::ThreadInterruptUnresponsive { .. }
             | S::ThreadBackgroundWorkSettle { .. }
-            | S::InterruptIfRunning(_) => stop::decide,
+            | S::InterruptIfRunning(_) => (stop::decide, thread),
+            S::DelegatedTaskSessionsRelease { .. } => (delegation::decide, thread),
             S::DelegatedTaskRemoteRequest { .. }
             | S::DelegatedTaskRemoteStart { .. }
             | S::DelegatedTaskRemoteComplete { .. }
             | S::DelegatedTaskRemoteStop { .. }
             | S::DelegatedTaskFinalize { .. }
-            | S::DelegatedTaskSessionsRelease { .. }
             | S::DelegatedTaskDeliverySettle { .. }
-            | S::DelegatedTaskDeliveryReopen { .. } => delegation::decide,
-            S::ThreadHoldsRelease { .. } | S::RestartContinuationRetry { .. } => reactions::decide,
-            S::ThreadHandoffUpdate { .. } => handoff::decide,
+            | S::DelegatedTaskDeliveryReopen { .. } => (delegation::decide, Stored),
+            S::ThreadHoldsRelease { .. } | S::RestartContinuationRetry { .. } => {
+                (reactions::decide, Stored)
+            }
+            S::ThreadHandoffUpdate { .. } => (handoff::decide, thread),
         },
     }
 }

@@ -10,13 +10,13 @@ use super::session::{Key, Quiet};
 use super::terminal::Terminal;
 use super::{Inner, TerminalManager, event, key_of};
 use crate::inspect::{Activity, Table};
-use crate::process::{foreground_group, process_table};
+use crate::process::foreground_group;
 use crate::types::EventBody;
 
 const MAX_INTERVAL: Duration = Duration::from_secs(60);
 /// How often a terminal unchanged for two checks is looked at again: idle, or one command.
-const IDLE_EVERY_TICKS: u32 = 30;
-const STEADY_EVERY_TICKS: u32 = 5;
+const IDLE_INTERVALS: u32 = 30;
+const STEADY_INTERVALS: u32 = 5;
 const QUERY_TIMEOUT: Duration = Duration::from_secs(15);
 const CLOSE_QUERY_TIMEOUT: Duration =
     Duration::from_millis(if cfg!(windows) { 1500 } else { 1000 });
@@ -29,8 +29,9 @@ struct Candidate {
     mark: u64,
 }
 
-async fn table(timeout: Duration) -> Option<Table> {
-    let query = tokio::task::spawn_blocking(process_table);
+async fn table(inner: &Inner, timeout: Duration) -> Option<Table> {
+    let host = Arc::clone(&inner.options.host);
+    let query = tokio::task::spawn_blocking(move || host.process_table());
     match tokio::time::timeout(timeout, query).await {
         Ok(Ok(Ok(processes))) => Some(Table::new(processes)),
         Ok(Ok(Err(error))) => {
@@ -44,13 +45,16 @@ async fn table(timeout: Duration) -> Option<Table> {
     }
 }
 
-fn inspect(table: &Table, pid: u32, shell: Option<&str>) -> Activity {
+fn inspect(table: &Table, pid: u32, shell: Option<&str>) -> Option<Activity> {
+    if !table.contains(pid) {
+        return None;
+    }
     let activity = table.inspect(pid, shell, cfg!(windows), None);
     // Only shell-named childless children need the foreground group.
     if table.is_ambiguous(pid, &activity, cfg!(windows)) {
-        return table.inspect(pid, shell, cfg!(windows), foreground_group(pid));
+        return Some(table.inspect(pid, shell, cfg!(windows), Some(foreground_group(pid)?)));
     }
-    activity
+    Some(activity)
 }
 
 impl Inner {
@@ -71,25 +75,21 @@ impl Inner {
             .collect()
     }
 
-    /// The number of ticks until the next check is due for any running terminal.
-    fn ticks_between_checks(&self) -> Option<u32> {
-        self.state()
+    fn interval(&self) -> Option<Duration> {
+        let intervals = self
+            .state()
             .sessions
             .values()
             .filter_map(|session| {
-                let terminal = session.running()?;
-                let quiet = session.quiet.as_ref().filter(|q| {
-                    q.idle_snapshots >= 2
-                        && q.mark == session.activity_mark()
-                        && Weak::as_ptr(&q.terminal) == Arc::as_ptr(terminal)
-                });
-                Some(match quiet {
-                    None => 1,
-                    Some(q) if q.process_key.is_none() => IDLE_EVERY_TICKS,
-                    Some(_) => STEADY_EVERY_TICKS,
+                session.running()?;
+                Some(match &session.quiet {
+                    Some(q) if q.unchanged && q.pids.is_empty() => IDLE_INTERVALS,
+                    Some(q) if q.unchanged => STEADY_INTERVALS,
+                    _ => 1,
                 })
             })
-            .min()
+            .min()?;
+        Some(self.options.poll_interval.saturating_mul(intervals))
     }
 
     fn record(&self, candidate: Candidate, activity: Activity) {
@@ -108,21 +108,14 @@ impl Inner {
             .host
             .terminal_processes(&key.0, &key.1, Some(&activity.pids));
         let previous = session.quiet.take();
-        let mut mark = candidate.mark;
+        let uninterrupted = session.activity_mark() == candidate.mark;
         let command = activity.command.filter(|_| activity.running);
-        let process_key = activity.running.then(|| {
-            let mut pids = activity.pids.clone();
-            pids.sort_unstable();
-            format!("{command:?}:{pids:?}")
-        });
         let changed =
             session.has_running_subprocess != activity.running || session.child_label != command;
         let published = changed.then(|| {
             session.has_running_subprocess = activity.running;
             session.child_label = command;
             session.advance();
-            // Only this poll's own event may advance the mark without waking it.
-            mark += 1;
             let body = EventBody::Activity {
                 has_running_subprocess: activity.running,
                 label: session.label(),
@@ -131,17 +124,11 @@ impl Inner {
             };
             (session.sequence, body)
         });
-        if session.activity_mark() == mark {
-            let weak = Arc::downgrade(&candidate.terminal);
-            let unchanged = previous.is_some_and(|p| {
-                p.terminal.ptr_eq(&weak) && p.mark == mark && p.process_key == process_key
-            });
-            session.quiet = Some(Quiet {
-                terminal: weak,
-                mark,
-                process_key,
-                idle_snapshots: if unchanged { 2 } else { 1 },
-            });
+        if uninterrupted {
+            let mut pids = activity.pids;
+            pids.sort_unstable();
+            let unchanged = !changed && previous.is_some_and(|p| p.pids == pids);
+            session.quiet = Some(Quiet { pids, unchanged });
         }
         if let Some((sequence, body)) = published {
             state.publish(event(key, Some(sequence), body));
@@ -151,63 +138,64 @@ impl Inner {
     /// False when the process table could not be read.
     async fn check(&self) -> bool {
         let candidates = self.running(|_| true);
-        let Some(table) = table(QUERY_TIMEOUT).await else {
+        let Some(table) = table(self, QUERY_TIMEOUT).await else {
             for session in self.state().sessions.values_mut() {
                 session.quiet = None;
             }
             return false;
         };
+        // A disappearing shell should not delay labels in other terminals.
+        let mut observed = false;
         for candidate in candidates {
-            let activity = inspect(&table, candidate.pid, candidate.shell.as_deref());
-            self.record(candidate, activity);
+            if let Some(activity) = inspect(&table, candidate.pid, candidate.shell.as_deref()) {
+                self.record(candidate, activity);
+                observed = true;
+            }
         }
-        true
+        observed
     }
 }
 
-pub(super) async fn run(inner: Weak<Inner>) {
-    let Some(started) = inner.upgrade().map(|i| Arc::clone(&i.started)) else {
+pub(super) async fn run(weak: Weak<Inner>) {
+    let Some(changed) = weak.upgrade().map(|i| Arc::clone(&i.poll_changed)) else {
         return;
     };
     let mut failures = 0u32;
-    let mut skipped = 0;
+    let mut last = None;
+    let mut minimum = Duration::ZERO;
     loop {
-        let wait = {
-            let Some(inner) = inner.upgrade() else {
-                return;
-            };
-            match inner.ticks_between_checks() {
-                None => None,
-                Some(ticks) if skipped + 1 < ticks => {
-                    skipped += 1;
-                    failures = 0;
-                    Some(inner.options.poll_interval)
-                }
-                Some(_) => {
-                    skipped = 0;
-                    let began = Instant::now();
-                    failures = if inner.check().await {
-                        0
-                    } else {
-                        (failures + 1).min(30)
-                    };
-                    let backoff = inner
-                        .options
-                        .poll_interval
-                        .saturating_mul(2u32.saturating_pow(failures));
-                    // At least four times the query, so a slow table never keeps this busy.
-                    Some(backoff.max(began.elapsed() * 4).min(MAX_INTERVAL))
-                }
-            }
+        let Some(inner) = weak.upgrade() else { return };
+        let Some(interval) = inner.interval() else {
+            drop(inner);
+            failures = 0;
+            last = None;
+            changed.notified().await;
+            continue;
         };
-        match wait {
-            Some(wait) => tokio::time::sleep(wait).await,
-            // A shell started since the check left a permit, so this cannot miss it.
-            None => {
-                failures = 0;
-                started.notified().await;
+        // Input can shorten a quiet interval but cannot defeat the query rate limit.
+        if let Some(at) = last {
+            let due = at + interval.max(minimum);
+            if due > Instant::now() {
+                drop(inner);
+                tokio::select! {
+                    () = tokio::time::sleep_until(due) => {}
+                    () = changed.notified() => {}
+                }
+                continue;
             }
         }
+        let began = Instant::now();
+        failures = if inner.check().await {
+            0
+        } else {
+            (failures + 1).min(30)
+        };
+        let backoff = inner
+            .options
+            .poll_interval
+            .saturating_mul(2u32.saturating_pow(failures));
+        minimum = backoff.max(began.elapsed() * 4).min(MAX_INTERVAL);
+        last = Some(Instant::now());
     }
 }
 
@@ -239,11 +227,12 @@ impl TerminalManager {
             return;
         }
         // Read now, so a command started after the last poll still protects its terminal.
-        let Some(table) = table(CLOSE_QUERY_TIMEOUT).await else {
+        let Some(table) = table(&self.inner, CLOSE_QUERY_TIMEOUT).await else {
             return;
         };
         for candidate in candidates {
-            if inspect(&table, candidate.pid, candidate.shell.as_deref()).running {
+            if inspect(&table, candidate.pid, candidate.shell.as_deref()).is_none_or(|a| a.running)
+            {
                 continue;
             }
             let unchanged = self
@@ -285,20 +274,12 @@ impl TerminalManager {
         if candidates.is_empty() {
             return false;
         }
-        match table(CLOSE_QUERY_TIMEOUT).await {
+        match table(&self.inner, CLOSE_QUERY_TIMEOUT).await {
             Some(table) => candidates
                 .iter()
-                .any(|c| inspect(&table, c.pid, c.shell.as_deref()).running),
-            // A failed query falls back to the last poll's answer.
-            None => {
-                let state = self.inner.state();
-                candidates.iter().any(|c| {
-                    state
-                        .sessions
-                        .get(&c.key)
-                        .is_some_and(|s| s.has_running_subprocess)
-                })
-            }
+                .any(|c| inspect(&table, c.pid, c.shell.as_deref()).is_none_or(|a| a.running)),
+            // A stale idle reading cannot authorize settling after a failed fresh check.
+            None => true,
         }
     }
 }

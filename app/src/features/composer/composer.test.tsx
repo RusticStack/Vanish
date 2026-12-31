@@ -61,6 +61,56 @@ test("Enter sends once, and a message that fails is back in the field with its o
   expect(sentOf(app, "send")[2].id).toBe(sentOf(app, "send")[1].id);
 });
 
+test("discard retires a lost receipt and Undo preserves the original attempt", async () => {
+  for (const [undo, fresh] of [[false, false], [false, true], [true, true]] as const) {
+    const app = await start();
+    await openChat(app, "Refactor the event queue");
+    await change(app, { thread: "queue", fail: "Receipt lost" });
+    if (fresh) {
+      await app.type(message, "/clear");
+      await app.keyboard.press("enter");
+      await app.waitFor("Your next message starts a fresh session");
+    }
+    await app.type(message, "same text");
+    await app.keyboard.press("enter");
+    await app.waitFor("Receipt lost");
+    await openChat(app, "Seed the database with sample orchards");
+    await app.hover("role:button[Refactor the event queue]");
+    await app.press("label:Discard draft");
+    await app.waitFor("role:button[Undo]");
+    if (undo) await app.press("role:button[Undo]");
+    await openChat(app, "Refactor the event queue");
+    await app.waitUntil(() => text(app) === (undo ? "same text" : ""));
+    if (!undo) await app.type(message, "same text");
+    await app.press("Send");
+    await app.waitUntil(() => sentOf(app, "send").length === 2);
+    const [first, second] = sentOf(app, "send");
+    expect(first.id === second.id).toBe(undo);
+    expect(second.freshContext).toBe(undo && fresh);
+  }
+});
+
+test("a blank draft keeps its hidden terminal when another draft is opened", async () => {
+  const app = await start();
+  await app.waitFor(message);
+  await app.type(message, "earlier draft");
+  await app.keyboard.press("mod+shift+n");
+  await app.waitUntil(() => text(app) === "");
+  await app.keyboard.press("ctrl+j");
+  await app.waitFor("label:Terminal 1");
+  await app.type("label:Terminal 1", "echo kept-terminal");
+  await app.keyboard.press("enter");
+  await app.waitFor("kept-terminal");
+  await app.keyboard.press("ctrl+j");
+  await app.waitFor("role:region[Terminal drawer]", { state: "gone" });
+  await app.press("role:button[Draft: earlier draft]");
+  await app.waitUntil(() => text(app) === "earlier draft");
+  await app.press("role:button[Draft: Tabs and terminals]");
+  await app.waitUntil(() => text(app) === "");
+  await app.keyboard.press("ctrl+j");
+  await app.waitFor("kept-terminal");
+});
+
 test("Shift and Enter makes a line and goes on with a list", async () => {
   const app = await start();
   await openChat(app, "Refactor the event queue");

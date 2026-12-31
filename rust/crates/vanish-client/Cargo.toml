@@ -21,8 +21,6 @@ parking_lot = "0.12"
 percent-encoding = "2.3.2"
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 regex = "1"
-# `parity-svg`: its compact drawing cannot give an SVG that resvg, and so NSH, can show.
-merman = { version = "0.13", features = ["parity-svg", "system-timing"] }
 rusqlite = { version = "0.44", features = ["bundled", "serialize"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
@@ -50,6 +48,10 @@ tokio = { version = "1", features = ["process", "rt-multi-thread", "test-util"] 
 # What the server makes of a settings patch.
 vanish-http = { path = "../vanish-http" }
 vanish-settings = { path = "../vanish-settings" }
+
+[[example]]
+name = "fake_server"
+test = true
 
 [lints]
 workspace = true

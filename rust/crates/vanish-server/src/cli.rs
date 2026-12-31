@@ -47,6 +47,8 @@ enum Command {
     /// Connects one agent to a server behind a socket file.
     #[cfg(unix)]
     McpBridge,
+    #[cfg(target_os = "linux")]
+    SuperviseAgent(Vec<OsString>),
     /// Part of reading the login shell's environment, see `login`.
     #[cfg(unix)]
     InSession(Vec<OsString>),
@@ -125,6 +127,10 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String> {
         Some("try-out") => {
             let folder = args.next().map(|folder| Command::TryOut(folder.into()));
             return folder.ok_or("try-out needs a folder.".to_owned());
+        }
+        #[cfg(target_os = "linux")]
+        Some(vanish_terminal::process::SUPERVISE_AGENT) => {
+            return Ok(Command::SuperviseAgent(args.collect()));
         }
         #[cfg(unix)]
         Some(crate::login::COMMAND) => return Ok(Command::InSession(args.collect())),
@@ -216,6 +222,13 @@ pub fn main() -> ExitCode {
         }
         #[cfg(unix)]
         Ok(Command::McpBridge) => mcp_bridge(),
+        #[cfg(target_os = "linux")]
+        Ok(Command::SuperviseAgent(arguments)) => {
+            vanish_terminal::process::supervise_agent(arguments).unwrap_or_else(|error| {
+                eprintln!("Could not watch the agent: {error}");
+                ExitCode::FAILURE
+            })
+        }
         #[cfg(unix)]
         Ok(Command::InSession(arguments)) => {
             eprintln!("{}", crate::login::run(&arguments));

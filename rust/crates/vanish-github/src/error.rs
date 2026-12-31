@@ -25,6 +25,12 @@ impl GqlError {
 #[derive(Debug, Clone, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
+    #[error("The Gitea CLI is unavailable. Install gt on the server.")]
+    GiteaCliMissing,
+    #[error(
+        "No active Gitea account matches this address. Check gt auth status and run gt auth login for that instance."
+    )]
+    GiteaNotSignedIn,
     #[error("No GitHub credential for {host}: install the GitHub CLI and run `gh auth login`.")]
     CliMissing { host: String },
     #[error("No GitHub credential for {host}: run `gh auth login --hostname {host}`.")]
@@ -103,6 +109,8 @@ impl Error {
         matches!(
             self,
             Self::CliMissing { .. }
+                | Self::GiteaCliMissing
+                | Self::GiteaNotSignedIn
                 | Self::NotSignedIn { .. }
                 | Self::Authentication { .. }
                 | Self::NotFound { .. }

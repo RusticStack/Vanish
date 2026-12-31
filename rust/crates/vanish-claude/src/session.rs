@@ -260,10 +260,10 @@ impl Session {
 
     /// The processes of the program, see [`vanish_terminal::process::Members::pids`].
     #[must_use]
-    pub fn processes(&self) -> Vec<u32> {
-        let link = self.link.as_ref();
-        link.map(|link| self.claude.processes(link.id))
-            .unwrap_or_default()
+    pub fn processes(&self) -> Option<Vec<u32>> {
+        self.link
+            .as_ref()
+            .map_or_else(|| Some(Vec::new()), |link| self.claude.processes(link.id))
     }
 
     /// Whether the program is in plan mode, which it can also enter by itself.

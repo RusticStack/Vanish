@@ -36,7 +36,7 @@ Set the mode for new chats in **Settings → Threads → Permissions**. It start
 - `/` lists commands: those of the agent, such as `/compact`, and those of Vanish.
 - Paste, drop or attach files up to 50 MB each. A long text you paste becomes an attachment. Click an attached picture to see it large and to draw on it.
 - A **SnapShot** is a picture of another app's window in your message. Turn it on in **Settings → SnapShots**, then press `Ctrl+Shift+9` in any app. Vanish comes to the front with the picture attached, and tells the agent the names of the app and the window. If Vanish itself is in front, it asks which window you mean, as **Take a SnapShot of a window…** in the command palette does. On Linux the desktop asks what to capture. The picture stays only in your message.
-- `Ctrl+S` puts a message you have not sent aside. You can take it back in any chat.
+- `Ctrl+S` puts a message you have not sent aside. You can take it back in any chat. The original stays in the stash until the draft and its attachments are saved. If the transfer fails, retry it in the same draft.
 - **Copy prompt link** in the command palette makes a link that opens Vanish with your text in a new chat. Nothing is sent until the person who opens it presses send. **Copy prompt link with repo and model** also names the project and the model.
 
 With **Suggest next prompt** in **Settings → Threads**, the empty message field shows a likely next message after a turn. `Tab` takes it. Each suggestion is one more request on your plan.

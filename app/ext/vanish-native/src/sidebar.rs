@@ -20,9 +20,9 @@ use crate::live::{self, ListChange, LiveList, LiveValue, Rows};
 use crate::pictures::{self, Place};
 use crate::threads::Provider;
 use shape::{
-    SidebarAction, SidebarChat, SidebarDetails, SidebarDrop, SidebarGroupVerb, SidebarHit,
-    SidebarMenu, SidebarName, SidebarOptions, SidebarProject, SidebarRow, SidebarSnooze,
-    SidebarSummary, SidebarVerb,
+    SidebarAction, SidebarChat, SidebarDestination, SidebarDetails, SidebarDirection, SidebarDrop,
+    SidebarGroupVerb, SidebarHit, SidebarMenu, SidebarName, SidebarOptions, SidebarProject,
+    SidebarRow, SidebarSnooze, SidebarSummary, SidebarVerb,
 };
 pub use shape::{
     SidebarGrouping, SidebarGroupingRule, SidebarMark, driver, millis, project_grouping, whole,
@@ -119,14 +119,14 @@ struct Messages {
 thread_local! {
     static CHOICES: RefCell<SidebarOptions> = RefCell::new(SidebarOptions::default());
     /// The options the list on screen was made with, and that list.
-    static SHOWN: RefCell<Option<(side::ListOptions, Rc<side::List>)>> = const { RefCell::new(None) };
+    static SHOWN: RefCell<Option<Shown>> = const { RefCell::new(None) };
     static ROWS: LiveList<Line> = LiveList::new(moves_rows, read);
     /// Read again by `read`, never on its own.
     static SUMMARY: LiveValue<SidebarSummary> = LiveValue::new(|_| false, |_| {
         let (_, list) = shown();
         SidebarSummary::from(&*list)
     });
-    static PROJECTS: LiveList<SidebarProject> = LiveList::new(moves_rows, read_projects);
+    static PROJECTS: LiveList<Project> = LiveList::new(moves_rows, read_projects);
     static MESSAGES_FOUND: RefCell<Messages> = RefCell::new(Messages::default());
     /// Counts the searches, so that a late answer to an older one is dropped.
     static SEARCHES: Cell<u64> = const { Cell::new(0) };
@@ -167,14 +167,25 @@ fn snapshots(client: &Client) -> Vec<ServerSnapshot> {
 fn read(client: &Client) -> Rows<Line> {
     let servers = snapshots(client);
     let options = CHOICES.with_borrow(|choices| choices.list(now()));
-    let list = side::build(&servers, &options);
+    let (shown, rows) = lines(&servers, options);
+    SHOWN.set(Some(shown));
+    SUMMARY.with(LiveValue::refresh);
+    rows
+}
+
+fn lines(servers: &[ServerSnapshot], options: side::ListOptions) -> (Shown, Rows<Line>) {
+    let list = side::build(servers, &options);
     let labels: Vec<SharedString> = servers
         .iter()
         .map(|server| server.label.to_string().into())
         .collect();
     let mut rows = Rows::with_capacity(list.rows.len());
     let single = (servers.len() == 1).then_some(0);
-    for row in &list.rows {
+    let mut open = None;
+    for (index, row) in list.rows.iter().enumerate() {
+        if open.is_none() && row.open_chat() {
+            open = Some(index);
+        }
         let mut line = Line {
             row: row.clone(),
             label: SharedString::default(),
@@ -206,42 +217,148 @@ fn read(client: &Client) -> Rows<Line> {
         }
         rows.insert(row.key.clone().into(), line);
     }
-    SHOWN.set(Some((options, Rc::new(list))));
-    SUMMARY.with(LiveValue::refresh);
-    rows
+    (
+        Shown {
+            options,
+            list: Rc::new(list),
+            open,
+        },
+        rows,
+    )
+}
+
+struct Shown {
+    options: side::ListOptions,
+    list: Rc<side::List>,
+    open: Option<usize>,
+}
+
+/// A draft's first line cannot affect its position. Every other option can.
+fn previews(mut before: SidebarOptions, now: &SidebarOptions) -> Option<Vec<usize>> {
+    let mut edits = Vec::new();
+    for (at, (old, new)) in before.drafts.iter_mut().zip(&now.drafts).enumerate() {
+        if old.preview != new.preview {
+            edits.push(at);
+            old.preview.clone_from(&new.preview);
+        }
+    }
+    (before == *now).then_some(edits)
+}
+
+impl Shown {
+    fn previews(
+        &mut self,
+        rows: &mut Rows<Line>,
+        now: &SidebarOptions,
+        edits: &[usize],
+    ) -> ListChange {
+        let mut change = ListChange::default();
+        for &at in edits {
+            let draft = &mut self.options.drafts[at];
+            draft.preview.clone_from(&now.drafts[at].preview);
+            let key = format!("draft:{}", draft.key);
+            // A closed folder or a filter can leave this draft out of the list.
+            let Some((index, key, line)) = rows.get_full_mut(key.as_str()) else {
+                continue;
+            };
+            let shown = &mut Rc::make_mut(&mut self.list).rows[index];
+            for row in [&mut line.row, shown] {
+                if let side::RowBody::Draft(row) = &mut row.body {
+                    row.preview.clone_from(&draft.preview);
+                }
+            }
+            change.changed.push(key.clone());
+        }
+        change
+    }
+}
+
+/// Read positions and rows together, including changes whose splice has not reached TSX yet.
+fn navigate<T: Default>(go: impl FnOnce(&Shown, &Rows<Line>) -> T) -> T {
+    ROWS.with(|rows| {
+        rows.with(|rows| {
+            SHOWN.with_borrow(|shown| {
+                shown
+                    .as_ref()
+                    .map(|list| go(list, rows))
+                    .unwrap_or_default()
+            })
+        })
+    })
 }
 
 /// The list as it is now, with the options it was made with.
 fn shown() -> (side::ListOptions, Rc<side::List>) {
     // Reads it when nobody did yet, or when it changed while nobody listened.
     ROWS.with(|rows| rows.row(""));
-    SHOWN.with_borrow(Clone::clone).unwrap_or_else(|| {
-        let options = CHOICES.with_borrow(|choices| choices.list(now()));
-        (options, Rc::default())
-    })
+    SHOWN
+        .with_borrow(|shown| {
+            shown
+                .as_ref()
+                .map(|shown| (shown.options.clone(), Rc::clone(&shown.list)))
+        })
+        .unwrap_or_else(|| {
+            let options = CHOICES.with_borrow(|choices| choices.list(now()));
+            (options, Rc::default())
+        })
 }
 
-fn read_projects(client: &Client) -> Rows<SidebarProject> {
+#[derive(Debug, Clone, PartialEq)]
+struct Project {
+    row: SidebarProject,
+    places: Vec<Place>,
+}
+
+fn read_projects(client: &Client) -> Rows<Project> {
     entries(&snapshots(client))
         .iter()
-        .map(SidebarProject::from)
-        .map(|project| (project.key.clone(), project))
+        .map(|entry| {
+            let places = shape::places(entry);
+            let row = SidebarProject::new(entry, &places);
+            (row.key.clone(), Project { row, places })
+        })
         .collect()
 }
 
 /// The projects someone can choose.
 fn entries(servers: &[ServerSnapshot]) -> Vec<side::ProjectEntry> {
-    let (grouping, order, manual) = CHOICES
-        .with_borrow(|choices| (choices.list(0).grouping, choices.order(), choices.manual()));
+    let (grouping, order, manual) = CHOICES.with_borrow(|choices| {
+        (
+            shape::project_grouping(choices.grouping, &choices.grouping_rules),
+            choices.order(),
+            choices.manual(),
+        )
+    });
     let mut entries = side::projects(servers, &grouping, order, &manual);
     entries.retain(|entry| !entry.archived && !entry.scratch);
     entries
 }
 
-fn picture_places(project: &str) -> Option<Vec<Place>> {
-    let entries = entries(&snapshots(&*live::client()?));
-    let entry = entries.iter().find(|entry| &*entry.key == project)?;
-    Some(shape::places(entry))
+/// A saved grouping can change which checkout a key means while the server is answering.
+fn apply_picture(
+    rows: &mut Rows<Project>,
+    asked: &Project,
+    picture: pictures::Picture,
+) -> ListChange {
+    let mut change = ListChange::default();
+    let Some(now) = rows.get_mut(&asked.row.key) else {
+        return change;
+    };
+    if now.places != asked.places || now.row.members != asked.row.members || now.row.icon.is_some()
+    {
+        return change;
+    }
+    if now.row.picture != picture.url || now.row.picture_open != picture.open {
+        now.row.picture = picture.url;
+        now.row.picture_open = picture.open;
+        change.changed.push(asked.row.key.clone());
+    }
+    change
+}
+
+fn show_picture(asked: &Project) {
+    let picture = pictures::known(&asked.places);
+    PROJECTS.with(|projects| projects.update(|rows| apply_picture(rows, asked, picture)));
 }
 
 fn connected() -> Result<Arc<Client>, String> {
@@ -403,6 +520,57 @@ impl Sidebar {
         })
     }
 
+    /// A numbered shortcut.
+    pub fn jump(number: u32) -> Option<SidebarDestination> {
+        let number = u8::try_from(number).ok()?;
+        navigate(|shown, _| {
+            shown
+                .list
+                .jump(number)
+                .and_then(SidebarDestination::from_row)
+        })
+    }
+
+    /// The next or previous thread or draft.
+    pub fn step(previous: bool) -> Option<SidebarDestination> {
+        navigate(|shown, _| {
+            shown
+                .list
+                .step(shown.open, previous)
+                .and_then(SidebarDestination::from_row)
+        })
+    }
+
+    /// The row that receives the keyboard focus.
+    pub fn focus(key: String, direction: SidebarDirection) -> Option<SharedString> {
+        navigate(|shown, rows| {
+            let at = || rows.get_index_of(key.as_str());
+            let row = match direction {
+                SidebarDirection::Home => shown.list.adjacent(None, false),
+                SidebarDirection::End => shown.list.adjacent(None, true),
+                SidebarDirection::Up => shown.list.adjacent(Some(at()?), true),
+                SidebarDirection::Down => shown.list.adjacent(Some(at()?), false),
+                SidebarDirection::Parent => shown.list.parent(at()?),
+            };
+            row.map(|row| row.key.clone().into())
+        })
+    }
+
+    /// The keys of threads selected between the anchor and this row.
+    pub fn thread_range(from: String, to: String) -> Vec<SharedString> {
+        navigate(|shown, rows| {
+            let Some(to) = rows.get_index_of(to.as_str()) else {
+                return Vec::new();
+            };
+            let from = rows.get_index_of(from.as_str());
+            shown
+                .list
+                .thread_range(from, to)
+                .map(|row| row.key.clone().into())
+                .collect()
+        })
+    }
+
     /// Hears how the list changes.
     pub fn on_change(#[args(change)] listener: Callback<ListChange>) -> Stop {
         ROWS.with(|rows| rows.on_change(listener))
@@ -420,12 +588,16 @@ impl Sidebar {
 
     /// The projects someone can choose, in the order of the list.
     pub fn projects() -> Vec<SidebarProject> {
-        PROJECTS.with(LiveList::values)
+        PROJECTS.with(|projects| {
+            projects.with(|rows| rows.values().map(|project| project.row.clone()).collect())
+        })
     }
 
     /// One project, or null when it is not in the list.
     pub fn project(key: String) -> Option<SidebarProject> {
-        PROJECTS.with(|projects| projects.row(&key))
+        PROJECTS.with(|projects| {
+            projects.with(|rows| rows.get(key.as_str()).map(|project| project.row.clone()))
+        })
     }
 
     /// Hears which projects changed and how their order changed.
@@ -435,33 +607,49 @@ impl Sidebar {
 
     /// Asks for the picture a project brings along, when that is open.
     pub async fn look_for_picture(project: String) {
-        let Some(places) = picture_places(&project) else {
+        let Some(asked) = PROJECTS.with(|projects| projects.row(&project)) else {
             return;
         };
-        pictures::look_for(places).await;
-        PROJECTS.with(LiveList::refresh);
+        if asked.row.picture_open && asked.row.icon.is_none() {
+            pictures::look_for(&asked.places).await;
+            show_picture(&asked);
+        }
     }
 
     /// The picture of a project did not load.
     pub fn picture_failed(project: String) {
-        if let Some(places) = picture_places(&project) {
-            pictures::failed(&places);
-            PROJECTS.with(LiveList::refresh);
+        if let Some(asked) = PROJECTS.with(|projects| projects.row(&project))
+            && asked.row.picture.is_some()
+        {
+            pictures::failed(&asked.places);
+            show_picture(&asked);
         }
     }
 
     /// Lists by other choices from now on.
     pub fn set_options(options: SidebarOptions) {
         let before = CHOICES.replace(options);
-        let (rows, projects) = CHOICES.with_borrow(|now| {
-            (
-                before != *now,
-                before.grouping != now.grouping
-                    || before.project_order != now.project_order
-                    || before.manual_order != now.manual_order,
-            )
+        let (edits, projects) = CHOICES.with_borrow(|now| {
+            let projects = before.grouping != now.grouping
+                || before.grouping_rules != now.grouping_rules
+                || before.project_order != now.project_order
+                || before.manual_order != now.manual_order;
+            (previews(before, now), projects)
         });
-        if rows {
+        if let Some(edits) = edits {
+            if !edits.is_empty() {
+                ROWS.with(|rows| {
+                    rows.update(|rows| {
+                        SHOWN.with_borrow_mut(|shown| {
+                            let Some(shown) = shown else {
+                                return ListChange::default();
+                            };
+                            CHOICES.with_borrow(|now| shown.previews(rows, now, &edits))
+                        })
+                    })
+                });
+            }
+        } else {
             ROWS.with(LiveList::refresh);
         }
         if projects {
@@ -651,14 +839,17 @@ impl Sidebar {
 
     /// Drops a row there. `step` names it for `undo`.
     pub async fn drop(dragged: String, over: String, lower: bool, step: u32) -> Result<(), String> {
-        let servers = snapshots(&*connected()?);
-        let (options, list) = shown();
-        let drag = drop::Drag {
-            dragged: &dragged,
-            over: &over,
-            lower,
+        let plan = {
+            let servers = snapshots(&*connected()?);
+            let (options, list) = shown();
+            let drag = drop::Drag {
+                dragged: &dragged,
+                over: &over,
+                lower,
+            };
+            drop::commands(&servers, &options, &list, drag)
         };
-        carry_out(drop::commands(&servers, &options, &list, drag), step).await
+        carry_out(plan, step).await
     }
 
     /// The order of the projects after one was dropped on another, for `manualOrder`; null
@@ -887,5 +1078,117 @@ impl Sidebar {
             }
         }
         refused.map_or(Ok(()), Err)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shape::SidebarUnsent;
+    use super::*;
+
+    #[test]
+    fn editing_preview_text_changes_only_the_draft_that_is_listed() {
+        let draft = |server: &str| SidebarUnsent {
+            key: format!("new/{server}/one"),
+            server: server.into(),
+            project_id: Some("one".into()),
+            worktree: None,
+            new_worktree: false,
+            preview: "1 attachment".into(),
+            created_at: 20.0,
+        };
+        let mut choices = SidebarOptions {
+            drafts: vec![draft("hidden"), draft("here"), draft("there")],
+            hidden_servers: vec!["hidden".into()],
+            by_project: false,
+            ..Default::default()
+        };
+        let (mut shown, mut rows) = lines(&[], choices.list(20));
+        let list = Rc::as_ptr(&shown.list);
+        for text in ["the first line", "🌱", "2 attachments"] {
+            let before = choices.clone();
+            for draft in &mut choices.drafts[..2] {
+                draft.preview = text.into();
+            }
+            let edits = previews(before, &choices).unwrap();
+            let change = shown.previews(&mut rows, &choices, &edits);
+            assert!(change.splices.is_empty());
+            assert_eq!(change.changed.len(), 1);
+            assert_eq!(&*change.changed[0], "draft:new/here/one");
+            assert_eq!(Rc::as_ptr(&shown.list), list);
+            let (fresh, rebuilt) = lines(&[], choices.list(20));
+            assert_eq!(rows, rebuilt);
+            assert_eq!(shown.list, fresh.list);
+            assert_eq!(shown.options, fresh.options);
+        }
+        let before = choices.clone();
+        choices.drafts[1].worktree = Some("a different folder".into());
+        assert!(previews(before, &choices).is_none());
+        let before = choices.clone();
+        choices.drafts.remove(0);
+        assert!(previews(before, &choices).is_none());
+    }
+
+    #[test]
+    fn only_the_same_project_with_the_same_picture_source_gets_an_answer() {
+        let project = |key: &str| Project {
+            row: SidebarProject {
+                key: key.to_owned().into(),
+                title: "Test".into(),
+                members: vec![shape::SidebarMember {
+                    server: "here".into(),
+                    id: key.into(),
+                    path: "/checkout".into(),
+                }],
+                icon: None,
+                pinned: false,
+                picture: None,
+                picture_open: true,
+            },
+            places: vec![Place {
+                server: ServerKey::new("here"),
+                folder: "/checkout".into(),
+                chosen: None,
+            }],
+        };
+        let mut rows: Rows<_> = (0..500)
+            .map(|i| {
+                let item = project(&i.to_string());
+                (item.row.key.clone(), item)
+            })
+            .collect();
+        let asked = rows["22"].clone();
+        let answer = |rows: &mut Rows<Project>| {
+            apply_picture(
+                rows,
+                &asked,
+                pictures::Picture {
+                    url: Some("test picture".into()),
+                    open: false,
+                },
+            )
+        };
+        rows.move_index(22, 400);
+        let change = answer(&mut rows);
+        assert!(change.splices.is_empty());
+        assert_eq!(change.changed, std::slice::from_ref(&asked.row.key));
+        assert_eq!(
+            rows.values()
+                .filter(|row| row.row.picture.is_some())
+                .count(),
+            1
+        );
+        assert_eq!(answer(&mut rows), ListChange::default());
+        let current = rows.get_mut("22").unwrap();
+        *current = asked.clone();
+        current.row.members[0].id = "replacement".into();
+        assert_eq!(answer(&mut rows), ListChange::default());
+        let current = rows.get_mut("22").unwrap();
+        *current = asked.clone();
+        current.places[0].chosen = Some("new icon".into());
+        assert_eq!(answer(&mut rows), ListChange::default());
+        assert!(rows["22"].row.picture.is_none());
+        rows.shift_remove("22");
+        assert_eq!(answer(&mut rows), ListChange::default());
     }
 }

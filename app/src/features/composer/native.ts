@@ -1,7 +1,7 @@
 // The composer's data from Rust: `Composer` of vanish-native as the signals and commands of data.ts.
 import { cleanup, computed } from "nsh";
 import { Composer, ComposerFiles, Connections, Machines, type ComposerFile, type ComposerMessage, type ComposerQueuedEdit } from "vanish-native";
-import { liveValue, setting, type DraftContext } from "../../shell/api";
+import { liveValue, localKey, setting, type DraftContext } from "../../shell/api";
 import { projectNotReady } from "../../shell/projects";
 import type { Composing, NewFile, Outgoing, SlotFiles, Target } from "./data";
 
@@ -9,7 +9,7 @@ import type { Composing, NewFile, Outgoing, SlotFiles, Target } from "./data";
 type Sent<T> = T extends readonly (infer I)[] ? Sent<I>[] : T extends object ? { [K in keyof T]-?: Sent<T[K]> } : T;
 
 /** A piece of Rust's state as a signal. */
-const live = <T>(now: () => T, onChange: (listener: (value: T) => void) => () => void) => liveValue({ now, onChange }) as unknown as () => Sent<T>;
+const live = <T>(now: () => T, onChange: (listener: () => void) => () => void) => liveValue({ now, onChange }) as unknown as () => Sent<T>;
 
 async function read(file: NewFile): Promise<ComposerFile> {
   if ("path" in file) return { path: file.path, name: "", bytes: null };
@@ -68,7 +68,7 @@ export function nativeComposing(target: Target): Composing {
 
   return {
     connected: computed(() => status().connected),
-    server: computed(() => ({ label: status().server, givenUp: status().givenUp, reason: status().reason, remote: target.server !== "local" })),
+    server: computed(() => ({ label: status().server, givenUp: status().givenUp, reason: status().reason, remote: target.server !== localKey() })),
     reconnect: () => Connections.retry(target.server),
     disconnect: () => Machines.setEnabled(target.server, false),
     blocked: computed(() => status().blocked ?? projectNotReady(target.server, target.projectId)),
@@ -116,9 +116,9 @@ export function nativeComposing(target: Target): Composing {
     setSelection: (selection) => rust.setSelection({ ...selection, options: [...selection.options] }),
     setRuntimeMode: (mode) => rust.setRuntimeMode(mode),
     setInteractionMode: (mode) => rust.setInteractionMode(mode),
-    stage: (message, models) => rust.stage(outgoing(message), models.map((model) => ({ ...model, options: [...model.options] }))),
-    send: (message) => rust.send(outgoing(message)),
-    sendToModels: (message, models) => rust.sendToModels(outgoing(message), models.map((model) => ({ ...model, options: [...model.options] }))) as Promise<(string | null)[]>,
+    stage: (message, models, deferred) => rust.stage(outgoing(message), models.map((model) => ({ ...model, options: [...model.options] })), deferred),
+    send: (id) => rust.send(id),
+    sendToModels: (id) => rust.sendToModels(id) as Promise<(string | null)[]>,
     stop: () => rust.stop(),
     resume: () => rust.resume(),
     sendQueued: (runId) => rust.sendQueued(runId),
@@ -141,7 +141,8 @@ export function nativeComposing(target: Target): Composing {
     act: (notice, action) => rust.act(notice, action),
     setGoal: (action) => rust.setGoal(action),
     stash: (text, slot) => rust.stash(text, slot),
-    unstash: (id) => rust.unstash(id),
+    unstash: (id, before) => rust.unstash(id, before),
+    finishUnstash: (id, generation) => rust.finishUnstash(id, generation),
     dropStashed: (id) => rust.dropStashed(id),
     startSideChat: (text) => rust.startSideChat(text),
     fork: () => rust.fork(),

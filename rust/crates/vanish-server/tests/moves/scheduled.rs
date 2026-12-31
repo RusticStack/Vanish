@@ -181,6 +181,81 @@ fn approval_keeps_a_chat_on_its_owner_even_when_stopping() {
 }
 
 #[test]
+fn a_new_completed_instruction_invalidates_an_immediate_move_preview() {
+    let world = World::new();
+    let peer = world.here.peer();
+    let before = peer
+        .call::<m::ThreadHandoffOptions>(json!({"threadId": SOURCE}))
+        .unwrap();
+    assert!(before["preview"]["revision"].is_string());
+    peer.call::<m::DispatchCommand>(json!({
+        "type": "message.dispatch", "commandId":"later", "messageId":"message-later",
+        "threadId": SOURCE, "createdBy":"user", "creationSource":"web",
+        "text": "Remember the number 16", "attachments": [],
+        "dispatchMode":{"type":"start_immediately"}
+    }))
+    .unwrap();
+    let watch = Watch::new(&world.here);
+    watch.until(SOURCE, |thread| thread.status == Status::Completed);
+    peer.call::<m::ThreadHandoffStart>(json!({
+        "threadId": SOURCE, "environmentId": world.id,
+        "target": before["options"][0]["targets"][0],
+        "previewRevision": before["preview"]["revision"]
+    }))
+    .unwrap();
+    let failed = watch.until(SOURCE, |thread| {
+        matches!(
+            thread.handoff,
+            Some(Handoff::Failed(_) | Handoff::Departed(_))
+        )
+    });
+    let Some(Handoff::Failed(failure)) = &failed.handoff else {
+        panic!("the earlier review sent a newer instruction");
+    };
+    assert!(failure.last_error.contains("instructions"), "{failure:?}");
+}
+
+#[test]
+fn a_queued_rewind_keeps_the_checkout_on_its_owner() {
+    let mut world = World::new();
+    world.here.kill();
+    let db = Connection::open(world.here.folders.path("data/userdata/statev2.sqlite")).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER hold_rewind AFTER INSERT ON outbox
+         WHEN NEW.type = 'provider-thread.rollback'
+         BEGIN UPDATE outbox SET available_at = 4102444800000 WHERE id = NEW.id; END;",
+    )
+    .unwrap();
+    drop(db);
+    world.here.start("Desk");
+    let chat = world.here.thread(SOURCE);
+    let before = chat["checkpoints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|point| point["ordinalWithinScope"] == 0)
+        .unwrap();
+    world
+        .here
+        .peer()
+        .call::<m::DispatchCommand>(json!({
+            "type":"checkpoint.rollback", "commandId":"rewind", "threadId":SOURCE,
+            "scopeId":before["scopeId"], "checkpointId":before["id"], "restoreFiles":false,
+        }))
+        .unwrap();
+    let refused = world
+        .here
+        .peer()
+        .call::<m::ThreadHandoffStart>(json!({
+            "threadId": SOURCE, "environmentId": world.id
+        }))
+        .unwrap_err();
+    assert!(refused.to_string().contains("rewinding"), "{refused}");
+    assert!(world.here.handoff().is_null());
+    assert!(world.here.folders.path("project/new.txt").exists());
+}
+
+#[test]
 fn stop_confirmation_is_for_one_turn_and_one_revision_only() {
     let world = World::new();
     let previous = world.here.thread(SOURCE)["runs"][0]["id"].clone();

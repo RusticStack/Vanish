@@ -1,7 +1,8 @@
 //! The web servers that agents and terminals run on this computer.
 
-#[cfg(unix)]
+#[cfg(any(unix, test))]
 mod agents;
+mod checks;
 mod configured;
 #[cfg(any(windows, test))]
 mod left_running;
@@ -29,7 +30,7 @@ use vanish_contracts::{
 use crate::live::{Live, Watch};
 use crate::time::{date, now_ms};
 use configured::{Probes, normalize, page_key, server_key};
-use listeners::{Listener, Sockets};
+use listeners::Listener;
 
 const INTERVAL: Duration = Duration::from_secs(3);
 /// `0` turns the search for listeners off. Configured addresses are still asked.
@@ -54,13 +55,24 @@ struct Shared {
     live: Arc<Live<Snapshot>>,
     scan_now: Notify,
     next_id: AtomicU64,
-    /// Who is told, and the variable an agent names each command it starts with.
-    command_stops: OnceLock<(&'static str, Arc<dyn CommandStops>)>,
+    command_stops: OnceLock<Arc<dyn CommandStops>>,
+    checks: checks::Queue,
+    #[cfg(unix)]
+    launches: OnceLock<Box<dyn Fn() -> Vec<vanish_terminal::process::AgentLaunch> + Send + Sync>>,
 }
 
 /// Told when the user stops a server that is a command of an agent, so that the command's end is
 /// not taken for one the agent waits for.
 pub trait CommandStops: Send + Sync {
+    /// Match a live command of this particular shared app-server. Ambiguous matches
+    /// do not name a chat or claim a command result.
+    #[cfg(unix)]
+    fn identify<'a>(
+        &'a self,
+        launcher: u32,
+        script: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Option<(ThreadId, String)>> + Send + 'a>>;
+
     /// The command is about to be signaled.
     fn stopped<'a>(&'a self, command: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
     /// The signal never reached it: it still runs, or ended by itself.
@@ -72,23 +84,20 @@ struct Registry {
     terminals: HashMap<(String, String), Vec<u32>>,
     /// The configured addresses of every watcher.
     watchers: HashMap<u64, Vec<Url>>,
-    /// Servers outlive their agent and a restart, so one more scan looks for them.
-    wants_agent_scan: bool,
 }
 
 #[derive(Default)]
 struct Scanner {
     count: u64,
-    sockets: Sockets,
     probes: Probes,
     names: HashMap<u32, (Option<String>, Instant)>,
-    #[cfg(unix)]
-    agents: agents::AgentServers,
 }
 
 #[derive(Debug, Clone, Default)]
 struct Snapshot {
     number: u64,
+    #[cfg(unix)]
+    commands: HashMap<u32, (u64, u32, Option<String>)>,
     /// The servers of agents and terminals.
     owned: Vec<DiscoveredLocalServer>,
     /// The configured addresses that answered, by `page_key`.
@@ -99,7 +108,7 @@ struct Snapshot {
 enum Owner {
     Terminal(DiscoveredLocalServerTerminal),
     #[cfg(unix)]
-    Agent(ThreadId),
+    Agent(Option<ThreadId>),
 }
 
 /// The servers as one client sees them.
@@ -168,14 +177,31 @@ impl LocalServers {
                 scan_now: Notify::new(),
                 next_id: AtomicU64::new(0),
                 command_stops: OnceLock::new(),
+                checks: Mutex::default(),
+                #[cfg(unix)]
+                launches: OnceLock::new(),
             }),
         }
     }
 
-    /// `variable` is what an agent sets on each command it starts, naming that command. Call it
-    /// once.
-    pub fn use_command_stops(&self, variable: &'static str, told: Arc<dyn CommandStops>) {
-        if self.shared.command_stops.set((variable, told)).is_err() {
+    #[cfg(target_os = "linux")]
+    pub fn use_agent_scopes(&self, scopes: Arc<vanish_terminal::process::AgentScopes>) {
+        let _ = self
+            .shared
+            .launches
+            .set(Box::new(move || scopes.launches()));
+    }
+
+    #[cfg(unix)]
+    fn launches(&self) -> Vec<vanish_terminal::process::AgentLaunch> {
+        self.shared
+            .launches
+            .get()
+            .map_or_else(Vec::new, |launches| launches())
+    }
+
+    pub fn use_command_stops(&self, told: Arc<dyn CommandStops>) {
+        if self.shared.command_stops.set(told).is_err() {
             tracing::warn!("command stops were wired twice");
         }
     }
@@ -213,15 +239,7 @@ impl LocalServers {
     pub fn watch(&self, configured_urls: &[String]) -> LocalServersWatch {
         let configured = normalize(configured_urls);
         let id = self.new_id();
-        let is_first = {
-            let mut registry = self.registry();
-            registry.watchers.insert(id, configured.clone());
-            registry.watchers.len() == 1
-        };
-        if is_first {
-            // Nobody looked for a while, and process ids may have been given away.
-            self.registry().wants_agent_scan = true;
-        }
+        self.registry().watchers.insert(id, configured.clone());
         let this = self.clone();
         let watch = self.shared.live.watch(|publish| async move {
             this.forget().await;
@@ -255,68 +273,7 @@ impl LocalServers {
 
     async fn forget(&self) {
         let mut scanner = self.shared.scanner.lock().await;
-        scanner.sockets.clear();
         scanner.names.clear();
-        #[cfg(unix)]
-        scanner.agents.clear();
-    }
-
-    /// Whether a command of the chat's agent left a server running. `processes` are the agent,
-    /// first, and all it started: Windows has no other safe way to tell whose a process is.
-    #[cfg(windows)]
-    pub async fn has_agent_server(
-        &self,
-        _thread_id: &ThreadId,
-        processes: Vec<u32>,
-    ) -> Option<bool> {
-        if !self.shared.is_enabled || processes.is_empty() {
-            return Some(false);
-        }
-        let listeners = self.shared.scanner.lock().await.listeners().await?;
-        let listening: Vec<u32> = listeners
-            .iter()
-            .filter_map(|listener| listener.pid)
-            .filter(|pid| processes.contains(pid))
-            .collect();
-        if listening.is_empty() {
-            return Some(false);
-        }
-        let look = tokio::task::spawn_blocking(move || {
-            let table = vanish_terminal::process::process_table().ok()?;
-            Some(listening.into_iter().any(|pid| {
-                left_running::is_of_a_command(&table, &processes, pid)
-                    && !left_running::is_driven_browser(pid)
-            }))
-        });
-        look.await.ok()?
-    }
-
-    /// Whether a command of the chat's agent left a server running.
-    #[cfg(unix)]
-    pub async fn has_agent_server(
-        &self,
-        thread_id: &ThreadId,
-        _processes: Vec<u32>,
-    ) -> Option<bool> {
-        if !self.shared.is_enabled {
-            return Some(false);
-        }
-        // An id that was given away since the last scan must not keep a session open.
-        self.forget().await;
-        let mut scanner = self.shared.scanner.lock().await;
-        let listeners = scanner.listeners().await?;
-        let terminals = self.terminal_owners();
-        let pids: HashSet<u32> = listeners
-            .iter()
-            .filter_map(|listener| listener.pid)
-            .filter(|pid| !terminals.contains_key(pid))
-            .collect();
-        let owners = scanner.agent_owners(pids.into_iter().collect()).await?;
-        Some(
-            owners
-                .values()
-                .any(|owner| matches!(owner, Owner::Agent(id) if id == thread_id)),
-        )
     }
 
     fn terminal_owners(&self) -> HashMap<u32, Owner> {
@@ -352,38 +309,65 @@ impl LocalServers {
                 }
             }
         }
-        // Windows does not list the servers of agents: that needs the memory of other processes.
+        let mut listeners = Vec::new();
+        #[cfg(unix)]
+        let mut commands = HashMap::new();
+        #[cfg(unix)]
+        let launches = self.launches();
+        #[cfg(unix)]
+        let may_have_agents = !launches.is_empty();
         #[cfg(windows)]
         let may_have_agents = false;
-        #[cfg(unix)]
-        let may_have_agents = {
-            let mut registry = self.registry();
-            let wants = std::mem::take(&mut registry.wants_agent_scan);
-            wants || scanner.agents.has_any()
-        };
-        let mut listeners = Vec::new();
         if self.shared.is_enabled
             && (!owners.is_empty() || !configured.is_empty() || may_have_agents)
         {
-            match scanner.listeners().await {
-                Some(found) => listeners = found,
-                None => self.registry().wants_agent_scan |= may_have_agents,
+            #[cfg(windows)]
+            if let Ok(Some(found)) =
+                tokio::task::spawn_blocking(|| listeners::snapshot(&HashSet::new())).await
+            {
+                listeners = found.listeners;
+            }
+            #[cfg(unix)]
+            {
+                let terminals = owners.keys().copied().collect();
+                let scan = tokio::task::spawn_blocking(move || agents::scan(launches, terminals));
+                if let Ok(Some((found, agents))) = scan.await {
+                    listeners = found;
+                    for agent in agents {
+                        let thread = agent.launch.thread_id.and_then(|id| ThreadId::new(id).ok());
+                        for server in agent.servers {
+                            let identified =
+                                match (self.shared.command_stops.get(), &server.command) {
+                                    (Some(stops), Some(script)) if thread.is_none() => {
+                                        stops.identify(agent.launch.launcher, script).await
+                                    }
+                                    _ => None,
+                                };
+                            let owner = thread
+                                .clone()
+                                .or_else(|| identified.as_ref().map(|(thread, _)| thread.clone()));
+                            owners.insert(server.pid, Owner::Agent(owner));
+                            commands.insert(
+                                server.pid,
+                                (
+                                    server.started,
+                                    server.group,
+                                    identified.map(|(_, item)| item),
+                                ),
+                            );
+                        }
+                    }
+                }
             }
         }
-        #[cfg(unix)]
-        if may_have_agents {
-            let pids: HashSet<u32> = listeners
-                .iter()
-                .filter_map(|listener| listener.pid)
-                .collect();
-            let pids = pids
-                .into_iter()
-                .filter(|pid| !owners.contains_key(pid))
-                .collect();
-            owners.extend(scanner.agent_owners(pids).await.unwrap_or_default());
-        }
         let servers = one_per_port(&listeners, &owners);
-        scanner.snapshot(servers, &configured).await
+        let snapshot = scanner.snapshot(servers, &configured).await;
+        #[cfg(unix)]
+        let snapshot = Snapshot {
+            commands,
+            ..snapshot
+        };
+        snapshot
     }
 
     /// Ends a listed server with its job (`preview.stopLocalServer`).
@@ -405,14 +389,9 @@ impl LocalServers {
     pub async fn stop(&self, input: PreviewStopLocalServerInput) -> Result<(), StopError> {
         let not_found = || stop_error(StopReason::NotFound, None);
         let pid = u32::try_from(input.pid).map_err(|_| not_found())?;
-        {
-            // The id comes from a client, so who owns the port is read again.
-            let mut scanner = self.shared.scanner.lock().await;
-            scanner.sockets.clear();
-            scanner.agents.forget(pid);
-            self.registry().wants_agent_scan = true;
-        }
-        let listed = self.scan(Vec::new(), false).await.owned;
+        // A fresh table and launch identity are required for an id supplied by a client.
+        let current = self.scan(Vec::new(), false).await;
+        let listed = current.owned;
         if !listed
             .iter()
             .any(|server| server.pid == Some(input.pid) && server.port == input.port)
@@ -426,17 +405,27 @@ impl LocalServers {
             let group = stop::stoppable_group(&table, pid, std::process::id())
                 .ok_or_else(|| stop_error(StopReason::SharedGroup, None))?;
             // Told before the signal: the agent can report the end before this goes on.
-            let command = self
-                .shared
-                .command_stops
-                .get()
-                .and_then(|(variable, told)| {
-                    Some((agents::command(group, &table, variable)?, told))
-                });
+            let member = table
+                .iter()
+                .find(|member| member.pid == pid)
+                .ok_or_else(not_found)?;
+            let named = current.commands.get(&pid);
+            if named.is_some_and(|(started, expected, _)| {
+                *started != member.started || *expected != group
+            }) {
+                return Err(not_found());
+            }
+            let command = named
+                .and_then(|(_, _, item)| item.as_ref())
+                .zip(self.shared.command_stops.get());
             if let Some((command, told)) = &command {
                 told.stopped(command).await;
             }
-            let signaled = stop::terminate(group);
+            let signaled = if stop::unchanged(member) {
+                stop::terminate(group)
+            } else {
+                Ok(false)
+            };
             if !matches!(signaled, Ok(true))
                 && let Some((command, told)) = &command
             {
@@ -462,34 +451,6 @@ fn stop_error(reason: StopReason, cause: Option<&std::io::Error>) -> StopError {
 }
 
 impl Scanner {
-    async fn listeners(&mut self) -> Option<Vec<Listener>> {
-        let mut sockets = std::mem::take(&mut self.sockets);
-        let read = tokio::task::spawn_blocking(move || {
-            let listeners = sockets.listeners();
-            (listeners, sockets)
-        });
-        let (listeners, sockets) = read.await.ok()?;
-        self.sockets = sockets;
-        listeners
-    }
-
-    #[cfg(unix)]
-    async fn agent_owners(&mut self, pids: Vec<u32>) -> Option<HashMap<u32, Owner>> {
-        let mut agents = std::mem::take(&mut self.agents);
-        let read = tokio::task::spawn_blocking(move || {
-            agents.update(&pids);
-            let owner = |&pid: &u32| {
-                let thread = ThreadId::new(agents.thread(pid)?.to_owned()).ok()?;
-                Some((pid, Owner::Agent(thread)))
-            };
-            let owners = pids.iter().filter_map(owner).collect();
-            (owners, agents)
-        });
-        let (owners, agents) = read.await.ok()?;
-        self.agents = agents;
-        Some(owners)
-    }
-
     async fn snapshot(&mut self, servers: Vec<Server>, configured: &[Url]) -> Snapshot {
         let at_port = |port: u16| servers.iter().find(|server| server.port == port);
         let pages: Vec<(String, Url, Option<&Server>)> = configured
@@ -544,6 +505,8 @@ impl Scanner {
         }
         Snapshot {
             number: self.count,
+            #[cfg(unix)]
+            commands: HashMap::new(),
             owned,
             answered,
         }
@@ -615,9 +578,9 @@ impl Server {
             #[cfg(unix)]
             Some(Owner::Agent(thread_id)) => (
                 None,
-                Some(DiscoveredLocalServerAgent {
-                    thread_id: thread_id.clone(),
-                }),
+                thread_id
+                    .clone()
+                    .map(|thread_id| DiscoveredLocalServerAgent { thread_id }),
             ),
             None => (None, None),
         };
@@ -863,14 +826,16 @@ mod tests {
         let agent = OwnedChild::spawn(&mut agent.into()).unwrap();
         let servers = LocalServers::new(|| true);
         let id = ThreadId::new("chat").unwrap();
-        let program = agent.members().pids()[0];
+        let program = agent.members().pids().unwrap()[0];
         assert_eq!(
             servers.has_agent_server(&id, vec![program]).await,
             Some(false)
         );
         told_port(tell).await;
         assert_eq!(
-            servers.has_agent_server(&id, agent.members().pids()).await,
+            servers
+                .has_agent_server(&id, agent.members().pids().unwrap())
+                .await,
             Some(true)
         );
 
@@ -898,7 +863,6 @@ mod tests {
                 "setsid \"$0\" --ignored --exact ports::tests::listens_for_another_test & wait",
             ])
             .arg(std::env::current_exe().unwrap())
-            .env("VANISH_THREAD_ID", "chat")
             .env(TELL, tell.local_addr().unwrap().to_string())
             .stdout(std::process::Stdio::null())
             .process_group(0)
@@ -908,14 +872,32 @@ mod tests {
 
         let servers = LocalServers::new(|| true);
         let id = ThreadId::new("chat").unwrap();
-        servers.registry().wants_agent_scan = true;
+        let root = agent.id();
+        let launch = vanish_terminal::process::AgentLaunch {
+            launcher: root,
+            root,
+            program: root,
+            started: stop::stat(std::path::Path::new("/proc"), root)
+                .unwrap()
+                .started,
+            control_group: None,
+            thread_id: Some(id.to_string()),
+        };
+        assert!(
+            servers
+                .shared
+                .launches
+                .set(Box::new(move || vec![launch.clone()]))
+                .is_ok()
+        );
         let listed = servers.read(&[]).await;
         let listed = listed
             .into_iter()
             .find(|server| server.port == port)
             .unwrap();
         assert_eq!(listed.agent.unwrap().unwrap().thread_id, id);
-        assert_eq!(servers.has_agent_server(&id, Vec::new()).await, Some(true));
+        assert_eq!(servers.has_agent_server(&id, vec![root]).await, Some(true));
+        assert_eq!(servers.has_agent_server(&id, vec![root + 1]).await, None);
 
         let pid = listed.pid.unwrap();
         let wrong = servers

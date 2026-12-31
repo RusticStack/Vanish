@@ -51,6 +51,8 @@ impl Kind {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SavedMachine {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment_id: Option<String>,
     #[serde(flatten)]
     pub kind: Kind,
     /// Empty: the computer's own name.
@@ -76,6 +78,7 @@ impl SavedMachine {
     pub fn new(id: String, kind: Kind) -> Self {
         Self {
             id,
+            environment_id: None,
             kind,
             label: String::new(),
             enabled: true,
@@ -128,10 +131,26 @@ pub(crate) fn read(file: &Path) -> Result<Saved, String> {
 
 /// Writes beside the file and renames, so that a crash leaves the old or the new list.
 pub(crate) fn write(file: &Path, saved: &Saved) -> io::Result<()> {
+    use std::io::Write as _;
+
     if let Some(folder) = file.parent() {
         std::fs::create_dir_all(folder)?;
     }
-    let partial = file.with_extension("partial");
-    std::fs::write(&partial, serde_json::to_vec_pretty(saved)?)?;
-    std::fs::rename(partial, file)
+    let partial = file.with_extension(format!("{}.partial", uuid::Uuid::new_v4().simple()));
+    let mut output = std::fs::File::create_new(&partial)?;
+    let result = (|| {
+        output.write_all(&serde_json::to_vec_pretty(saved)?)?;
+        output.sync_all()?;
+        drop(output);
+        std::fs::rename(&partial, file)?;
+        #[cfg(unix)]
+        if let Some(folder) = file.parent().filter(|path| !path.as_os_str().is_empty()) {
+            std::fs::File::open(folder)?.sync_all()?;
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(partial);
+    }
+    result
 }

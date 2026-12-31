@@ -7,7 +7,8 @@ type Check<T extends true> = T;
 type Assignable<T, U extends T> = U;
 type Base = "Live" | "Diagnostics" | "Threads" | "Projects" | "Connections";
 type Feed = "keys" | "onChange" | "find" | "marked" | "dispose";
-type ProjectFeed = "projects" | "project" | "onProjects";
+type SidebarFeed = "projects" | "project" | "onProjects" | "jump" | "step" | "focus" | "threadRange";
+type ComposerChanges = Extract<keyof Stub.Composer, `on${string}`>;
 type DraftText = "edit" | "lineStart" | "wordStart" | "read" | "dispose";
 type Push = "address" | "proceed" | "dispose";
 type Matches = "find" | "cancelFind" | "hitsIn" | "hit";
@@ -16,10 +17,12 @@ type Remotes = "now" | "onChange" | "branch" | "refresh" | "save" | "rescue" | "
 export type Bindings = [
   Check<Same<Exclude<keyof typeof Native, keyof typeof Stub>, never>>,
   Check<Same<Pick<typeof Native, Base>, Pick<typeof Stub, Base>>>,
-  Assignable<Pick<typeof Native.Sidebar, ProjectFeed>, Pick<typeof Stub.Sidebar, ProjectFeed>>,
-  Assignable<Pick<typeof Stub.Sidebar, ProjectFeed>, Pick<typeof Native.Sidebar, ProjectFeed>>,
+  Assignable<Pick<typeof Native.Sidebar, SidebarFeed>, Pick<typeof Stub.Sidebar, SidebarFeed>>,
+  Assignable<Pick<typeof Stub.Sidebar, SidebarFeed>, Pick<typeof Native.Sidebar, SidebarFeed>>,
   Assignable<Pick<Native.ChatFeed, Feed>, Pick<Stub.ChatFeed, Feed>>,
   Assignable<Pick<Stub.ChatFeed, Feed>, Pick<Native.ChatFeed, Feed>>,
+  Check<Same<Pick<Native.Composer, ComposerChanges>, Pick<Stub.Composer, ComposerChanges>>>,
+  Check<Same<Native.ComposerFiles["onAttachments"], Stub.ComposerFiles["onAttachments"]>>,
   Assignable<Pick<Native.ComposerText, DraftText>, Pick<Stub.ComposerText, DraftText>>,
   Assignable<Pick<Stub.ComposerText, DraftText>, Pick<Native.ComposerText, DraftText>>,
   Assignable<Pick<Native.GitPush, Push>, Pick<Stub.GitPush, Push>>,

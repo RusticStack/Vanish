@@ -6,10 +6,14 @@ What the TSX of the app gets from Rust. `vanish-client` holds the state of every
 
 1. The client applies what a server sent and, at most once per 16 ms, wakes NSH's thread.
 2. `live::run` takes the set of changes (which chats, which connections, not their content) and asks every part it concerns to read its snapshot again. A part nobody listens to is only marked, not read.
-3. A part compares with what TSX has and posts the difference: a value or the splices of a list.
+3. A part compares with what TSX has. The composer and Git remotes send an empty notification so each listener reads the latest value once. Lists send splices and the keys whose content changed.
 4. `src/shell/live.ts` turns that into signals. Only what reads a changed signal is drawn.
 
 While nothing changes, nothing runs. TSX never sees JSON and keeps no copy.
+
+Windows showing the same composer share its parts. Closing the last one releases them. Unsent input, choices, attachments and pending work stay with the chat or answer they belong to.
+
+The sidebar resolves keyboard destinations and ranges in its ordered Rust list. TSX gets the keys for focus, scrolling and selection. Changes to a draft preview or a project picture update just that row.
 
 ## Adding an area
 
@@ -124,6 +128,9 @@ Call them with `live::tell(&listener, value)`, never with `listener.post(value)`
 ### Work that goes on after a call
 
 `live::keep_running(work)` for whatever must go on after a function called from TSX has returned: await what it gives, `cancel()` it, or drop it and the work goes on. nsh's `spawn` is for native components and panics in such a call.
+
+The file viewer draws Mermaid diagrams on a blocking worker (`src/files/diagram.rs`). Keeping
+the SVG renderer here lets the client and server tests run without building it.
 
 ## The local log
 

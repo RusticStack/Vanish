@@ -96,6 +96,16 @@ pub trait Host: Send + Sync + 'static {
         compaction: bool,
     ) -> BoxFuture<'a, Result<(), WorkspaceFailure>>;
 
+    /// Recheck a moved instruction before opening the provider and again at delivery.
+    fn check_import<'a>(
+        &'a self,
+        _thread_id: &'a ThreadId,
+        _destination: &'a vanish_contracts::OrchestrationV2ImportDestination,
+        _before_open: bool,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async { Err("Could not confirm the destination of this move.".to_owned()) })
+    }
+
     /// What a chat that was imported starts with when its account does not have the model it was
     /// given; `None` when it has. The error is for the person: the account cannot tell.
     fn offered_selection<'a>(

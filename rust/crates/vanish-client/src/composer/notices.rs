@@ -8,7 +8,7 @@ use vanish_contracts::{
 };
 
 use super::models::{Selection, limited_until, provider, provider_label, provider_problem};
-use super::turn::{active_run, root_failure};
+use super::turn::{active_run, resumable_run, root_failure};
 use crate::chat::ChatData;
 use crate::{Id, ServerConfig, SyncStatus};
 
@@ -202,10 +202,21 @@ fn incoming(data: &ChatData) -> Option<Notice> {
         if let Some(problem) = &pending.problem {
             notice.title = "Imported · Needs attention".to_owned();
             notice.tone = Tone::Warning;
-            notice.detail = Detail::Text(problem.clone());
-            notice
-                .actions
-                .push((Action::RetryImport, "Retry first turn"));
+            let reason = if pending
+                .target
+                .as_ref()
+                .is_some_and(|target| target.identity.is_some())
+                && pending.worktree_path.is_some()
+                && pending.worktree_path == thread.worktree_path
+            {
+                notice
+                    .actions
+                    .push((Action::RetryImport, "Retry first turn"));
+                problem.as_str()
+            } else {
+                "Review the account and folder, then send a new instruction."
+            };
+            notice.detail = Detail::Text(format!("{reason}\n\n{}", pending.text));
         } else {
             notice.detail =
                 Detail::Text("Waiting for this computer to accept the first turn.".to_owned());
@@ -213,7 +224,9 @@ fn incoming(data: &ChatData) -> Option<Notice> {
         return Some(notice);
     }
     let run = data.runs.values().next_back()?;
-    if run.user_message_id.as_str().strip_suffix(":continue") != Some(thread.id.as_str()) {
+    if run.import_destination.is_none()
+        && run.user_message_id.as_str().strip_suffix(":continue") != Some(thread.id.as_str())
+    {
         return None;
     }
     notice.title = match run.status {
@@ -226,7 +239,9 @@ fn incoming(data: &ChatData) -> Option<Notice> {
                 || Detail::Text("Check the provider and resume the turn when ready.".to_owned()),
                 |failure| Detail::Text(failure.message.clone()),
             );
-            notice.actions.push((Action::Resume, "Resume"));
+            if resumable_run(data).is_some() {
+                notice.actions.push((Action::Resume, "Resume"));
+            }
             "First turn needs attention"
         }
         _ => return None,

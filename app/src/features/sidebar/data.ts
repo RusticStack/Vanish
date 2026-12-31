@@ -1,7 +1,7 @@
 // What the sidebar reads and asks for. Rust groups, sorts and searches (vanish-client's
 // `sidebar`), and its types come from there; this file only names them. Tests and pictures
 // bring their own.
-import { Live, type ComposerHandoffAsk, type SidebarAction, type SidebarChat, type SidebarDetails, type SidebarDrop, type SidebarGroupVerb, type SidebarHit, type SidebarMark, type SidebarMenu, type SidebarName, type SidebarOptions, type SidebarProject, type SidebarRow, type SidebarSnooze, type SidebarSummary } from "vanish-native";
+import { Live, type ComposerHandoffAsk, type SidebarAction, type SidebarChat, type SidebarDetails, type SidebarDestination, type SidebarDirection, type SidebarDrop, type SidebarGroupVerb, type SidebarHit, type SidebarMark, type SidebarMenu, type SidebarName, type SidebarOptions, type SidebarProject, type SidebarRow, type SidebarSnooze, type SidebarSummary } from "vanish-native";
 import { client, findProject } from "../../shell/api";
 import { fixtureSidebar } from "./fixture";
 import { liveSidebar } from "./live-data";
@@ -11,6 +11,7 @@ export type {
   SidebarAction as Action,
   SidebarCardPart as CardPart,
   SidebarDetails as Details,
+  SidebarDestination as Destination,
   SidebarDraft as DraftRow,
   SidebarDrop as DropTarget,
   SidebarFold as FoldRow,
@@ -36,6 +37,10 @@ export interface SidebarData {
   keys(): readonly string[];
   /** The row of a key from `keys()`. Only what reads a row that changed runs again. */
   row(key: string): SidebarRow;
+  jump(number: number): SidebarDestination | null;
+  step(previous: boolean): SidebarDestination | null;
+  focus(key: string, direction: SidebarDirection): string | null;
+  threadRange(from: string, to: string): string[];
   summary(): SidebarSummary;
   projects(): readonly SidebarProject[];
   /** The project of a key from `projects()`. */

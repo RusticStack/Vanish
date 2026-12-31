@@ -90,7 +90,8 @@ export async function serve({ at, env }, program) {
 
   return {
     url,
-    env,
+    // The headless runner has no default data folder for the client's draft journal.
+    env: { ...env, VANISH_HOME: at("app") },
     pid: server.pid,
     call,
     project: (id, folder) => call("projects.mutate", { type: "project.create", commandId: `p:${id}`, projectId: id, title: id, workspaceRoot: folder }),

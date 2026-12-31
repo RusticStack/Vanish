@@ -237,6 +237,21 @@ fn the_ready_destination_can_be_chosen_while_another_is_still_checking() {
 #[test]
 fn a_chat_goes_on_at_the_other_computer_with_its_changes() {
     let world = World::new();
+    let source = world.here.peer();
+    let scheduled = source
+        .call::<m::ScheduledTasksUpsert>(json!({
+            "title": "Check the changes",
+            "prompt": "Run the checks here.",
+            "enabled": true,
+            "schedule": { "type": "once", "runAt": "2099-01-01T00:00:00Z" },
+            "projectId": "project-one",
+            "threadId": "thread-one",
+            "workspaceStrategy": { "type": "root" },
+            "modelSelection": { "instanceId": "devReplay", "model": "reply" },
+            "runtimeMode": "full-access",
+            "interactionMode": "default",
+        }))
+        .unwrap();
     let option = World::only_option(&world.here);
     assert_eq!(option["label"], "Laptop");
     assert_eq!(
@@ -260,6 +275,38 @@ fn a_chat_goes_on_at_the_other_computer_with_its_changes() {
         "dispatchMode": { "type": "start_immediately" },
     }));
     assert!(refused.is_err(), "the copy that stays is only read");
+
+    // A rejection also has a receipt naming the thread. It cannot count as delivery.
+    let ran = source
+        .call::<m::ScheduledTasksRunNow>(json!({ "id": scheduled["task"]["id"] }))
+        .unwrap();
+    let task = &ran["task"];
+    assert_eq!(task["lastRunStatus"], "failed", "{task}");
+    assert_eq!(task["threadId"], "thread-one");
+    assert!(
+        task["lastRunError"]
+            .as_str()
+            .is_some_and(|why| why.contains("Laptop")),
+        "{task}"
+    );
+
+    let chat = world.here.thread("thread-one");
+    let before = chat["checkpoints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|point| point["ordinalWithinScope"] == 0)
+        .unwrap();
+    let refused = world
+        .here
+        .peer()
+        .call::<m::DispatchCommand>(json!({
+            "type": "checkpoint.rollback", "commandId": "command:late-rewind",
+            "threadId": "thread-one", "scopeId": before["scopeId"], "checkpointId": before["id"],
+            "restoreFiles": false,
+        }))
+        .unwrap_err();
+    assert!(refused.to_string().contains("moved to Laptop"), "{refused}");
 }
 
 #[test]

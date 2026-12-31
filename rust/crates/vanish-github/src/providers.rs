@@ -21,6 +21,9 @@ pub struct Providers {
 pub struct Reading {
     pub pull: PullRequest,
     pub detail: Option<Detail>,
+    /// A complete Gitea comment read can serve both snoozes and watches.
+    /// A failed one leaves the status valid and the unread cursor untouched.
+    pub remarks: Option<Result<Vec<Comment>>>,
 }
 
 impl From<GitHub> for Providers {
@@ -98,8 +101,15 @@ impl Providers {
             .collect();
         let mut github = Vec::new();
         let mut grouped: BTreeMap<(&str, &str), Vec<usize>> = BTreeMap::new();
+        let mut active = tokio::task::JoinSet::new();
         for (i, reference) in refs.iter().enumerate() {
-            if reference.is_gitea() {
+            if reference.is_gitea() && with_checks.contains(reference) {
+                let providers = self.clone();
+                let remarks = with_remarks.contains(reference);
+                let reference = reference.clone();
+                active
+                    .spawn(async move { (i, providers.checked_gitea(&reference, remarks).await) });
+            } else if reference.is_gitea() {
                 grouped
                     .entry((&reference.host, &reference.repository))
                     .or_default()
@@ -114,54 +124,79 @@ impl Providers {
             .pull_requests_with_remarks(&requested, with_remarks)
             .await;
         for (i, result) in github.into_iter().zip(answers) {
-            out[i] = result.map(|pull| Reading { pull, detail: None });
+            out[i] = result.map(|pull| Reading {
+                pull,
+                detail: None,
+                remarks: None,
+            });
         }
         for ((host, slug), indexes) in grouped {
             let recent = self.gitea.list(host, slug, None).await;
             for index in indexes {
                 let reference = &refs[index];
-                out[index] = match &recent {
+                let pull = match &recent {
                     Err(error) => Err(error.clone()),
-                    Ok(found) => {
-                        self.read_gitea(
-                            reference,
-                            found,
-                            with_remarks.contains(reference),
-                            with_checks.contains(reference),
-                        )
-                        .await
-                    }
+                    Ok(found) => match found.iter().find(|row| row.number == reference.number) {
+                        Some(row) => Ok(row.clone()),
+                        // An older request can be outside the first page.
+                        None => self.gitea.pull_request(reference).await,
+                    },
                 };
+                out[index] = match pull {
+                    Ok(pull) => Ok(self
+                        .gitea_reading(reference, pull, None, with_remarks.contains(reference))
+                        .await),
+                    Err(error) => Err(error),
+                };
+            }
+        }
+        while let Some(answer) = active.join_next().await {
+            if let Ok((index, result)) = answer {
+                out[index] = result;
             }
         }
         out
     }
 
-    async fn read_gitea(
+    /// The list has neither reviews nor checks, so a known active reference needs only detail.
+    pub async fn checked_gitea(&self, reference: &PullRef, remarks: bool) -> Result<Reading> {
+        let detail = self.gitea.detail(reference).await?;
+        Ok(self
+            .gitea_reading(
+                reference,
+                detail.pull_request.clone(),
+                Some(detail),
+                remarks,
+            )
+            .await)
+    }
+
+    async fn gitea_reading(
         &self,
         reference: &PullRef,
-        recent: &[PullRequest],
+        mut pull: PullRequest,
+        detail: Option<Detail>,
         remarks: bool,
-        checks: bool,
-    ) -> Result<Reading> {
-        let (mut pull, detail) = match recent.iter().find(|row| row.number == reference.number) {
-            Some(pull) if !checks || pull.state != State::Open => (pull.clone(), None),
-            _ if checks => {
-                let detail = self.gitea.detail(reference).await?;
-                (detail.pull_request.clone(), Some(detail))
-            }
-            // An older request can be outside the first page.
-            _ => (self.gitea.pull_request(reference).await?, None),
+    ) -> Reading {
+        let remarks = if remarks && pull.state == State::Open {
+            let read = async {
+                let viewer = self.gitea.account(&reference.host).await?;
+                let rows = self.gitea.remarks(reference).await?;
+                pull.remarks = rows
+                    .iter()
+                    .filter(|remark| is_from_others(remark, Some(&viewer)))
+                    .cloned()
+                    .collect();
+                Ok(rows)
+            };
+            Some(read.await)
+        } else {
+            None
         };
-        if remarks {
-            let viewer = self.gitea.account(&reference.host).await?;
-            pull.remarks = self
-                .remarks(reference)
-                .await?
-                .into_iter()
-                .filter(|remark| is_from_others(remark, Some(&viewer)))
-                .collect();
+        Reading {
+            pull,
+            detail,
+            remarks,
         }
-        Ok(Reading { pull, detail })
     }
 }

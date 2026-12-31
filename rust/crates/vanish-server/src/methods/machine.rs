@@ -16,6 +16,7 @@ use crate::server::Server;
 /// Each reads the computer only while somebody asks or watches.
 pub(crate) struct Machine {
     pub(crate) editors: Editors,
+    pub(crate) config_probes: super::config::Probes,
     pub(crate) resources: HostResources,
     pub(crate) processes: Processes,
     pub(crate) local_servers: LocalServers,

@@ -13,13 +13,13 @@ use vanish_contracts::{
     OrchestrationV2ProviderTurn, OrchestrationV2Run, ProviderThreadId, RunId, ThreadId,
 };
 use vanish_db::rusqlite::Connection;
-use vanish_git::checkpoint::{CaptureInput, RestoreInput};
+use vanish_git::checkpoint::RestoreInput;
 
 use super::checkpoint::{nested_paths, ordinal_ref, record, scope_ref};
 use super::delivery::{native_thread_id, wire};
 use super::isolation::{SHARED_WORKSPACE_RESTORE_MESSAGE, restore_isolated};
 use super::{Effects, Failure};
-use crate::decide::thread_state::provider_turn_for_run;
+use crate::decide::thread_state::{ensure_not_moved, provider_turn_for_run};
 use crate::model::{DomainEvent, Effect, Error, EventBody, OpenSession, RollbackTarget, Write};
 use crate::store::reads;
 
@@ -90,11 +90,13 @@ fn shared_workspace() -> Failure {
     Failure::Execution(SHARED_WORKSPACE_RESTORE_MESSAGE.to_owned())
 }
 
-/// The message clients see. Only a held Git index lock gets its own explanation.
+/// Only known, local errors can be shared without giving clients raw Git or provider output.
 fn client_message(failure: &Failure) -> &'static str {
     let text = failure.describe();
     if text.contains("index.lock") || text.contains(INDEX_LOCKED) {
         INDEX_LOCKED
+    } else if matches!(failure, Failure::Execution(_)) && text.contains("Git LFS") {
+        "Cannot undo until Git LFS can restore this checkpoint locally. Check the large files and Git LFS settings, then try again."
     } else {
         ROLLBACK_FAILED
     }
@@ -471,8 +473,21 @@ impl Effects {
             Loaded::ProviderChanged => return Err(provider_changed(thread_id, rewind)),
             Loaded::Ready(context) => context,
         };
+        // A pre-upgrade rewind may already have been waiting for the snapshot lease.
+        ensure_not_moved(&context.thread, &effect.command_id)?;
         if context.has_active_run {
             return Err(invalid_target(thread_id, rewind));
+        }
+        // A crash between publishing a partial rewind and settling this effect must not
+        // turn it into another file restore or replace its outcome with a failure.
+        if context
+            .thread
+            .rollback_unrestored
+            .as_ref()
+            .and_then(Option::as_ref)
+            .is_some_and(|left| left.request_id == effect.command_id)
+        {
+            return Ok(());
         }
         let restore_files = rewind.restore_files;
         let checkpoint_status = wire(&context.checkpoint.status);
@@ -568,6 +583,29 @@ impl Effects {
             return Err(invalid_target(thread_id, rewind));
         }
 
+        let mut plans = Vec::new();
+        if restore_files {
+            let scopes: Vec<_> = std::iter::once(&context.scope)
+                .chain(&repositories)
+                .collect();
+            let mut nested = nested_paths(&scopes).await;
+            for (scope, checkpoint) in &restore_targets {
+                let _lock = self.inner.folders.lock(&scope.cwd).await;
+                let input = RestoreInput {
+                    cwd: PathBuf::from(&scope.cwd),
+                    checkpoint_ref: checkpoint.r#ref.to_string(),
+                    fallback_to_head: false,
+                    exclude_paths: nested.remove(&scope.id).unwrap_or_default(),
+                };
+                let Some(plan) = self.inner.checkpoints.prepare_restore(input).await? else {
+                    return Err(Failure::Execution(
+                        "Checkpoint ref is unavailable.".to_owned(),
+                    ));
+                };
+                plans.push(plan);
+            }
+        }
+
         let session_id = provider_thread
             .provider_session_id
             .clone()
@@ -626,16 +664,39 @@ impl Effects {
             .collect();
         // A first prompt stopped before the provider started left nothing to rewind.
         let never_started = native_thread_id(provider_thread).is_none() && turns.is_empty();
-        let rewound = if context.runs_to_rollback.is_empty() || never_started {
-            provider_thread.clone()
-        } else {
+        let changes_provider = !context.runs_to_rollback.is_empty() && !never_started;
+        let rewound = if changes_provider {
             session.session.rollback(target, turns).await?
+        } else {
+            provider_thread.clone()
         };
+        let mut partial = false;
         if restore_files {
-            let scopes: Vec<&OrchestrationV2CheckpointScope> = std::iter::once(&context.scope)
-                .chain(&repositories)
+            // Keep captures out of the entire restore, including compensation.
+            let mut paths: Vec<_> = restore_targets
+                .iter()
+                .map(|(scope, _)| &scope.cwd)
                 .collect();
-            self.restore_files(&restore_targets, &scopes).await?;
+            paths.sort_unstable();
+            paths.dedup();
+            let mut locks = Vec::with_capacity(paths.len());
+            for cwd in paths {
+                locks.push(self.inner.folders.lock(cwd).await);
+                self.inner.folders.stop_preparing(cwd);
+            }
+            for (scope, _) in &restore_targets {
+                self.inner.folders.forget_repository(&scope.id);
+            }
+            if let Err(error) = self.inner.checkpoints.restore_prepared(plans).await {
+                if !changes_provider {
+                    return Err(error.into());
+                }
+                // Replaying the provider rollback could discard another turn. Persist the
+                // conversation it returned and name every folder we could not rewind.
+                tracing::warn!(%thread_id, %error, "The conversation rewound but the files could not be restored");
+                unrestorable.extend(restore_targets.iter().map(|(scope, _)| *scope));
+                partial = true;
+            }
         }
         let labels = unrestorable
             .iter()
@@ -653,7 +714,9 @@ impl Effects {
         };
         // These wait on the folder's lock, which a turn-end capture can hold until its git
         // timeout; still before this effect ends, so the next baseline comes after them.
-        self.discard_snapshots(&committed).await;
+        if !partial {
+            self.discard_snapshots(&committed).await;
+        }
         Ok(())
     }
 
@@ -738,125 +801,6 @@ impl Effects {
             app_run_ordinal: context.target_ordinal,
             provider_turn: Box::new(turn),
         })
-    }
-
-    /// Restores every target, or puts back how the folders were.
-    async fn restore_files(
-        &self,
-        targets: &[(&OrchestrationV2CheckpointScope, OrchestrationV2Checkpoint)],
-        scopes: &[&OrchestrationV2CheckpointScope],
-    ) -> Result<(), Failure> {
-        for (scope, checkpoint) in targets {
-            let status = wire(&checkpoint.status);
-            if status != "ready" {
-                return Err(Failure::Execution(format!(
-                    "Checkpoint status is {status}."
-                )));
-            }
-            let cwd = Path::new(&scope.cwd);
-            if !self
-                .inner
-                .checkpoints
-                .has_ref(cwd, checkpoint.r#ref.as_ref())
-                .await?
-            {
-                return Err(Failure::Execution(
-                    "Checkpoint ref is unavailable.".to_owned(),
-                ));
-            }
-        }
-        let nested = nested_paths(scopes).await;
-        let mut snapshots: Vec<(PathBuf, String, Vec<String>)> = Vec::new();
-        let mut result = Ok(());
-        for (scope, checkpoint) in targets {
-            let excluded = nested.get(&scope.id).cloned().unwrap_or_default();
-            result = self
-                .restore_one(scope, checkpoint, excluded, &mut snapshots)
-                .await;
-            if result.is_err() {
-                break;
-            }
-        }
-        // A snapshot that could not be put back is the only copy of the folder before the rewind.
-        let mut unrecovered: HashSet<PathBuf> = HashSet::new();
-        if result.is_err() {
-            for (cwd, reference, excluded) in snapshots.iter().rev() {
-                let _lock = self.inner.folders.lock(&cwd.to_string_lossy()).await;
-                let restored = self
-                    .inner
-                    .checkpoints
-                    .restore(RestoreInput {
-                        cwd: cwd.clone(),
-                        checkpoint_ref: reference.clone(),
-                        fallback_to_head: false,
-                        exclude_paths: excluded.clone(),
-                    })
-                    .await;
-                if !matches!(restored, Ok(true)) {
-                    unrecovered.insert(cwd.clone());
-                    tracing::warn!(cwd = %cwd.display(), reference, "A failed rewind left a folder partly restored");
-                }
-            }
-        }
-        for (cwd, reference, _) in &snapshots {
-            if unrecovered.contains(cwd) {
-                continue;
-            }
-            let _lock = self.inner.folders.lock(&cwd.to_string_lossy()).await;
-            let deleted = self
-                .inner
-                .checkpoints
-                .delete_refs(cwd, std::slice::from_ref(reference))
-                .await;
-            if let Err(error) = deleted {
-                tracing::debug!(%error, "Kept a pre-rewind snapshot");
-            }
-        }
-        result
-    }
-
-    async fn restore_one(
-        &self,
-        scope: &OrchestrationV2CheckpointScope,
-        checkpoint: &OrchestrationV2Checkpoint,
-        excluded: Vec<String>,
-        snapshots: &mut Vec<(PathBuf, String, Vec<String>)>,
-    ) -> Result<(), Failure> {
-        let _lock = self.inner.folders.lock(&scope.cwd).await;
-        // Git restores populated submodules too, even without a target of their own.
-        self.inner.folders.stop_preparing(&scope.cwd);
-        let cwd = PathBuf::from(&scope.cwd);
-        let before = scope_ref(&scope.id, "pre-rewind");
-        // One an earlier failed rewind left is still the only copy of how the folder was.
-        if !self.inner.checkpoints.has_ref(&cwd, &before).await? {
-            let input = CaptureInput {
-                cwd: cwd.clone(),
-                checkpoint_ref: before.clone(),
-                previous_checkpoint_ref: None,
-                exclude_paths: excluded.clone(),
-            };
-            self.inner.checkpoints.capture(input, None).await?;
-        }
-        snapshots.push((cwd.clone(), before, excluded.clone()));
-        // What this process knew of the folder no longer holds.
-        self.inner.folders.forget_repository(&scope.id);
-        let restored = self
-            .inner
-            .checkpoints
-            .restore(RestoreInput {
-                cwd,
-                checkpoint_ref: checkpoint.r#ref.to_string(),
-                fallback_to_head: false,
-                exclude_paths: excluded,
-            })
-            .await?;
-        if restored {
-            Ok(())
-        } else {
-            Err(Failure::Execution(
-                "Checkpoint ref is unavailable.".to_owned(),
-            ))
-        }
     }
 
     /// Marks what came after the target as rolled back. `None`: the thread was deleted meanwhile.

@@ -2,6 +2,7 @@
 //! it does for those of its own workflows; the run with its time limits and tries stays here.
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use http::{Method, Request, Response, StatusCode};
@@ -14,7 +15,7 @@ use vanish_core::store::reads;
 use vanish_core::threads::{ThreadError, Wait};
 use vanish_http::{Body, empty, json_response, read_body};
 use vanish_peers::{CallError, Directory, call};
-use vanish_workflows::host::{AgentEnd, AgentStart, AgentTurn, HostError};
+use vanish_workflows::host::{AgentEnd, AgentLaunch, AgentStart, AgentTurn, HostError};
 
 use super::agents;
 use crate::server::Server;
@@ -55,6 +56,9 @@ enum Question {
     Stop {
         turn: AgentTurn,
     },
+    CancelLaunch {
+        launch: AgentLaunch,
+    },
 }
 
 /// What a wait gives.
@@ -69,11 +73,12 @@ enum Trouble {
     /// Asking again cannot help.
     Final(String),
     Later(String),
+    Lost(String),
 }
 
 impl From<Trouble> for HostError {
     fn from(trouble: Trouble) -> Self {
-        let (Trouble::Final(message) | Trouble::Later(message)) = trouble;
+        let (Trouble::Final(message) | Trouble::Later(message) | Trouble::Lost(message)) = trouble;
         Self::Failed(message)
     }
 }
@@ -107,6 +112,11 @@ impl<'a> There<'a> {
         let Some(address) = computer.address else {
             return Err(off());
         };
+        if let Question::Start { step, .. } = question
+            && step.cancelled.load(Ordering::Acquire)
+        {
+            return Err(Trouble::Final("Its workflow run was cancelled.".to_owned()));
+        }
         let asked = call(&address, Method::POST, PATH, Some(question), within).await;
         asked.map_err(|error| match error {
             CallError::Off(_) => off(),
@@ -116,7 +126,7 @@ impl<'a> There<'a> {
             CallError::Refused { status, message } if status.is_client_error() => {
                 Trouble::Final(message)
             }
-            error => Trouble::Later(error.to_string()),
+            error => Trouble::Lost(error.to_string()),
         })
     }
 
@@ -131,7 +141,7 @@ impl<'a> There<'a> {
         loop {
             match self.ask(question, within).await {
                 Ok(answer) => return Ok(answer),
-                Err(Trouble::Later(why)) => {
+                Err(Trouble::Later(why) | Trouble::Lost(why)) => {
                     tracing::debug!(why, there = %self.id, "a step elsewhere is asked after again");
                     tokio::time::sleep(pause).await;
                     pause = (pause * 2).min(LONGEST_PAUSE);
@@ -149,16 +159,27 @@ impl<'a> There<'a> {
         let step = Box::new(step);
         let question = Question::Start { step, run_on };
         let mut pause = FIRST_PAUSE;
-        for _ in 0..STARTS {
-            match self.ask::<AgentTurn>(&question, START_WITHIN).await {
+        let mut retries = STARTS;
+        let mut uncertain = false;
+        loop {
+            let trouble = match self.ask::<AgentTurn>(&question, START_WITHIN).await {
                 Ok(turn) => return Ok(self.own(turn)),
-                Err(trouble @ Trouble::Final(_)) => return Err(trouble.into()),
-                Err(Trouble::Later(_)) => tokio::time::sleep(pause).await,
+                Err(trouble) => trouble,
+            };
+            // Going offline after a lost reply doesn't mean that the first request failed.
+            uncertain |= matches!(trouble, Trouble::Lost(_));
+            if retries == 0 || matches!(trouble, Trouble::Final(_)) {
+                let error = HostError::from(trouble);
+                return Err(if uncertain {
+                    HostError::Unconfirmed(error.to_string())
+                } else {
+                    error
+                });
             }
+            tokio::time::sleep(pause).await;
+            retries -= 1;
             pause *= 2;
         }
-        let turn = self.ask::<AgentTurn>(&question, START_WITHIN).await?;
-        Ok(self.own(turn))
     }
 
     fn own(&self, turn: AgentTurn) -> AgentTurn {
@@ -196,6 +217,13 @@ impl<'a> There<'a> {
         let turn = turn.clone();
         Ok(self.ask(&Question::Stop { turn }, ANSWER_WITHIN).await?)
     }
+
+    pub(super) async fn cancel_launch(&self, launch: &AgentLaunch) -> Result<(), HostError> {
+        let launch = launch.clone();
+        Ok(self
+            .ask(&Question::CancelLaunch { launch }, ANSWER_WITHIN)
+            .await?)
+    }
 }
 
 fn refuse(status: StatusCode, message: &str) -> Response<Body> {
@@ -219,9 +247,25 @@ pub(crate) async fn answer(server: Arc<Server>, request: Request<Incoming>) -> R
         Ok(body) => body,
         Err(error) => return error.response(),
     };
-    let Ok(question) = serde_json::from_slice::<Question>(&body) else {
+    let Some(question) = std::str::from_utf8(&body)
+        .ok()
+        .and_then(|text| vanish_contracts::json::from_str::<Question>(text).ok())
+    else {
         return empty(StatusCode::BAD_REQUEST);
     };
+    let here = |id: Option<&str>| id.map(str::trim) == Some(server.steps.environment_id.as_str());
+    let addressed_here = match &question {
+        Question::Start { step, .. } => here(step.environment.as_deref()),
+        Question::Stop { turn } => here(turn.environment_id.as_deref()),
+        Question::CancelLaunch { launch } => here(launch.environment.as_deref()),
+        Question::Wait { .. } | Question::End { .. } => true,
+    };
+    if !addressed_here {
+        return refuse(
+            StatusCode::CONFLICT,
+            "That step belongs to another computer.",
+        );
+    }
     match question {
         Question::Start { step, run_on } => {
             // On its own, so that a chat that is being started is not left half made.
@@ -266,5 +310,8 @@ pub(crate) async fn answer(server: Arc<Server>, request: Request<Incoming>) -> R
             answered(end)
         }
         Question::Stop { turn } => answered(agents::interrupt(&server.threads, &turn).await),
+        Question::CancelLaunch { launch } => {
+            answered(agents::cancel_launch(&server.threads, &launch).await)
+        }
     }
 }

@@ -358,18 +358,30 @@ impl ClaudeApp for ClaudeLink {
         mut options: vanish_claude::SessionOptions,
     ) -> BoxFuture<'a, vanish_claude::SessionOptions> {
         Box::pin(async move {
-            // Scripts are run by Node, which would get the arguments.
+            // For a script the SDK starts Node. Place that interpreter inside the scope
+            // so that it receives the script and the CLI flags after the launcher arguments.
             let is_script = options.executable.extension().is_some_and(|extension| {
                 ["js", "mjs", "tsx", "ts", "jsx"]
                     .iter()
                     .any(|script| extension == *script)
             });
-            if is_script {
-                return options;
-            }
-            let command = options.executable.to_string_lossy().into_owned();
+            let command = if is_script {
+                if !cfg!(target_os = "linux") {
+                    return options;
+                }
+                let Some(account) = self.link.account.claude() else {
+                    return options;
+                };
+                account.worker().runtime()
+            } else {
+                &options.executable
+            };
+            let command = command.to_string_lossy().into_owned();
             let path = options.account.environment().remove("PATH");
-            if let Some(placed) = self.link.place("claude", command, path).await {
+            if let Some(mut placed) = self.link.place("claude", command, path).await {
+                if is_script {
+                    placed.push(options.executable.to_string_lossy().into_owned());
+                }
                 let mut placed = placed.into_iter();
                 options.executable = placed.next().unwrap_or_default().into();
                 options.executable_args = placed.collect();
