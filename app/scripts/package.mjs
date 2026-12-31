@@ -1,7 +1,7 @@
 // Makes everything one system needs, from a clean checkout:
 //   node app/scripts/package.mjs windows|linux|android [--out <folder>] [--linux <folder>] [--trial] [--play]
 //                                                      [--part app|server | --finish]
-// Windows gets installers and zips, Linux tar.gz archives, Android an APK. They land in app/.nsh/out,
+// Windows gets installers and zips, Linux tar.gz archives, Android an APK or Play bundle. They land in app/.nsh/out,
 // or in the folder of --out. Vanish is the offline bundle, VanishDesktop the compact option.
 //
 // --linux names what rust/scripts/build-linux.sh wrote; without it the script is run here. Windows
@@ -150,6 +150,8 @@ if (target === "android") {
   process.env.NSH = nsh;
   const format = values.play ? "aab" : "apk";
   withConfig(change, () => run(process.execPath, [join(app, "scripts/package-android.mjs"), "--format", format, "--out", out]));
+  // Only the standalone updater produces a versioned copy.
+  if (values.play) renameSync(join(out, `${name}.aab`), join(out, `${name}-${version}-android-aarch64.aab`));
   for (const file of readdirSync(out).filter((file) => file.endsWith(`.${format}`))) console.log(`${mb(join(out, file))}  ${join(out, file)}`);
   process.exit(0);
 }
