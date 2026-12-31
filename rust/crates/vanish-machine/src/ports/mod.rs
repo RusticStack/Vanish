@@ -11,7 +11,6 @@ mod listeners;
 mod stop;
 
 use std::collections::{HashMap, HashSet};
-use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
@@ -26,6 +25,7 @@ use vanish_contracts::{
     PreviewStopLocalServerError as StopError, PreviewStopLocalServerErrorReason as StopReason,
     PreviewStopLocalServerInput, ThreadId,
 };
+use vanish_terminal::HostFuture;
 
 use crate::live::{Live, Watch};
 use crate::time::{date, now_ms};
@@ -71,12 +71,12 @@ pub trait CommandStops: Send + Sync {
         &'a self,
         launcher: u32,
         script: &'a str,
-    ) -> Pin<Box<dyn Future<Output = Option<(ThreadId, String)>> + Send + 'a>>;
+    ) -> HostFuture<'a, Option<(ThreadId, String)>>;
 
     /// The command is about to be signaled.
-    fn stopped<'a>(&'a self, command: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+    fn stopped<'a>(&'a self, command: &'a str) -> HostFuture<'a, ()>;
     /// The signal never reached it: it still runs, or ended by itself.
-    fn abandoned<'a>(&'a self, command: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+    fn abandoned<'a>(&'a self, command: &'a str) -> HostFuture<'a, ()>;
 }
 
 #[derive(Default)]
