@@ -1,6 +1,7 @@
 // Stands in for ext/vanish-native/src/accounts.rs: only the shapes, because the pages show the
 // invented accounts of features/settings/accounts/fixture.ts.
-type Agent = "claude" | "codex" | "antigravity";
+import type { Provider } from "./types";
+
 interface AccountVariable { name: string; value: string; sensitive: boolean }
 interface AccountSetting { key: string; value: string }
 interface AccountModel { slug: string; name: string; isCustom: boolean; hidden: boolean; favorite: boolean; optionsFrom?: string | null; notes: string[] }
@@ -8,7 +9,7 @@ interface LimitWindow { id: string; label: string; usedPercent: number; resetsAt
 export interface AccountLimits { windows: LimitWindow[]; needsUsageAccess: boolean; unavailable?: "unsupported" | "probeFailed" | null; message?: string | null }
 interface ProgramUpdate { latestVersion?: string | null; canUpdate: boolean; command?: string | null; required: boolean; phase: "idle" | "running" | "failed"; message?: string | null }
 export interface Account {
-  id: string; provider: Agent; name?: string | null; color?: string | null; enabled: boolean; offIn: string[]; defaultModel?: string | null; builtIn: boolean; changed: boolean;
+  id: string; provider: Provider; name?: string | null; color?: string | null; enabled: boolean; offIn: string[]; defaultModel?: string | null; builtIn: boolean; changed: boolean;
   installed: boolean; canInstall: boolean; version?: string | null; status: "checking" | "ready" | "warning" | "error"; auth: "authenticated" | "unauthenticated" | "unknown";
   email?: string | null; plan?: string | null; message?: string | null; usageAccess: boolean; models: AccountModel[]; environment: AccountVariable[]; settings: AccountSetting[];
   limits?: AccountLimits | null; update?: ProgramUpdate | null;
@@ -17,7 +18,7 @@ interface ServerAccounts { server: string; loaded: boolean; failure?: string | n
 interface AccountEdit { name?: string | null; color?: string | null; enabled?: boolean | null; usageAccess?: boolean | null; environment?: AccountVariable[] | null; settings?: AccountSetting[] | null }
 interface AccountsModule {
   now(): ServerAccounts[]; onChange(listener: (accounts: ServerAccounts[]) => void): () => void;
-  refresh(server: string, id: string | null): Promise<void>; add(server: string, provider: Agent, name: string, color: string | null): Promise<string>;
+  refresh(server: string, id: string | null): Promise<void>; add(server: string, provider: Provider, name: string, color: string | null): Promise<string>;
   change(server: string, id: string, edit: AccountEdit): Promise<void>; remove(server: string, id: string): Promise<void>; useInProject(server: string, id: string, project: string, used: boolean): Promise<void>; setDefault(server: string, id: string | null): Promise<void>;
   hideModels(server: string, id: string, slugs: string[], hidden: boolean): Promise<void>; setFavorite(server: string, id: string, slug: string, favorite: boolean): Promise<void>;
   moveModel(server: string, id: string, slug: string, down: boolean): Promise<void>; addModel(server: string, id: string, slug: string): Promise<void>;
@@ -61,10 +62,10 @@ export const Machines = new Proxy({}, { get: () => { throw new Error("Machines i
 // Stands in for ext/vanish-native/src/orca.rs in the same way.
 export interface OrcaFinding {
   recoverHistory: boolean;
-  accounts: { key: string; provider: Agent; label: string; organization?: string | null; needsSignIn: boolean; inOrcaFolder: boolean }[];
+  accounts: { key: string; provider: Provider; label: string; organization?: string | null; needsSignIn: boolean; inOrcaFolder: boolean }[];
   servers: { key: string; label: string; configHost?: string | null; host: string; port: number; user?: string | null }[];
   projects: { key: string; name: string; path: string; hidden: boolean; fromChats: boolean; missing: boolean; worktrees: string[] }[];
-  chats: { key: string; provider: Agent; title: string; project?: string | null; updatedAt: string; open: boolean; historyOnly?: number | null }[];
+  chats: { key: string; provider: Provider; title: string; project?: string | null; updatedAt: string; open: boolean; historyOnly?: number | null }[];
   reasons: string[]; leftOut: { what: string; reason: string }[]; warnings: string[]; present: string[]; removed: string[];
 }
 interface OrcaPicks { reviewed: string[]; items: { key: string; choice: "take" | "copy" | "skip" | "history" }[] }

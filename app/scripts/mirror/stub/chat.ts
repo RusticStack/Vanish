@@ -170,7 +170,7 @@ export interface ChatFold {
 }
 interface ChatStarting { label: string; provider?: Provider | null }
 export interface ChatModel { provider?: Provider | null; name: string; hint: string }
-export interface ChatNamed { label: string; detail: string | null; path: string | null; provider: "claude" | "codex" | "antigravity" | "devin" | "grok" | null }
+export interface ChatNamed { label: string; detail: string | null; path: string | null; provider: Provider | null }
 export interface ChatHandoff { from: ChatModel[]; to: ChatModel }
 
 export interface ChatMarker {
