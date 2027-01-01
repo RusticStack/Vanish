@@ -75,7 +75,7 @@ pub fn goal(data: &ChatData) -> Option<Goal> {
         ));
     }
     let driver = thread.driver.as_str();
-    let can_clear = driver != "antigravity";
+    let can_clear = !matches!(driver, "antigravity" | "devin" | "grok");
     Some(Goal {
         title,
         objective: goal.objective.clone(),

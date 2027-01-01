@@ -1002,14 +1002,16 @@ impl Translator {
         if self.stopped_tools.remove(id) {
             return;
         }
-        // A workflow's launch result says where the run keeps its files; it goes on running.
-        if let Some(at) = self.task_of(id)
+        // The launch tool finishes when it hands back the handles. The workflow keeps running.
+        if !failed
+            && let Some(at) = self.task_of(id)
             && let Some(handles) = structured.and_then(workflow::run_handles)
         {
             let info = &mut self.subagents[at].info;
             info.workflow =
                 workflow::merge(info.workflow.as_ref(), None, Some(handles), &Value::Null);
             out.events.push_back(Event::Subagent(info.clone()));
+            self.end_tool(id, Status::Completed, &output, out);
             return;
         }
         if let Some(at) = self.task_of(id)
@@ -1963,5 +1965,62 @@ fn retry_failure(message: &Value) -> Failure {
         code: Some(status.map_or_else(|| error.to_owned(), |s| format!("api_error_{s}"))),
         retryable: Some(true),
         resets_at: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Account, SessionStart};
+
+    #[test]
+    fn workflow_launch_finishes_while_its_child_keeps_running() {
+        let options = SessionOptions::new(
+            Account {
+                config_dir: None,
+                base_env: Some(Default::default()),
+            },
+            "claude".into(),
+            "test",
+            SessionStart::New {
+                id: "session".to_owned(),
+            },
+        );
+        let mut translator = Translator::new(&options);
+        let mut out = Out::default();
+        translator.start_tool("launch", "Workflow", json!({}), None, &mut out);
+        translator.task_started(
+            &json!({
+                "task_type":"local_workflow", "task_id":"task", "tool_use_id":"launch",
+                "workflow_name":"receipt", "description":"Return a word"
+            }),
+            &mut out,
+        );
+        translator.user(&json!({
+            "message":{"content":[{"type":"tool_result","tool_use_id":"launch","content":"Started"}]},
+            "tool_use_result":{"taskType":"local_workflow","runId":"receipt-1"}
+        }), &mut out);
+        let statuses = out
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                Event::Tool(call) if call.id == "launch" => Some(call.status),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(statuses, [Status::Running, Status::Completed]);
+        assert!(translator.tools.is_empty());
+        assert_eq!(translator.subagents[0].info.status, Status::Running);
+        assert!(
+            translator.subagents[0]
+                .info
+                .workflow
+                .as_ref()
+                .is_some_and(|workflow| workflow
+                    .run_handles
+                    .as_ref()
+                    .and_then(|handles| handles.run_id.as_deref())
+                    == Some("receipt-1"))
+        );
     }
 }

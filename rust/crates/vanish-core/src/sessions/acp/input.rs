@@ -12,8 +12,8 @@ use vanish_contracts::{ChatAttachment, ProviderInteractionMode};
 use crate::model::TurnInput;
 use crate::sessions::attachments::{attachment_path, text_with_attachment_paths};
 use crate::sessions::instructions::{
-    BROWSER_TOOL_INSTRUCTIONS, DEVICE_TOOL_INSTRUCTIONS, Runtime, orchestration_instructions,
-    primary_instructions, runtime_instructions,
+    BROWSER_TOOL_INSTRUCTIONS, DELEGATED_TASK, DEVICE_TOOL_INSTRUCTIONS, Runtime,
+    orchestration_instructions, primary_instructions, runtime_instructions,
 };
 use crate::sessions::mcp::McpSession;
 use crate::sessions::mentions::mentions;
@@ -77,6 +77,57 @@ pub(super) fn skill_commands(
     (commands.join(" "), rest.trim_start())
 }
 
+/// Grok recognizes just one leading skill. A dollar sign in the rest of the
+/// prompt can be a shell variable, including one that happens to name a skill.
+pub(super) fn grok_skill<'a>(
+    text: &'a str,
+    from: usize,
+    skills: &std::collections::HashSet<&str>,
+) -> (String, std::borrow::Cow<'a, str>) {
+    let user = text[from..].trim_start();
+    if let Some((at, name)) = mentions(user).next()
+        && at.start == 0
+        && user.starts_with('$')
+        && skills.contains(name)
+        && user[at.end..]
+            .chars()
+            .next()
+            .is_none_or(char::is_whitespace)
+    {
+        let rest = &user[at.end..];
+        if from == 0 {
+            return (String::new(), format!("/{name}{rest}").into());
+        }
+        // Put it before any quoted handoff so Grok can expand it.
+        return (
+            format!("/{name}"),
+            format!("{}{rest}", &text[..from]).into(),
+        );
+    }
+    (String::new(), text.into())
+}
+
+/// Devin understands slash commands in place. Only rewrite the user's prose,
+/// never a code sample or an earlier chat quoted in a handoff.
+pub(super) fn devin_skills<'a>(
+    text: &'a str,
+    from: usize,
+    skills: &std::collections::HashSet<&str>,
+) -> std::borrow::Cow<'a, str> {
+    let user = &text[from..];
+    let mut result = std::borrow::Cow::Borrowed(text);
+    for (at, name) in mentions(user) {
+        if skills.contains(name)
+            && user[at.clone()].starts_with('$')
+            && !vanish_acp::ends_inside_code(&user[..at.start])
+        {
+            let start = from + at.start;
+            result.to_mut().replace_range(start..start + 1, "/");
+        }
+    }
+    result
+}
+
 /// A message with its files, ready to be sent.
 #[derive(Debug, Default)]
 pub(super) struct Message {
@@ -92,11 +143,12 @@ pub(super) struct Message {
 
 /// Reads the attachments. The error text is for the user.
 pub(super) async fn message(
-    (commands, text): (String, &str),
+    (commands, text): (String, std::borrow::Cow<'_, str>),
     attachments: &[ChatAttachment],
     dir: &Path,
     info: &SessionInfo,
 ) -> Result<Message, String> {
+    let text = text.as_ref();
     let slash_command = is_slash_command(text);
     let text = text_with_attachment_paths(text, attachments, dir)
         .trim()
@@ -173,6 +225,9 @@ impl Message {
             parts.push(orchestration_instructions().trim().to_owned());
             parts.push(DEFERRED_TOOLS.to_owned());
         }
+        if crate::sessions::suggestion::is_delegated(&turn.app_thread) {
+            parts.push(DELEGATED_TASK.to_owned());
+        }
         if let Some(primary) = turn
             .primary_repository
             .as_ref()
@@ -186,6 +241,9 @@ impl Message {
             model: Some(&turn.model_selection.model),
             reasoning_effort: info
                 .option("thought_level")
+                .or_else(|| info.option("thinking"))
+                .or_else(|| info.option("reasoning_effort"))
+                .or_else(|| info.option("effort"))
                 .and_then(|option| option["currentValue"].as_str()),
             without_pull_request_linking: super::settings::carries_system_prompt(info),
             policy: Some(policy),
@@ -274,6 +332,37 @@ mod tests {
             slash_command: is_slash_command(text),
             ..Message::default()
         }
+    }
+
+    #[test]
+    fn grok_only_expands_a_leading_skill_in_user_text() {
+        let known = std::collections::HashSet::from(["tree", "plugin:ship"]);
+        assert_eq!(
+            grok_skill("  $tree check $tree", 0, &known).1,
+            "/tree check $tree"
+        );
+        assert_eq!(grok_skill("$plugin:ship", 0, &known).1, "/plugin:ship");
+        for plain in ["$PATH", "echo $tree", "$tree.md", "$tree!", "`$tree`"] {
+            assert_eq!(grok_skill(plain, 0, &known).1, plain);
+        }
+        let (command, text) = grok_skill("Earlier $tree\n$tree test", 14, &known);
+        assert_eq!(command, "/tree");
+        assert_eq!(text, "Earlier $tree\n test");
+    }
+
+    #[test]
+    fn devin_skills_only_replace_known_names_in_user_prose() {
+        let prefix = "Earlier: $review\n```\n";
+        let input = format!(
+            "{prefix}Use $review here, skip $PATH and `let x = $review`.\n```sh\necho $review\n```\n$ship"
+        );
+        let known = std::collections::HashSet::from(["review", "ship"]);
+        assert_eq!(
+            devin_skills(&input, prefix.len(), &known),
+            format!(
+                "{prefix}Use /review here, skip $PATH and `let x = $review`.\n```sh\necho $review\n```\n/ship"
+            )
+        );
     }
 
     #[test]

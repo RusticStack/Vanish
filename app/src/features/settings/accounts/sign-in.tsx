@@ -6,7 +6,7 @@ import { Button, Field, Icon, Input, Select, SettingsRow, Spinner } from "../../
 import type { Account, AuthInteraction, AuthState } from "./data";
 import { attempt, openWebPage, useCopy } from "./parts";
 import { accountsData } from "./source";
-import { isSigningIn, maskEmail, programNames } from "./words";
+import { isSigningIn, maskEmail, programNames, usesCliProfile } from "./words";
 
 /** An address that shows in full only after a press, so that a shared screen does not give it away. */
 export function Email(props: { email: string }) {
@@ -145,6 +145,17 @@ function Steps(props: { server: string; account: Account; auth: AuthState }) {
 /** Who is signed in, and the buttons to change that. */
 export function SignInRow(props: { server: string; account: Account; title?: string; /** Begins by itself, once the program was found. */ begin?: boolean }) {
   const data = accountsData();
+  const provider = untracked(() => props.account.provider);
+  if (usesCliProfile(provider)) {
+    const signIn = provider === "devin"
+      ? "Run devin auth login on the computer running Vanish. Refresh here after signing in."
+      : "Run grok login on the computer running Vanish. Refresh here after signing in.";
+    return (
+      <SettingsRow title={props.title ?? "CLI account"} description={props.account.status === "ready" ? "Refresh to check for new models or changes to your CLI account." : signIn}>
+        <Button size="sm" variant="outline" label="Refresh" accessibilityLabel={`Refresh ${programNames[provider]} models`} disabled={!props.account.enabled || !props.account.installed} loading={data.state(props.server).checking} onPress={() => void attempt("Could not refresh the account", () => data.refresh(props.server, props.account.id))} />
+      </SettingsRow>
+    );
+  }
   const auth = data.signIn(untracked(() => props.server), untracked(() => props.account.id));
   const methods = () => auth().methods;
   const method = signal<string | null>(null);

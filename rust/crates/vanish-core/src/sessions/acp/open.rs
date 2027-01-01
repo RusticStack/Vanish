@@ -11,12 +11,12 @@ use vanish_contracts::{
     OrchestrationV2ProviderThread, OrchestrationV2ProviderThreadStatus,
 };
 
+use super::Shared;
 use super::process::Handle;
 use super::records::read;
 use super::session::AcpSession;
 use super::settings::{Source, session_options};
 use super::state::{Beginning, SIGN_IN, State};
-use super::{CAPABILITIES, Shared};
 use crate::ids;
 use crate::model::{OpenSession, Opened, ProviderError, ProviderErrorKind, ProviderResult};
 use crate::sessions::bridge::strong_ref;
@@ -37,8 +37,8 @@ pub(super) fn failed(
 /// Why there is no agent.
 #[derive(Debug, thiserror::Error)]
 pub(super) enum ConnectError {
-    #[error("{SIGN_IN}")]
-    SignIn,
+    #[error("{0}")]
+    SignIn(&'static str),
     #[error(
         "Antigravity CLI {found} is too old: version {minimum} or later is needed, because older \
          versions share one Google sign-in between all profiles. Run `agy update`, then retry."
@@ -69,9 +69,13 @@ pub(super) async fn connect(
         .connect(options)
         .await
         .map_err(|error| match error {
-            Error::AuthRequired(_) => ConnectError::SignIn,
+            Error::AuthRequired(_) => {
+                ConnectError::SignIn(shared.cli().map_or(SIGN_IN, vanish_acp::Cli::sign_in))
+            }
             // The only thing that is refused before a request goes out.
-            Error::Invalid(_) if options.fork.is_some() => ConnectError::NoFork,
+            Error::Invalid(_) if options.fork.is_some() && shared.cli().is_none() => {
+                ConnectError::NoFork
+            }
             error => ConnectError::Agent(error),
         })?;
     let old = info
@@ -89,8 +93,14 @@ pub(super) async fn connect(
 }
 
 /// What this program can do besides what every supported one can.
-fn capabilities(info: &SessionInfo) -> OrchestrationV2ProviderCapabilities {
-    let mut capabilities = CAPABILITIES.clone();
+fn capabilities(shared: &Shared, info: &SessionInfo) -> OrchestrationV2ProviderCapabilities {
+    let mut capabilities = shared.capabilities();
+    if shared.cli().is_some() {
+        capabilities.sessions.supports_model_switch_in_session = info.option("model").is_some();
+        capabilities
+            .sessions
+            .supports_runtime_mode_switch_in_session = !info.mode_ids().is_empty();
+    }
     let loads = info.agent["agentCapabilities"]["loadSession"] == true;
     capabilities.threads.can_fork_thread = info.can_fork();
     capabilities.threads.can_read_thread_snapshot = loads;
@@ -158,7 +168,7 @@ pub(super) async fn open(shared: Arc<Shared>, request: OpenSession) -> ProviderR
     let options = session_options(&shared, &request.runtime_policy, mcp.as_ref(), source);
     let (agent, info) = connect(&shared, &options).await.map_err(|error| {
         match (&error, &request.provider_thread) {
-            (ConnectError::SignIn, _) => {
+            (ConnectError::SignIn(_), _) => {
                 let mut failure = open_failed(&error);
                 failure.kind = ProviderErrorKind::SignInRequired;
                 failure
@@ -198,7 +208,7 @@ pub(super) async fn open(shared: Arc<Shared>, request: OpenSession) -> ProviderR
         "status": "ready",
         "cwd": options.cwd.to_string_lossy(),
         "model": request.model_selection.model,
-        "capabilities": capabilities(&info),
+        "capabilities": capabilities(&shared, &info),
         "createdAt": now,
         "updatedAt": now,
         "lastError": null,

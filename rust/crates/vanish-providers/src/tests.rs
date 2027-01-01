@@ -1096,6 +1096,143 @@ impl crate::adapters::ChatHost for NoTools {
     }
 }
 
+#[tokio::test]
+async fn claude_code_mode_requires_an_explicit_account_choice() {
+    let setup = Setup::new();
+    let flag = "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE";
+    for (value, sensitive, expected) in [
+        ("1", false, Some("1")),
+        ("0", false, Some("0")),
+        ("1", true, None),
+        ("other", false, None),
+    ] {
+        let providers = setup.start(&json!({"claudeAgent":{
+            "driver":"claudeAgent","config":{"binaryPath":fake("claude")},
+            "environment":[{"name":flag,"value":value,"sensitive":sensitive},
+                {"name":"PRIVATE_VALUE","value":"example","sensitive":true}]
+        }}));
+        let account = providers.account(&id("claudeAgent")).unwrap();
+        let chat = account.claude().unwrap().chat(None).unwrap();
+        let env = chat.settings.get("env").and_then(Value::as_object);
+        assert_eq!(env.and_then(|e| e.get(flag)?.as_str()), expected);
+        assert!(env.is_none_or(|e| !e.contains_key("PRIVATE_VALUE")));
+    }
+}
+
+#[tokio::test]
+async fn cli_agents_are_opt_in_and_keep_the_choices_reported_by_the_program() {
+    let setup = Setup::new();
+    let providers = setup.start(&json!({}));
+    for driver in ["devin", "grok"] {
+        let snapshot = providers.snapshot(&id(driver)).unwrap();
+        assert!(!snapshot.enabled && snapshot.status == State::Disabled);
+        assert!(snapshot.models.is_empty());
+        assert!(!snapshot.setup.as_ref().unwrap().can_authenticate);
+    }
+    let modes = |values: &[&str]| {
+        values
+            .iter()
+            .map(|id| json!({"value":id}))
+            .collect::<Vec<_>>()
+    };
+    for (driver, available, args, expected) in [
+        (
+            "devin",
+            modes(&["ask", "accept-edits", "smart", "plan", "bypass"]),
+            vec!["acp", "--process-model", "in-process"],
+            json!([
+                "approval-required",
+                "auto-accept-edits",
+                "auto",
+                "full-access"
+            ]),
+        ),
+        (
+            "grok",
+            modes(&[]),
+            vec!["--no-auto-update", "agent", "stdio"],
+            json!(["approval-required"]),
+        ),
+    ] {
+        let program = setup.path(&format!(
+            "a {driver} program{}",
+            std::env::consts::EXE_SUFFIX
+        ));
+        crate::process::write_empty_program(&program);
+        let providers = setup.start(
+            &json!({(driver):{"driver":driver,"enabled":true,"config":{"binaryPath":program}}}),
+        );
+        let account = providers.account(&id(driver)).unwrap();
+        let cli = account.cli().unwrap();
+        let launch = cli.launch().unwrap();
+        assert_eq!(launch.program, program);
+        assert_eq!(launch.args, args);
+        assert!(launch.auth_method.is_none());
+        let mut info = vanish_acp::SessionInfo {
+            config_options: json!([
+                {"type":"select","id":"mode","category":"mode","currentValue":"accept-edits","options":available},
+                {"type":"select","id":"model","category":"model","currentValue":"oak","options":[
+                    {"group":"models","options":[{"value":"oak","name":"Oak"},{"value":"elm","name":"Elm"}]}]},
+                {"type":"select","id":"thinking","category":"thinking","currentValue":"high","options":[
+                    {"value":"off"},{"value":"high"},{"value":"high"}]},
+                {"type":"boolean","id":"fast","currentValue":true},
+                {"type":"select","id":"thinking","options":[{"value":"stale"}]},
+            ]),
+            ..vanish_acp::SessionInfo::default()
+        };
+        let mut first = providers.snapshot(account.id()).unwrap();
+        cli.learn(&mut first, &info, None);
+        let view = json!(&first);
+        assert_eq!(view["supportedRuntimeModes"], expected);
+        assert_eq!(view["showInteractionModeToggle"], driver == "devin");
+        assert_eq!(first.models.len(), 2);
+        let choices = &view["models"][0]["capabilities"]["optionDescriptors"];
+        assert_eq!(choices.as_array().unwrap().len(), 2);
+        assert_eq!(choices[0]["role"], "reasoning");
+        assert_eq!(choices[0]["options"].as_array().unwrap().len(), 2);
+        assert_eq!(choices[0]["currentValue"], "high");
+        assert_eq!(choices[1]["currentValue"], true);
+        assert_eq!(first.auth.status, Auth::Unknown);
+        let mut chat = first.clone();
+        let cwd = setup.path("project with spaces");
+        info.commands = json!([{"name":"explain"},{"name":"explain"},{"name":"$ship"},{"name":"review","_meta":{"cognition.ai/category":"Skills"}}]);
+        info.config_options[2]["currentValue"] = json!("off");
+        info.config_options[3]["currentValue"] = json!(false);
+        cli.learn(&mut chat, &info, Some(&cwd));
+        assert_eq!(chat.models[0].capabilities, first.models[0].capabilities);
+        let workspace = &chat.workspace_snapshots.as_ref().unwrap()[0];
+        assert_eq!(
+            workspace.slash_commands.len(),
+            if driver == "devin" { 1 } else { 2 }
+        );
+        assert_eq!(
+            workspace.skills.len(),
+            if driver == "devin" { 2 } else { 1 }
+        );
+        assert_eq!(workspace.skills[0].name, "ship");
+        assert!(chat.slash_commands.is_empty());
+        let workspace = chat.workspace_snapshots.clone();
+        info.config_options[1]["currentValue"] = json!("elm");
+        cli.learn(&mut chat, &info, Some(&cwd));
+        assert_eq!(chat.models[0].is_default, Some(true));
+        assert_eq!(chat.models[1].is_default, None);
+        assert_eq!(chat.workspace_snapshots, workspace);
+        info.config_options.as_array_mut().unwrap().truncate(2);
+        cli.learn(&mut chat, &info, Some(&cwd));
+        let updated = crate::snapshot::merge(Some(&first), chat);
+        assert_eq!(
+            json!(updated.models[1])["capabilities"]["optionDescriptors"],
+            json!([])
+        );
+        let mut signed_out = updated.clone();
+        cli.signed_out(&mut signed_out);
+        let cleared = crate::snapshot::merge(Some(&updated), signed_out);
+        assert_eq!(cleared.auth.status, Auth::Unauthenticated);
+        assert!(cleared.models.is_empty());
+        assert!(cleared.workspace_snapshots.unwrap().is_empty());
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn chats_run_on_the_accounts_of_the_settings() {
     let setup = Setup::new();
@@ -1117,6 +1254,15 @@ async fn chats_run_on_the_accounts_of_the_settings() {
         let adapter = sessions.adapter(&id(name)).unwrap();
         assert!(adapter.enabled() && adapter.driver().as_str() == name);
         keys.push(adapter.continuation_key().unwrap());
+    }
+    // A user can install the program after the server starts.
+    for name in ["devin", "grok"] {
+        let adapter = sessions.adapter(&id(name)).unwrap();
+        assert!(!adapter.enabled());
+        assert_eq!(adapter.driver().as_str(), name);
+        let capabilities = adapter.capabilities();
+        assert!(!capabilities.turns.supports_active_steering);
+        assert!(!capabilities.threads.can_rollback_thread);
     }
     assert_eq!(keys[2], "antigravity:instance:antigravity");
     // The home of the account's environment, not the one of whoever runs the server.

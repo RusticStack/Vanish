@@ -13,17 +13,15 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use indexmap::IndexMap;
-use serde_json::{Value, json};
+use serde_json::json;
 use vanish_acp::{
     Agent, ApiKey, Error, Home, Incoming, Launch, Profile, SessionInfo, SessionOptions, SignIn,
 };
 use vanish_contracts::{
-    AntigravityAuthMethod, AntigravitySettings, ModelCapabilities, ProviderOptionChoice,
-    ProviderOptionDescriptor, RuntimeMode, SelectProviderOptionDescriptor,
-    SelectProviderOptionDescriptorRole, ServerProvider, ServerProviderAuth,
+    AntigravityAuthMethod, AntigravitySettings, ModelCapabilities, ProviderOptionDescriptor,
+    RuntimeMode, SelectProviderOptionDescriptor, ServerProvider, ServerProviderAuth,
     ServerProviderAuthStatus as Auth, ServerProviderModel, ServerProviderSetup,
-    ServerProviderSkill, ServerProviderSlashCommand, ServerProviderSlashCommandInput,
-    ServerProviderState as State, lit,
+    ServerProviderSkill, ServerProviderSlashCommand, ServerProviderState as State,
 };
 
 use crate::env::{self, Env};
@@ -38,7 +36,7 @@ const VERSION_LIMIT: Duration = Duration::from_secs(20);
 /// Starting `agy` for the first time unpacks a lot.
 const MODELS_LIMIT: Duration = Duration::from_secs(90);
 const MAX_FOLDERS: usize = 32;
-const MAX_CHOICES: usize = 64;
+
 /// The model a chat asks for when the user left the choice to the account.
 const DEFAULT_MODEL: &str = "antigravity-default";
 const WITHOUT_AUTO: [RuntimeMode; 3] = [
@@ -145,12 +143,6 @@ fn label(method: AntigravityAuthMethod) -> &'static str {
     }
 }
 
-/// Text of the program, cut to what the app shows.
-fn bounded(text: &Value, limit: usize) -> Option<String> {
-    let text: String = text.as_str()?.trim().chars().take(limit).collect();
-    (!text.is_empty()).then_some(text)
-}
-
 /// The thinking levels a session offers for the model it is on.
 fn thinking(info: &SessionInfo) -> Option<SelectProviderOptionDescriptor> {
     let option = info
@@ -158,78 +150,7 @@ fn thinking(info: &SessionInfo) -> Option<SelectProviderOptionDescriptor> {
         .as_array()?
         .iter()
         .find(|option| option["category"] == "thought_level" && option["type"] == "select")?;
-    let usable = |id: &str| !id.is_empty() && id == id.trim() && id.chars().count() <= 256;
-    let id = option["id"].as_str().filter(|id| usable(id))?;
-    let current = option["currentValue"].as_str();
-    let listed =
-        option["options"]
-            .as_array()?
-            .iter()
-            .flat_map(|entry| match entry["options"].as_array() {
-                Some(group) => group.iter().collect(),
-                None => vec![entry],
-            });
-    let mut options: Vec<ProviderOptionChoice> = Vec::new();
-    for entry in listed {
-        let Some(value) = entry["value"].as_str().filter(|value| usable(value)) else {
-            continue;
-        };
-        if options.iter().any(|known| known.id == value)
-            || (options.len() >= MAX_CHOICES && current != Some(value))
-        {
-            continue;
-        }
-        options.push(ProviderOptionChoice {
-            id: value.to_owned(),
-            label: bounded(&entry["name"], 256).unwrap_or_else(|| value.to_owned()),
-            description: bounded(&entry["description"], 1024),
-            is_default: None,
-        });
-    }
-    if options.is_empty() {
-        return None;
-    }
-    Some(SelectProviderOptionDescriptor {
-        id: id.to_owned(),
-        label: bounded(&option["name"], 256).unwrap_or_else(|| id.to_owned()),
-        description: bounded(&option["description"], 1024),
-        r#type: lit::Select,
-        current_value: current
-            .filter(|value| options.iter().any(|known| known.id == *value))
-            .map(str::to_owned),
-        options,
-        prompt_injected_values: None,
-        role: Some(SelectProviderOptionDescriptorRole::Reasoning),
-    })
-}
-
-fn commands(list: &Value) -> Vec<ServerProviderSlashCommand> {
-    let mut commands: Vec<ServerProviderSlashCommand> = Vec::new();
-    for command in list.as_array().into_iter().flatten() {
-        let Some(name) = command["name"]
-            .as_str()
-            .filter(|name| !name.trim().is_empty())
-        else {
-            continue;
-        };
-        if commands.iter().any(|known| known.name == name) {
-            continue;
-        }
-        let text = |value: &Value| {
-            value
-                .as_str()
-                .map(str::trim)
-                .filter(|text| !text.is_empty())
-                .map(str::to_owned)
-        };
-        commands.push(ServerProviderSlashCommand {
-            name: name.to_owned(),
-            description: text(&command["description"]),
-            input: text(&command["input"]["hint"])
-                .map(|hint| ServerProviderSlashCommandInput { hint }),
-        });
-    }
-    commands
+    crate::acp_options::select(option)
 }
 
 /// `agy` leaves most of the skills it brings inactive and lists the others as commands.
@@ -825,7 +746,7 @@ impl AntigravityAccount {
         if !info.commands.is_array() {
             return false;
         }
-        let commands = commands(&info.commands);
+        let commands = crate::acp_options::commands(&info.commands);
         let mut known = self.lock();
         let same = known.commands == commands
             && cwd.is_none_or(|cwd| known.folders.get(cwd) == Some(&commands));

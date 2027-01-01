@@ -5,7 +5,7 @@ import { Button, Icon, Progress, SettingsRow } from "../../../ui";
 import type { Account, ProgramUpdate } from "./data";
 import { attempt, openWebPage, useCopy } from "./parts";
 import { accountsData } from "./source";
-import { guides, isInstalling, programNames, programText, versionLabel } from "./words";
+import { guides, isInstalling, programNames, programText, usesCliProfile, versionLabel } from "./words";
 
 /** Installed or not, with an installation that can be stopped. */
 export function ProgramRow(props: { server: string; account: Account }) {
@@ -18,7 +18,7 @@ export function ProgramRow(props: { server: string; account: Account }) {
     if (operation) void attempt("Could not stop the installation", () => data.cancelInstall(props.server, props.account.id, operation));
   };
   const installing = computed(() => isInstalling(state()));
-  const installable = computed(() => !props.account.installed && props.account.canInstall && props.account.status !== "checking");
+  const installable = computed(() => (!usesCliProfile(props.account.provider) || props.account.enabled) && !props.account.installed && props.account.canInstall && props.account.status !== "checking");
   return (
     <SettingsRow
       title={name()}

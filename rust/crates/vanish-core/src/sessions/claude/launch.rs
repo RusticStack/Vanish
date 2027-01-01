@@ -210,7 +210,8 @@ pub(super) fn launch(
         env.push(("CLAUDE_CODE_PROMPT_CACHE_TTL".to_owned(), ttl.clone()));
     }
     // A delegated thread publishes no pages of its own.
-    if (subagent || app_thread.delegated_from.is_some()) && !set(&env, "CLAUDE_CODE_ARTIFACT") {
+    let delegated = crate::sessions::suggestion::is_delegated(app_thread);
+    if delegated && !set(&env, "CLAUDE_CODE_ARTIFACT") {
         env.push(("CLAUDE_CODE_ARTIFACT".to_owned(), "0".to_owned()));
     }
     // The program keys its task list by session, so `/clear` would start an empty one.
@@ -236,6 +237,10 @@ pub(super) fn launch(
         policy: Some(runtime),
         ..Runtime::default()
     });
+    if delegated {
+        prompt.push_str("\n\n");
+        prompt.push_str(instructions::DELEGATED_TASK);
+    }
     prompt.push_str(BACKGROUND_MOVE_INSTRUCTIONS);
     if let Some(mcp) = mcp {
         prompt.push_str(&instructions::orchestration_instructions());

@@ -26,6 +26,7 @@ use vanish_core::sessions::codex::{CodexAdapter, WeakCodexAdapter};
 use crate::antigravity::AntigravityAccount;
 use crate::auth::{self, Flow, setup_error};
 use crate::claude::ClaudeAccount;
+use crate::cli::CliAccount;
 use crate::codex::CodexAccount;
 use crate::env::Env;
 use crate::install::Installs;
@@ -70,6 +71,7 @@ pub(crate) enum Kind {
     Codex(CodexAccount),
     Claude(ClaudeAccount),
     Antigravity(AntigravityAccount),
+    Cli(CliAccount),
     Replay(ReplayAccount),
 }
 
@@ -135,6 +137,9 @@ impl Account {
                 DriverSettings::Antigravity(settings) => Kind::Antigravity(
                     AntigravityAccount::new(&instance, settings, env, &options.profiles, folder),
                 ),
+                DriverSettings::Cli(cli, settings) => {
+                    Kind::Cli(CliAccount::new(*cli, settings, env, folder))
+                }
                 DriverSettings::Replay(_) => match &options.replay {
                     Some(scenes) => Kind::Replay(ReplayAccount::new(scenes.clone())),
                     None => {
@@ -202,6 +207,14 @@ impl Account {
         }
     }
 
+    pub(crate) fn cli(&self) -> Option<&CliAccount> {
+        if let Kind::Cli(account) = &self.kind {
+            Some(account)
+        } else {
+            None
+        }
+    }
+
     #[must_use]
     pub fn replay(&self) -> Option<&ReplayAccount> {
         if let Kind::Replay(account) = &self.kind {
@@ -219,6 +232,7 @@ impl Account {
             Kind::Codex(account) => account.environment(),
             Kind::Claude(account) => account.environment(),
             Kind::Antigravity(account) => account.environment(),
+            Kind::Cli(account) => &account.env,
             Kind::Replay(_) => &NONE,
         }
     }
@@ -229,6 +243,7 @@ impl Account {
             Kind::Codex(account) => account.program_name().to_owned(),
             Kind::Claude(account) => account.program_name().to_owned(),
             Kind::Antigravity(account) => account.program_name().to_owned(),
+            Kind::Cli(account) => account.binary.clone(),
             Kind::Replay(_) => String::new(),
         }
     }
@@ -251,6 +266,7 @@ impl Account {
             let default = match self.driver() {
                 Driver::Codex => "codex",
                 Driver::Claude => "claude",
+                Driver::Cli(cli) => cli.driver(),
                 Driver::Antigravity | Driver::Replay => "agy",
             };
             self.program_name() == default
@@ -264,7 +280,9 @@ impl Account {
             Kind::Codex(account) => account.continuation_key(),
             Kind::Claude(account) => account.continuation_key(),
             Kind::Antigravity(account) => account.continuation_key(),
-            Kind::Replay(_) => format!("{}:instance:{}", self.driver().kind(), self.id()),
+            Kind::Cli(_) | Kind::Replay(_) => {
+                format!("{}:instance:{}", self.driver().kind(), self.id())
+            }
         }
     }
 
@@ -274,6 +292,7 @@ impl Account {
             Kind::Codex(account) => format!("codex:{}", account.sign_in_folder().display()),
             Kind::Claude(account) => format!("claude:{}", account.sign_in_folder().display()),
             Kind::Antigravity(account) => account.continuation_key(),
+            Kind::Cli(account) => account.cli.driver().to_owned(),
             Kind::Replay(_) => self.id().to_string(),
         }
     }
@@ -315,6 +334,7 @@ impl Account {
             Kind::Claude(account) => account.disabled(provider),
             Kind::Antigravity(account) if enabled => account.pending(provider),
             Kind::Antigravity(account) => account.disabled(provider),
+            Kind::Cli(account) => account.pending(provider, enabled),
             Kind::Replay(account) => account.describe(
                 provider,
                 if enabled {
@@ -353,6 +373,7 @@ impl Account {
             Kind::Codex(account) => account.check(provider).await,
             Kind::Claude(account) => account.check(provider, fresh).await,
             Kind::Antigravity(account) => account.check(provider).await,
+            Kind::Cli(account) => account.check(provider).await,
             Kind::Replay(account) => account.describe(provider, State::Ready),
         })
     }
@@ -362,7 +383,7 @@ impl Account {
         match &self.kind {
             Kind::Codex(account) => account.own_folder(),
             Kind::Claude(account) => account.own_folder(),
-            Kind::Antigravity(_) | Kind::Replay(_) => None,
+            Kind::Antigravity(_) | Kind::Cli(_) | Kind::Replay(_) => None,
         }
     }
 
@@ -380,7 +401,7 @@ impl Account {
         match &self.kind {
             Kind::Codex(account) => account.release().await,
             Kind::Claude(account) => account.forget(),
-            Kind::Antigravity(_) | Kind::Replay(_) => {}
+            Kind::Antigravity(_) | Kind::Cli(_) | Kind::Replay(_) => {}
         }
     }
 
@@ -474,7 +495,7 @@ pub(crate) struct Inner {
     /// Marked after every change of what is known about the accounts.
     pub(crate) facts: watch::Sender<()>,
     all: Flight,
-    programs: [Arc<RwLock<()>>; 3],
+    programs: [Arc<RwLock<()>>; Driver::DEFAULTS.len()],
     pub(crate) maintenance: Maintenance,
     sessions: OnceLock<Arc<dyn OpenSessions>>,
     /// The Codex bridges that still have a chat, or may open one.
@@ -611,12 +632,7 @@ impl Providers {
     }
 
     pub(crate) fn program(&self, driver: Driver) -> Option<&Arc<RwLock<()>>> {
-        let index = match driver {
-            Driver::Codex => 0,
-            Driver::Claude => 1,
-            Driver::Antigravity => 2,
-            Driver::Replay => return None,
-        };
+        let index = Driver::DEFAULTS.iter().position(|known| *known == driver)?;
         self.0.programs.get(index)
     }
 
@@ -1069,7 +1085,7 @@ impl Providers {
         for account in self.accounts() {
             let can_change = account.enabled()
                 && match (&account.kind, self.snapshot(account.id())) {
-                    (Kind::Replay(_), _) => false,
+                    (Kind::Cli(_) | Kind::Replay(_), _) => false,
                     // Its program tells of changes while it runs, so only trouble is looked at.
                     (Kind::Codex(_), Some(provider)) => {
                         let lacks_usage = provider
@@ -1277,7 +1293,7 @@ impl Providers {
         let answer = match &account.kind {
             Kind::Codex(codex) => codex.check_usage().await,
             Kind::Claude(claude) => Some(claude.check_usage().await),
-            Kind::Antigravity(_) | Kind::Replay(_) => return,
+            Kind::Antigravity(_) | Kind::Cli(_) | Kind::Replay(_) => return,
         };
         let Some((limits, who)) = answer else {
             // Nobody is signed in any more; a whole check says so.
@@ -1358,6 +1374,29 @@ impl Providers {
                 None => Vec::new(),
             }
         });
+    }
+
+    /// A session can list its models, commands and thinking options after startup.
+    pub(crate) fn show_cli(
+        &self,
+        account: &Arc<Account>,
+        session: Option<(&Path, &vanish_acp::SessionInfo)>,
+    ) {
+        let Some(cli) = account.cli() else { return };
+        let Some(mut next) = self.snapshot(account.id()) else {
+            return;
+        };
+        if !account.enabled() {
+            return;
+        }
+        let before = next.clone();
+        match session {
+            Some((cwd, info)) => cli.learn(&mut next, info, Some(cwd)),
+            None => cli.signed_out(&mut next),
+        }
+        if before != next {
+            self.put(account, next);
+        }
     }
 
     /// Shows what an Antigravity account knows by now, without asking its program.
@@ -1679,7 +1718,7 @@ impl Providers {
                     ..known(skills)
                 })
             }
-            Kind::Replay(_) => Ok(known(Vec::new())),
+            Kind::Cli(_) | Kind::Replay(_) => Ok(known(Vec::new())),
         }
     }
 }

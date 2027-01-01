@@ -260,7 +260,13 @@ fn a_disabled_text_generation_provider_is_replaced() {
 /// The original also falls back to Antigravity. Google's terms do not allow it as a model for
 /// short texts, so a choice of it counts like one of an account that is off.
 #[test]
-fn antigravity_is_never_the_text_generation_provider() {
+fn agents_for_chats_only_are_never_the_text_generation_provider() {
+    for driver in ["antigravity", "devin", "grok"] {
+        check_text_fallback(driver);
+    }
+}
+
+fn check_text_fallback(driver: &str) {
     let (_folder, store) = store();
     let chosen = |instances| {
         let updated = store.update(&change(json!({ "providerInstances": instances })));
@@ -268,15 +274,20 @@ fn antigravity_is_never_the_text_generation_provider() {
         updated["textGenerationModelSelection"]["instanceId"].clone()
     };
     let off = |driver: &str| json!({ "driver": driver, "enabled": false });
-    let agy = json!({ "driver": "antigravity", "enabled": true });
-    let nobody = json!({ "codex": off("codex"), "claudeAgent": off("claudeAgent"), "agy": agy });
+    let id = if driver == "antigravity" {
+        "agy"
+    } else {
+        driver
+    };
+    let agent = json!({ "driver": driver, "enabled": true });
+    let nobody = json!({ "codex": off("codex"), "claudeAgent": off("claudeAgent"), (id): agent });
     assert_eq!(chosen(nobody), "codex");
 
-    let selection = json!({ "instanceId": "agy", "model": "antigravity-default" });
+    let selection = json!({ "instanceId": id, "model": "any" });
     let stored = json!({ "textGenerationModelSelection": selection });
     store.update(&change(stored)).unwrap();
     let on = json!({ "driver": "codex", "enabled": true });
-    assert_eq!(chosen(json!({ "codex": on, "agy": agy })), "codex");
+    assert_eq!(chosen(json!({ "codex": on, (id): agent })), "codex");
 }
 
 #[test]

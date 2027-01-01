@@ -341,10 +341,10 @@ pub(crate) fn session_meta(
 pub fn session_modes(mode: RuntimeMode) -> &'static [&'static str] {
     match mode {
         // Without `yolo` the agent still asks for commands, and the policy allows them.
-        RuntimeMode::FullAccess => &["yolo", "accept-edits", "auto_edit"],
+        RuntimeMode::FullAccess => &["yolo", "bypass", "accept-edits", "auto_edit"],
         RuntimeMode::AutoAcceptEdits => &["accept-edits", "auto_edit"],
-        RuntimeMode::Auto => &["auto"],
-        RuntimeMode::ApprovalRequired => &[ASKS_FIRST],
+        RuntimeMode::Auto => &["auto", "smart"],
+        RuntimeMode::ApprovalRequired => &[ASKS_FIRST, "ask"],
     }
 }
 
@@ -554,11 +554,12 @@ pub fn approval_options(params: &Value) -> Vec<ApprovalOption> {
             .map(str::trim)
             .find(|text| !text.is_empty())
             .map(|text| bounded_label(text, LABEL_LIMIT));
-        options.push(button(
-            Decision::AcceptForSession,
-            "Allow for this thread",
-            warning,
-        ));
+        let label = if always["optionId"].as_str().map(str::trim) == Some("allow-edits-session") {
+            "Allow all edits this session"
+        } else {
+            "Allow for this thread"
+        };
+        options.push(button(Decision::AcceptForSession, label, warning));
     }
     if option_of_kind(params, "reject_once").is_some() {
         options.push(button(Decision::Decline, "Deny", None));

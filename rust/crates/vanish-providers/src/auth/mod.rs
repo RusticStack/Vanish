@@ -325,7 +325,7 @@ impl Providers {
         let can = match &account.kind {
             Kind::Codex(_) | Kind::Claude(_) => account.enabled(),
             Kind::Antigravity(antigravity) => account.enabled() && antigravity.can_authenticate(),
-            Kind::Replay(_) => false,
+            Kind::Cli(_) | Kind::Replay(_) => false,
         };
         if can {
             Ok(account)

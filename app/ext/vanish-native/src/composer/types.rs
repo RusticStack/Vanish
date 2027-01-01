@@ -316,6 +316,8 @@ impl From<logic::ProviderInstance> for ComposerProvider {
                 logic::Driver::Claude => Some(Provider::Claude),
                 logic::Driver::Codex => Some(Provider::Codex),
                 logic::Driver::Antigravity => Some(Provider::Antigravity),
+                logic::Driver::Devin => Some(Provider::Devin),
+                logic::Driver::Grok => Some(Provider::Grok),
                 logic::Driver::Replay => None,
             },
             label: provider.label,

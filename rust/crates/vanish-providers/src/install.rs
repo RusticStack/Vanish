@@ -37,6 +37,18 @@ fn script(driver: Driver) -> Option<&'static str> {
         (Driver::Antigravity, false) => {
             "curl -fsSL https://antigravity.google/cli/install.sh | bash"
         }
+        (Driver::Cli(vanish_acp::Cli::Devin), true) => {
+            "Invoke-RestMethod https://static.devin.ai/cli/setup.ps1 | Invoke-Expression"
+        }
+        (Driver::Cli(vanish_acp::Cli::Devin), false) => {
+            "curl -fsSL https://cli.devin.ai/install.sh | bash"
+        }
+        (Driver::Cli(vanish_acp::Cli::Grok), true) => {
+            "Invoke-RestMethod https://x.ai/cli/unified/install.ps1 | Invoke-Expression"
+        }
+        (Driver::Cli(vanish_acp::Cli::Grok), false) => {
+            "curl -fsSL https://x.ai/cli/unified/install.sh | bash"
+        }
         (Driver::Replay, _) => return None,
     })
 }
@@ -83,7 +95,7 @@ struct Install {
 
 #[derive(Debug)]
 pub(crate) struct Installs {
-    drivers: [(Driver, Install); 3],
+    drivers: [(Driver, Install); Driver::DEFAULTS.len()],
     /// Runs instead of the vendor's installer. Only tests set it.
     #[cfg(test)]
     pub(crate) script: Mutex<Option<String>>,
@@ -101,11 +113,7 @@ impl Default for Installs {
             )
         };
         Self {
-            drivers: [
-                install(Driver::Codex),
-                install(Driver::Claude),
-                install(Driver::Antigravity),
-            ],
+            drivers: Driver::DEFAULTS.map(install),
             #[cfg(test)]
             script: Mutex::default(),
         }

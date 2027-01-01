@@ -68,6 +68,7 @@ pub(crate) fn refusal(instance: &Instance, base: &Env, folder: &Path) -> Option<
         Driver::Codex => "codex",
         Driver::Claude => "claude",
         Driver::Antigravity => "agy",
+        Driver::Cli(cli) => cli.driver(),
         Driver::Replay => return None,
     };
     // One that is missing would be looked up on this process's own PATH.
@@ -93,7 +94,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let (folder, owner) = (root.path().join("fakes"), root.path().join("owner"));
         let suffix = if cfg!(windows) { ".cmd" } else { "" };
-        for name in ["codex", "claude", "agy"] {
+        for name in ["codex", "claude", "agy", "devin", "grok"] {
             for place in [&folder, &owner] {
                 fs::create_dir_all(place.join("home")).unwrap();
                 process::write_empty_program(&place.join(format!("{name}{suffix}")));
@@ -114,7 +115,7 @@ mod tests {
             super::refusal(&Instance::read(&id, &config).unwrap(), base, &folder)
         };
 
-        for driver in ["codex", "claudeAgent", "antigravity"] {
+        for driver in ["codex", "claudeAgent", "antigravity", "devin", "grok"] {
             let plain = json!({ "driver": driver, "enabled": true });
             assert_eq!(refusal(plain.clone(), &inside), None);
             // The owner's profile, or programs.

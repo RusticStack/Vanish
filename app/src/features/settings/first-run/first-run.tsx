@@ -9,13 +9,13 @@ import { attempt } from "../accounts/parts";
 import { ProgramRow } from "../accounts/program";
 import { SignInRow } from "../accounts/sign-in";
 import { accountsData } from "../accounts/source";
-import { programNames } from "../accounts/words";
+import { programNames, usesCliProfile } from "../accounts/words";
 import { choicesOf, openChatsOf, planOf, reportTotals, totalsText } from "../orca/plan";
 import { orcaData } from "../orca/source";
 
 type Step = "agents" | "orca" | "project";
 
-const providers: readonly Provider[] = ["claude", "codex", "antigravity"];
+const providers: readonly Provider[] = ["claude", "codex", "antigravity", "devin", "grok"];
 const titles: Record<Step | "programs", string> = { agents: "Set up your agents", orca: "Move over from Orca", programs: "Take over your chats", project: "Add your first project" };
 const descriptions: Record<Step | "programs", string> = {
   agents: "Each agent is its vendor's own program and signs in by itself. One is enough to start.",
@@ -24,7 +24,7 @@ const descriptions: Record<Step | "programs", string> = {
   project: "A project is a folder your agents work in.",
 };
 
-const isReady = (account: Account) => account.enabled && account.installed && account.auth.status === "authenticated";
+const isReady = (account: Account) => account.enabled && account.installed && (account.auth.status === "authenticated" || (usesCliProfile(account.provider) && account.status === "ready"));
 
 /** One row per account, and one per program that is not installed. */
 const agentRows = (server: string) =>
@@ -34,11 +34,11 @@ const agentRows = (server: string) =>
   });
 
 /** What "Set up all" still has to do. An agent that is installed and off stays as it is. */
-const unready = (server: string) => agentRows(server).filter((account) => (account.installed ? account.enabled && !isReady(account) : account.canInstall));
+const unready = (server: string) => agentRows(server).filter((account) => !usesCliProfile(account.provider) && (account.installed ? account.enabled && !isReady(account) : account.canInstall));
 
 function AgentRow(props: { server: string; account: Account; signIn: boolean }) {
   const data = accountsData();
-  const state = computed(() => (props.account.status === "checking" ? "here" : !props.account.installed ? "missing" : !props.account.enabled ? "off" : "here"));
+  const state = computed(() => (!props.account.enabled && usesCliProfile(props.account.provider) ? "off" : props.account.status === "checking" ? "here" : !props.account.installed ? "missing" : !props.account.enabled ? "off" : "here"));
   // The vendor's own account goes by the program's name here; one the owner added keeps its name.
   const title = () => (props.account.builtIn ? programNames[props.account.provider] : props.account.name);
   return (
@@ -48,7 +48,7 @@ function AgentRow(props: { server: string; account: Account; signIn: boolean }) 
         {state() === "missing" ? (
           <ProgramRow server={props.server} account={props.account} />
         ) : state() === "off" ? (
-          <SettingsRow title={title()} description="Installed, and off until you want it.">
+          <SettingsRow title={title()} description={usesCliProfile(props.account.provider) ? "Use the account signed in through the CLI." : "Installed, and off until you want it."}>
             <Button size="sm" variant="outline" label="Turn on" accessibilityLabel={`Turn on ${title()}`} onPress={() => void attempt("Could not turn it on", () => data.change(props.server, props.account.id, { enabled: true }))} />
           </SettingsRow>
         ) : (

@@ -153,7 +153,7 @@ export interface AccountsData {
   install(server: string, id: string): Accessor<InstallState>;
 
   /** Commands reject with an Error whose message can be shown as it is. */
-  refresh(server: string): Promise<void>;
+  refresh(server: string, id?: string): Promise<void>;
   /** Gives the account a folder of its own and returns its id. It is not signed in yet. */
   add(server: string, account: NewAccount): Promise<string>;
   change(server: string, id: string, change: AccountChange): Promise<void>;

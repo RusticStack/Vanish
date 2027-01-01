@@ -3,13 +3,17 @@ import type { Provider } from "../../../shell/api";
 import type { Account, AuthState, InstallState } from "./data";
 
 /** The program behind a provider, as its vendor calls it. */
-export const programNames: Record<Provider, string> = { claude: "Claude Code", codex: "Codex", antigravity: "Antigravity" };
+export const programNames: Record<Provider, string> = { claude: "Claude Code", codex: "Codex", antigravity: "Antigravity", devin: "Devin", grok: "Grok Build" };
+
+export const usesCliProfile = (provider: Provider) => provider === "devin" || provider === "grok";
 
 /** What the vendor says about installing it. */
 export const guides: Record<Provider, string> = {
   claude: "https://code.claude.com/docs/en/setup",
   codex: "https://developers.openai.com/codex/cli",
   antigravity: "https://antigravity.google/docs",
+  devin: "https://docs.devin.ai/work-with-devin/devin-cli",
+  grok: "https://docs.grok.com/build/overview",
 };
 
 /** Versions of a number get a "v"; a date stays a date. */
@@ -96,6 +100,7 @@ export function programText(account: Account, state: InstallState): string {
     case "failed":
       return state.message ?? "The installation stopped. Nothing was changed.";
     case "idle":
+      if (!account.enabled && usesCliProfile(account.provider)) return "Turn on this provider to check the program.";
       if (account.installed) return account.version ? `Installed, ${versionLabel(account.version)}.` : "Installed.";
       if (account.status === "checking") return "Checking…";
       return account.canInstall ? "Not installed." : "Not found at the path in its program settings.";

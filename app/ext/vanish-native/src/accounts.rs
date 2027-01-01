@@ -254,6 +254,8 @@ fn account(config: &ServerConfig, found: &ServerProvider) -> Option<Account> {
             Agent::Claude => Provider::Claude,
             Agent::Codex => Provider::Codex,
             Agent::Antigravity => Provider::Antigravity,
+            Agent::Devin => Provider::Devin,
+            Agent::Grok => Provider::Grok,
         },
         name: found.display_name.clone(),
         color: found.accent_color.clone(),
@@ -421,10 +423,10 @@ impl Accounts {
         ALL.with(|all| all.on_change(listener))
     }
 
-    /// Asks every program of a server again.
-    pub async fn refresh(server: String) -> Result<(), String> {
+    /// Asks a single account or every program of a server again.
+    pub async fn refresh(server: String, id: Option<String>) -> Result<(), String> {
         let input = ServerRefreshProvidersInput {
-            instance_id: None,
+            instance_id: id.map(instance).transpose()?,
             cwd: None,
             fresh: Some(true),
             refresh_models: Some(true),
@@ -448,6 +450,8 @@ impl Accounts {
             Provider::Claude => Agent::Claude,
             Provider::Codex => Agent::Codex,
             Provider::Antigravity => Agent::Antigravity,
+            Provider::Devin => Agent::Devin,
+            Provider::Grok => Agent::Grok,
         };
         let id = save(server, |config| rules::add(config, agent, &name, color)).await?;
         Ok(id.as_str().to_owned())

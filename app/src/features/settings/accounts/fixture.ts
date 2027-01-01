@@ -52,12 +52,12 @@ const account = (id: string, provider: Provider, name: string, rest: Partial<Acc
   changed: false,
   installed: true,
   canInstall: true,
-  version: { claude: "2.4.19", codex: "0.161.0", antigravity: "2026-12-02" }[provider],
+  version: { claude: "2.4.19", codex: "0.161.0", antigravity: "2026-12-02", devin: "3000.18.13", grok: "2.0.31" }[provider],
   status: "ready",
   auth: { status: "authenticated", email: null, label: null },
   message: null,
   usageAccess: true,
-  models: { claude: claudeModels, codex: codexModels, antigravity: antigravityModels }[provider],
+  models: { claude: claudeModels, codex: codexModels, antigravity: antigravityModels, devin: [], grok: [model("grok-build", "Grok Build")] }[provider],
   environment: [],
   config: {},
   limits: null,
@@ -95,6 +95,12 @@ function invented(now: number): Account[] {
       message: "This account is signed out. Sign in to use it.",
       config: { homePath: "~/.claude-accounts/studio" },
     }),
+    account("devin", "devin", "Devin", {
+      builtIn: true, auth: signedOut, status: "warning", message: "Run devin auth login in a terminal on this computer, then refresh Devin.",
+    }),
+    account("grok", "grok", "Grok Build", {
+      builtIn: true, auth: { status: "unknown", email: null, label: null },
+    }),
     account("antigravity", "antigravity", "Antigravity", {
       builtIn: true, enabled: false,
       auth: { status: "authenticated", email: "ada@harbor.example", label: "Google AI Pro" },
@@ -104,7 +110,7 @@ function invented(now: number): Account[] {
 }
 
 const bare = (item: Account): Account => ({
-  ...item, installed: false, version: null, enabled: item.provider !== "antigravity", status: "warning", auth: { status: "unknown", email: null, label: null },
+  ...item, installed: false, version: null, enabled: item.provider === "codex" || item.provider === "claude", status: "warning", auth: { status: "unknown", email: null, label: null },
   models: [], environment: [], limits: null, update: null, message: null, defaultModel: null,
 });
 
@@ -121,6 +127,8 @@ const authMethods: Record<Provider, readonly AuthMethod[]> = {
     { id: "api-key", name: "API key", description: "Paid by use." },
   ],
   antigravity: [],
+  devin: [],
+  grok: [],
 };
 
 function interaction(provider: Provider, method: string | null): AuthInteraction {
@@ -251,7 +259,7 @@ export function fixtureAccounts(scenario: AccountsScenario = "content"): Account
     reset: async (_server, id) => {
       // The sign-in is the vendor's and stays.
       const { provider } = find(id);
-      patch(id, { name: { claude: "Claude", codex: "Codex", antigravity: "Antigravity" }[provider], color: null, enabled: provider !== "antigravity", changed: false, config: {}, environment: [] });
+      patch(id, { name: { claude: "Claude", codex: "Codex", antigravity: "Antigravity", devin: "Devin", grok: "Grok Build" }[provider], color: null, enabled: provider === "codex" || provider === "claude", changed: false, config: {}, environment: [] });
     },
     remove: async (_server, id) => {
       list.update((items) => items.filter((item) => item.id !== id));
@@ -298,7 +306,7 @@ export function fixtureAccounts(scenario: AccountsScenario = "content"): Account
       state.set({ ...quiet, phase: "verifying", operation: "install" });
       await wait(STEP);
       state.set(quiet);
-      patchProvider(provider, () => ({ installed: true, version: { claude: "2.4.19", codex: "0.163.0", antigravity: "2026-12-02" }[provider], status: "error", auth: signedOut, message: null }));
+      patchProvider(provider, () => ({ installed: true, version: { claude: "2.4.19", codex: "0.163.0", antigravity: "2026-12-02", devin: "3000.18.13", grok: "2.0.31" }[provider], status: "error", auth: signedOut, message: null }));
     },
     cancelInstall: async (_server, id) => program(id).set(quiet),
     updateProgram: async (_server, id) => {

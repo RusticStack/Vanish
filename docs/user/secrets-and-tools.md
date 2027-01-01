@@ -12,7 +12,7 @@ A key that an agent's program always needs belongs to the account: add it in **S
 
 ## MCP servers
 
-An MCP server gives agents more tools, such as your issue tracker. A server you add in Vanish goes to every agent: Claude Code, Codex and Antigravity.
+An MCP server gives agents more tools, such as your issue tracker. Vanish offers a server you add here to every agent. The program running the chat decides which MCP transports it accepts.
 
 1. Open **Settings → Tools** and press **Add server**.
 2. Give it a **Name**.

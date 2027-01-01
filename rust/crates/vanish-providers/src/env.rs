@@ -98,21 +98,24 @@ pub(crate) fn never_ask(env: &mut Env) {
 #[must_use]
 pub fn vendor_folders(env: &Env) -> Vec<PathBuf> {
     let home = home(env);
-    if !cfg!(windows) {
-        return vec![home.join(".local/bin")];
-    }
     let data = |name, usual| {
         get(env, name)
             .map(str::trim)
             .filter(|folder| !folder.is_empty())
             .map_or_else(|| home.join(usual), PathBuf::from)
     };
+    let grok = data("GROK_HOME", ".grok").join("bin");
+    if !cfg!(windows) {
+        return vec![home.join(".local/bin"), grok];
+    }
     let local = data("LOCALAPPDATA", r"AppData\Local");
     let roaming = data("APPDATA", r"AppData\Roaming");
     vec![
         home.join(r".local\bin"),
         local.join(r"Programs\OpenAI\Codex\bin"),
         local.join(r"agy\bin"),
+        local.join(r"devin\cli\bin"),
+        grok,
         roaming.join("npm"),
         local.join(r"Programs\nodejs"),
         local.join(r"Volta\bin"),

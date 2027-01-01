@@ -15,7 +15,7 @@ use vanish_contracts::{
 use crate::ServerSnapshot;
 
 /// The programs of the agents, also as the server names them when a script runtime runs one.
-const AGENTS: &[&str] = &["claude", "codex", "antigravity", "agy"];
+const AGENTS: &[&str] = &["claude", "codex", "antigravity", "agy", "devin", "grok"];
 
 /// What a terminal runs.
 const SHELLS: &[&str] = &[

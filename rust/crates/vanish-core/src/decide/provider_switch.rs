@@ -37,7 +37,7 @@ pub fn check_selection_change(
     target: &ModelSelection,
 ) -> Result<(), String> {
     // Claude and Codex take any change on the next turn; an ACP agent may not offer the model.
-    if driver.as_str() == "antigravity"
+    if matches!(driver.as_str(), "antigravity" | "devin" | "grok")
         && current.model != target.model
         && !session.supports_model_switch_in_session
     {

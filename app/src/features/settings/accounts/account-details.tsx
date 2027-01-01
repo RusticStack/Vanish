@@ -12,7 +12,7 @@ import { ProgramRow, UpdateRow } from "./program";
 import { SignInRow } from "./sign-in";
 import { accountsData } from "./source";
 import { Variables } from "./variables";
-import { programNames, statusLabel, statusTone, versionLabel } from "./words";
+import { programNames, statusLabel, statusTone, usesCliProfile, versionLabel } from "./words";
 
 function StatusRow(props: { account: Account }) {
   const mark = () => {
@@ -20,7 +20,7 @@ function StatusRow(props: { account: Account }) {
     return tone === "ok" ? ({ name: "circle-check", tone: "success" } as const) : tone === "attention" ? ({ name: "triangle-alert", tone: "warning" } as const) : ({ name: "circle-minus", tone: "muted" } as const);
   };
   return (
-    <SettingsRow title="Status" description={props.account.message ?? undefined}>
+    <SettingsRow title="Status" description={usesCliProfile(props.account.provider) && props.account.auth.status === "unauthenticated" ? undefined : props.account.message ?? undefined}>
       <View class="flex-row items-center gap-1.5" accessibilityLiveRegion="polite">
         {props.account.status === "checking" ? <Spinner size="sm" /> : <Icon name={mark().name} size="sm" tone={mark().tone} />}
         <Text class="text-sm text-foreground">{statusLabel(props.account)}</Text>
@@ -149,18 +149,20 @@ export function AccountDetails(props: { server: string; account: Account; severa
           <DefaultRow server={props.server} account={props.account} starting={props.starting} />
         </If>
         <ProjectsRow server={props.server} account={props.account} />
-        <SettingsRow title="Usage access" description={`Lets Vanish read what ${programNames[props.account.provider]} wrote about past use, for the usage page.`}>
-          <Switch checked={props.account.usageAccess} accessibilityLabel="Usage access" onChange={(usageAccess) => void attempt("Could not change the usage access", () => data.change(props.server, props.account.id, { usageAccess }))} />
-        </SettingsRow>
+        <If when={!usesCliProfile(props.account.provider)}>
+          <SettingsRow title="Usage access" description={`Lets Vanish read what ${programNames[props.account.provider]} wrote about past use, for the usage page.`}>
+            <Switch checked={props.account.usageAccess} accessibilityLabel="Usage access" onChange={(usageAccess) => void attempt("Could not change the usage access", () => data.change(props.server, props.account.id, { usageAccess }))} />
+          </SettingsRow>
+        </If>
       </View>
       <Section title="Setup">
         <ProgramRow server={props.server} account={props.account} />
         <SignInRow server={props.server} account={props.account} />
       </Section>
-      <Limits account={props.account} now={props.now} />
+      <If when={!usesCliProfile(props.account.provider)}><Limits account={props.account} now={props.now} /></If>
       <Models server={props.server} account={props.account} />
       <ProgramSettings server={props.server} account={props.account} />
-      <Variables server={props.server} account={props.account} />
+      <If when={!usesCliProfile(props.account.provider)}><Variables server={props.server} account={props.account} /></If>
     </View>
   );
 }

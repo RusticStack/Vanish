@@ -1,9 +1,32 @@
 # vanish-acp
 
-The Agent Client Protocol client that drives Google's own, unmodified `agy acp`, the only ACP
-agent Vanish drives. Nothing here reads a vendor's token files or calls a vendor's servers.
+Vanish uses the Agent Client Protocol to drive Antigravity, Devin and Grok Build.
+Each vendor's program owns its login and talks to its service.
 
-## What it does
+## Devin and Grok Build
+
+`Cli` selects `devin acp --process-model in-process` or `grok --no-auto-update agent stdio`.
+Both speak JSON-RPC on standard input and output. Vanish identifies itself as Vanish.
+A sign-in request goes back to the user. It never invokes an ACP authentication method for these
+programs. A resumed conversation must keep its native id, and a fork must get a different id.
+
+Devin advertises permissions as session options. The client requests message grouping and
+subagent events. It removes the plan exit option that grants bypass from one-time approvals.
+Only Devin chats advertise ACP client terminals. Commands with arguments run directly. Devin
+sends shell source without arguments, which needs Git Bash on Windows. The terminal keeps at
+most the last MiB of output. Interrupting or ending a turn also ends its process trees.
+Grok receives `autoMode: false` and `yoloMode: false` at session start and on reconnect.
+Its `x.ai/ask_user_question` requests use Vanish’s question cards. Answers go back under the
+original question text with custom notes separate from selected labels. A session-wide approval
+is offered only for the explicit `allow-edits-session` choice. A Grok completion notification
+can settle the prompt before its RPC reply only when both the session and prompt ids match.
+Vanish uses the model and reasoning choices each CLI supplies in `configOptions`.
+
+The [Devin ACP guide](https://docs.devin.ai/cli/acp/zed) and
+[Grok Build scripting guide](https://docs.grok.com/build/cli/headless-scripting)
+describe the programs. Their extension messages can change across releases.
+
+## Antigravity and common ACP support
 
 - `launch` with a `Home`: `Home::Profile` is one folder per account, handed to `agy`; the user
   picks one. The crate creates the folder, writes the sign-in choice to `agy`'s `settings.json`

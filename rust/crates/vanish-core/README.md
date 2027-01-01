@@ -88,6 +88,17 @@ last message only (`failure.rs`): a used-up quota with its reset, an account to 
 a full disk, and a saved conversation that can no longer be sent. After two failures in a row
 without a reason the next message starts a fresh session with the chat's context.
 
+**Devin and Grok Build** use `AcpAdapter::cli`. Before sending a prompt the bridge checks the
+settings the program confirmed, including a model's current reasoning choices. It waits for the
+worker's own completion event even if the parent answers first. Devin reports workers in the
+metadata of tool calls. Grok sends session notifications with child and attempt ids. A retry
+keeps the existing child chat. A late reply from an earlier attempt cannot finish the retry.
+Grok includes cache hits in the prompt total and can mark the count as incomplete.
+
+A Devin terminal belongs to the active chat and turn. The client asks before starting the
+command unless both the user and the CLI selected full access. No command starts in plan mode.
+The account probe has no terminals. Neither bridge reads a vendor profile.
+
 **Replay (dev)** (`sessions::replay`): `adapter(env, ReplayConfig)` is the same bridge with an
 agent in this process. Each of its `SCENES` is a model; every message plays the scene's next turn.
 

@@ -2,9 +2,9 @@
 
 The provider accounts of Vanish: which there are, how they are doing, how to sign in, which models,
 skills and commands they offer, how their programs are installed and updated, and the adapters that
-run chats on them. Claude Code, Codex, Antigravity and "Replay (dev)".
+run chats on them. The accounts are Claude Code, Codex, Antigravity, Devin, Grok Build and "Replay (dev)".
 
-Everything is asked of the user's own, unmodified `claude`, `codex` and `agy`, through
+Everything is asked of the user's own `claude`, `codex`, `agy`, `devin` and `grok` through
 `vanish-claude`, `vanish-codex` and `vanish-acp`. This crate opens no login file, copies no token
 and makes no network request.
 
@@ -22,6 +22,10 @@ providers.check_new();                                       // one check per ac
 - `registry`: the accounts and their snapshots (`subscribe`). A check runs at the start, when an
   account changes, after a sign-in, installation or update, and when a client asks. There is no
   timer in here: the server's clock calls `check_on_time` while somebody uses Vanish.
+- `cli` opens an empty ACP session to discover the options of an enabled Devin or Grok
+  Build profile. It sends no prompt or MCP servers. The CLI reports choices for the active model
+  and can update them in a chat. Chat choices stay local to the chat. Each new driver is off
+  until the owner enables it and uses the vendor's terminal for sign-in and updates.
 - `view`: what clients are sent (`statuses`, `refresh_request`).
 - `auth`: sign-in and sign-out, one at a time per sign-in folder. Closes the chats that use it.
 - `install`, `maintenance`: the vendors' own installers and update commands, only when asked.

@@ -24,7 +24,7 @@ export interface Project {
   path: string;
 }
 
-export type Provider = "claude" | "codex" | "antigravity";
+export type Provider = "claude" | "codex" | "antigravity" | "devin" | "grok";
 
 export interface PullRequestState {
   number: number;

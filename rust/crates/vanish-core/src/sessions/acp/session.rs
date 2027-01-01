@@ -1,5 +1,6 @@
 //! What the core asks of an open session.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -119,12 +120,26 @@ impl AcpSession {
             .await
             .map_err(|_| Error::Timeout(method))?
             .map_err(|_| Fault::Text("The agent's process has ended.".into()))?;
+        if let Some(cli) = self.shared.cli()
+            && result.as_ref().is_err_and(|e| e.needs_login())
+        {
+            self.shared.host.login_required();
+            return Err(Fault::Connect(ConnectError::SignIn(cli.sign_in())));
+        }
         Ok(result.map_err(Error::from)?)
     }
 
     /// Makes a change of the session and keeps what the agent answered.
     async fn apply(&self, setting: Setting) -> Result<(), Fault> {
         let result = self.call(setting.method, setting.params.clone()).await?;
+        if self.shared.cli().is_some()
+            && setting.method == "session/set_config_option"
+            && !result["configOptions"].is_array()
+        {
+            return Err(Fault::Refused(
+                "The agent did not confirm its settings. No prompt was sent.".to_owned(),
+            ));
+        }
         self.with(move |state| settings::applied(&mut state.info, &setting, &result))
             .await?;
         Ok(())
@@ -164,6 +179,7 @@ impl AcpSession {
                 tracing::warn!(cause, "the model is not offered");
                 Fault::Refused(settings::refused_model(&selection.model))
             })?;
+        let mut changed = model.is_some();
         if let Some(model) = model {
             self.apply(model).await.map_err(|fault| match fault {
                 Fault::Agent(error) if error.rpc_code() == Some(INVALID_PARAMS) => {
@@ -176,10 +192,16 @@ impl AcpSession {
         let options = self
             .with(move |state| settings::options(&state.info, &wanted))
             .await?;
+        changed |= !options.is_empty();
         for option in options {
             match self.apply(option.clone()).await {
                 // Offered values can differ between models.
                 Err(Fault::Agent(error)) if error.rpc_code() == Some(INVALID_PARAMS) => {
+                    if self.shared.cli().is_some() {
+                        return Err(Fault::Refused(settings::refused_option(
+                            option.params["configId"].as_str().unwrap_or_default(),
+                        )));
+                    }
                     tracing::warn!(%error, params = %option.params, "the agent refused an option");
                 }
                 result => result?,
@@ -196,10 +218,15 @@ impl AcpSession {
             .await?;
         if let Some(mode) = mode {
             self.apply(mode).await?;
+            changed = true;
         }
-        self.with(|state| {
+        self.with(move |state| {
+            // Some CLIs return the new choices only in set_config_option's reply.
+            if changed && state.shared.cli().is_some() {
+                state.shared.host.session_changed(&state.cwd, &state.info);
+            }
             state.configured_mode = state.info.current_mode().1.map(str::to_owned);
-            state.hold_back()
+            state.hold_back().map_err(Fault::Agent)
         })
         .await??;
         Ok(())
@@ -270,15 +297,32 @@ impl AcpSession {
         &self,
         message: &'a TurnMessage,
         user_text: &str,
-    ) -> Result<(String, &'a str), Closed> {
+    ) -> Result<(String, Cow<'a, str>), Closed> {
         let text = message.text.as_str();
-        let unchanged = (String::new(), text);
+        let unchanged = (String::new(), Cow::Borrowed(text));
         // Another agent's `$name` is as likely a variable.
         if message.origin.created_by != OrchestrationV2Actor::User
             || is_slash_command(user_text)
             || mentions(user_text).next().is_none()
         {
             return Ok(unchanged);
+        }
+        if let Some(cli) = self.shared.cli() {
+            if cli == vanish_acp::Cli::Grok && !user_text.trim_start().starts_with('$') {
+                return Ok(unchanged);
+            }
+            let commands = self.commands().await?;
+            let skills = commands
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|command| cli.skill_name(command))
+                .collect();
+            let from = text.len() - user_text.len();
+            return Ok(match cli {
+                vanish_acp::Cli::Grok => input::grok_skill(text, from, &skills),
+                vanish_acp::Cli::Devin => (String::new(), input::devin_skills(text, from, &skills)),
+            });
         }
         let cwd = self.with(|state| state.cwd.clone()).await?;
         let skills = self.shared.host.skills(&cwd).await;
@@ -287,9 +331,10 @@ impl AcpSession {
         }
         let commands = self.commands().await?;
         let from = text.len() - user_text.len();
-        Ok(skill_commands(text, from, |name| {
+        let (prefix, rest) = skill_commands(text, from, |name| {
             skills.contains(name) && lists(&commands, name)
-        }))
+        });
+        Ok((prefix, Cow::Borrowed(rest)))
     }
 
     async fn run_turn(&self, turn: TurnInput) -> ProviderResult<()> {
@@ -302,7 +347,7 @@ impl AcpSession {
         self.start(turn).await.map_err(|fault| {
             let kind = match &fault {
                 Fault::NoCompaction => ProviderErrorKind::CompactionUnsupported,
-                Fault::Connect(ConnectError::SignIn) => ProviderErrorKind::SignInRequired,
+                Fault::Connect(ConnectError::SignIn(_)) => ProviderErrorKind::SignInRequired,
                 _ => ProviderErrorKind::TurnStart,
             };
             let mut error = failed(kind, message, &fault);
@@ -529,6 +574,12 @@ impl ProviderSession for AcpSession {
     ) -> BoxFuture<'_, ProviderResult<OrchestrationV2ProviderThread>> {
         Box::pin(async move {
             let id = self.provider_thread_id().await;
+            if self.shared.cli().is_some() {
+                return Err(ProviderError::new(
+                    ProviderErrorKind::RollbackThread,
+                    "This agent does not offer conversation rollback.",
+                ));
+            }
             self.rewind().await.map_err(|fault| {
                 failed(
                     ProviderErrorKind::RollbackThread,

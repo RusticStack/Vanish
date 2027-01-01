@@ -16,6 +16,7 @@ pub enum Driver {
     Codex,
     Claude,
     Antigravity,
+    Cli(vanish_acp::Cli),
     /// Replays recorded turns, for work on the interface.
     Replay,
 }
@@ -28,7 +29,13 @@ impl Driver {
     }
 
     /// The drivers that have an account without the user adding one.
-    pub const DEFAULTS: [Self; 3] = [Self::Codex, Self::Claude, Self::Antigravity];
+    pub const DEFAULTS: [Self; 5] = [
+        Self::Codex,
+        Self::Claude,
+        Self::Antigravity,
+        Self::Cli(vanish_acp::Cli::Devin),
+        Self::Cli(vanish_acp::Cli::Grok),
+    ];
 
     #[must_use]
     pub fn parse(kind: &str) -> Option<Self> {
@@ -37,7 +44,7 @@ impl Driver {
             "claudeAgent" => Some(Self::Claude),
             "antigravity" => Some(Self::Antigravity),
             "devReplay" => Some(Self::Replay),
-            _ => None,
+            _ => vanish_acp::Cli::from_driver(kind).map(Self::Cli),
         }
     }
 
@@ -47,6 +54,7 @@ impl Driver {
             Self::Codex => "codex",
             Self::Claude => "claudeAgent",
             Self::Antigravity => "antigravity",
+            Self::Cli(cli) => cli.driver(),
             Self::Replay => "devReplay",
         }
     }
@@ -57,9 +65,18 @@ impl Driver {
             Self::Codex => "Codex",
             Self::Claude => "Claude",
             Self::Antigravity => "Antigravity",
+            Self::Cli(cli) => cli.name(),
             Self::Replay => "Replay (dev)",
         }
     }
+}
+
+/// The CLI manages the profile.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CliSettings {
+    pub enabled: bool,
+    pub binary_path: String,
 }
 
 /// The settings of one account, read for its driver.
@@ -68,6 +85,7 @@ pub enum DriverSettings {
     Codex(CodexSettings),
     Claude(ClaudeSettings),
     Antigravity(AntigravitySettings),
+    Cli(vanish_acp::Cli, CliSettings),
     /// The program and its arguments.
     Replay(Vec<String>),
 }
@@ -87,6 +105,7 @@ impl DriverSettings {
             Driver::Codex => Self::Codex(Deserialize::deserialize(config)?),
             Driver::Claude => Self::Claude(Deserialize::deserialize(config)?),
             Driver::Antigravity => Self::Antigravity(Deserialize::deserialize(config)?),
+            Driver::Cli(cli) => Self::Cli(cli, Deserialize::deserialize(config)?),
             Driver::Replay => Self::Replay(Replay::deserialize(config)?.command_args),
         })
     }
@@ -96,6 +115,7 @@ impl DriverSettings {
             Self::Codex(settings) => settings.enabled,
             Self::Claude(settings) => settings.enabled,
             Self::Antigravity(settings) => settings.enabled,
+            Self::Cli(_, settings) => settings.enabled,
             Self::Replay(_) => true,
         }
     }
@@ -108,13 +128,7 @@ fn config_flag(config: Option<&Value>) -> Option<bool> {
 /// Whether the account is on. A saved "off" wins wherever it stands.
 #[must_use]
 pub fn is_enabled(config: &ProviderInstanceConfig) -> bool {
-    let inner = config_flag(config.config.as_ref());
-    config.enabled != Some(false)
-        && inner != Some(false)
-        && config
-            .enabled
-            .or(inner)
-            .unwrap_or(config.driver.as_str() != "antigravity")
+    vanish_core::threads::config_enabled(config)
 }
 
 /// The accounts the settings ask for: the user's, one per driver without any, and accounts only
@@ -272,6 +286,17 @@ mod tests {
         for (value, expected) in [
             (json!({ "driver": "codex" }), true),
             (json!({ "driver": "antigravity" }), false),
+            (json!({ "driver": "grok" }), false),
+            (
+                json!({ "driver": "grok", "config": {"enabled": true} }),
+                true,
+            ),
+            (json!({ "driver": "devin" }), false),
+            (
+                json!({ "driver": "devin", "config": {"enabled": true} }),
+                true,
+            ),
+            (json!({ "driver": "devin", "enabled": true }), true),
             (json!({ "driver": "antigravity", "enabled": true }), true),
             (
                 json!({ "driver": "codex", "enabled": true, "config": { "enabled": false } }),

@@ -154,7 +154,7 @@ Any step can have `if`, and `pool: { name: builders, limit: 2 }`, which lets onl
 **Keys of `agent`:**
 
 - `project`: the folder of a project you added to Vanish. Or `thread`: `${{ steps.fix.thread }}` goes on in the chat of an earlier step, with the model and the rights it has.
-- `model`: `{ instanceId: claudeAgent, model: claude-sonnet-5-6 }`. The first accounts are `claudeAgent`, `codex` and `antigravity`. Without it, the project's usual model is used.
+- `model`: `{ instanceId: claudeAgent, model: claude-sonnet-5-6 }`. The built-in account ids are `claudeAgent`, `codex`, `antigravity`, `devin` and `grok`. Turn the account on and choose a model it lists on the computer running the workflow. Without it, the project's usual model is used.
 - `workspace`: `{ type: root }` for the project's folder, which is the usual one, or `{ type: worktree, baseRef: main }`.
 - `runtime_mode`: `approval-required` (Supervised), `auto-accept-edits`, `auto` or `full-access`. Below full access, the run can stand still until you approve something.
 - `interaction_mode`: `default` or `plan`.

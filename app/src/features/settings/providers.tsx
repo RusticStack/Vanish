@@ -1,4 +1,4 @@
-// Accounts of Claude Code, Codex and Antigravity, on each connected computer.
+// Provider accounts on each connected computer.
 import { computed, signal, Text, View } from "nsh";
 import { client } from "../../shell/api";
 import { Button, EmptyState, onPhone, Select, Skeleton, Tabs } from "../../ui";

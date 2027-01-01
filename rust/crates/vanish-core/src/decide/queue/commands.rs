@@ -122,18 +122,7 @@ pub fn disabled_for_project(
     settings
         .provider_instances
         .get(instance)
-        .is_some_and(|instance| {
-            let configured = instance
-                .config
-                .as_ref()
-                .and_then(|config| config.get("enabled"))
-                .and_then(serde_json::Value::as_bool);
-            instance.enabled == Some(false)
-                || configured == Some(false)
-                || (instance.enabled.is_none()
-                    && configured.is_none()
-                    && instance.driver.as_str() == "antigravity")
-        })
+        .is_some_and(|instance| !crate::threads::config_enabled(instance))
 }
 
 /// `queued-run.start` and `queue.resume`: releases the held queue, a named message first.

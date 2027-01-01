@@ -186,7 +186,7 @@ fn keeps_missing_models(next: &ServerProvider) -> bool {
         Some(Driver::Claude) => {
             return next.status != State::Ready || next.models_incomplete == Some(true);
         }
-        Some(driver @ (Driver::Codex | Driver::Antigravity)) => driver,
+        Some(driver @ (Driver::Codex | Driver::Antigravity | Driver::Cli(_))) => driver,
         _ => return !(next.installed && next.status == State::Ready),
     };
     if !next.enabled || next.auth.status == Auth::Unauthenticated {
@@ -227,7 +227,14 @@ fn merge_models(next: &mut ServerProvider, previous: &[ServerProviderModel]) {
         let Some(known) = previous.iter().find(|known| known.slug == model.slug) else {
             continue;
         };
-        if !has_options(model) && has_options(known) {
+        // An ACP session can explicitly withdraw the last choice of a model.
+        let withdrawn = vanish_acp::Cli::from_driver(next.driver.as_str()).is_some()
+            && model
+                .capabilities
+                .as_ref()
+                .and_then(|caps| caps.option_descriptors.as_ref())
+                .is_some();
+        if !withdrawn && !has_options(model) && has_options(known) {
             model.capabilities.clone_from(&known.capabilities);
         } else {
             keep_choices(model, known);

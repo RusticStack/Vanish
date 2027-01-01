@@ -41,11 +41,13 @@ impl Chooser<'_> {
         self.accounts.iter().find(|a| a.instance_id == *id)
     }
 
-    /// Whether the account may write here: it is on in this project, and it is not Antigravity's.
-    /// Google's terms allow its program in a chat, but not as a model behind other software.
+    /// A project may choose another account, but only a program that writes short texts.
     fn is_on(&self, id: &ProviderInstanceId) -> bool {
         let instance = self.settings.provider_instances.get(id);
-        if instance.map_or(id.as_str(), |instance| instance.driver.as_str()) == ANTIGRAVITY {
+        if matches!(
+            instance.map_or(id.as_str(), |instance| instance.driver.as_str()),
+            ANTIGRAVITY | "devin" | "grok"
+        ) {
             return false;
         }
         let in_project = self.in_project(|o| o.provider_instances.as_ref()?.get(id)?.enabled);

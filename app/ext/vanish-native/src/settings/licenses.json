@@ -1,5 +1,5 @@
 {"rows":[
-{"name":"@anthropic-ai/claude-agent-sdk","version":"0.3.357","license":"See the notice","url":"https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk","parts":["server"],"text":0},
+{"name":"@anthropic-ai/claude-agent-sdk","version":"0.3.358","license":"See the notice","url":"https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk","parts":["server"],"text":0},
 {"name":"@pierre/trees","version":"1.0.0","license":"Apache-2.0","url":"https://www.npmjs.com/package/@pierre/trees","parts":["app"],"text":1},
 {"name":"adler2","version":"2.0.1","license":"0BSD OR MIT OR Apache-2.0","url":"https://github.com/oyvindln/adler2","parts":["app","server"],"text":2},
 {"name":"aes","version":"0.9.4","license":"MIT OR Apache-2.0","url":"https://github.com/RustCrypto/block-ciphers","parts":["app","server"],"text":3},

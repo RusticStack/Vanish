@@ -124,7 +124,7 @@ fn package(driver: Driver) -> Option<&'static str> {
     match driver {
         Driver::Claude => Some("@anthropic-ai/claude-code"),
         Driver::Codex => Some("@openai/codex"),
-        Driver::Antigravity | Driver::Replay => None,
+        Driver::Antigravity | Driver::Cli(_) | Driver::Replay => None,
     }
 }
 
@@ -178,7 +178,7 @@ fn own_updater(driver: Driver, program: &Path, real: &Path, env: &Env) -> Option
             (normal(&own) == normal(real))
                 .then(|| update(vec![("AGY_CLI_DISABLE_AUTO_UPDATE", None)]))
         }
-        Driver::Replay => None,
+        Driver::Cli(_) | Driver::Replay => None,
     }
 }
 
@@ -278,7 +278,7 @@ fn plan(driver: Driver, program: &str, env: &Env) -> Plan {
             channel: match driver {
                 Driver::Claude => Some(release_channel(env)),
                 Driver::Codex => Some("latest"),
-                Driver::Antigravity | Driver::Replay => None,
+                Driver::Antigravity | Driver::Cli(_) | Driver::Replay => None,
             },
             ..manual(None)
         };
@@ -448,7 +448,7 @@ impl Maintenance {
         allowed: bool,
         want: Want,
     ) -> Option<ServerProviderVersionAdvisory> {
-        if account.driver() == Driver::Replay {
+        if matches!(account.driver(), Driver::Cli(_) | Driver::Replay) {
             return None;
         }
         let plan = self.plan(account).await;

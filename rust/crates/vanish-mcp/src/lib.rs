@@ -1,5 +1,4 @@
-//! The MCP server every agent session is connected to: the tools with which an agent of Claude
-//! Code, Codex or Antigravity works with Vanish itself.
+//! The MCP server that gives each supported agent the tools to work with Vanish.
 //!
 //! The server makes one [`Mcp`] and gives it every request to `/mcp` ([`Mcp::handle`]). What the
 //! tools need besides the core comes through [`host::Host`].

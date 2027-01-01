@@ -151,6 +151,8 @@ fn driver_name(driver: &str) -> &str {
         "codex" => "Codex",
         "claudeAgent" => "Claude Code",
         "antigravity" => "Antigravity",
+        "devin" => "Devin",
+        "grok" => "Grok Build",
         other => other,
     }
 }

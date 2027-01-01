@@ -9,7 +9,7 @@ Claude and Codex tell Vanish how far you are into your limits and when they rese
 - on the Usage page (`Ctrl+U`) under **Limits**,
 - in the rings on the Usage button at the bottom of the chat list, one for each agent that reports limits. The upper half is the 5-hour limit, the lower half the week. A half gets thicker and yellow when 20% or less is left, and thicker still and red at 10%. Point at the button for the numbers and the times of the resets.
 
-Antigravity's program does not report limits.
+Vanish shows no usage limits for Antigravity, Devin or Grok Build.
 
 By default you see what is left. **Settings → General → Show usage consumed** shows what is used instead.
 

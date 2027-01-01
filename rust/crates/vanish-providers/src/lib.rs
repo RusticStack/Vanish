@@ -6,11 +6,13 @@
     reason = "ProviderSetupError is the error of the wire, and rare"
 )]
 
+mod acp_options;
 pub mod adapters;
 pub mod antigravity;
 pub mod auth;
 pub mod autoupdate;
 pub mod claude;
+mod cli;
 pub mod codex;
 pub mod compat;
 mod confine;

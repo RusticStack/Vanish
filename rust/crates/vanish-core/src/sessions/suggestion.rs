@@ -4,7 +4,9 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use serde_json::Value;
-use vanish_contracts::OrchestrationV2AppThread;
+use vanish_contracts::{
+    OrchestrationV2AppThread, OrchestrationV2AppThreadLineageRelationshipToParent,
+};
 
 use crate::model::{TurnInput, TurnMessage};
 
@@ -18,8 +20,9 @@ static ULTRATHINK: LazyLock<Regex> =
 
 /// A thread another agent delegated: no one types in it.
 pub(super) fn is_delegated(thread: &OrchestrationV2AppThread) -> bool {
-    let lineage = serde_json::to_value(&thread.lineage).unwrap_or_default();
-    lineage["relationshipToParent"] == "subagent" || thread.delegated_from.is_some()
+    thread.lineage.relationship_to_parent
+        == Some(OrchestrationV2AppThreadLineageRelationshipToParent::Subagent)
+        || thread.delegated_from.is_some()
 }
 
 /// Whether a person sent this and might send more. Tasks inherit their author's identity.

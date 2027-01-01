@@ -1,5 +1,7 @@
 //! One turn: what the agent sends from the prompt until nothing more belongs to it.
 
+mod children;
+
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
@@ -123,6 +125,7 @@ pub(super) struct Turn {
     positions: ItemPositions,
     texts: Texts,
     calls: IndexMap<String, Call>,
+    children: IndexMap<String, children::Child>,
     todos: UpdateSteps,
     /// The plan without an id.
     plan: Plans,
@@ -181,6 +184,7 @@ impl Turn {
             session_id: session_id.to_owned(),
             started_at: now,
             calls: IndexMap::new(),
+            children: IndexMap::new(),
             todos: UpdateSteps::default(),
             plan: Plans::new(),
             pending: IndexMap::new(),
@@ -231,8 +235,11 @@ impl Turn {
     }
 
     fn token_usage(&self, status: TerminalStatus) -> Option<TurnTokenUsage> {
-        self.usage
-            .total(status == TerminalStatus::Completed, self.sent)
+        self.usage.total(
+            status == TerminalStatus::Completed,
+            self.sent,
+            !self.children.is_empty(),
+        )
     }
 
     // Prompts
@@ -252,6 +259,19 @@ impl Turn {
                 steer,
             },
         );
+    }
+
+    /// A Grok turn has just one prompt. Consuming it through the ordinary
+    /// response path also makes any later reply to the same RPC a no-op.
+    pub(super) fn grok_completion(&self, method: &str, params: &Value) -> Option<(i64, Value)> {
+        let id = *self.prompts.keys().next()?;
+        let reply = vanish_acp::grok_completion(
+            method,
+            params,
+            &self.session_id,
+            self.input.attempt_id.as_str(),
+        )?;
+        Some((id, reply))
     }
 
     /// Whether the last prompt was answered.
@@ -303,11 +323,14 @@ impl Turn {
         let Some(sent) = self.prompts.remove(&rpc) else {
             return (None, None);
         };
-        self.usage.add(&response["usage"]);
+        let cli = vanish_acp::Cli::from_driver(self.records.scope.driver.as_str());
+        self.usage
+            .add(&response["usage"], cli == Some(vanish_acp::Cli::Grok));
         self.last_word = Instant::now();
         let reason = response["stopReason"].as_str().unwrap_or_default();
         // A cancelled prompt may not have landed, and a refused one is dropped from the history.
-        let delivered = (!matches!(reason, "cancelled" | "refusal")).then_some(sent.delivery);
+        let delivered = (!matches!(reason, "cancelled" | "refusal" | "error" | "rate_limit"))
+            .then_some(sent.delivery);
         if sent.sequence != self.sent {
             return (delivered, None);
         }
@@ -315,12 +338,29 @@ impl Turn {
             return (delivered, Some(End::of(TerminalStatus::Interrupted)));
         }
         let failed = match reason {
+            "rate_limit" if cli.is_some() => Some(End::failed(&Failure {
+                class: Some(OrchestrationV2ProviderFailureClass::UsageLimit),
+                message: Some("The agent reached its usage limit. Try again later."),
+                retryable: Some(true),
+                code: Some(reason),
+                ..Failure::default()
+            })),
+            "refusal" | "error" if cli.is_some() => Some(End::failed(&Failure {
+                class: Some(OrchestrationV2ProviderFailureClass::ProviderError),
+                message: Some(if reason == "refusal" {
+                    "The agent declined this request."
+                } else {
+                    "The agent reported an error and stopped the turn."
+                }),
+                code: Some(reason),
+                ..Failure::default()
+            })),
             // The only reason `agy` refuses a prompt for.
             "refusal" => Some(End::cut(failure::quota(
                 self.texts.last_words(),
                 around.now,
             ))),
-            "end_turn" => {
+            "end_turn" if cli.is_none() => {
                 failure::of_message(self.texts.last_words(), self.has_worked(), around.now)
                     .map(End::cut)
             }
@@ -382,7 +422,7 @@ impl Turn {
     /// Work the agent goes on from by itself, or a question it waits for.
     fn is_held(&self) -> bool {
         let waits = |call: &Call| call.waits == Waits::Turn && call.wakes_agent();
-        !self.pending.is_empty() || self.calls.values().any(waits)
+        !self.pending.is_empty() || self.calls.values().any(waits) || self.working_children()
     }
 
     /// When the turn ends although its prompt is open, because only background commands are
@@ -391,7 +431,8 @@ impl Turn {
         let mut open = self.calls.values().filter(|call| call.is_open()).peekable();
         let only_commands = (background || open.peek().is_some())
             && open.all(Call::is_background_command)
-            && self.pending.is_empty();
+            && self.pending.is_empty()
+            && !self.working_children();
         let replied = self.replied.filter(|_| only_commands)?;
         (self.settled.is_none() && !self.interrupted).then(|| replied + REPLY_COMPLETE)
     }
@@ -411,7 +452,7 @@ impl Turn {
             return;
         }
         self.finish_at = (!self.is_held()).then(|| {
-            let wait = if self.reply_open {
+            let wait = if self.reply_open && self.children.is_empty() {
                 REPLY_QUIET
             } else {
                 DEBOUNCE
@@ -475,6 +516,10 @@ impl Turn {
     /// Shows an update of this session.
     pub(super) fn update(&mut self, update: &Value, around: &mut Around<'_>) {
         self.last_word = Instant::now();
+        if self.child_update(update, around.now) {
+            self.arm();
+            return;
+        }
         let kind = update["sessionUpdate"].as_str().unwrap_or_default();
         match kind {
             "usage_update" => {
@@ -911,6 +956,15 @@ impl Turn {
             }
             TerminalStatus::Failed => {}
         }
+        // A timeout or a lost transport is not evidence that a worker finished.
+        self.end_children(
+            if end.status == TerminalStatus::Failed {
+                Status::Failed
+            } else {
+                Status::Interrupted
+            },
+            now,
+        );
         self.settle_steers(end.status);
         self.texts.close(&mut ink!(self, now), &mut self.out);
         if completed {

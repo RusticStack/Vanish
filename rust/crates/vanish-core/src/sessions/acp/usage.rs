@@ -11,6 +11,7 @@ use super::records::read;
 #[derive(Debug, Default)]
 pub(super) struct TurnUsage {
     counted: bool,
+    incomplete: bool,
     input: u64,
     output: u64,
     cache_read: Option<u64>,
@@ -27,35 +28,50 @@ fn add(total: &mut Option<u64>, more: &Value) {
 
 impl TurnUsage {
     /// Adds the `usage` of a prompt's response.
-    pub(super) fn add(&mut self, usage: &Value) {
+    pub(super) fn add(&mut self, usage: &Value, grok: bool) {
         if !usage.is_object() {
             return;
         }
         self.counted = true;
         self.prompts += 1;
-        self.input += usage["inputTokens"].as_u64().unwrap_or(0);
+        let mut input = usage["inputTokens"].as_u64().unwrap_or(0);
+        let cached = &usage["cachedReadTokens"];
+        if grok {
+            // Grok already counts cache hits in the prompt total.
+            input = input.saturating_sub(cached.as_u64().unwrap_or(0));
+            self.incomplete |= usage["usageIsIncomplete"] == true;
+            add(&mut self.cache_write, &usage["cacheCreationTokens"]);
+            add(&mut self.thought, &usage["reasoningTokens"]);
+        } else {
+            add(&mut self.cache_write, &usage["cachedWriteTokens"]);
+            add(&mut self.thought, &usage["thoughtTokens"]);
+        }
+        self.input += input;
         self.output += usage["outputTokens"].as_u64().unwrap_or(0);
-        add(&mut self.cache_read, &usage["cachedReadTokens"]);
-        add(&mut self.cache_write, &usage["cachedWriteTokens"]);
-        add(&mut self.thought, &usage["thoughtTokens"]);
+        add(&mut self.cache_read, cached);
     }
 
     /// The turn's count after `sent` prompts. Gemini counts input without what came from the
     /// cache; the contract counts it with.
-    pub(super) fn total(&self, completed: bool, sent: u64) -> Option<TurnTokenUsage> {
+    pub(super) fn total(
+        &self,
+        completed: bool,
+        sent: u64,
+        has_subagents: bool,
+    ) -> Option<TurnTokenUsage> {
         if !self.counted {
             return read(json!({
                 "usageScope": "main_agent",
                 "usageStatus": "unavailable",
-                "hasSubagents": false,
+                "hasSubagents": has_subagents,
             }));
         }
         let input = self.input + self.cache_read.unwrap_or(0);
-        let complete = completed && self.prompts >= sent;
+        let complete = completed && !self.incomplete && self.prompts >= sent;
         let mut total = json!({
             "usageScope": "main_agent",
             "usageStatus": if complete { "complete" } else { "partial" },
-            "hasSubagents": false,
+            "hasSubagents": has_subagents,
             "inputTokens": input,
             "outputTokens": self.output,
         });
@@ -126,16 +142,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn grok_cache_reads_are_already_included_and_incomplete_totals_stay_partial() {
+        let mut usage = TurnUsage::default();
+        usage.add(
+            &json!({"inputTokens": 100,"outputTokens": 9, "cachedReadTokens": 80,
+            "cacheCreationTokens":10,"reasoningTokens":4,"usageIsIncomplete":true}),
+            true,
+        );
+        let total = json!(usage.total(true, 1, true));
+        assert_eq!(total["inputTokens"], 100);
+        assert_eq!(total["cachedInputTokens"], 80);
+        assert_eq!(total["reasoningTokens"], 4);
+        assert_eq!(total["cacheCreationTokens"], 10);
+        assert_eq!(total["hasSubagents"], true);
+        assert_eq!(total["usageStatus"], "partial");
+    }
+
+    #[test]
     fn steered_turns_add_up_and_cached_input_counts() {
         let mut usage = TurnUsage::default();
-        usage.add(&json!({"inputTokens": 10, "outputTokens": 4, "cachedReadTokens": 90, "thoughtTokens": 9}));
-        usage.add(&json!({"inputTokens": 5, "outputTokens": 1}));
-        let total = serde_json::to_value(usage.total(true, 2)).unwrap();
+        usage.add(&json!({"inputTokens": 10, "outputTokens": 4, "cachedReadTokens": 90, "thoughtTokens": 9}), false);
+        usage.add(&json!({"inputTokens": 5, "outputTokens": 1}), false);
+        let total = serde_json::to_value(usage.total(true, 2, false)).unwrap();
         assert_eq!(total["inputTokens"], 105);
         assert_eq!(total["cachedInputTokens"], 90);
         assert_eq!(total["reasoningTokens"], 5);
         assert_eq!(total["usageStatus"], "complete");
-        let partial = serde_json::to_value(usage.total(true, 3)).unwrap();
+        let partial = serde_json::to_value(usage.total(true, 3, false)).unwrap();
         assert_eq!(partial["usageStatus"], "partial");
     }
 }

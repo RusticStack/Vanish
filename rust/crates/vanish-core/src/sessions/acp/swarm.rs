@@ -18,6 +18,22 @@ pub(super) fn title(state: &ToolState) -> Option<String> {
     if meta["is_mcp_tool_call"] == true {
         return None;
     }
+    if matches!(name, "invoke_subagent" | "start_subagent") {
+        if !matches!(state.kind(), None | Some("other")) {
+            return None;
+        }
+        // This is the launch receipt. It need not say how the worker finished.
+        let input = state.input().unwrap_or(&Value::Null);
+        let role = ["Role", "TypeName"]
+            .iter()
+            .filter_map(|field| input[*field].as_str())
+            .map(str::trim)
+            .find(|value| !value.is_empty());
+        return Some(role.map_or_else(
+            || "Launch subagent".to_owned(),
+            |role| format!("Launch subagent · {role}"),
+        ));
+    }
     let swarm = &meta["antigravity"]["swarm"];
     let tool = swarm["tool"]
         .as_str()
@@ -54,7 +70,15 @@ pub(super) fn title(state: &ToolState) -> Option<String> {
 }
 
 fn is_swarm_tool(name: &str) -> bool {
-    matches!(name, "swarm" | "post_message" | "read_board" | "swarm_wait")
+    matches!(
+        name,
+        "swarm"
+            | "post_message"
+            | "read_board"
+            | "swarm_wait"
+            | "invoke_subagent"
+            | "start_subagent"
+    )
 }
 
 fn directing<'a>(action: &str, input: &Value, text: &impl Fn(&str) -> &'a str) -> String {
@@ -174,6 +198,16 @@ mod tests {
             ),
             ("Run swarm", json!({}), "Run swarm"),
             (
+                "Run invoke_subagent",
+                json!({"Role":"Maple Responder","TypeName":"self"}),
+                "Launch subagent · Maple Responder",
+            ),
+            (
+                "Running start_subagent",
+                json!({"TypeName":"Reviewer"}),
+                "Launch subagent · Reviewer",
+            ),
+            (
                 "Run post_message",
                 json!({"text": "Hello"}),
                 "Post to swarm board",
@@ -195,5 +229,9 @@ mod tests {
         );
         let of_a_server = json!({"title": "Run swarm", "_meta": {"is_mcp_tool_call": true}});
         assert_eq!(title(of_a_server), None);
+        assert_eq!(
+            title(json!({"title":"Run invoke_subagent","_meta":{"is_mcp_tool_call":true}})),
+            None
+        );
     }
 }

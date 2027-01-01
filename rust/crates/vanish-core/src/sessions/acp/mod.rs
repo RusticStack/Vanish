@@ -1,4 +1,4 @@
-//! The Antigravity bridge: Google's own `agy acp` behind [`crate::model::ProviderAdapter`]. Records
+//! The ACP bridge for Antigravity, Devin and Grok Build behind [`crate::model::ProviderAdapter`]. Records
 //! are built with [`super::bridge`].
 //!
 //! Every session has its own program with one native session. A single task owns the program,
@@ -53,7 +53,7 @@ const DRIVER: &str = "antigravity";
 #[derive(Debug, Clone)]
 pub struct AcpConfig {
     pub instance_id: ProviderInstanceId,
-    /// How to start `agy acp`: see [`vanish_acp::launch`].
+    /// How to start the provider's own ACP program.
     pub launch: Launch,
     /// The model of chats that leave the choice to the account.
     pub default_model: Option<String>,
@@ -81,6 +81,9 @@ pub trait AcpHost: McpSessions + 'static {
     fn session_changed(&self, cwd: &Path, info: &SessionInfo) {
         let _ = (cwd, info);
     }
+
+    /// The CLI needs a new login to configure the session or answer a prompt.
+    fn login_required(&self) {}
 
     /// The names of the skills a chat in `cwd` offers, which a message names as `$name`.
     fn skills<'a>(&'a self, cwd: &'a Path) -> BoxFuture<'a, HashSet<String>> {
@@ -123,6 +126,21 @@ impl AcpAdapter {
         Self::of(env, host, config, agency)
     }
 
+    /// Connects a CLI that owns its profile and reports its settings through ACP.
+    #[must_use]
+    pub fn cli(env: Env, host: Arc<dyn AcpHost>, config: AcpConfig, cli: vanish_acp::Cli) -> Self {
+        Self::of(
+            env,
+            host,
+            config,
+            Agency {
+                driver: driver(cli.driver()),
+                name: cli.name(),
+                minimum_version: None,
+            },
+        )
+    }
+
     pub(super) fn of(env: Env, host: Arc<dyn AcpHost>, config: AcpConfig, agency: Agency) -> Self {
         Self {
             shared: Arc::new(Shared {
@@ -148,6 +166,27 @@ static CAPABILITIES: LazyLock<OrchestrationV2ProviderCapabilities> = LazyLock::n
     serde_json::from_str(include_str!("capabilities.json")).expect("constant capabilities")
 });
 
+impl Shared {
+    fn cli(&self) -> Option<vanish_acp::Cli> {
+        vanish_acp::Cli::from_driver(self.agency.driver.as_str())
+    }
+
+    fn capabilities(&self) -> OrchestrationV2ProviderCapabilities {
+        let mut caps = CAPABILITIES.clone();
+        if self.cli().is_some() {
+            // A second concurrent prompt is agy steering, not standard ACP.
+            caps.turns.supports_active_steering = false;
+            caps.tools.supports_background_wait = Some(false);
+            caps.subagents.supports_subagents = true;
+            caps.subagents.exposes_subagent_thread_ids = true;
+            caps.subagents.emits_subagent_lifecycle = true;
+            caps.threads.can_rollback_thread = false;
+            caps.checkpointing.provider_rollback_returns_snapshot = false;
+        }
+        caps
+    }
+}
+
 impl ProviderAdapter for AcpAdapter {
     fn instance_id(&self) -> &ProviderInstanceId {
         &self.shared.config.instance_id
@@ -160,7 +199,7 @@ impl ProviderAdapter for AcpAdapter {
     /// Without a fork: only the running program says whether it can, so the capabilities of an
     /// open session may offer more.
     fn capabilities(&self) -> OrchestrationV2ProviderCapabilities {
-        CAPABILITIES.clone()
+        self.shared.capabilities()
     }
 
     fn continuation_key(&self) -> Option<String> {

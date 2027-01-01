@@ -98,11 +98,11 @@ export function nativeAccounts(): AccountsData {
       });
     },
 
-    refresh: async (server) => {
+    refresh: async (server, id) => {
       if (untracked(checking).includes(server)) return;
       checking.update((list) => [...list, server]);
       try {
-        await Accounts.refresh(server);
+        await Accounts.refresh(server, id ?? null);
       } finally {
         checking.update((list) => list.filter((item) => item !== server));
       }

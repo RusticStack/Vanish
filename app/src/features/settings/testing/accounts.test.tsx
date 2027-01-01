@@ -170,6 +170,24 @@ test("a program that is missing is downloaded, and the page says how far it is",
   await app.waitFor("role:button[Claude, Not signed in]");
 });
 
+test("CLI accounts leave sign-in to the vendor and refresh their model list", async () => {
+  const app = await page("providers");
+  await app.press("role:button[Devin, Not signed in]");
+  await app.waitFor("role:button[Refresh Devin models]");
+  await app.press("role:button[Refresh Devin models]");
+  await app.waitUntil(() => !app.shows("Checking…"));
+  expect(app.shows("role:button[Sign in]")).toBe(false);
+  await app.press("role:button[Grok Build, Available]");
+  await app.waitFor("role:button[Refresh Grok Build models]");
+  await app.press("role:button[Refresh Grok Build models]");
+  await app.waitUntil(() => !app.shows("Checking…"));
+  expect(app.shows("role:button[Sign in]")).toBe(false);
+  expect(app.shows("label:Usage access")).toBe(false);
+  expect(app.shows("role:button[Add model]")).toBe(false);
+  await app.press("role:button[Claude, Signed in]");
+  await app.waitFor("role:button[Change account]");
+});
+
 test("a list that could not be loaded is tried again", async () => {
   const app = await page("providers", { accounts: "failed" });
   await app.waitFor("Accounts could not be loaded");

@@ -18,7 +18,7 @@ pub enum Error {
     /// The agent is not signed in. Signing in is agy's own job: see [`crate::login`].
     #[error("{0}")]
     AuthRequired(String),
-    #[error("Timed out waiting for Antigravity to answer {0}.")]
+    #[error("Timed out waiting for the agent to answer {0}.")]
     Timeout(&'static str),
     /// The request cannot be made as asked; the message is for the user.
     #[error("{0}")]

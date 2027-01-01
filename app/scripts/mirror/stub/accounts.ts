@@ -17,7 +17,7 @@ interface ServerAccounts { server: string; loaded: boolean; failure?: string | n
 interface AccountEdit { name?: string | null; color?: string | null; enabled?: boolean | null; usageAccess?: boolean | null; environment?: AccountVariable[] | null; settings?: AccountSetting[] | null }
 interface AccountsModule {
   now(): ServerAccounts[]; onChange(listener: (accounts: ServerAccounts[]) => void): () => void;
-  refresh(server: string): Promise<void>; add(server: string, provider: Agent, name: string, color: string | null): Promise<string>;
+  refresh(server: string, id: string | null): Promise<void>; add(server: string, provider: Agent, name: string, color: string | null): Promise<string>;
   change(server: string, id: string, edit: AccountEdit): Promise<void>; remove(server: string, id: string): Promise<void>; useInProject(server: string, id: string, project: string, used: boolean): Promise<void>; setDefault(server: string, id: string | null): Promise<void>;
   hideModels(server: string, id: string, slugs: string[], hidden: boolean): Promise<void>; setFavorite(server: string, id: string, slug: string, favorite: boolean): Promise<void>;
   moveModel(server: string, id: string, slug: string, down: boolean): Promise<void>; addModel(server: string, id: string, slug: string): Promise<void>;

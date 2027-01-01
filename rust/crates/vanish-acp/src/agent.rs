@@ -15,7 +15,6 @@ use crate::process::{self, Process};
 use crate::rpc::{self, Incoming, RpcError, Writer};
 use crate::session::{ClientInfo, SessionInfo, SessionOptions};
 
-const AUTH_REQUIRED: i64 = -32000;
 const METHOD_NOT_FOUND: i64 = -32601;
 const NO_RESUME: &str = "ACP agent does not advertise session/load or session/resume support";
 const NO_FORK: &str = "ACP driver did not negotiate session/fork";
@@ -154,7 +153,7 @@ pub(crate) fn initialize_params(client: &ClientInfo) -> Value {
 }
 
 fn startup_error(error: RpcError) -> Error {
-    if error.code == AUTH_REQUIRED {
+    if error.needs_login() {
         Error::AuthRequired(error.message)
     } else {
         error.into()
@@ -214,7 +213,7 @@ impl Startup<'_> {
                 Some(Incoming::Closed(Some(reason))) => return Err(Error::Protocol(reason)),
                 Some(Incoming::Closed(None)) | None => {
                     return Err(Error::Transport(
-                        "Antigravity stopped before the session was ready.".into(),
+                        "The ACP agent stopped before the session was ready.".into(),
                     ));
                 }
             }
@@ -235,9 +234,15 @@ pub(crate) async fn handshake(
         held: VecDeque::new(),
         limit: options.startup,
     };
-    let agent = startup
-        .call("initialize", initialize_params(&options.client))
-        .await?;
+    let mut initialize = initialize_params(&options.client);
+    if options.cli == Some(crate::Cli::Devin) {
+        initialize["clientCapabilities"]["terminal"] = options.client_terminal.into();
+        initialize["clientCapabilities"]["_meta"] = json!({
+            "cognition.ai/subagentSupport": true,
+            "cognition.ai/messageGrouping": true,
+        });
+    }
+    let agent = startup.call("initialize", initialize).await?;
     if let Some(method) = options.launch.auth_method {
         startup
             .call("authenticate", json!({ "methodId": method }))
@@ -289,6 +294,14 @@ pub(crate) async fn handshake(
         .or(options.resume.as_deref())
         .ok_or_else(|| Error::Protocol("The agent did not name the session.".into()))?
         .to_owned();
+    if session_id.trim().is_empty()
+        || options.resume.as_ref().is_some_and(|id| id != &session_id)
+        || options.fork.as_ref() == Some(&session_id)
+    {
+        return Err(Error::Protocol(
+            "The agent returned an unexpected session id.".into(),
+        ));
+    }
     let mut info = SessionInfo {
         session_id,
         agent,
@@ -316,7 +329,12 @@ pub(crate) fn session_params(options: &SessionOptions, agent: &Value) -> Value {
         "mcpServers": options.mcp_servers,
     });
     let append = options.system_prompt_append.as_deref();
-    if let Some(meta) = antigravity::session_meta(agent, append, &eager) {
+    if options.cli == Some(crate::Cli::Grok) {
+        // Grok reads these on both new and resumed sessions, before it starts tools.
+        params["_meta"] = json!({"autoMode": false, "yoloMode": false});
+    } else if options.cli.is_none()
+        && let Some(meta) = antigravity::session_meta(agent, append, &eager)
+    {
         params["_meta"] = meta;
     }
     params

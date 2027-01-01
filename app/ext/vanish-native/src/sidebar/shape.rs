@@ -23,6 +23,8 @@ pub fn driver(name: &str) -> Option<Provider> {
         "claudeAgent" => Some(Provider::Claude),
         "codex" => Some(Provider::Codex),
         "antigravity" => Some(Provider::Antigravity),
+        "devin" => Some(Provider::Devin),
+        "grok" => Some(Provider::Grok),
         _ => None,
     }
 }

@@ -197,7 +197,9 @@ pub fn instance_enabled(
     }
 }
 
-fn config_enabled(config: &ProviderInstanceConfig) -> bool {
+/// Account switches in both the outer and the driver-specific settings are binding.
+#[must_use]
+pub fn config_enabled(config: &ProviderInstanceConfig) -> bool {
     let flag = config
         .config
         .as_ref()
@@ -206,8 +208,8 @@ fn config_enabled(config: &ProviderInstanceConfig) -> bool {
     if config.enabled == Some(false) || flag == Some(false) {
         return false;
     }
-    config
-        .enabled
-        .or(flag)
-        .unwrap_or_else(|| config.driver.as_str() != "antigravity")
+    config.enabled.or(flag).unwrap_or(!matches!(
+        config.driver.as_str(),
+        "antigravity" | "devin" | "grok"
+    ))
 }

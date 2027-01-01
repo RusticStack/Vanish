@@ -1,11 +1,11 @@
 # Vanish
 
-Vanish is an app for working with coding agents: Claude Code, Codex and Antigravity. The agents run on Windows or Linux, and an app for Android shows their chats on the phone. Each agent is its vendor's own program and uses your own account. A small server on your computer runs them, so they can go on working when you close the app: **Settings → General → Quitting while something runs** decides.
+Vanish lets you work with Claude Code, Codex, Antigravity, Devin and Grok Build. The agents run on Windows or Linux, and an app for Android shows their chats on the phone. Each agent is its vendor's own program and uses your own account. A small server on your computer runs them, so they can go on working when you close the app: **Settings → General → Quitting while something runs** decides.
 
 ## First steps
 
 1. **Open Vanish.** On the first start it goes through three dialogs, and you can skip each one: **Set up your agents**, **Move over from Orca** or **Take over your chats** (only when there is something to take over) and **Add your first project**. To see them again, go to **Settings → About → First steps** and press **Open**.
-2. **Connect an account.** In **Settings → Providers**, pick Claude, Codex or Antigravity, install its program if it is missing, and sign in. One account is enough. See [Accounts](accounts.md).
+2. **Connect an account.** In **Settings → Providers**, pick an agent, install its program if it is missing, and sign in. Devin and Grok Build use the sign-in from their terminal programs. One account is enough. See [Accounts](accounts.md).
 3. **Add a project.** A project is a folder your agents work in. Open the command palette with `Ctrl+K` and choose **Add project…** for a folder on your disk or an empty new one, or **Clone repository…** for one from Git.
 4. **Start a chat.** Press `Ctrl+N`, choose the model and what the agent may do, write what you want, and press `Enter`. See [Chats](chats.md).
 

@@ -1,7 +1,7 @@
 # vanish-mcp
 
-The tools Vanish gives to the agents of Claude Code, Codex and Antigravity, as one MCP server at
-`POST /mcp`.
+Vanish gives Claude Code, Codex, Antigravity, Devin and Grok Build access to its tools through
+one MCP server at `POST /mcp`.
 
 ## Use
 
@@ -40,9 +40,10 @@ The tools Vanish gives to the agents of Claude Code, Codex and Antigravity, as o
 - An answer that takes longer than five seconds becomes an event stream with signs of life, because
   programs give up on a silent connection.
 - Claude Code and Codex search the full list themselves. Codex gets `delegate_task` and
-  `vanish_thread_wait` directly by a second registration (`x-vanish-direct-tools: 1`). Antigravity
-  puts every tool it lists into the prompt, so it lists five and reaches the rest with
-  `tool_search` and `tool_call` (`x-vanish-tool-exposure: deferred-proxy`).
+  `vanish_thread_wait` directly by a second registration (`x-vanish-direct-tools: 1`). The ACP
+  clients for Antigravity, Devin and Grok Build list five tools and reach the rest through
+  `tool_search` and `tool_call` (`x-vanish-tool-exposure: deferred-proxy`). This keeps agents
+  such as Antigravity from putting every tool description into each prompt.
 - The bridge passes each message on stdin to the socket and each answer to stdout. It keeps no
   state, reads the chat's token from its environment, where other users cannot see it, and ends
   with its input; calls that still wait are cancelled then.

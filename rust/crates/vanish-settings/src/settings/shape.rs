@@ -215,10 +215,9 @@ pub(crate) fn turn_off_opt_ins(defaults: &mut Value) {
 const TEXT_DRIVERS: [(&str, &str); 2] =
     [("codex", "gpt-6-luna"), ("claudeAgent", "claude-haiku-5-5")];
 
-/// Whether the account is on and may write short texts, which Google's terms do not allow for
-/// Antigravity.
+/// Some programs are available only in chats, even when enabled.
 fn can_write(driver: &str, instance: Option<&Value>) -> bool {
-    if driver == "antigravity" {
+    if matches!(driver, "antigravity" | "devin" | "grok") {
         return false;
     }
     let outer = instance

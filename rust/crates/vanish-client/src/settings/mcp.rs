@@ -592,6 +592,8 @@ fn agent_name(provider: &ServerProvider) -> String {
         "claudeAgent" => "Claude",
         "codex" => "Codex",
         "antigravity" => "Antigravity",
+        "devin" => "Devin",
+        "grok" => "Grok Build",
         other => other,
     };
     provider.display_name.as_deref().unwrap_or(kind).to_owned()

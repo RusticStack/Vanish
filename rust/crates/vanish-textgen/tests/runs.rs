@@ -383,24 +383,25 @@ async fn only_the_chats_own_account_stands_in() {
 /// The original has Antigravity write texts too. Google's terms allow its program in a chat, but
 /// not as a model behind other software, so a choice of it counts like an account that is off.
 #[tokio::test(flavor = "multi_thread")]
-async fn antigravity_writes_nothing() {
-    let agy = || json!({"instanceId": "antigravity", "model": "antigravity-default"});
+async fn agents_for_chats_only_never_write_titles_or_commits() {
+    for driver in ["antigravity", "devin", "grok"] {
+        check_chat_account(driver).await;
+    }
+}
+
+async fn check_chat_account(driver: &str) {
+    let selected = || json!({"instanceId": driver, "model": "any"});
     let chosen = || {
         json!({
-            "textGenerationModelSelection": agy(),
-            "sourceControlWriterModelSelection": agy(),
-            "defaultModelSelection": agy(),
-            "providerInstances": {"antigravity": {"driver": "antigravity", "enabled": true}},
+            "textGenerationModelSelection": selected(),
+            "sourceControlWriterModelSelection": selected(),
+            "defaultModelSelection": selected(),
+            "providerInstances": {(driver): {"driver": driver, "enabled": true}},
         })
     };
-    let accounts = || {
-        vec![
-            account("antigravity", json!({})),
-            account("codex", json!({})),
-        ]
-    };
+    let accounts = || vec![account(driver, json!({})), account("codex", json!({}))];
     let nobody = Err(NOBODY_FOR_A_TITLE.to_owned());
-    assert_eq!(asked(Some(agy()), chosen(), accounts()).await, nobody);
+    assert_eq!(asked(Some(selected()), chosen(), accounts()).await, nobody);
     assert_eq!(asked(None, chosen(), accounts()).await, nobody);
     let sol = json!({"instanceId": "codex", "model": "gpt-6-sol"});
     let cheap = Ok("codex gpt-6-luna".to_owned());
@@ -409,7 +410,7 @@ async fn antigravity_writes_nothing() {
     // Nor does it stand in for the account that is off.
     let mut off = chosen();
     off["textGenerationModelSelection"] = json!({"instanceId": "claudeAgent", "model": "any"});
-    assert_eq!(asked(Some(agy()), off, accounts()).await, nobody);
+    assert_eq!(asked(Some(selected()), off, accounts()).await, nobody);
 
     let scene = claude_scene(&json!([]), chosen(), accounts());
     let cwd = scene.project();

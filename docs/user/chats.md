@@ -27,7 +27,7 @@ To give the first message to several models, hold `Shift` while you click them i
 
 Claude Code refuses some actions by itself, mostly in **Auto**. Often it finds another way. If it ends its work there, the chat shows **Needs you** and says what was refused. Then tell it how to go on, or choose another mode and send a message.
 
-Set the mode for new chats in **Settings → Threads → Permissions**. It starts as Full access, for Claude Code, Codex and Antigravity alike. A mode that an agent does not have is not in its list.
+Set the mode for new chats in **Settings → Threads → Permissions**. It starts as Full access, for Claude Code, Codex and Antigravity alike. Devin offers the modes its CLI reports. Grok Build starts with approvals required. You can only select modes the agent offers.
 
 ## Write a message
 
@@ -94,4 +94,4 @@ To start one yourself with the same folder, branch and model, press `Alt+N`, or 
 
 ## Another model or account
 
-Change the model in the message field at any time. The next message uses it. This also works between Claude, Codex and Antigravity: the new agent gets what was said so far, shortened when it is long.
+Change the model in the message field at any time. The next message uses it. When you switch providers, the new agent gets what was said so far, shortened when it is long.

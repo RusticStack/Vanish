@@ -1,5 +1,7 @@
 //! Everything known about one session, owned by [`super::process`].
 
+mod terminals;
+
 use std::collections::{HashMap, VecDeque};
 use std::ffi::OsStr;
 use std::future::Future;
@@ -53,7 +55,6 @@ const WRITE_FAILED: i32 = 2;
 const DISK_FULL: u64 = 32 * 1024 * 1024;
 
 const METHOD_NOT_FOUND: i64 = -32601;
-const AUTH_REQUIRED: i64 = -32000;
 
 pub(super) const SIGN_IN: &str = "The provider needs you to sign in. Sign in from its provider \
     settings or with its own CLI or app, then retry the turn.";
@@ -119,6 +120,7 @@ pub(super) struct State {
     pub configured_mode: Option<String>,
     pub memory: Memory,
     turn: Option<Turn>,
+    terminals: terminals::Terminals,
     had_turn: bool,
     /// Prompts of completed turns the agent has not answered.
     unanswered: HashMap<i64, Sent>,
@@ -177,6 +179,7 @@ impl State {
             configured_mode: None,
             memory: Memory::default(),
             turn: None,
+            terminals: terminals::Terminals::default(),
             had_turn: false,
             unanswered: HashMap::new(),
             background: Background::default(),
@@ -245,6 +248,7 @@ impl State {
 
     /// What outlived its turn ends with the agent.
     fn end_background(&mut self, status: OrchestrationV2TurnItemStatus) {
+        self.terminals.clear();
         self.unanswered.clear();
         let awaited = !self.background.tasks().is_empty();
         let now = self.shared.env.clock.now();
@@ -372,8 +376,12 @@ impl State {
         }
     }
 
-    fn cancel_prompt(&self) -> bool {
-        let params = json!({"sessionId": self.info.session_id});
+    fn cancel_prompt(&self, user_stop: bool) -> bool {
+        let mut params = json!({"sessionId": self.info.session_id});
+        if user_stop && self.shared.cli() == Some(vanish_acp::Cli::Grok) {
+            // Grok only suppresses late task wakes for a stop gesture.
+            params["_meta"] = json!({"cancelTrigger": "ctrl_c"});
+        }
         self.agent
             .as_ref()
             .is_some_and(|agent| agent.notify("session/cancel", params).is_ok())
@@ -382,8 +390,27 @@ impl State {
     pub(super) fn receive(&mut self, incoming: Incoming) {
         match incoming {
             Incoming::Notification { method, params } => {
-                if method == "session/update" {
+                if method == "session/update"
+                    || (self.shared.cli() == Some(vanish_acp::Cli::Grok)
+                        && matches!(
+                            method.as_str(),
+                            "x.ai/session_notification"
+                                | "_x.ai/session_notification"
+                                | "_x.ai/session/update"
+                        )
+                        && matches!(
+                            params["update"]["sessionUpdate"].as_str(),
+                            Some("subagent_spawned" | "subagent_progress" | "subagent_finished")
+                        ))
+                {
                     self.session_update(params);
+                } else if self.shared.cli() == Some(vanish_acp::Cli::Grok)
+                    && let Some((id, response)) = self
+                        .turn
+                        .as_ref()
+                        .and_then(|turn| turn.grok_completion(&method, &params))
+                {
+                    self.response(id, Ok(response));
                 }
             }
             Incoming::Request { id, method, params } => self.agent_request(id, method, params),
@@ -417,17 +444,25 @@ impl State {
             Err(_) if !turn.refused(id) => None,
             Err(_) if turn.interrupted => Some(End::of(TerminalStatus::Interrupted)),
             Err(error) => {
-                tracing::warn!(code = error.code, message = %error.message, "ACP prompt failed");
+                tracing::warn!(code = error.code, "ACP prompt failed");
                 let now = self.shared.env.clock.now();
-                let known = failure::of_error(&error.message, turn.has_worked(), now)
-                    .filter(|_| error.code != AUTH_REQUIRED);
+                let cli = self.shared.cli();
+                let login = error.needs_login();
+                if cli.is_some() && login {
+                    self.shared.host.login_required();
+                }
+                let known = if cli.is_none() && !login {
+                    failure::of_error(&error.message, turn.has_worked(), now)
+                } else {
+                    None
+                };
                 turn.fail_calls(true, &mut around!(self));
                 Some(known.map_or_else(
                     || {
                         End::failed(&Failure {
                             class: Some(OrchestrationV2ProviderFailureClass::ProviderError),
                             // The agent's own text may hold anything; only what is known is shown.
-                            message: (error.code == AUTH_REQUIRED).then_some(SIGN_IN),
+                            message: login.then(|| cli.map_or(SIGN_IN, vanish_acp::Cli::sign_in)),
                             ..Failure::default()
                         })
                     },
@@ -443,10 +478,35 @@ impl State {
     // Updates of the agent
 
     fn session_update(&mut self, mut params: Value) {
-        if params["sessionId"] != self.info.session_id.as_str()
-            || params["_meta"]["isReplay"] == true
-        {
+        if params["_meta"]["isReplay"] == true {
             return;
+        }
+        if let Some(cli) = self.shared.cli() {
+            if !params["update"].is_object() {
+                return;
+            }
+            cli.normalize(&mut params["update"]);
+            if cli == vanish_acp::Cli::Devin {
+                let owner =
+                    params["update"]["_meta"]["cognition.ai/subagent_context"]["parentAgentId"]
+                        .as_str()
+                        .filter(|id| *id != "root")
+                        .or_else(|| params["sessionId"].as_str());
+                if let Some(id) = owner
+                    && id != self.info.session_id
+                {
+                    if let Some(turn) = &mut self.turn {
+                        turn.devin_child_chunk(id, &params["update"]);
+                    }
+                    return;
+                }
+            }
+        }
+        if params["sessionId"] != self.info.session_id.as_str() {
+            return;
+        }
+        if self.shared.cli() == Some(vanish_acp::Cli::Devin) {
+            self.terminals.embed(&mut params["update"]);
         }
         self.reads.repair(&mut params["update"]);
         self.update(&params["update"]);
@@ -586,10 +646,21 @@ impl State {
     fn agent_request(&mut self, rpc: Value, method: String, params: Value) {
         let ours = params["sessionId"] == self.info.session_id.as_str();
         match method.as_str() {
+            "x.ai/ask_user_question" | "_x.ai/ask_user_question"
+                if self.shared.cli() == Some(vanish_acp::Cli::Grok) =>
+            {
+                self.grok_questions(rpc, &method, &params)
+            }
             "session/request_permission" if ours => self.permission(rpc, method, params),
             "session/request_permission" => self.respond(&rpc, cancelled()),
             "elicitation/create" | "session/elicitation" => self.form(rpc, method, params),
             "fs/read_text_file" if ours => self.read_file(rpc, params),
+            m if ours
+                && m.starts_with("terminal/")
+                && self.shared.cli() == Some(vanish_acp::Cli::Devin) =>
+            {
+                self.terminal(rpc, m, params)
+            }
             _ => {
                 if let Some(agent) = &self.agent {
                     // The end of the agent is reported by its closed output.
@@ -649,7 +720,10 @@ impl State {
         true
     }
 
-    fn permission(&mut self, rpc: Value, method: String, params: Value) {
+    fn permission(&mut self, rpc: Value, method: String, mut params: Value) {
+        if let Some(cli) = self.shared.cli() {
+            cli.permission_options(&mut params);
+        }
         if self.turn.as_ref().is_some_and(|turn| turn.interrupted) {
             self.respond(&rpc, cancelled());
             return;
@@ -696,7 +770,7 @@ impl State {
             .or_else(|| swarm::title(&known))
             .or_else(|| known.approval_prompt(&kind));
         let native_session = self.info.session_id.clone();
-        self.ask(rpc.clone(), move |turn, ids, session_id, now| {
+        self.ask(rpc.clone(), &method, move |turn, ids, session_id, now| {
             let question_id = format!("{native_session}:question:{id}");
             let key = match &question {
                 Some(_) => question_id.clone(),
@@ -723,6 +797,44 @@ impl State {
         });
     }
 
+    fn grok_questions(&mut self, rpc: Value, method: &str, params: &Value) {
+        let params = if matches!(
+            params["method"].as_str(),
+            Some("x.ai/ask_user_question" | "_x.ai/ask_user_question")
+        ) {
+            &params["params"]
+        } else {
+            params
+        };
+        let request = params["toolCallId"]
+            .as_str()
+            .filter(|id| !id.trim().is_empty());
+        let Some((id, questions)) = request
+            .zip(vanish_acp::GrokQuestions::parse(params))
+            .filter(|_| {
+                params["sessionId"] == self.info.session_id.as_str()
+                    && self.turn.as_ref().is_some_and(|turn| !turn.interrupted)
+            })
+        else {
+            self.respond(&rpc, vanish_acp::GrokQuestions::cancelled());
+            return;
+        };
+        self.ask(rpc.clone(), method, move |turn, ids, session_id, now| {
+            let key = format!("{}:question:{id}", turn.native_id());
+            let ordinal = turn.asked(Some(id), &key, now);
+            Place {
+                records: &turn.records,
+                session_id,
+                native_id: &key,
+                native_request_id: id,
+                ordinal,
+                ids,
+                now,
+            }
+            .questions(rpc, Asked::Grok(Box::new(questions)))
+        });
+    }
+
     fn form(&mut self, rpc: Value, method: String, params: Value) {
         let form = (params["mode"] == "form")
             .then(|| {
@@ -743,7 +855,7 @@ impl State {
         if self.waits_for_turn(&rpc, &method, &params) {
             return;
         }
-        self.ask(rpc.clone(), move |turn, ids, session_id, now| {
+        self.ask(rpc.clone(), &method, move |turn, ids, session_id, now| {
             let native_id = turn.next_elicitation();
             let ordinal = turn.asked(None, &native_id, now);
             Place {
@@ -763,6 +875,7 @@ impl State {
     fn ask(
         &mut self,
         rpc: Value,
+        method: &str,
         show: impl FnOnce(
             &mut Turn,
             &dyn crate::model::IdSource,
@@ -779,7 +892,7 @@ impl State {
             Some(())
         });
         if shown.is_none() {
-            self.respond(&rpc, cancelled());
+            self.respond(&rpc, dropped(method));
         }
     }
 
@@ -787,7 +900,7 @@ impl State {
         let pending = self
             .turn
             .as_mut()
-            .and_then(|turn| turn.pending.get(&answer.request_id))
+            .and_then(|turn| turn.pending.get_mut(&answer.request_id))
             .ok_or_else(|| {
                 format!(
                     "No pending ACP runtime request {}",
@@ -796,11 +909,16 @@ impl State {
             })?;
         let response = pending.answer(answer).map_err(|error| error.to_string())?;
         let rpc = pending.rpc.clone();
-        self.agent
-            .as_ref()
-            .ok_or(GONE)?
-            .respond(&rpc, response)
-            .map_err(|error| error.to_string())?;
+        if let Some(command) = pending.terminal.take() {
+            let run = response["outcome"]["optionId"] == "run";
+            self.run_terminal(&rpc, run.then_some(*command));
+        } else {
+            self.agent
+                .as_ref()
+                .ok_or(GONE)?
+                .respond(&rpc, response)
+                .map_err(|error| error.to_string())?;
+        }
         if let Some(turn) = &mut self.turn {
             turn.pending.shift_remove(&answer.request_id);
             turn.resumed();
@@ -836,12 +954,21 @@ impl State {
         if let Some(active) = self.active_turn() {
             return Err(still_active(&active));
         }
+        // A session/update can arrive while the attachments are being read.
+        if let Some(cli) = self.shared.cli() {
+            settings::check_cli_mode(cli, &self.info, &self.policy, self.runtime.interaction_mode)?;
+            settings::check_cli_selection(&self.info, &input.model_selection)?;
+        }
         // The program goes on by itself with work that was cut short, before it has our tools.
         if std::mem::take(&mut self.reopened) && input.restart_continuation_of_run_id.is_some() {
-            self.cancel_prompt();
+            self.cancel_prompt(false);
         }
         let (blocks, delivery) = self.memory.prompt(message);
-        let params = json!({"sessionId": self.info.session_id, "prompt": blocks});
+        let mut params = json!({"sessionId": self.info.session_id, "prompt": blocks});
+        if self.shared.cli() == Some(vanish_acp::Cli::Grok) {
+            let id = input.attempt_id.as_str();
+            params["_meta"] = json!({"promptId":id, "requestId":id});
+        }
         let rpc = self
             .agent
             .as_mut()
@@ -932,6 +1059,9 @@ impl State {
         input: &SteerInput,
         message: Message,
     ) -> Result<(), SteerRefusal> {
+        if self.shared.cli().is_some() {
+            return Err(SteerRefusal::Declined);
+        }
         let now = self.shared.env.clock.now();
         let turn = self
             .turn
@@ -986,12 +1116,14 @@ impl State {
         let Some(turn) = &mut self.turn else {
             return Stop::Ended;
         };
+        self.terminals.clear();
         turn.stop();
         let settled = turn.is_settled();
         for (rpc, answer) in turn.withdraw(now) {
             self.respond(&rpc, answer);
         }
-        let cancelled = (!settled || restart) && self.cancel_prompt();
+        let needs_stop = !settled || restart || self.shared.cli() == Some(vanish_acp::Cli::Grok);
+        let cancelled = needs_stop && self.cancel_prompt(true);
         if settled || !cancelled {
             self.finish(End::of(TerminalStatus::Interrupted));
             return Stop::Done;
@@ -1020,6 +1152,7 @@ impl State {
     }
 
     fn finish(&mut self, end: End) {
+        self.terminals.clear();
         let Some(turn) = &mut self.turn else { return };
         let mut end = if turn.interrupted {
             End::of(TerminalStatus::Interrupted)
@@ -1261,9 +1394,11 @@ fn still_active(turn: &ProviderTurnId) -> String {
 
 /// The answer to a request of `method` that nobody can see.
 fn dropped(method: &str) -> Value {
-    if method == "session/request_permission" {
-        cancelled()
-    } else {
-        json!({"action": "cancel"})
+    match method {
+        "session/request_permission" => cancelled(),
+        "x.ai/ask_user_question" | "_x.ai/ask_user_question" => {
+            vanish_acp::GrokQuestions::cancelled()
+        }
+        _ => json!({"action": "cancel"}),
     }
 }

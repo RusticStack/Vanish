@@ -40,6 +40,13 @@ pub struct RpcError {
     pub message: String,
 }
 
+impl RpcError {
+    #[must_use]
+    pub fn needs_login(&self) -> bool {
+        self.code == -32000
+    }
+}
+
 impl From<RpcError> for Error {
     fn from(error: RpcError) -> Self {
         Self::Rpc {

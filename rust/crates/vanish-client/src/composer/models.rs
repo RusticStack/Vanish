@@ -53,6 +53,8 @@ pub enum Driver {
     Claude,
     Codex,
     Antigravity,
+    Devin,
+    Grok,
     /// The server's own agent, for trying the app without an account. Only a server that was
     /// started for it lists it.
     Replay,
@@ -64,6 +66,8 @@ impl Driver {
             "claudeAgent" => Some(Self::Claude),
             "codex" => Some(Self::Codex),
             "antigravity" => Some(Self::Antigravity),
+            "devin" => Some(Self::Devin),
+            "grok" => Some(Self::Grok),
             "devReplay" => Some(Self::Replay),
             _ => None,
         }
@@ -74,6 +78,8 @@ impl Driver {
             Self::Claude => "Claude",
             Self::Codex => "Codex",
             Self::Antigravity => "Antigravity",
+            Self::Devin => "Devin",
+            Self::Grok => "Grok Build",
             Self::Replay => "Replay",
         }
     }
@@ -355,7 +361,7 @@ fn listed(model: &ServerProviderModel) -> Model {
 
 /// The models the user added in the settings.
 fn custom_models(config: &ServerConfig, provider: &ServerProvider) -> Vec<Model> {
-    if provider.driver.as_str() == "antigravity" {
+    if matches!(provider.driver.as_str(), "antigravity" | "devin" | "grok") {
         return Vec::new();
     }
     let entries = config

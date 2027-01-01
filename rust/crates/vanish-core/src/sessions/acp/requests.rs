@@ -42,6 +42,7 @@ pub(super) enum Asked {
         question: Question,
     },
     Form(Box<Form>),
+    Grok(Box<vanish_acp::GrokQuestions>),
 }
 
 impl Asked {
@@ -49,6 +50,7 @@ impl Asked {
     fn dropped(&self) -> Value {
         match self {
             Self::Form(_) => json!({"action": "cancel"}),
+            Self::Grok(_) => vanish_acp::GrokQuestions::cancelled(),
             _ => cancelled(),
         }
     }
@@ -58,6 +60,7 @@ impl Asked {
 pub(super) struct Pending {
     /// The JSON-RPC id to answer.
     pub rpc: Value,
+    pub terminal: Option<Box<vanish_acp::TerminalCommand>>,
     asked: Asked,
     node: OrchestrationV2ExecutionNode,
     request: OrchestrationV2RuntimeRequest,
@@ -74,6 +77,14 @@ pub(super) enum AnswerError {
 impl Pending {
     pub(super) fn answer(&self, answer: &RequestAnswer) -> Result<Value, AnswerError> {
         let id = || answer.request_id.as_str().to_owned();
+        let answers = || {
+            answer.answers.as_ref().map(|values| {
+                values
+                    .iter()
+                    .map(|(key, value)| (key.clone(), value.clone()))
+                    .collect::<vanish_acp::Answers>()
+            })
+        };
         match &self.asked {
             Asked::Approval { params } => {
                 let decision = answer
@@ -105,16 +116,13 @@ impl Pending {
                     None => cancelled(),
                 })
             }
-            Asked::Form(form) => Ok(match &answer.answers {
-                Some(answers) => {
-                    let answers = answers
-                        .iter()
-                        .map(|(id, answer)| (id.clone(), answer.clone()))
-                        .collect();
-                    form.respond(&answers)
-                }
-                None => json!({"action": "cancel"}),
-            }),
+            Asked::Form(form) => {
+                Ok(answers().map_or_else(|| self.asked.dropped(), |given| form.respond(&given)))
+            }
+            Asked::Grok(questions) => {
+                Ok(answers()
+                    .map_or_else(|| self.asked.dropped(), |given| questions.respond(&given)))
+            }
         }
     }
 
@@ -256,6 +264,7 @@ impl Place<'_> {
         ];
         let pending = Pending {
             rpc,
+            terminal: None,
             asked,
             node,
             request,
@@ -303,6 +312,7 @@ impl Place<'_> {
             Asked::Approval { .. } => return None,
             Asked::Choice { question, .. } => std::slice::from_ref(question),
             Asked::Form(form) => &form.questions,
+            Asked::Grok(form) => &form.questions,
         };
         let questions: Vec<_> = questions.iter().filter_map(question).collect();
         let id = self.request_id()?;

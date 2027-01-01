@@ -208,6 +208,8 @@ fn panel_limits(account: &ServerProvider) -> Option<PanelLimits> {
             Some(Provider::Claude) => "Claude",
             Some(Provider::Codex) => "Codex",
             Some(Provider::Antigravity) => "Antigravity",
+            Some(Provider::Devin) => "Devin",
+            Some(Provider::Grok) => "Grok Build",
             None => "Usage limits",
         });
     let count = |count: usize| u32::try_from(count).unwrap_or(u32::MAX);

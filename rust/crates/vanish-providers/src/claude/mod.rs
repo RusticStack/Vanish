@@ -51,6 +51,7 @@ pub struct ClaudeAccount {
     binary: String,
     sources: Sources,
     arguments: Vec<String>,
+    code_mode: Option<bool>,
     /// Where checks run; some launchers refuse the home folder.
     folder: PathBuf,
     setup: ServerProviderSetup,
@@ -172,6 +173,8 @@ fn has_managed_mcp() -> bool {
     Path::new(path).exists()
 }
 
+const CODE_MODE: &str = "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE";
+
 impl ClaudeAccount {
     pub(crate) fn new(
         instance: &Instance,
@@ -214,6 +217,16 @@ impl ClaudeAccount {
             },
             env: account.environment(),
             arguments: vanish_codex::tokenize(&settings.launch_args),
+            code_mode: variables
+                .iter()
+                .rev()
+                .find(|var| var.name == CODE_MODE)
+                .filter(|var| !var.sensitive)
+                .and_then(|var| match var.value.as_str() {
+                    "1" => Some(true),
+                    "0" => Some(false),
+                    _ => None,
+                }),
             folder: folder.to_owned(),
             known: Mutex::default(),
             settings: settings.clone(),
@@ -291,6 +304,18 @@ impl ClaudeAccount {
     /// What a chat in a folder is started with. Reads the files the launch arguments name.
     pub(crate) fn chat(&self, cwd: Option<&Path>) -> Result<Chat, LaunchArgumentError> {
         let mut chat = launch::chat(&self.arguments, cwd, &env::home(&self.env))?;
+        // In the Agent SDK this opt-in only counts in settings.env. Never
+        // copy the whole process environment or replace explicit --settings.
+        if let Some(enabled) = self.code_mode
+            && let Some(env) = chat
+                .settings
+                .entry("env")
+                .or_insert_with(|| json!({}))
+                .as_object_mut()
+        {
+            env.entry(CODE_MODE)
+                .or_insert_with(|| json!(if enabled { "1" } else { "0" }));
+        }
         let window = self.settings.auto_compact_window.trim();
         if !window.is_empty() {
             let number = window.parse::<u64>().map_or(Value::Null, Value::from);

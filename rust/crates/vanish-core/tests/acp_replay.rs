@@ -29,7 +29,7 @@ use vanish_core::model::{
     TurnInput, TurnMessage, Update,
 };
 use vanish_core::sessions::acp::{AcpAdapter, AcpConfig, AcpHost};
-use vanish_core::sessions::mcp::{McpSession, McpSessions};
+use vanish_core::sessions::mcp::{McpSession, McpSessions, Reach};
 use vanish_core::sessions::replay;
 use vanish_core::store::Store;
 use vanish_core::testing::{FixedSettings, folder};
@@ -328,6 +328,8 @@ struct AgentState {
     /// How often a session was opened, and the answers to give, in order.
     openings: VecDeque<Result<Value, Value>>,
     initialize: Value,
+    client_terminal: bool,
+    prompt_id: Value,
     fork: Option<Value>,
     session: Value,
     setup: Setup,
@@ -335,7 +337,7 @@ struct AgentState {
     refused: Vec<(String, Value)>,
     prompts: VecDeque<(Value, Value, Setup)>,
     answers: HashMap<String, Value>,
-    cancels: usize,
+    cancels: VecDeque<Value>,
     opened_with: Vec<(String, Value)>,
     /// The client is gone.
     closed: bool,
@@ -346,7 +348,10 @@ impl AgentState {
     fn answer(&mut self, frame: &Value) -> Option<Result<Value, Value>> {
         let params = &frame["params"];
         Some(match frame["method"].as_str().unwrap_or_default() {
-            "initialize" => Ok(self.initialize.clone()),
+            "initialize" => {
+                self.client_terminal = params["clientCapabilities"]["terminal"] == true;
+                Ok(self.initialize.clone())
+            }
             method @ ("session/new" | "session/resume" | "session/load") => {
                 self.opened_with.push((method.to_owned(), params.clone()));
                 let opening = if self.openings.len() > 1 {
@@ -387,6 +392,7 @@ impl AgentState {
                 }
             },
             "session/prompt" => {
+                self.prompt_id = params["_meta"]["promptId"].clone();
                 let entry = (
                     frame["id"].clone(),
                     params["prompt"].clone(),
@@ -441,7 +447,9 @@ impl Double {
                         state.answers.insert(text_of(id), frame.clone());
                         None
                     } else if id.is_null() {
-                        state.cancels += usize::from(frame["method"] == "session/cancel");
+                        if frame["method"] == "session/cancel" {
+                            state.cancels.push_back(frame["params"].clone());
+                        }
                         None
                     } else {
                         state.answer(&frame)
@@ -581,15 +589,21 @@ struct Host {
     /// The next processes, by session.
     states: Mutex<VecDeque<AgentState>>,
     started: mpsc::UnboundedSender<Double>,
+    observed_model: Mutex<Option<String>>,
+    mcp: Option<McpSession>,
 }
 
 impl McpSessions for Host {
     fn mcp_session<'a>(&'a self, _: &'a ThreadId) -> BoxFuture<'a, Option<McpSession>> {
-        Box::pin(async { None })
+        Box::pin(async { self.mcp.clone() })
     }
 }
 
 impl AcpHost for Host {
+    fn session_changed(&self, _: &Path, info: &SessionInfo) {
+        *self.observed_model.lock().unwrap() = info.current_model().map(str::to_owned);
+    }
+
     fn connect<'a>(
         &'a self,
         options: &'a SessionOptions,
@@ -734,6 +748,8 @@ impl Replay<'_> {
             let host = Arc::new(Host {
                 states: Mutex::new(states),
                 started: tx,
+                observed_model: Mutex::default(),
+                mcp: None,
             });
             let gates = folder().expect("a folder");
             let config = AcpConfig {
@@ -1198,7 +1214,7 @@ impl Replay<'_> {
             "cancel" => {
                 let double = self.double(s, p).await?;
                 double
-                    .wait(|state| (state.cancels > 0).then(|| state.cancels -= 1))
+                    .wait(|state| state.cancels.pop_front().map(drop))
                     .await
                     .ok_or_else(|| "no session/cancel was sent".to_owned())
             }
@@ -1569,8 +1585,517 @@ fn the_replay_provider_plays_every_scene() {
     }
 }
 
+/// A successful launch does not complete the worker. The agent may deliver
+/// the worker's result after replying to the original prompt.
+async fn cli_child(double: &Double, cli: vanish_acp::Cli, rpc: Value) {
+    use vanish_acp::Cli;
+    let tell = |method: &str, update: Value| {
+        json!({"jsonrpc":"2.0","method":method,
+        "params":{"sessionId":"kept","update":update}})
+    };
+    let grok = "_x.ai/session_notification";
+    match cli {
+        Cli::Devin => {
+            double.send(&tell("session/update",json!({
+                "sessionUpdate":"tool_call","toolCallId":"call-a","title":"Tool","status":"completed",
+                "_meta":{"cognition.ai/subagent_started":{"agentId":"worker","task":"Reply once","title":"Reply","model":"ash"}}
+            }))).await;
+            double.send(&tell("session/update",json!({
+                "sessionUpdate":"tool_call_update","toolCallId":"call-a","status":"completed",
+                "title":"orphan update"
+            }))).await;
+            double.send(&tell("session/update",json!({
+                "sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"child draft"},
+                "_meta":{"cognition.ai/streamingMessageId":"child-1","cognition.ai/subagent_context":{"parentAgentId":"worker"}}
+            }))).await;
+        }
+        Cli::Grok => {
+            let start = |attempt: &str| {
+                tell(
+                    grok,
+                    json!({
+                        "sessionUpdate":"subagent_spawned","child_session_id":"worker","subagent_id":"task-a",
+                        "parent_session_id":"kept","attempt_id":attempt,"description":"Reply","subagent_type":"general","model":"ash"
+                    }),
+                )
+            };
+            double.send(&start("previous")).await;
+            double.send(&tell(grok,json!({
+                "sessionUpdate":"subagent_finished","child_session_id":"worker","subagent_id":"task-a",
+                "attempt_id":"previous","error":"retry needed","status":"failed"
+            }))).await;
+            double.send(&start("current")).await;
+            double.send(&start("current")).await;
+            double.send(&tell(grok,json!({"sessionUpdate":"subagent_progress","child_session_id":"worker","subagent_id":"task-a","parent_session_id":"kept","tokens_used":70,"tool_call_count":1}))).await;
+            double.send(&tell(grok,json!({"sessionUpdate":"subagent_finished","child_session_id":"worker","subagent_id":"task-a","attempt_id":"previous","output":"stale output","status":"completed"}))).await;
+        }
+    }
+    double
+        .send(&tell(
+            "session/update",
+            json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"cedar"}}),
+        ))
+        .await;
+    if cli == Cli::Grok {
+        let prompt = double.state.lock().unwrap().prompt_id.clone();
+        assert!(prompt.is_string());
+        double.send(&tell("_x.ai/session/update",json!({
+            "sessionUpdate":"turn_completed","prompt_id":"task-completed-other","stop_reason":"error"
+        }))).await;
+        double
+            .send(&tell(
+                "_x.ai/session/update",
+                json!({
+                    "sessionUpdate":"turn_completed","prompt_id":prompt,"stop_reason":"end_turn",
+                    "usage":{"inputTokens":118,"cachedReadTokens":60,"outputTokens":12}
+                }),
+            ))
+            .await;
+        // A later reply cannot change the matching completion notice or end a worker.
+        double
+            .send(&json!({"jsonrpc":"2.0","id":rpc,"error":{"code":-32603,"message":"late"}}))
+            .await;
+    } else {
+        double
+            .send(&json!({"jsonrpc":"2.0","id":rpc,"result":{"stopReason":"end_turn"}}))
+            .await;
+    }
+    match cli {
+        Cli::Devin => double.send(&tell("session/update",json!({
+            "sessionUpdate":"tool_call_update","toolCallId":"call-a","status":"completed",
+            "_meta":{"cognition.ai/subagent_completed":{"agentId":"worker","success":true,"summary":"willow"}}
+        }))).await,
+        Cli::Grok => double.send(&tell("x.ai/session_notification",json!({
+            "sessionUpdate":"subagent_finished","child_session_id":"worker","subagent_id":"task-a",
+            "attempt_id":"current","status":"completed","output":"willow","tool_calls":2,"tokens_used":110
+        }))).await,
+    }
+}
+
+async fn grok_questions(opened: &mut Opened, double: &Double) {
+    for (id, method) in [
+        ("one", "x.ai/ask_user_question"),
+        ("two", "_x.ai/ask_user_question"),
+    ] {
+        let request = json!({"sessionId":"kept","toolCallId":id,"questions":[
+            {"id":"tree","question":"Which tree?","options":[{"label":"Cedar","description":"An evergreen"}],"multiSelect":null}
+        ]});
+        let params = if id == "two" {
+            json!({"method":method,"params":request})
+        } else {
+            request
+        };
+        double
+            .send(&json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}))
+            .await;
+        let mut pending = None;
+        let mut shown = false;
+        while !shown || pending.is_none() {
+            let update = json!(opened.updates.recv().await.unwrap().unwrap());
+            let request = &update["runtimeRequest"];
+            if request["status"] == "pending" {
+                assert_eq!(request["kind"], "user_input");
+                pending = Some(request["id"].clone());
+            }
+            shown |= update.to_string().contains("Which tree?");
+        }
+        let answers = (id == "one").then(|| read(&json!({"tree":"Cedar"}), "answers").unwrap());
+        opened
+            .session
+            .respond(RequestAnswer {
+                request_id: read(&pending.unwrap(), "request").unwrap(),
+                decision: None,
+                feedback: None,
+                answers,
+            })
+            .await
+            .unwrap();
+        let reply = double.wait(|s| s.answers.remove(id)).await.unwrap();
+        if id == "one" {
+            assert_eq!(
+                reply["result"],
+                json!({"outcome":"accepted","answers":{"Which tree?":["Cedar"]}})
+            );
+        } else {
+            assert_eq!(reply["result"], json!({"outcome":"cancelled"}));
+        }
+    }
+}
+
+/// A real, harmless shell command behind the simulated Devin ACP flow.
+async fn cli_terminal(opened: &mut Opened, double: &Double) {
+    let request = |id: &str, method: &str, params: Value| json!({"jsonrpc":"2.0","id":id,"method":method,"params":params});
+    for choice in ["decline", "accept"] {
+        let create = request(
+            choice,
+            "terminal/create",
+            json!({
+                "sessionId":"kept","command":"printf cedar","outputByteLimit":4
+            }),
+        );
+        double.send(&create).await;
+        let mut pending = None;
+        let mut displayed = false;
+        while pending.is_none() || !displayed {
+            let update = json!(opened.updates.recv().await.unwrap().unwrap());
+            let approval = &update["runtimeRequest"];
+            if approval["status"] == "pending" {
+                assert_eq!(approval["kind"], "command");
+                pending = Some(approval["id"].clone());
+            }
+            displayed |= update.to_string().contains("printf cedar");
+        }
+        assert!(!double.state.lock().unwrap().answers.contains_key(choice));
+        opened
+            .session
+            .respond(RequestAnswer {
+                request_id: read(&pending.unwrap(), "request").unwrap(),
+                decision: read(&json!(choice), "decision").unwrap(),
+                feedback: None,
+                answers: None,
+            })
+            .await
+            .unwrap();
+        let reply = double.wait(|s| s.answers.remove(choice)).await.unwrap();
+        if choice == "decline" {
+            assert!(reply["error"].is_object());
+            continue;
+        }
+        let terminal = &reply["result"]["terminalId"];
+        assert!(terminal.is_string(), "{reply}");
+        for (id, method) in [
+            ("done", "terminal/wait_for_exit"),
+            ("read", "terminal/output"),
+            ("release", "terminal/release"),
+            ("gone", "terminal/output"),
+        ] {
+            double
+                .send(&request(
+                    id,
+                    method,
+                    json!({"sessionId":"kept","terminalId":terminal}),
+                ))
+                .await;
+            let response = double.wait(|s| s.answers.remove(id)).await.unwrap();
+            let result = &response["result"];
+            match id {
+                "done" => assert_eq!(result["exitCode"], 0),
+                "read" => {
+                    assert_eq!(result["output"], "edar");
+                    assert_eq!(result["truncated"], true);
+                }
+                "release" => assert_eq!(result, &json!({})),
+                _ => assert!(response["error"].is_object()),
+            }
+        }
+    }
+}
+
+/// Exercise the full bridge without launching a real CLI or signing anyone in.
+#[test]
+fn cli_agents_open_load_configure_and_answer_as_themselves() {
+    use vanish_acp::Cli;
+    let (_, rows) = recording()
+        .into_iter()
+        .find(|(name, _)| name.contains("approvals: once"))
+        .expect("a recorded turn shape");
+    for cli in [Cli::Devin, Cli::Grok] {
+        for loaded in [false, true] {
+            for refuse in [None, Some("elm"), Some("high"), Some("ask")] {
+                if cli == Cli::Grok && refuse == Some("ask") {
+                    continue;
+                }
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .start_paused(true)
+                    .build()
+                    .unwrap();
+                runtime.block_on(async {
+                    tokio::time::timeout(STEP, cli_turn(&rows, cli, loaded, refuse))
+                        .await
+                        .unwrap();
+                });
+            }
+        }
+    }
+}
+
+async fn cli_turn(rows: &[Value], cli: vanish_acp::Cli, loaded: bool, refuse: Option<&str>) {
+    use vanish_acp::Cli;
+    let args = |method: &str| rows.iter().find(|r| r["m"] == method).unwrap()["args"][0].clone();
+    let (dir, env, _) = env(0).await.unwrap();
+    let (started, mut agents) = mpsc::unbounded_channel();
+    let mut info = json!({
+        "sessionId":"kept",
+        "configOptions":[
+            {"type":"select","id":"mode","category":"mode","currentValue":"accept-edits",
+            "options":[{"value":"ask"},{"value":"accept-edits"}]},
+            {"type":"select","id":"model","category":"model","currentValue":"oak",
+            "options":[{"value":"oak"},{"value":"elm"}]},
+            {"type":"select","id":"thinking","category":"thinking","currentValue":"off",
+            "options":[{"value":"high"},{"value":"off"}]}
+        ]
+    });
+    if cli == Cli::Grok {
+        info["configOptions"].as_array_mut().unwrap().remove(0);
+    }
+    let agent = AgentState {
+        initialize: json!({"protocolVersion":1,"agentCapabilities":{"loadSession":true}}),
+        openings: [Ok(info)].into(),
+        refused: refuse
+            .map(|v| (v.to_owned(), json!({"code":-32602,"message":"Refused"})))
+            .into_iter()
+            .collect(),
+        ..Default::default()
+    };
+    let host = Arc::new(Host {
+        states: Mutex::new([agent].into()),
+        started,
+        observed_model: Mutex::default(),
+        mcp: Some(McpSession {
+            reach: Reach::Http("http://127.0.0.1:43123/mcp".into()),
+            ..McpSession::default()
+        }),
+    });
+    let mut launch = vanish_acp::Launch::default();
+    for key in ["PATH", "SystemRoot", "WINDIR", "TEMP", "TMP"] {
+        if let Some(value) = std::env::var_os(key) {
+            launch.env.insert(key.into(), value);
+        }
+    }
+    let config = AcpConfig {
+        instance_id: read(&json!(cli.driver()), "instance").unwrap(),
+        launch,
+        default_model: None,
+        continuation_key: None,
+        enabled: true,
+    };
+    let adapter = AcpAdapter::cli(env, host.clone(), config, cli);
+    let mut turn = args("startTurn");
+    turn["modelSelection"] = json!({"instanceId":cli.driver(),"model":"elm","options":[{"id":"thinking","value":"high"}]});
+    turn["runtimePolicy"]["cwd"] = json!(dir);
+    turn["runtimePolicy"]["runtimeMode"] = json!("approval-required");
+    turn["runtimePolicy"]["interactionMode"] = json!("default");
+    turn["message"]["text"] = json!("Say cedar");
+    turn["message"]["attachments"] = json!([]);
+    if loaded {
+        turn["appThread"]["lineage"]["relationshipToParent"] = json!("subagent");
+        turn["appThread"]["lineage"]["parentThreadId"] = json!("parent");
+    }
+    let mut opened = adapter
+        .open(OpenSession {
+            thread_id: read(&args("ensureThread")["threadId"], "threadId").unwrap(),
+            provider_session_id: read(&args("openSession")["providerSessionId"], "session")
+                .unwrap(),
+            model_selection: read(&turn["modelSelection"], "selection").unwrap(),
+            runtime_policy: read(&turn["runtimePolicy"], "policy").unwrap(),
+            provider_thread: None,
+            resume_from_session: None,
+            initial_native_thread_id: loaded.then(|| "kept".to_owned()),
+            imported_native_session: false,
+            fork_native_session: false,
+            restart_continuation_run_id: None,
+        })
+        .await
+        .unwrap();
+    let mut double = agents.recv().await.unwrap();
+    {
+        let state = double.state.lock().unwrap();
+        assert_eq!(state.client_terminal, cli == Cli::Devin);
+        assert_eq!(state.opened_with.len(), 1);
+        let own = &state.opened_with[0].1["mcpServers"][0];
+        assert_eq!(own["name"], "vanish");
+        assert_eq!(own["url"], "http://127.0.0.1:43123/mcp");
+        assert!(
+            own["headers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|header| header["name"] == "x-vanish-tool-exposure"
+                    && header["value"] == "deferred-proxy")
+        );
+        assert_eq!(
+            state.opened_with[0].0,
+            if loaded {
+                "session/load"
+            } else {
+                "session/new"
+            }
+        );
+        if loaded {
+            assert_eq!(state.opened_with[0].1["sessionId"], "kept");
+        }
+        if cli == Cli::Grok {
+            assert_eq!(
+                state.opened_with[0].1["_meta"],
+                json!({"autoMode":false,"yoloMode":false})
+            );
+        }
+    }
+    turn["providerThread"] = json!(opened.provider_thread);
+    assert_eq!(turn["providerThread"]["driver"], cli.driver());
+    let result = opened.session.start_turn(turn_input(&turn).unwrap()).await;
+    if refuse.is_some() {
+        assert!(result.is_err());
+        double.barrier().await;
+        assert!(double.state.lock().unwrap().prompts.is_empty());
+        return;
+    }
+    result.unwrap();
+    let (id, blocks, setup) = double
+        .wait(|s| s.prompts.pop_front())
+        .await
+        .expect("a prompt");
+    assert_eq!(setup.mode.as_deref(), (cli == Cli::Devin).then_some("ask"));
+    assert_eq!(setup.model.as_deref(), Some("elm"));
+    assert_eq!(setup.options["thinking"], "high");
+    assert_eq!(host.observed_model.lock().unwrap().as_deref(), Some("elm"));
+    let text = blocks.to_string();
+    assert!(text.contains(cli.name()) && text.contains("Say cedar"));
+    for tool in [
+        "orchestrator_capabilities",
+        "delegate_task",
+        "vanish_thread_launch",
+        "tool_search",
+        "tool_call",
+    ] {
+        assert!(text.contains(tool), "missing instructions for {tool}");
+    }
+    assert_eq!(
+        text.contains("child agent in a Vanish delegated task"),
+        loaded
+    );
+    let target = if cli == Cli::Devin { "another" } else { "kept" };
+    double
+        .send(
+            &json!({"jsonrpc":"2.0","id":"other","method":"terminal/create",
+                    "params":{"sessionId":target,"command":"printf pine"}}),
+        )
+        .await;
+    assert_eq!(
+        double.wait(|s| s.answers.remove("other")).await.unwrap()["error"]["code"],
+        -32601
+    );
+    if cli == Cli::Grok && !loaded {
+        grok_questions(&mut opened, &double).await;
+    }
+    if cli == Cli::Devin && !loaded {
+        tokio::time::resume();
+        tokio::time::timeout(Duration::from_secs(15), cli_terminal(&mut opened, &double))
+            .await
+            .unwrap();
+        tokio::time::pause();
+    }
+    cli_child(&double, cli, id).await;
+    let mut saw_reply = false;
+    let mut tasks = Vec::new();
+    let mut created = Vec::new();
+    let mut messages = Vec::new();
+    loop {
+        let update = tokio::time::timeout(STEP, opened.updates.recv())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let event = json!(update);
+        assert!(!event.to_string().contains("child draft"));
+        assert!(!event.to_string().contains("orphan update"));
+        assert!(!event.to_string().contains("stale output"));
+        if event["type"] == "subagent.updated" {
+            tasks.push(event["subagent"].clone());
+        }
+        if event["type"] == "app_thread.created" {
+            created.push(event["appThread"]["id"].clone());
+        }
+        if event["type"] == "message.updated" {
+            messages.push(event["message"].clone());
+        }
+        saw_reply |= event.to_string().contains("cedar");
+        if event["type"] == "turn.terminal" {
+            assert_eq!(event["status"], "completed", "{event}");
+            break;
+        }
+    }
+    assert!(saw_reply);
+    assert_eq!(created.len(), 1);
+    assert_eq!(tasks[0]["status"], "running");
+    let last = tasks.last().expect("a running worker");
+    assert_eq!(last["childThreadId"], created[0]);
+    assert_eq!(last["id"], tasks[0]["id"]);
+    assert_eq!(last["model"], "ash");
+    assert_eq!(last["status"], "completed");
+    assert_eq!(last["result"], "willow");
+    assert!(
+        messages
+            .iter()
+            .any(|m| m["threadId"] == created[0] && m["text"] == "willow")
+    );
+    if cli == Cli::Grok {
+        assert_eq!(tasks[1]["status"], "failed");
+        assert_eq!(tasks[2]["status"], "running");
+        assert_eq!(tasks[3]["totalTokens"], 70);
+        let replies: Vec<_> = messages
+            .iter()
+            .filter(|m| m["threadId"] == created[0])
+            .collect();
+        assert_eq!(replies.len(), 2);
+        assert_eq!(replies[0]["text"], "retry needed");
+        assert_ne!(replies[0]["id"], replies[1]["id"]);
+        assert_eq!(last["totalTokens"], 110);
+        assert_eq!(last["toolCalls"], 2);
+    }
+    cli_stop(&mut opened, &double, cli, turn).await;
+    double.close().await;
+}
+
+async fn cli_stop(opened: &mut Opened, double: &Double, cli: vanish_acp::Cli, mut turn: Value) {
+    turn["providerTurnOrdinal"] = json!(turn["providerTurnOrdinal"].as_u64().unwrap() + 1);
+    turn["attemptId"] = json!("next-attempt");
+    opened
+        .session
+        .start_turn(turn_input(&turn).unwrap())
+        .await
+        .unwrap();
+    let (rpc, _, _) = double
+        .wait(|s| s.prompts.pop_front())
+        .await
+        .expect("a second prompt");
+    let id = loop {
+        let event = json!(opened.updates.recv().await.unwrap().unwrap());
+        if event["type"] == "provider_turn.updated" {
+            break read(&event["providerTurn"]["id"], "providerTurnId").unwrap();
+        }
+    };
+    let respond = async {
+        let params = double
+            .wait(|s| s.cancels.pop_front())
+            .await
+            .expect("a cancel notification");
+        if cli == vanish_acp::Cli::Grok {
+            assert_eq!(
+                params,
+                json!({"sessionId":"kept","_meta":{"cancelTrigger":"ctrl_c"}})
+            );
+        } else {
+            assert_eq!(params, json!({"sessionId":"kept"}));
+        }
+        double
+            .send(&json!({"jsonrpc":"2.0","id":rpc,"result":{"stopReason":"cancelled"}}))
+            .await;
+    };
+    let (stopped, ()) = tokio::join!(opened.session.interrupt(id, false), respond);
+    stopped.unwrap();
+    loop {
+        let event = json!(opened.updates.recv().await.unwrap().unwrap());
+        if event["type"] == "turn.terminal" {
+            assert_eq!(event["status"], "interrupted");
+            break;
+        }
+    }
+}
+
 /// The server may still be recording the end of a turn when it hands on a message for it. Declined,
-/// the message becomes the next turn; any other error would lose it.
+/// the message becomes the next turn. Any other error would lose it.
 #[test]
 fn a_message_for_a_turn_that_just_ended_is_declined() {
     let (_, rows) = recording()

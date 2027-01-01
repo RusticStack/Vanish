@@ -172,6 +172,8 @@ fn account_name(provider: &ServerProvider) -> String {
         "claudeAgent" => "Claude".to_owned(),
         "codex" => "Codex".to_owned(),
         "antigravity" => "Antigravity".to_owned(),
+        "devin" => "Devin".to_owned(),
+        "grok" => "Grok Build".to_owned(),
         other => in_words(other),
     };
     let own = provider

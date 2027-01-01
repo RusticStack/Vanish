@@ -62,7 +62,9 @@ pub(crate) async fn offered(
 ) -> Result<Option<ModelSelection>, String> {
     let id = &selection.instance_id;
     // It tells its models only in a session, which refuses the others itself.
-    if (providers.snapshot(id)).is_some_and(|account| account.driver.as_str() == "antigravity") {
+    if (providers.snapshot(id))
+        .is_some_and(|account| matches!(account.driver.as_str(), "antigravity" | "devin" | "grok"))
+    {
         return Ok(None);
     }
     let Some(account) = account(providers, id).await else {

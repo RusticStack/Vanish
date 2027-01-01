@@ -377,7 +377,7 @@ export const maintenance = page("maintenance", [
         id: "provider-update-checks",
         title: "Provider update checks",
         description: "Look for newer versions and models of the installed agent programs. When off, new models may be missing.",
-        terms: "installed cli available codex claude antigravity",
+        terms: "installed cli available codex claude antigravity devin grok build cursor acp",
         kind: "switch",
         server: "enableProviderUpdateChecks",
       },

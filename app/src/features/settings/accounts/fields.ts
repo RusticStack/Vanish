@@ -1,5 +1,5 @@
 // The settings each vendor's program takes, as the page shows them. The keys are those of
-// ClaudeSettings, CodexSettings and AntigravitySettings in vanish-contracts.
+// the provider settings in vanish-contracts and vanish-providers.
 import type { Provider } from "../../../shell/api";
 
 interface ConfigField {
@@ -44,6 +44,12 @@ const configFields: Record<Provider, readonly ConfigField[]> = {
     { key: "homePath", label: "Shared folder", description: "Codex keeps its settings and history here (CODEX_HOME).", placeholder: "~/.codex", control: "text" },
     { key: "shadowHomePath", label: "Account folder", description: "Only this account's sign-in. History stays in the shared folder, so chats can go on with another account.", placeholder: "Same as the shared folder", control: "text" },
     { key: "launchArgs", label: "Launch arguments", description: "Extra arguments when a session starts.", control: "text" },
+  ],
+  devin: [
+    { key: "binaryPath", label: "Program path", description: "Vanish starts this program with the acp command.", placeholder: "devin", control: "text" },
+  ],
+  grok: [
+    { key: "binaryPath", label: "Program path", description: "Choose the grok CLI. The grok-build command opens the editor.", placeholder: "grok", control: "text" },
   ],
   antigravity: [
     {

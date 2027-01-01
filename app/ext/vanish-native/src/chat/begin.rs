@@ -118,6 +118,8 @@ pub fn starting(data: &ChatData, server: Option<&ServerSnapshot>) -> Option<Chat
             Provider::Claude => "Claude",
             Provider::Codex => "Codex",
             Provider::Antigravity => "Antigravity",
+            Provider::Devin => "Devin",
+            Provider::Grok => "Grok Build",
         }));
     let label = match (named, phase) {
         (None, _) => "Starting".to_owned(),

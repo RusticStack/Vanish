@@ -79,6 +79,8 @@ pub(super) fn session_options(
         None => std::env::current_dir().unwrap_or_default(),
     };
     let mut options = SessionOptions::new(launch, cwd);
+    options.cli = shared.cli();
+    options.client_terminal = options.cli == Some(vanish_acp::Cli::Devin);
     match source {
         Source::New => {}
         Source::Resume(session) => options.resume = Some(session),
@@ -88,7 +90,12 @@ pub(super) fn session_options(
     options.read_roots = vec![shared.host.attachments_dir()];
     options.system_prompt_append = Some(PULL_REQUEST_LINKING_INSTRUCTIONS.to_owned());
     if let Some(mcp) = mcp {
-        options.mcp_servers = mcp_servers(mcp, &configured_mcp_servers(&options.launch));
+        let configured = if shared.cli().is_some() {
+            HashSet::new()
+        } else {
+            configured_mcp_servers(&options.launch)
+        };
+        options.mcp_servers = mcp_servers(mcp, &configured);
         options.own_mcp_tools = Some(OwnMcpTools {
             server: OWN_SERVER.to_owned(),
             tools: vanish_tools().map(str::to_owned).collect(),
@@ -181,14 +188,15 @@ pub(super) fn model(
     let models = info.models();
     let listed = |id: &str| models.iter().any(|model| model.id == id);
     let requested = selection.model.trim();
-    let wanted = if requested.is_empty() || requested == ACCOUNT_DEFAULT {
-        match default_model.filter(|model| listed(model)) {
-            Some(model) => model,
-            None => return Ok(None),
-        }
-    } else {
-        requested
-    };
+    let wanted =
+        if requested.is_empty() || matches!(requested, ACCOUNT_DEFAULT | vanish_acp::CLI_DEFAULT) {
+            match default_model.filter(|model| listed(model)) {
+                Some(model) => model,
+                None => return Ok(None),
+            }
+        } else {
+            requested
+        };
     let option = info.option("model");
     // Older chats name a model with its effort, which the list has as an option of its own.
     let family = models
@@ -196,7 +204,7 @@ pub(super) fn model(
         .any(|model| wanted.starts_with(&format!("{}-", model.id)));
     let Some(option) = option.filter(|_| listed(wanted) || family) else {
         return Err(format!(
-            "Antigravity model '{wanted}' is unavailable for this Google account. Select an \
+            "Model '{wanted}' is unavailable for this account. Select an \
              available model."
         ));
     };
@@ -249,10 +257,10 @@ pub(super) fn options(info: &SessionInfo, selection: &ModelSelection) -> Vec<Set
 fn runtime_mode(session_mode: &str) -> Option<vanish_acp::RuntimeMode> {
     use vanish_acp::RuntimeMode::{ApprovalRequired, Auto, AutoAcceptEdits, FullAccess};
     match session_mode {
-        "default" | "plan" => Some(ApprovalRequired),
+        "default" | "ask" | "plan" => Some(ApprovalRequired),
         "accept-edits" | "auto_edit" => Some(AutoAcceptEdits),
-        "auto" => Some(Auto),
-        "yolo" => Some(FullAccess),
+        "auto" | "smart" => Some(Auto),
+        "yolo" | "bypass" => Some(FullAccess),
         _ => None,
     }
 }
@@ -299,6 +307,72 @@ pub(super) fn mode(
         None => info.mode_request(session_modes(policy.runtime_mode))?,
     };
     Some(Setting { method, params })
+}
+
+pub(super) fn refused_option(id: &str) -> String {
+    format!(
+        "The agent did not confirm the option '{id}'. Check the model settings and try again. No prompt was sent."
+    )
+}
+
+/// Changing the model or mode can also replace a model's choices.
+pub(super) fn check_cli_selection(
+    info: &SessionInfo,
+    selection: &ModelSelection,
+) -> Result<(), String> {
+    let model = selection.model.trim();
+    if !matches!(model, "" | vanish_acp::CLI_DEFAULT) && info.current_model() != Some(model) {
+        return Err(refused_model(model));
+    }
+    for (id, value) in picks(selection) {
+        let option = info
+            .config_options
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|o| o["id"] == id);
+        if !option.is_some_and(|option| {
+            !matches!(option["category"].as_str(), Some("model" | "mode"))
+                && option["currentValue"] == value
+                && match option["type"].as_str() {
+                    Some("boolean") => value.is_boolean(),
+                    Some("select") => select_values(option).any(|(known, _)| value == known),
+                    _ => false,
+                }
+        }) {
+            return Err(refused_option(id));
+        }
+    }
+    Ok(())
+}
+
+/// The CLI's own default can allow edits. Do not send a prompt if a restricted
+/// turn would inherit it or the agent ignored a request to change modes.
+pub(super) fn check_cli_mode(
+    cli: vanish_acp::Cli,
+    info: &SessionInfo,
+    policy: &vanish_acp::RuntimePolicy,
+    interaction: ProviderInteractionMode,
+) -> Result<(), String> {
+    let current = info.current_mode().1;
+    let allowed = if cli == vanish_acp::Cli::Grok {
+        // Grok takes permission flags when the session opens, not as a mode option.
+        policy.runtime_mode == vanish_acp::RuntimeMode::ApprovalRequired
+            && interaction == ProviderInteractionMode::Default
+            && matches!(current, None | Some("ask" | "default"))
+    } else if interaction == ProviderInteractionMode::Plan {
+        current.is_some_and(plans)
+    } else {
+        matches!(current, Some("ask" | "accept-edits" | "bypass" | "smart"))
+            && current
+                .and_then(runtime_mode)
+                .is_some_and(|actual| freedom(actual) <= freedom(policy.runtime_mode))
+    };
+    if allowed {
+        Ok(())
+    } else {
+        Err("The agent did not confirm the requested permissions. No prompt was sent.".to_owned())
+    }
 }
 
 /// Whether the agent may decide itself what to ask: with full access, or while it reviews its own
@@ -390,6 +464,67 @@ mod tests {
             json!({"instanceId": "antigravity", "model": model, "options": options}),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn an_acp_chat_must_leave_the_vendors_edit_mode_before_an_approval_turn() {
+        let mut info = info();
+        info.config_options = json!([{
+            "id": "mode", "category": "mode", "type": "select", "currentValue": "accept-edits",
+            "options": [{"value":"ask"}, {"value":"accept-edits"}, {"value":"bypass"}]
+        }]);
+        let request = mode(
+            &info,
+            &selection("a", json!([])),
+            &vanish_acp::RuntimePolicy::default(),
+            ProviderInteractionMode::Default,
+        )
+        .expect("a restricted turn must request Ask");
+        assert_eq!(request.params["value"], "ask");
+        assert_eq!(request.method, "session/set_config_option");
+        let verify = |info: &SessionInfo| {
+            check_cli_mode(
+                vanish_acp::Cli::Devin,
+                info,
+                &vanish_acp::RuntimePolicy::default(),
+                ProviderInteractionMode::Default,
+            )
+        };
+        assert!(verify(&info).is_err());
+        assert!(verify(&SessionInfo::default()).is_err());
+        let mut confirmed = info.config_options.clone();
+        confirmed[0]["currentValue"] = json!("ask");
+        applied(&mut info, &request, &json!({"configOptions":confirmed}));
+        assert_eq!(verify(&info), Ok(()));
+        assert!(
+            check_cli_mode(
+                vanish_acp::Cli::Devin,
+                &info,
+                &vanish_acp::RuntimePolicy::default(),
+                ProviderInteractionMode::Plan
+            )
+            .is_err()
+        );
+        assert_eq!(info.current_mode().1, Some("ask"));
+        info.apply(&json!({"sessionUpdate":"current_mode_update","currentModeId":"accept-edits"}));
+        assert!(verify(&info).is_err());
+    }
+
+    #[test]
+    fn cli_checks_the_last_confirmed_model_and_choices_before_sending() {
+        let mut info = info();
+        let wanted = selection("a", json!([{"id":"effort", "value":"low"}]));
+        assert_eq!(check_cli_selection(&info, &wanted), Ok(()));
+        assert!(check_cli_selection(&info, &selection("b", json!([]))).is_err());
+        assert!(
+            check_cli_selection(&info, &selection("a", json!([{"id":"gone","value":"low"}])))
+                .is_err()
+        );
+        info.config_options[1]["currentValue"] = json!("high");
+        assert!(check_cli_selection(&info, &wanted).is_err());
+        info.config_options[1]["currentValue"] = json!("low");
+        info.config_options[1]["options"] = json!([]);
+        assert!(check_cli_selection(&info, &wanted).is_err());
     }
 
     #[test]

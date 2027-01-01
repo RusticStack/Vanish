@@ -8,7 +8,7 @@ import { accountsData } from "./source";
 
 const FILTER_FROM = 9;
 const MAX_NAME = 256;
-const examples: Record<Provider, string> = { claude: "claude-sonnet-5", codex: "gpt-6.7-codex-ultra-preview", antigravity: "gemini-3.1-pro" };
+const examples: Partial<Record<Provider, string>> = { claude: "claude-sonnet-5", codex: "gpt-6.7-codex-ultra-preview", antigravity: "gemini-3.1-pro" };
 
 type Group = "favorite" | "shown" | "hidden";
 type Line = { key: string; heading: string } | { key: string; model: AccountModel; group: Group; first: boolean; last: boolean };
@@ -66,7 +66,7 @@ export function Models(props: { server: string; account: Account }) {
   const allHidden = () => own().length > 0 && own().every((model) => model.hidden);
   const filterable = computed(() => models().length >= FILTER_FROM);
   const hasOwn = computed(() => own().length > 0);
-  const addable = computed(() => props.account.provider !== "antigravity" && !adding());
+  const addable = computed(() => (props.account.provider === "claude" || props.account.provider === "codex") && !adding());
   const lines = computed(() => layOut(models(), held(), filterable() ? query() : ""));
   const empty = computed(() => (lines().length > 0 ? null : models().length > 0 ? "No model matches." : props.account.auth.status === "authenticated" ? "The program has not reported its models yet." : "The models show after signing in."));
   const change = (what: ModelChange) => attempt("Could not change the models", () => data.changeModels(props.server, props.account.id, what));

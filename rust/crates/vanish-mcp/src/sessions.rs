@@ -1,4 +1,4 @@
-//! What the bridges of Claude Code, Codex and Antigravity connect a chat's session to.
+//! What the Claude Code, Codex and ACP bridges connect a chat’s session to.
 
 use std::sync::{Arc, OnceLock};
 

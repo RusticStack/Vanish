@@ -211,6 +211,17 @@ impl AcpHost for Link {
                 launch.args.splice(0..0, placed.map(OsString::from));
             }
             let result = Agent::start(&options).await;
+            if self.account.cli().is_some() {
+                match &result {
+                    Ok((_, info)) => self
+                        .providers
+                        .show_cli(&self.account, Some((&options.cwd, info))),
+                    Err(vanish_acp::Error::AuthRequired(_)) => {
+                        self.providers.show_cli(&self.account, None)
+                    }
+                    Err(_) => {}
+                }
+            }
             if let Some(antigravity) = self.account.antigravity() {
                 match &result {
                     Ok((_, info)) => {
@@ -230,7 +241,15 @@ impl AcpHost for Link {
         self.host.attachments_dir()
     }
 
+    fn login_required(&self) {
+        self.providers.show_cli(&self.account, None);
+    }
+
     fn session_changed(&self, cwd: &Path, info: &SessionInfo) {
+        if self.account.cli().is_some() {
+            self.providers.show_cli(&self.account, Some((cwd, info)));
+            return;
+        }
         if self
             .account
             .antigravity()
@@ -543,6 +562,27 @@ fn bridge(
             ClaudeAdapter::new(env, config, app).map_err(|error| refused(error.to_string()))?;
         return Ok(Arc::new(bridge));
     }
+    if let Some(cli) = account.cli() {
+        let driver = cli.cli;
+        let config = AcpConfig {
+            instance_id: id,
+            // Register capabilities even before installation. Only a chat needs an executable.
+            launch: if link.thread_id.is_some() {
+                cli.launch().map_err(refused)?
+            } else {
+                vanish_acp::Launch::default()
+            },
+            default_model: None,
+            continuation_key: Some(account.continuation_key()),
+            enabled: account.enabled(),
+        };
+        return Ok(Arc::new(AcpAdapter::cli(
+            env,
+            Arc::new(link),
+            config,
+            driver,
+        )));
+    }
     if let Some(antigravity) = account.antigravity() {
         let config = AcpConfig {
             instance_id: id,
@@ -588,7 +628,7 @@ impl Chats {
                 chat,
             );
         }
-        if account.antigravity().is_some() {
+        if account.antigravity().is_some() || account.cli().is_some() {
             // The default model is known better after each chat.
             return bridge(
                 self.link(account, Some(thread_id)),

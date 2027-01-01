@@ -27,7 +27,7 @@ It says what it is going to do and asks once. Then it does what is still missing
 3. It lets the server [start with the computer](command-line.md#start-with-the-computer).
 4. It starts the sign-in of Tailscale. Use the same user as on your other computers.
 
-After that go back to your main PC. The new computer shows in **Settings → Environments** under **Your other computers**: turn its switch on. Everything else is done from there. **Settings → Providers** installs Claude Code, Codex and Antigravity on it and signs them in, and **Add project…** and **Clone repository…** put your projects there.
+After that go back to your main PC. The new computer shows in **Settings → Environments** under **Your other computers**: turn its switch on. Everything else is done from there. **Settings → Providers** installs Claude Code, Codex and Antigravity on it and signs them in. For Devin and Grok Build, [sign in through the terminal](accounts.md#devin-and-grok-build) on the new computer. **Add project…** and **Clone repository…** put your projects there.
 
 It needs Windows on x64, or Linux on x64 or arm64 with systemd. On anything else it says so and changes nothing. For Linux in WSL use [the switch in Vanish](other-computers.md#linux-on-a-windows-pc).
 

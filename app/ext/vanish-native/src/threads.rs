@@ -24,6 +24,8 @@ pub enum Provider {
     Claude,
     Codex,
     Antigravity,
+    Devin,
+    Grok,
 }
 
 /// What a thread is doing.
@@ -322,6 +324,8 @@ pub fn provider(config: Option<&ServerConfig>, thread: &ThreadShell) -> Option<P
         "claudeAgent" => Some(Provider::Claude),
         "codex" => Some(Provider::Codex),
         "antigravity" => Some(Provider::Antigravity),
+        "devin" => Some(Provider::Devin),
+        "grok" => Some(Provider::Grok),
         _ => None,
     }
 }

@@ -63,7 +63,7 @@ pub(super) fn methods(kind: &Kind) -> Option<Vec<ProviderAuthMethod>> {
             method("chatgpt", "ChatGPT account", None, Agent),
             method("apiKey", "API key", None, Credentials),
         ]),
-        Kind::Antigravity(_) | Kind::Replay(_) => None,
+        Kind::Antigravity(_) | Kind::Cli(_) | Kind::Replay(_) => None,
     }
 }
 
@@ -82,6 +82,7 @@ pub(super) async fn sign_in(
         Kind::Claude(claude) => sign_in_claude(claude, method, context).await,
         Kind::Codex(codex) => sign_in_codex(codex, method, context).await,
         Kind::Antigravity(antigravity) => sign_in_antigravity(antigravity, context).await,
+        Kind::Cli(account) => Err(account.cli.sign_in().to_owned()),
         Kind::Replay(_) => Err("This provider does not support sign-in in Vanish.".to_owned()),
     }
 }
@@ -117,6 +118,7 @@ pub(super) async fn sign_out(account: &Account) -> Result<&'static str, String> 
             antigravity.signed_out();
             Ok("Signed out of Google.")
         }
+        Kind::Cli(account) => Err(account.cli.sign_in().to_owned()),
         Kind::Replay(_) => Err("This provider does not support sign-in in Vanish.".to_owned()),
     }
 }

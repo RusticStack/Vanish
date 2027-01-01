@@ -32,6 +32,10 @@ pub struct SessionOptions {
     pub launch: Launch,
     pub cwd: PathBuf,
     pub client: ClientInfo,
+    /// A vendor-managed CLI with its own ACP extensions.
+    pub cli: Option<crate::Cli>,
+    /// A chat can service terminal requests. A discovery probe cannot.
+    pub client_terminal: bool,
     /// The session to continue instead of starting one.
     pub resume: Option<String>,
     /// The session to copy into a new one. Needs [`SessionInfo::can_fork`].
@@ -55,6 +59,8 @@ impl SessionOptions {
         Self {
             launch,
             client: ClientInfo::default(),
+            cli: None,
+            client_terminal: false,
             resume: None,
             fork: None,
             mcp_servers: Vec::new(),
@@ -186,6 +192,15 @@ impl SessionInfo {
             }
             Some("current_mode_update") => {
                 let mode = update["currentModeId"].clone();
+                if let Some(option) = self
+                    .config_options
+                    .as_array_mut()
+                    .into_iter()
+                    .flatten()
+                    .find(|option| option["category"] == "mode" && option["type"] == "select")
+                {
+                    option["currentValue"] = mode.clone();
+                }
                 if let Some(modes) = self.modes.as_object_mut() {
                     modes.insert("currentModeId".into(), mode);
                 }
@@ -201,7 +216,7 @@ impl SessionInfo {
         let available = self.mode_ids();
         let offered = |mode: &&str| available.contains(mode);
         let found = wanted.iter().copied().find(offered);
-        let target = found.or_else(|| Some(ASKS_FIRST).filter(offered))?;
+        let target = found.or_else(|| [ASKS_FIRST, "ask"].into_iter().find(offered))?;
         if found.is_none() {
             tracing::warn!(?wanted, ?available, target, "the agent has no such mode");
         }

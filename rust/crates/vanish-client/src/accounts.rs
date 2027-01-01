@@ -53,14 +53,22 @@ pub enum Agent {
     Claude,
     Codex,
     Antigravity,
+    Devin,
+    Grok,
 }
 
 impl Agent {
     #[must_use]
     pub fn of(driver: &ProviderDriverKind) -> Option<Self> {
-        [Self::Claude, Self::Codex, Self::Antigravity]
-            .into_iter()
-            .find(|agent| agent.driver() == driver.as_str())
+        [
+            Self::Claude,
+            Self::Codex,
+            Self::Antigravity,
+            Self::Devin,
+            Self::Grok,
+        ]
+        .into_iter()
+        .find(|agent| agent.driver() == driver.as_str())
     }
 
     #[must_use]
@@ -69,6 +77,8 @@ impl Agent {
             Self::Claude => "claudeAgent",
             Self::Codex => "codex",
             Self::Antigravity => "antigravity",
+            Self::Devin => "devin",
+            Self::Grok => "grok",
         }
     }
 
@@ -79,7 +89,7 @@ impl Agent {
             Self::Claude => Some(("homePath", "~/.claude-accounts")),
             Self::Codex => Some(("shadowHomePath", "~/.codex-accounts")),
             // The server gives each of its accounts a folder.
-            Self::Antigravity => None,
+            Self::Antigravity | Self::Devin | Self::Grok => None,
         }
     }
 }
@@ -87,6 +97,8 @@ impl Agent {
 /// Why a change cannot be made, in words for the user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum AccountError {
+    #[error("This program uses its own CLI profile. Enable its existing account in Providers.")]
+    CliProfile,
     #[error("This account is not there any more.")]
     Gone,
     #[error("This account has no model yet. Sign in first.")]
@@ -557,6 +569,9 @@ pub fn add(
     name: &str,
     color: Option<String>,
 ) -> Result<(ProviderInstanceId, ServerUpdateSettingsInput), AccountError> {
+    if matches!(agent, Agent::Devin | Agent::Grok) {
+        return Err(AccountError::CliProfile);
+    }
     let slug = match slug(name) {
         slug if slug.is_empty() => "account".to_owned(),
         slug => slug,

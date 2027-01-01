@@ -1,6 +1,6 @@
 # Vanish
 
-An app for working with coding agents: Claude Code, Codex and Antigravity, each through its own program and your own account. For Windows and Linux, with the same app on Android to look after your chats from the phone.
+Work with Claude Code, Codex, Antigravity, Devin and Grok Build through each vendor’s own program and your own account. For Windows and Linux, with the same app on Android to look after your chats from the phone.
 
 - **Chats that go on without you.** Agents run in a small server on your computer. Close the app, and they go on working.
 - **Your projects.** Every chat can have a worktree of its own, with files, changes, terminals and a browser beside it.
