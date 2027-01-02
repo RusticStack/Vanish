@@ -1,6 +1,6 @@
 //! Keyboard destinations in the same order as the rows the sidebar shows.
 
-use super::{FoldKind, List, Row, RowBody};
+use super::{List, Row, RowBody};
 
 impl Row {
     /// The one row the shortcut for the next thread starts at. A workspace can be open too.
@@ -26,9 +26,9 @@ impl Row {
 
         match (&self.body, &row.body) {
             (Folder(_) | Shelf(_), _) => true,
-            (Fold(fold), Workspace(_)) => row.depth == 2 && fold.kind == FoldKind::Children,
+            (Fold(_), Workspace(_)) => row.depth == 2,
             (_, Workspace(_)) => false,
-            (Workspace(_), Fold(fold)) => fold.kind == FoldKind::Agents || self.depth == 1,
+            (Workspace(_), Fold(_)) => self.depth == 1,
             (_, Fold(_)) => false,
             (Group(group), Thread(thread)) => thread.group.as_ref() == Some(&group.group),
             (Workspace(_) | Fold(_), _) => true,

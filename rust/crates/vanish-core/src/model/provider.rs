@@ -417,6 +417,12 @@ pub trait ProviderSession: Send + Sync {
         true
     }
 
+    /// A shorter first idle limit after a successful reply with a durable native thread.
+    /// A zero limit asks for an immediate check, never a zero retry interval.
+    fn completed_idle_timeout(&self) -> Option<Duration> {
+        None
+    }
+
     /// How long an idle session stays open while a client shows its thread, when longer than
     /// otherwise.
     fn viewed_idle_timeout(&self) -> Option<Duration> {

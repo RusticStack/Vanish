@@ -29,6 +29,30 @@ const sent = (app: App): { command: string; value: any }[] => JSON.parse(app.sto
 const sentOf = (app: App, command: string) => sent(app).filter((entry) => entry.command === command).map((entry) => entry.value);
 const change = (app: App, what: FixtureChange) => app.host.send("composer", what);
 
+test("releasing an idle session keeps the chat and unsent follow-up", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.type(message, "Keep this draft");
+  const agent = {
+    title: "Finished", detail: "Session idle", tone: "finished" as const,
+    explanation: "Workstation · The provider is ready for a follow-up and can still use memory.",
+    releaseAfterRun: "reply-4",
+  };
+  await change(app, { thread: "queue", set: { agent } });
+  const details = "label:Finished · Session idle. Agent session details";
+  await app.press(details);
+  await app.waitFor("role:button[Release session]");
+  await app.keyboard.press("escape");
+  await app.waitFor("role:button[Release session]", { state: "gone" });
+  await app.press(details);
+  await app.press("role:button[Release session]");
+  await app.waitFor("label:Finished · Session released. Agent session details");
+  expect(sentOf(app, "releaseSession")).toEqual(["reply-4"]);
+  expect(text(app)).toBe("Keep this draft");
+  await app.press("label:Finished · Session released. Agent session details");
+  expect(app.shows("role:button[Release session]")).toBe(false);
+});
+
 test("what is typed stays with its chat and outlives the app", async () => {
   const app = await start();
   await openChat(app, "Refactor the event queue");

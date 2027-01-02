@@ -60,6 +60,7 @@ interface ComposerChat {
 }
 
 interface ComposerStatus {
+  agent?: { tone: "finished" | "working" | "waiting" | "failed" | "stopped" | "unknown"; title: string; detail: string; explanation: string; releaseAfterRun?: string | null } | null;
   connected: boolean;
   server: string;
   givenUp: boolean;

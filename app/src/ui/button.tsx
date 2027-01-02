@@ -93,6 +93,7 @@ interface ButtonProps {
   /** For a button that opens something. */
   expanded?: boolean;
   accessibilityLabel?: string;
+  accessibilityValue?: { text: string };
   /** Hover text; `keys` is shown beside it. */
   hint?: string;
   /** Where the hint goes, "bottom" when left out: "top" for what stands at the window's lower edge. */
@@ -125,6 +126,7 @@ export function Button(props: ButtonProps) {
       selected={props.selected}
       expanded={props.expanded ?? null}
       accessibilityLabel={props.accessibilityLabel ?? props.label ?? props.hint ?? null}
+      accessibilityValue={props.accessibilityValue}
       tooltip={props.hint ? tooltip(props.hint, props.keys, props.hintSide) : undefined}
       testID={props.testID}
       hitSlop={size().slop}

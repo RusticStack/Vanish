@@ -13,6 +13,7 @@ export const APP_KEYBINDINGS: readonly KeyRule[] = [
 export const DEFAULT_KEYBINDINGS: readonly KeyRule[] = [
   ...APP_KEYBINDINGS,
   { keys: "mod+b", command: "sidebar.toggle" },
+  { keys: "mod+l", command: "sidebar.find", when: "!terminalFocus && !previewFocus" },
   { keys: "f6", command: "workspace.focusNext" },
   { keys: "shift+f6", command: "workspace.focusPrevious" },
   { keys: "mod+f6", command: "workspace.focusNext" },
@@ -82,6 +83,7 @@ export const DEFAULT_KEYBINDINGS: readonly KeyRule[] = [
   { keys: "ctrl+shift+tab", command: "thread.previous", when: "isDesktop" },
   { keys: "mod+shift+c", command: "thread.copyReference", when: "!terminalFocus" },
   { keys: "mod+shift+s", command: "thread.settle", when: "!terminalFocus" },
+  { keys: "mod+shift+r", command: "thread.releaseSession", when: "!terminalFocus && !previewFocus && (!editableFocus || composerFocus)" },
   { keys: "mod+shift+p", command: "thread.pin", when: "!terminalFocus" },
   { keys: "mod+z", command: "thread.undo", when: "!terminalFocus && !editableFocus" },
   { keys: "mod+1", command: "thread.jump.1", when: "!modelPickerOpen && isDesktop" },

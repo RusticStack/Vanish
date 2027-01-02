@@ -1,15 +1,17 @@
 // The commands of the open thread and of moving between threads, for the shortcuts, the palette
 // and the title's menu.
 import { untracked } from "nsh";
-import { askPlace, chatInFront, type ChatRef, client, type Command, findThread, modHeld, registerCommands, setSetting, setting } from "../../shell/api";
+import { askPlace, chatInFront, type ChatRef, client, type Command, findThread, modHeld, registerCommands, route, setSetting, setting } from "../../shell/api";
+import { onPhone } from "../../ui";
 import { openProjectSettings } from "../../shell/project-settings";
 import { act, newThreadIn, openDraft, openThread } from "./actions";
 import { sidebarData, type Action, type Destination, type MenuState } from "./data";
-import { becomeProject, copy, scheduledMoves, threadBeside } from "./menus";
+import { becomeProject, copy, releaseSession, scheduledMoves, threadBeside } from "./menus";
 import { askMove } from "./move-dialog";
 import { switchRecent, useRecent } from "./recent";
 import { askSnooze } from "./snooze-dialog";
-import { foldAll, foldsAll } from "./state";
+import { setQuery } from "./search";
+import { browse, clearSelection, foldAll, foldsAll, searchRequested } from "./state";
 import { lastUndo, undo, useUndoKeys } from "./undo";
 
 /** Rows show their number while Ctrl rests. */
@@ -50,6 +52,15 @@ function menuCommands(): Command[] {
   };
   const project = () => inFront()?.projectId;
   return [
+    {
+      id: "thread.releaseSession", title: "Release session", icon: "cpu",
+      keywords: ["idle", "memory", "agent", "RAM"],
+      enabled: () => !!offered()?.releaseAfterRun,
+      run: () => {
+        const run = untracked(offered)?.releaseAfterRun;
+        if (run) void releaseSession(chat(), run);
+      },
+    },
     { id: "thread.ungroup", title: "Remove from group", icon: "ungroup", enabled: () => (offered()?.grouped ?? 0) > 0, run: () => void act([chat()], { verb: "ungroup" }) },
     { id: "thread.move", title: "Move to project…", icon: "folder-input", enabled: () => offered()?.canMove === true && offered()!.running === 0, run: () => askMove(chat()) },
     { id: "thread.moveAway", title: "Continue on another machine…", icon: "monitor-up", enabled: () => offered()?.canMoveAway === true && offered()!.running === 0, run: () => askPlace(chat()) },
@@ -89,6 +100,14 @@ export function useThreadCommands() {
   };
   const inThread = () => thread() !== undefined;
   const does = (action: Action) => () => void act([untracked(chatInFront)!], action);
+  const canBrowse = () => !onPhone() && route().name !== "settings";
+  const list = (which: ReturnType<typeof browse>) => {
+    clearSelection();
+    setSetting("sidebarOpen", true);
+    if (which) setQuery("");
+    browse.set(which);
+    if (!which || which === "projects") searchRequested.set(true);
+  };
   registerCommands([
     ...Array.from({ length: 9 }, (_, index) => ({ id: `thread.jump.${index + 1}`, run: () => jump(index + 1) })),
     { id: "thread.next", title: "Next thread", run: () => step(1) },
@@ -97,6 +116,13 @@ export function useThreadCommands() {
     { id: "thread.recent.previous", run: () => switchRecent(-1) },
     { id: "thread.undo", title: "Undo", enabled: () => lastUndo() !== null, run: () => void undo() },
     { id: "chat.new", title: "New thread", icon: "square-pen", run: newThreadIn },
+    { id: "sidebar.find", title: "Find projects and chats", icon: "search", enabled: canBrowse, run: () => list(null) },
+    { id: "sidebar.projects", title: "Browse all projects", icon: "folder", enabled: canBrowse, run: () => list("projects") },
+    { id: "sidebar.history", title: "Browse chat history", icon: "clock", enabled: canBrowse, run: () => list("history") },
+    { id: "sidebar.waiting", title: "Show chats waiting for you", icon: "circle-help-filled", enabled: canBrowse, run: () => list("waiting") },
+    { id: "sidebar.running", title: "Show running chats", icon: "circle-dashed", enabled: canBrowse, run: () => list("running") },
+    { id: "sidebar.failed", title: "Show failed chats", icon: "circle-alert-filled", enabled: canBrowse, run: () => list("failed") },
+    { id: "sidebar.unread", title: "Show unread results", icon: "mail", enabled: canBrowse, run: () => list("unread") },
     {
       id: "thread.pin",
       get title() {

@@ -17,6 +17,7 @@ const LABEL_ENV: &str = "VANISH_ENVIRONMENT_LABEL";
 const CAPABILITIES: &[&str] = &[
     "projectSettingsOverrides",
     "threadForceStop",
+    "agentSessions",
     "hostPressure",
     "threadStop",
     "localServerStop",

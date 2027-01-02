@@ -170,6 +170,11 @@ pub(super) async fn subscribe(
         async move { providers.look_again(false).await }
     });
     let mut statuses = server.providers.statuses(ConfigView::from(&input));
+    let mut sessions = (input.agent_sessions == Some(true)).then(|| {
+        let mut sessions = server.core.sessions.attachments();
+        sessions.mark_changed();
+        sessions
+    });
     let mut pressure = (input.host_pressure == Some(true)).then(|| {
         if input.host_pressure_on_demand == Some(true) {
             server.machine.resources.watch_alerts(
@@ -215,6 +220,15 @@ pub(super) async fn subscribe(
                 "payload": { "keybindings": state.keybindings, "issues": state.issues },
             }),
             Some(event) = statuses.next() => event,
+            Some(payload) = async {
+                let sessions = sessions.as_mut()?;
+                sessions.changed().await.ok()?;
+                Some(sessions.borrow_and_update().clone())
+            } => json!({
+                "version": 1,
+                "type": "agentSessionsUpdated",
+                "payload": payload,
+            }),
             Some(payload) = async { pressure.as_mut()?.next().await } => json!({
                 "version": 1,
                 "type": "hostPressureUpdated",

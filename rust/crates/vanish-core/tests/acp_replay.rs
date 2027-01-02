@@ -804,6 +804,10 @@ impl Replay<'_> {
             .map_err(|_| "the session did not open")?
             .map_err(|error| error.to_string())?;
         recorded.opened = Some(opened.map(|mut opened| {
+            assert_eq!(
+                opened.session.completed_idle_timeout(),
+                Some(Duration::from_secs(30))
+            );
             recorded.session = Some(opened.session);
             let forward = recorded.forward.clone();
             tokio::spawn(async move {
@@ -1898,6 +1902,8 @@ async fn cli_turn(rows: &[Value], cli: vanish_acp::Cli, loaded: bool, refuse: Op
         })
         .await
         .unwrap();
+    assert!(opened.session.can_resume_after_restart());
+    assert_eq!(opened.session.completed_idle_timeout(), None);
     let mut double = agents.recv().await.unwrap();
     {
         let state = double.state.lock().unwrap();

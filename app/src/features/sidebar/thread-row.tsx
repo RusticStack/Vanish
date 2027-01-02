@@ -16,8 +16,8 @@ import { snoozeEntries, threadEntries } from "./menus";
 import { placed, rowPressed } from "./places";
 import { ProjectBadge } from "./project-badge";
 import { RenameField } from "./rename-field";
-import { clearSelection, isSelected, renaming, selectionSize, selectTo, toggleSelected } from "./state";
-import { StatusMark, StatusSlot, statusWords } from "./status";
+import { clearSelection, compactList, isSelected, renaming, selectionSize, selectTo, toggleSelected } from "./state";
+import { StatusMark, statusWords } from "./status";
 import { Swipe } from "./swipe";
 import { runningTerminals, terminalWords } from "./terminals";
 
@@ -38,7 +38,7 @@ const inFolder = (row: ThreadRow) => row.look === "folder";
 /** What a row is called after its title: its state and project. */
 function words(row: ThreadRow) {
   const terminals = runningTerminals(chatOf(row));
-  return [statusWords(row.status), row.note, row.waitsForPullRequest ? "Snoozed until the PR changes" : null, row.started ? "Started by a thread above" : null, inFolder(row) && row.providers[0] ? providerLabels[row.providers[0]] : null, row.projectTitle, row.pinned ? "Pinned" : null, isUnsent(row) ? "Unsent text" : null, terminals ? terminalWords(terminals.length) : null].filter(Boolean).join(", ");
+  return [row.finished ? "Finished" : statusWords(row.status), row.note, row.waitsForPullRequest ? "Snoozed until the PR changes" : null, row.started ? "Started by a thread above" : null, row.providers[0] ? providerLabels[row.providers[0]] : null, row.projectTitle, row.branch, row.serverLabel, row.pinned ? "Pinned" : null, isUnsent(row) ? "Unsent text" : null, terminals ? terminalWords(terminals.length) : null].filter(Boolean).join(", ");
 }
 
 const isBusy = (row: ThreadRow) => row.status === "preparing" || row.status === "working" || row.status === "goal";
@@ -47,7 +47,7 @@ const isBusy = (row: ThreadRow) => row.status === "preparing" || row.status === 
 function titleInk(row: ThreadRow) {
   if (row.section === "settled" || row.section === "snoozed")
     return cx("group-hover:text-sidebar-foreground group-focus-visible:text-sidebar-foreground", row.recedes ? "text-sidebar-label" : "text-sidebar-muted-foreground");
-  if (row.recedes) return "text-sidebar-foreground/75 group-hover:text-sidebar-foreground group-focus-visible:text-sidebar-foreground";
+  if (row.recedes && !isBusy(row)) return "text-sidebar-foreground/85 group-hover:text-sidebar-foreground group-focus-visible:text-sidebar-foreground";
   return "font-medium text-sidebar-foreground";
 }
 
@@ -156,15 +156,29 @@ function End(props: LineProps) {
       <If when={props.pointed || snoozing() === props.id} else={
         <View class="shrink-0 flex-row items-center">
           <If when={sweptBy(props.id)} else={
-            <If when={props.row.status === "none" || inFolder(props.row)} else={<StatusMark status={props.row.status} since={props.row.statusSince} />}>
-              <Time row={props.row} />
+            <If when={props.row.status === "none"} else={<StatusMark status={props.row.status} iconOnly={compactList() && (inFolder(props.row) || props.row.look === "card")} since={inFolder(props.row) ? null : props.row.statusSince} />}>
+              <If when={props.row.finished && props.row.section !== "snoozed" && (inFolder(props.row) || props.row.open)} else={<Time row={props.row} />}>
+                <View class="shrink-0 flex-row items-center gap-1" accessible accessibilityLabel="Finished">
+                  <Icon name="check" size="xs" tone="sidebar-muted" />
+                  <If when={!compactList() && (!onPhone() || props.row.open)}><Text class="text-xs text-sidebar-muted-foreground">Finished</Text></If>
+                </View>
+              </If>
             </If>
           }>
             {(verb) => <Icon name={sweepIcons[verb()]} size="sm" tone="foreground" />}
           </If>
         </View>
       }>
-        <Actions id={props.id} row={props.row} />
+        <If when={inFolder(props.row) || props.row.look === "card"}><StatusMark status={props.row.status} iconOnly /></If>
+        <If when={compactList() && (inFolder(props.row) || props.row.look === "card")} else={<Actions id={props.id} row={props.row} />}>
+          <Menu
+            align="end"
+            open={snoozing() === props.id}
+            onOpenChange={(open) => snoozing.set(open ? props.id : null)}
+            trigger={<Button size="icon-xs" variant="ghost-muted" icon="ellipsis" hint="Chat actions" />}
+            items={threadEntries(props.row)}
+          />
+        </If>
       </If>
     }>
       <Kbd keys={`mod+${props.jump}`} />
@@ -191,15 +205,18 @@ function Providers(props: { row: ThreadRow }) {
   );
 }
 
-/** What it asks or what woke it. Else the server it runs on (on a phone only when there are several). And whether it has a checkout of its own. The branch is in the hover card. */
+/** The branch and host stay visible even when the worktree heading isn't around. */
 function Place(props: { row: ThreadRow }) {
   return (
     <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
       <If when={props.row.note} else={
-        <If when={!onPhone() || client().connections().length > 1}>
+        <>
+        <If when={props.row.branch}><Icon name="git-branch" size="xs" tone="sidebar-muted" /></If>
+        <If when={!props.row.branch && (!onPhone() || client().connections().length > 1)}>
           <Icon name={props.row.thisMachine ? "laptop" : "server"} size="xs" tone="sidebar-muted" />
-          <Text class="min-w-0 shrink truncate text-xs text-sidebar-muted-foreground">{props.row.serverLabel}</Text>
         </If>
+        <Text class="min-w-0 shrink truncate text-xs text-sidebar-muted-foreground">{[props.row.branch, (!onPhone() || client().connections().length > 1) && props.row.serverLabel].filter(Boolean).join(" · ")}</Text>
+        </>
       }>
         {(note) => <Text class="min-w-0 shrink truncate text-xs text-sidebar-foreground">{note()}</Text>}
       </If>
@@ -213,11 +230,15 @@ function Place(props: { row: ThreadRow }) {
 }
 
 function Card(props: LineProps) {
+  const context = () => {
+    const hint = props.row.project && sidebarData().project(props.row.project)?.hint;
+    return [hint || props.row.projectTitle || "No project", props.row.note && props.row.branch].filter(Boolean).join(" · ");
+  };
   return (
     <View class="w-full gap-0.5">
       <View class="min-h-5 flex-row items-center gap-1.5">
         <Mark row={props.row} />
-        <Text class="min-w-0 shrink truncate text-xs text-sidebar-muted-foreground">{props.row.projectTitle ?? "No project"}</Text>
+        <Text class="min-w-0 shrink truncate text-xs text-sidebar-muted-foreground">{context()}</Text>
         <If when={props.row.pinned}><Icon name="pin" size="xs" tone="sidebar-muted" /></If>
         <View class="flex-1" />
         <Marks row={props.row} />
@@ -257,19 +278,24 @@ export function PullRequests(props: { row: Pick<ThreadRow, "pullRequest" | "pull
 
 function Line(props: LineProps) {
   const alone = () => props.row.look === "slim";
+  const live = () => !["none", "done", "woke"].includes(props.row.status);
   return (
     <View class="w-full gap-0.5">
       <View class="min-h-5 flex-row items-center gap-1.5">
         <If when={alone()}><Mark row={props.row} class="opacity-60" /></If>
-        <If when={inFolder(props.row)}><StatusSlot status={props.row.status} /></If>
+        <If when={inFolder(props.row) && (!live() || !props.row.providers.length)}><Icon name={props.row.pinned ? "pin" : "message-square"} size="sm" tone="sidebar-muted" /></If>
         <If when={props.row.started}><Icon name="corner-down-right" size="xs" tone="sidebar-muted" class="-mr-0.5" /></If>
-        <If when={props.row.look !== "member" && setting("sidebarProjectFolders") ? props.row.providers[0] : null}>
+        <If when={props.row.look !== "member" && live() && setting("sidebarProjectFolders") ? props.row.providers[0] : null}>
           {(provider) => <ProviderIcon provider={provider()} size="sm" class={alone() ? "opacity-60" : undefined} />}
         </If>
         <Title id={props.id} row={props.row} />
-        <If when={props.row.pinned}><Icon name="pin" size="xs" tone="sidebar-muted" /></If>
-        <Marks row={props.row} />
-        <End id={props.id} row={props.row} jump={props.jump} pointed={props.pointed} />
+        <If when={renaming() !== props.id}>
+          <If when={!props.pointed || !compactList()}>
+            <If when={props.row.pinned && (!inFolder(props.row) || (live() && props.row.providers.length > 0))}><Icon name="pin" size="xs" tone="sidebar-muted" /></If>
+            <Marks row={props.row} />
+          </If>
+          <End id={props.id} row={props.row} jump={props.jump} pointed={props.pointed} />
+        </If>
       </View>
       <If when={props.row.look === "member"}>
         <View class="min-h-4 flex-row items-center gap-1.5">
@@ -290,7 +316,7 @@ function groupTint(row: ThreadRow) {
 
 const insets = onPhone()
   ? { card: "px-4 py-2.5", slim: "min-h-12 px-4 py-1", folder: "min-h-12 py-1 pr-4", member: "py-2 pl-8 pr-4" }
-  : { card: "px-2.5 py-2", slim: "min-h-9 px-2.5 py-1", folder: "min-h-7 py-0.5 pr-2.5", member: "py-1.5 pl-6 pr-2.5" };
+  : { card: "px-2.5 py-2", slim: "min-h-9 px-2.5 py-1", folder: "min-h-8 py-0.5 pr-2", member: "py-1.5 pl-6 pr-2.5" };
 
 /** Where a row of a project begins: its workspaces below the project's name, their lines a step further. */
 export const stepIn = (depth: number) => (depth === 0 ? undefined : depth === 1 ? (onPhone() ? "pl-3" : "pl-2") : onPhone() ? "pl-6" : "pl-5");
@@ -324,7 +350,6 @@ export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | n
                 insets[props.row.look],
                 stepIn(props.depth),
                 filesOver(props.id) ? "bg-sidebar-selected" : props.row.open ? "bg-sidebar-active" : isSelected(props.id) || sweptBy(props.id) ? "bg-sidebar-selected" : cx(groupTint(props.row), "hover:bg-sidebar-hover"),
-                props.row.recedes && isBusy(props.row) && "opacity-70 hover:opacity-100 focus-visible:opacity-100",
                 focusRing,
               )}
               role="button"
@@ -348,6 +373,9 @@ export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | n
               {...rowTakesFiles(() => props.id, () => ({ draft: chatKey(chat()), open: () => openThread(chat()) }))}
               {...placed(() => props.id)}
             >
+              <If when={props.row.open}>
+                <View class="pointer-events-none absolute bottom-1 left-0.5 top-1 w-1 rounded-full bg-primary" />
+              </If>
               <If when={props.row.look === "member"}>
                 <View class={cx("absolute left-3 top-0 w-px bg-sidebar-border", props.row.lastInGroup ? "h-1/2" : "h-full")} />
               </If>

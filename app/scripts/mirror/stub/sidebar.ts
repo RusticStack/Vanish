@@ -21,6 +21,8 @@ export interface SidebarPullRequest {
 }
 
 export interface SidebarThread {
+  finished: boolean;
+  branch?: string | null;
   server: string;
   thread: string;
   look: SidebarLook;
@@ -52,6 +54,9 @@ export interface SidebarThread {
 }
 
 export interface SidebarWorkspace {
+  collapseKey: string;
+  collapsed: boolean;
+  activity: SidebarActivity;
   workspace: string;
   project: string;
   server: string;
@@ -73,10 +78,7 @@ export interface SidebarWorkspace {
   pinned: boolean;
 }
 
-type SidebarFoldKind = "agents" | "children";
-
 export interface SidebarFold {
-  kind: SidebarFoldKind;
   collapseKey: string;
   collapsed: boolean;
   count: number;
@@ -132,6 +134,9 @@ export interface SidebarShelf {
 }
 
 export interface SidebarMore {
+  worktrees: boolean;
+  total: number;
+  hidden: SidebarActivity;
   place?: string | null;
   count: number;
   less: boolean;
@@ -167,7 +172,16 @@ export interface SidebarRow {
 
 type SidebarEmpty = "loading" | "noProjects" | "noThreads" | "noneInScope" | "noneActiveInScope" | "noneOnServers";
 
+export interface SidebarActivity {
+  waiting: number;
+  running: number;
+  failed: number;
+  unread: number;
+  total: number;
+}
+
 export interface SidebarSummary {
+  activity: SidebarActivity;
   empty?: SidebarEmpty | null;
   changesAt?: number | null;
 }
@@ -179,6 +193,8 @@ interface SidebarMember {
 }
 
 export interface SidebarProject {
+  hint?: string | null;
+  chatCount?: number | null;
   key: string;
   title: string;
   members: (SidebarMember)[];
@@ -207,7 +223,13 @@ export interface SidebarGroupingRule {
   grouping: SidebarGrouping;
 }
 
+export type SidebarFilter = "waiting" | "running" | "failed" | "unread" | "history";
+
 export interface SidebarOptions {
+  phone: boolean;
+  compact: boolean;
+  filter?: SidebarFilter | null;
+  openedWorkspaces: string[];
   open?: SidebarChat | null;
   openDraft?: string | null;
   scope: (string)[];
@@ -261,6 +283,7 @@ export interface SidebarMenu {
   canMove: boolean;
   canMoveAway: boolean;
   moveAfterRun?: string | null;
+  releaseAfterRun?: string | null;
   canBecomeProject: boolean;
 }
 
@@ -307,6 +330,9 @@ interface SidebarPart {
 }
 
 export interface SidebarHit {
+  branch?: string | null;
+  provider?: Provider | null;
+  serverLabel: string;
   server: string;
   thread: string;
   title: string;
@@ -465,6 +491,7 @@ interface SidebarModule {
   setOptions(options: SidebarOptions): void;
   tick(): void;
   menu(chats: (SidebarChat)[]): SidebarMenu | null;
+  releaseSession(chat: SidebarChat, after: string): Promise<void>;
   moveToProject(server: string, thread: string, project: string): Promise<void>;
   places(server: string, thread: string, listener: (review: import("./composer").ComposerHandoffAsk) => void, run?: string | null): () => void;
   moveAway(server: string, thread: string, selection: string, stopFirst?: boolean | null, continuationPrompt?: string | null, previewRevision?: string | null): Promise<void>;
@@ -594,8 +621,8 @@ export const Elsewhere: ElsewhereModule = { start: () => null, files: no, cloneT
 export const PullRequestChats: PullRequestChatsModule = { reference: () => null, find: no, checkOut: no };
 export const Sidebar: SidebarModule = {
   jump: () => null, step: () => null, focus: () => null, threadRange: () => [],
-  keys: () => [], row: () => null, onChange: none, summary: () => ({ empty: "loading" }), onSummary: none, projects: () => [], project: () => null, onProjects: none,
-  setOptions() {}, tick() {}, menu: () => null, details: () => null, snoozes: () => [], run: done, undo: done, next: () => null,
+  keys: () => [], row: () => null, onChange: none, summary: () => ({ empty: "loading", activity: { total: 0, waiting: 0, running: 0, failed: 0, unread: 0 } }), onSummary: none, projects: () => [], project: () => null, onProjects: none,
+  setOptions() {}, tick() {}, menu: () => null, releaseSession: done, details: () => null, snoozes: () => [], run: done, undo: done, next: () => null,
   dropTarget: () => null, drop: done, dropProject: () => null, dropWorkspace: () => null, canSnoozeGroup: () => false, runGroup: done, editGroup: done, iconProblem: () => null, lookForPicture: done, pictureFailed() {},
   search: () => [], recent: () => [], latest: () => null, searchProjects: () => [], rank: () => [], moveToProject: done, places: (_server, _thread, next) => { next({ checking: false, places: [] }); return () => {}; }, moveAway: done, becomeProject: done, searchesMessages: () => false, searchMessages: async () => true, setProjectPinned: done,
 };

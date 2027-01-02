@@ -3,13 +3,13 @@
 use std::sync::Arc;
 
 use vanish_contracts::{
-    OrchestrationGetFullThreadDiffError, OrchestrationGetFullThreadDiffInput,
+    Never, OrchestrationGetFullThreadDiffError, OrchestrationGetFullThreadDiffInput,
     OrchestrationGetFullThreadDiffResult, OrchestrationGetTurnDiffError,
     OrchestrationGetTurnDiffInput, OrchestrationV2ForceStopThreadError,
     OrchestrationV2ForceStopThreadInput, OrchestrationV2ForceStopThreadResult,
     OrchestrationV2GetContextPartsInput, OrchestrationV2GetContextPartsResult,
     OrchestrationV2GetThreadProjectionError, OrchestrationV2StopWorkflowError,
-    OrchestrationV2StopWorkflowInput,
+    OrchestrationV2StopWorkflowInput, ReleaseSessionInput, ReleaseSessionResult,
 };
 
 use crate::diffs::Range;
@@ -62,6 +62,17 @@ pub(super) async fn force_stop(
     // A stop is not left half done when the window closes.
     let stop = tokio::spawn(async move { server.stopping.force(input).await });
     joined(stop).await
+}
+
+pub(super) async fn release_session(
+    server: Arc<Server>,
+    input: ReleaseSessionInput,
+) -> Result<ReleaseSessionResult, Never> {
+    // Keep the lock through close even if the client disconnects.
+    let task = tokio::spawn(async move { server.core.sessions.release_idle(input).await });
+    Ok(ReleaseSessionResult {
+        outcome: joined(task).await,
+    })
 }
 
 /// What fills the context of a chat's agent. Only a running one is asked; none is started for it.

@@ -4,7 +4,7 @@ import { cleanup, effect, keymap, untracked, type ListRef, type ViewRef } from "
 import { currentChat } from "../../shell/api";
 import { scrollToNearest } from "../../ui";
 import { rowKey, sidebarData, type Row } from "./data";
-import { scoped, scopeTo, toggleGroup, toggleProjectFolder, toggleShelf } from "./state";
+import { browse, scoped, scopeTo, toggleGroup, toggleProjectFolder, toggleShelf, toggleWorkspace } from "./state";
 
 const views = new Map<string, ViewRef>();
 let focused: string | null = null;
@@ -13,21 +13,26 @@ let pressed: string | null = null;
 /** The user pressed this row: it is under the pointer, and the list stays where it is. */
 export const rowPressed = (key: string) => void (pressed = key);
 
-/** The props of a row's button. A row is made once and then shows one line after the other. */
-export function placed(id: () => string) {
+/** A virtual row can show several records over its lifetime. */
+export function trackRow(rows: Map<string, ViewRef>, id: () => string) {
   let view: ViewRef | null = null;
   effect(() => {
     const key = id();
-    if (view) views.set(key, view);
+    if (view) rows.set(key, view);
     cleanup(() => {
-      if (views.get(key) === view) views.delete(key);
+      if (rows.get(key) === view) rows.delete(key);
     });
   });
+  return (made: ViewRef) => {
+    view = made;
+    rows.set(untracked(id), made);
+  };
+}
+
+/** The props of a row's button. */
+export function placed(id: () => string) {
   return {
-    ref: (made: ViewRef) => {
-      view = made;
-      views.set(untracked(id), made);
-    },
+    ref: trackRow(views, id),
     onFocusIn: () => void (focused = untracked(id)),
   };
 }
@@ -50,7 +55,7 @@ export function useReveal(list: () => ListRef | null) {
     if (index >= 0) {
       wanted = null;
       void show(at, key, index);
-    } else if (chat && scoped().length > 0) {
+    } else if (!browse() && chat && scoped().length > 0) {
       const project = sidebarData().details(chat)?.project;
       if (project !== undefined && !scoped().some((entry) => entry.key === project)) scopeTo(null);
     }
@@ -72,10 +77,10 @@ const isHead = (row: Row) => row.folder != null || row.shelf != null || row.grou
 /** Folds or unfolds a heading. False for another row, and when it is that way already. */
 function fold(row: Row, open: boolean): boolean {
   const { group, folder, shelf, workspace } = row;
-  // The threads of a workspace have a line of their own that folds them, once there are several.
-  const folds = workspace ? sidebarData().row(`agents:${workspace.workspace}`).fold : row.fold;
+  const folds = row.fold;
   if (group && group.collapsed === open) toggleGroup(group.collapseKey);
   else if (folder && folder.collapsed === open) toggleProjectFolder(folder.project);
+  else if (workspace && workspace.collapsed === open && workspace.threads.length) toggleWorkspace(workspace);
   else if (shelf && shelf.open !== open) toggleShelf(shelf.section);
   else if (folds && folds.collapsed === open) toggleGroup(folds.collapseKey);
   else return false;

@@ -31,8 +31,20 @@ a live session is keyed by (session id, thread id), because Codex gives several 
 One task per live session reads its updates; an open, idle session waits on its channels and its
 one idle deadline.
 
-**When an idle session closes.** After its provider's idle time (Codex: 2 minutes, 8 while a client
-shows the thread, ended early by a new sign-in). It stays open while a turn, background work or a
+**When an idle session closes.** After a successful, resumable reply, Claude Code checks for
+release immediately and Antigravity after 30 seconds. Codex, Devin and Grok Build use the normal
+two minutes, including when a client still shows the chat. An ACP program without support for
+resuming or loading a conversation keeps the longer 30-minute limit. A failed check is retried
+with a delay. A zero first delay never means a zero retry interval.
+
+For a completed resumable turn, automatic and manual release both verify the strong native
+reference and the same completed turn in the store. The session, provider thread and chat
+must still match. A hold, queued turn,
+pending approval, goal, active child or undelivered result can prevent release. The pump takes
+the open lock before closing and keeps it through the write even if the caller disconnects.
+The next send reopens the existing provider thread.
+
+An idle session stays open while a turn, background work or a
 detached command runs, while a server the agent left behind listens on a port, and for up to 4
 hours while a parent agent still waits for its result. On Windows only the job object of the
 agent's program tells whose such a server is: the chats of a Codex account share one app-server, so

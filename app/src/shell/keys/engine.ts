@@ -68,7 +68,7 @@ export function shortcutFor(id: string): string | undefined {
 export const commandOn = (keys: string) => rules().findLast((rule) => rule.keys === keys)?.command;
 
 // What a popped-out chat has no place for: its keys bring the main window forward.
-const IN_MAIN = new Set(["commandPalette.toggle", "filePicker.toggle", "projectSearch.toggle", "chat.new", "chat.newLocal", "chat.newWithoutProject", "usage.open"]);
+const IN_MAIN = new Set(["commandPalette.toggle", "filePicker.toggle", "projectSearch.toggle", "sidebar.find", "chat.new", "chat.newLocal", "chat.newWithoutProject", "usage.open"]);
 
 function press(id: string) {
   used();

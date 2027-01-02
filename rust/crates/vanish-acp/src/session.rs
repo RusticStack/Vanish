@@ -110,6 +110,14 @@ impl SessionInfo {
         !self.agent["agentCapabilities"]["sessionCapabilities"]["fork"].is_null()
     }
 
+    /// Either way back into a conversation accepted by the ACP connection.
+    #[must_use]
+    pub fn can_resume(&self) -> bool {
+        let capabilities = &self.agent["agentCapabilities"];
+        capabilities["sessionCapabilities"]["resume"].is_object()
+            || capabilities["loadSession"] == true
+    }
+
     /// The option with this id, or else the first of this category.
     #[must_use]
     pub fn option(&self, id_or_category: &str) -> Option<&Value> {
@@ -254,4 +262,27 @@ pub fn select_values(option: &Value) -> impl Iterator<Item = (&str, &str)> {
             let value = entry["value"].as_str()?;
             Some((value, entry["name"].as_str().unwrap_or_default()))
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SessionInfo;
+    use serde_json::json;
+
+    #[test]
+    fn session_release_requires_an_advertised_way_back_in() {
+        let supports = |capabilities| {
+            SessionInfo {
+                agent: json!({"agentCapabilities": capabilities}),
+                ..Default::default()
+            }
+            .can_resume()
+        };
+        assert!(!supports(json!({})));
+        assert!(!supports(
+            json!({"loadSession": false, "sessionCapabilities": {"fork": {}}})
+        ));
+        assert!(supports(json!({"loadSession": true})));
+        assert!(supports(json!({"sessionCapabilities": {"resume": {}}})));
+    }
 }

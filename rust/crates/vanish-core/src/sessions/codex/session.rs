@@ -2781,11 +2781,6 @@ impl ProviderSession for CodexSession {
         Box::pin(self.end(true))
     }
 
-    /// Loading the thread again takes Codex seconds, and the account's one process stays anyway.
-    fn viewed_idle_timeout(&self) -> Option<Duration> {
-        Some(Duration::from_mins(8))
-    }
-
     fn releases_on_network_change(&self) -> bool {
         true
     }

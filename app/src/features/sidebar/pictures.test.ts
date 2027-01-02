@@ -36,9 +36,10 @@ test("projects with their workspaces and agents", async () => {
   const app = await start();
   await app.waitFor("role:button[Refactor the event queue]");
   await app.screenshot(`${SHOTS}/projects.png`);
+  await app.press("role:button[Expand chats in fix-flaky-upload]");
   await app.press("role:button[Write the migration notes]");
-  await app.press("role:button[4 agents]");
-  await app.press("role:button[1 child]");
+  await app.press("role:button[Collapse chats in fix-flaky-upload]");
+  await app.press("role:button[1 child worktree]");
   await app.waitFor("role:button[port-the-retry-logic]", { state: "gone" });
   await app.hover("role:button[paper-lantern, primary]");
   await app.wait(400);

@@ -102,6 +102,7 @@ export function liveSidebar(): SidebarData {
     pictureFailed: Sidebar.pictureFailed,
     setOptions: Sidebar.setOptions,
     menu: Sidebar.menu,
+    releaseSession: Sidebar.releaseSession,
     details: ({ server, thread }) => Sidebar.details(server, thread),
     snoozePresets: (server) => Sidebar.snoozes(server, -new Date().getTimezoneOffset(), hour24()),
     run: Sidebar.run,

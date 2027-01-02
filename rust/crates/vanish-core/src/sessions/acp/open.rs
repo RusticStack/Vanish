@@ -219,6 +219,7 @@ pub(super) async fn open(shared: Arc<Shared>, request: OpenSession) -> ProviderR
     };
 
     let (tx, updates) = mpsc::channel(UPDATES);
+    let resumable = info.can_resume();
     let state = State::new(Beginning {
         shared: Arc::clone(&shared),
         thread_id: request.thread_id.clone(),
@@ -237,6 +238,7 @@ pub(super) async fn open(shared: Arc<Shared>, request: OpenSession) -> ProviderR
             Handle::start(state),
             request.thread_id,
             session_id,
+            resumable,
         )),
         provider_thread: Box::new(provider_thread),
         provider_session: Box::new(provider_session),

@@ -5,12 +5,12 @@ use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use tokio::sync::{OwnedMutexGuard, mpsc};
+use tokio::sync::{OwnedMutexGuard, mpsc, watch};
 use tokio_util::sync::CancellationToken;
 use vanish_contracts::{
-    OrchestrationV2ProviderSession, OrchestrationV2ProviderSessionStatus,
-    OrchestrationV2ProviderThread, ProviderDriverKind, ProviderInstanceId, ProviderSessionId,
-    ThreadId,
+    AgentSession, AgentSessionState, OrchestrationV2ProviderSession,
+    OrchestrationV2ProviderSessionStatus, OrchestrationV2ProviderThread, ProviderDriverKind,
+    ProviderInstanceId, ProviderSessionId, ThreadId,
 };
 use vanish_git::driver::GitDriver;
 
@@ -80,6 +80,7 @@ pub(super) struct Shared {
     pub deps: Deps,
     pub continuations: mpsc::UnboundedSender<(ProviderDriverKind, ContinuationRequest)>,
     pub machine: OnceLock<Arc<dyn Machine>>,
+    pub attachments: watch::Sender<Vec<AgentSession>>,
     registry: Mutex<Registry>,
 }
 
@@ -117,6 +118,7 @@ impl Shared {
             deps,
             continuations,
             machine: OnceLock::new(),
+            attachments: watch::Sender::default(),
             registry: Mutex::default(),
         })
     }
@@ -136,12 +138,56 @@ impl Shared {
         held
     }
 
+    /// An idle deadline must give way to a caller already opening or closing this chat.
+    pub fn try_lock(self: &Arc<Self>, key: &Key) -> Option<KeyLock> {
+        let guard = Arc::clone(self.registry().locks.entry(key.clone()).or_default())
+            .try_lock_owned()
+            .ok()?;
+        Some(KeyLock {
+            shared: Arc::clone(self),
+            key: key.clone(),
+            guard: Some(guard),
+        })
+    }
+
     pub fn attach(&self, key: &Key) {
         let mut registry = self.registry();
+        if let Some(entry) = registry.sessions.get(key) {
+            let attachment = AgentSession {
+                thread_id: key.1.clone(),
+                provider_thread_id: entry.provider_thread.id.clone(),
+                provider_session_id: key.0.clone(),
+                state: AgentSessionState::Retained,
+            };
+            self.attachments.send_modify(|current| {
+                current.retain(|a| !(a.provider_session_id == key.0 && a.thread_id == key.1));
+                current.push(attachment);
+            });
+        }
         let threads = registry.attached.entry(key.0.clone()).or_default();
         if !threads.contains(&key.1) {
             threads.push(key.1.clone());
         }
+    }
+
+    pub fn attachment(&self, key: &Key, state: Option<AgentSessionState>) {
+        self.attachments.send_if_modified(|current| {
+            let Some(i) = current
+                .iter()
+                .position(|a| a.provider_session_id == key.0 && a.thread_id == key.1)
+            else {
+                return false;
+            };
+            if let Some(state) = state {
+                if current[i].state == state {
+                    return false;
+                }
+                current[i].state = state;
+            } else {
+                current.swap_remove(i);
+            }
+            true
+        });
     }
 
     pub fn attached(&self, session_id: &ProviderSessionId) -> Vec<ThreadId> {

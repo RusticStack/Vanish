@@ -21,6 +21,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use serde_json::{Map, Value};
 use tokio::sync::{mpsc, oneshot};
@@ -486,6 +487,10 @@ impl ProviderSession for ClaudeSession {
 
     fn background_tasks_end_with_process(&self) -> bool {
         true
+    }
+
+    fn completed_idle_timeout(&self) -> Option<Duration> {
+        Some(Duration::ZERO)
     }
 }
 

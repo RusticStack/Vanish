@@ -2,12 +2,12 @@
 import { effect, untracked, type Accessor } from "nsh";
 import { chatKey } from "../../shell/api";
 import type { PaletteItem } from "../../ui";
-import { openHit, openThread, startIn } from "./actions";
+import { openHit, openProject, startIn } from "./actions";
 import { ago } from "./clock";
 import { serversOf, sidebarData, type SearchHit } from "./data";
 import { findEntry } from "./menus";
 import { markOf } from "./project-badge";
-import { query as listQuery } from "./search";
+import { hitContext, query as listQuery } from "./search";
 
 const RECENT = 12;
 const THREADS = 20;
@@ -22,7 +22,7 @@ const idOf = (hit: SearchHit) => `thread:${chatKey(hit)}`;
 const threadItem = (group: string) => (hit: SearchHit): PaletteItem => ({
   id: idOf(hit),
   label: hit.title,
-  detail: [hit.projectTitle, hit.pullRequest == null ? null : `#${hit.pullRequest}`, hit.time == null ? null : ago(hit.time, Date.now())].filter(Boolean).join(" · "),
+  detail: [hitContext(hit), hit.pullRequest == null ? null : `#${hit.pullRequest}`, hit.time == null ? null : ago(hit.time, Date.now())].filter(Boolean).join(" · "),
   icon: "message-square",
   group,
   excerpt: hit.excerpt.length > 0 ? hit.excerpt : undefined,
@@ -81,8 +81,6 @@ export function openFound(id: string) {
     const hit = hits.find((hit) => idOf(hit) === id);
     return hit && openHit(hit);
   }
-  const latest = kind === "project" ? sidebarData().latest(key) : null;
-  if (latest) return openThread(latest);
   const entry = findEntry(key);
-  if (entry) startIn(entry);
+  if (entry) kind === "project" ? openProject(entry) : startIn(entry);
 }

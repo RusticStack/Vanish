@@ -213,6 +213,7 @@ pub struct Shared {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Stale {
     pub chat: bool,
+    pub agent: bool,
     pub config: bool,
     pub connection: bool,
     pub machines: bool,
@@ -221,12 +222,14 @@ pub struct Stale {
 impl Stale {
     pub const ALL: Self = Self {
         chat: true,
+        agent: true,
         config: true,
         connection: true,
         machines: true,
     };
     pub const CHAT: Self = Self {
         chat: true,
+        agent: false,
         config: false,
         connection: false,
         machines: false,
@@ -590,6 +593,7 @@ impl Shared {
             };
             if let Some(server) = changes.servers.get(&shared.target.server) {
                 stale.connection = server.connection;
+                stale.agent = server.agent_sessions;
                 stale.config = server.config || server.projects;
                 let own = shared.target.thread.as_ref();
                 let own_row = own.is_some_and(|own| server.chats.contains(own));
@@ -723,8 +727,10 @@ impl Shared {
         if stale.config || self.selection() != selection {
             self.read_models(&server);
         }
-        if stale.chat || stale.config || stale.connection {
+        if stale.chat || stale.config || stale.connection || stale.agent {
             parts.status.set(self.status(&server, chat.as_deref()));
+        }
+        if stale.chat || stale.config || stale.connection {
             self.show_folder();
         }
     }
@@ -744,6 +750,9 @@ impl Shared {
         let connection = &server.connection;
         ComposerStatus {
             connected: connection.phase == Phase::Connected,
+            agent: chat
+                .and_then(|chat| vanish_client::sidebar::agent_line(server, chat))
+                .map(Into::into),
             server: server.label.clone(),
             given_up: !matches!(
                 connection.phase,

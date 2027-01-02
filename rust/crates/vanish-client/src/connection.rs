@@ -184,7 +184,7 @@ impl Supervisor {
                     woke_retry_used = false;
                     let since = Instant::now();
                     let end = self.connected(live).await;
-                    config::forget_pressure(&self.core, &self.key);
+                    config::forget_live(&self.core, &self.key);
                     self.publish_session(None);
                     if since.elapsed() >= STABLE {
                         self.failures = 0;
@@ -349,7 +349,7 @@ impl Supervisor {
         }
         if !self.mode.borrow().is_foreground() {
             config = None;
-            config::forget_pressure(&self.core, &self.key);
+            config::forget_live(&self.core, &self.key);
         }
         self.publish_session(Some(session.clone()));
         self.status(Phase::Connected, None, None);
@@ -385,7 +385,7 @@ impl Supervisor {
                     }
                     if !mode.is_foreground() {
                         config = None;
-                        config::forget_pressure(&self.core, &self.key);
+                        config::forget_live(&self.core, &self.key);
                     } else if config.is_none() {
                         match subscribe_config(&session.client, &self.target.label).await {
                             Ok(subscription) => config = Some(subscription),

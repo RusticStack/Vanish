@@ -1252,6 +1252,10 @@ async fn the_session_the_program_names_is_stored_and_resumed() {
     }))
     .unwrap();
     let (mut chat, policy) = Scripted::open_with(Some(record), json!({})).await;
+    assert_eq!(
+        chat.run.session.completed_idle_timeout(),
+        Some(Duration::ZERO)
+    );
     let asked = chat
         .native_id()
         .expect("the id the program is asked to use");

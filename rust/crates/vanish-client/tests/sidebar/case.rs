@@ -132,6 +132,9 @@ fn options(value: &Value) -> ListOptions {
     let folders = &value["folders"];
     let open = &value["open"];
     ListOptions {
+        phone: false,
+        compact: false,
+        filter: None,
         now: number(&value["now"]),
         open: (!open.is_null()).then(|| ChatKey {
             server: ServerKey::new(text(&open["server"])),
@@ -148,6 +151,7 @@ fn options(value: &Value) -> ListOptions {
             order: order(&folders["order"]),
             manual: all(&folders["manual"], id),
             collapsed: all(&folders["collapsed"], id),
+            opened: HashSet::new(),
             // Those are places in a workspace here.
             shown_all: HashSet::new(),
             workspaces: Vec::new(),

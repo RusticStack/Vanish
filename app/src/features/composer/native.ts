@@ -1,6 +1,6 @@
 // The composer's data from Rust: `Composer` of vanish-native as the signals and commands of data.ts.
 import { cleanup, computed } from "nsh";
-import { Composer, ComposerFiles, Connections, Machines, type ComposerFile, type ComposerMessage, type ComposerQueuedEdit } from "vanish-native";
+import { Composer, ComposerFiles, Connections, Machines, Sidebar, type ComposerFile, type ComposerMessage, type ComposerQueuedEdit } from "vanish-native";
 import { liveValue, localKey, setting, type DraftContext } from "../../shell/api";
 import { projectNotReady } from "../../shell/projects";
 import type { Composing, NewFile, Outgoing, SlotFiles, Target } from "./data";
@@ -73,6 +73,8 @@ export function nativeComposing(target: Target): Composing {
     disconnect: () => Machines.setEnabled(target.server, false),
     blocked: computed(() => status().blocked ?? projectNotReady(target.server, target.projectId)),
     started: computed(() => status().started),
+    agent: computed(() => status().agent),
+    releaseSession: (after) => Sidebar.releaseSession(target.chat!, after),
     startLike: (like) => rust.startLike(like.thread),
     turn: live(() => rust.turn(), (listener) => rust.onTurn(listener)),
     followUp: () => setting("followUpBehavior"),

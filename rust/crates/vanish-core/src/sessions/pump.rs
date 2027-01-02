@@ -2,7 +2,7 @@
 //! closes the session when nothing needs it, and records that. With no run, no retry and no
 //! idle limit ahead it only waits on its two channels, so an idle server does nothing.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::future::pending;
 use std::sync::Arc;
 use std::time::Duration;
@@ -10,7 +10,10 @@ use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
-use vanish_contracts::{ProviderInstanceId, ProviderSessionId, ProviderTurnId, RunId, ThreadId};
+use vanish_contracts::{
+    AgentSessionState as State, ProviderInstanceId, ProviderSessionId, ProviderTurnId,
+    ReleaseSessionOutcome as Outcome, RunId, ThreadId,
+};
 
 use super::release::{self, Delivery, LostWork, Reason, Released};
 use super::run::{Flow, Lost, Run};
@@ -55,6 +58,8 @@ pub(super) enum Command {
     Disconnected(oneshot::Sender<bool>),
     /// Answers whether a turn or its background work might still be running.
     Working(oneshot::Sender<bool>),
+    /// A user saw this completed turn. The pump takes the lock if still idle.
+    Release(RunId, oneshot::Sender<Outcome>),
     /// Answers whether the session closed. The sender holds the session's open lock.
     Close(Close, oneshot::Sender<bool>),
 }
@@ -71,7 +76,9 @@ pub(super) struct Pump {
     #[allow(clippy::vec_box)] // A run is large and arrives boxed.
     runs: Vec<Box<Run>>,
     /// Ordinals of the turns the provider has not ended.
-    busy: HashSet<u64>,
+    busy: HashMap<u64, RunId>,
+    /// Last successful root reply that the program can resume. Reset on the next start.
+    completed: Option<RunId>,
     /// When to look whether the session can close.
     idle_at: Option<Instant>,
     idle_since: Instant,
@@ -95,7 +102,8 @@ enum Activity {
 enum End {
     /// Somebody who holds the open lock waits for it.
     Close(Close, oneshot::Sender<bool>),
-    Idle,
+    Release(super::shared::KeyLock, oneshot::Sender<Outcome>),
+    Idle(super::shared::KeyLock),
     /// The stream failed; the runtime is gone.
     Failed(ProviderError),
     /// The stream closed.
@@ -129,7 +137,8 @@ impl Pump {
             updates,
             commands,
             runs: Vec::new(),
-            busy: HashSet::new(),
+            busy: HashMap::new(),
+            completed: None,
             idle_at: None,
             idle_since: Instant::now(),
             kept_for_viewer: false,
@@ -182,7 +191,7 @@ impl Pump {
                 Wake::Update(Some(Err(error))) => Some(End::Failed(error)),
                 Wake::Update(None) => Some(End::Closed),
                 Wake::Timer => self.timer().await,
-                Wake::LoginChanged => self.idle(Instant::now()).await,
+                Wake::LoginChanged => self.close_idle(Instant::now()).await,
             };
             if let Some(end) = end {
                 break end;
@@ -194,7 +203,9 @@ impl Pump {
     async fn command(&mut self, command: Command) -> Option<End> {
         match command {
             Command::Start(run, reply) => {
-                self.busy.insert(run.ordinal());
+                self.busy.insert(run.ordinal(), run.run_id().clone());
+                self.completed = None;
+                self.shared.attachment(&self.key, Some(State::InUse));
                 self.idle_at = None;
                 self.kept_for_viewer = false;
                 self.pinned_since = None;
@@ -215,13 +226,35 @@ impl Pump {
             }
             Command::Touch => self.arm_idle(),
             Command::Disconnected(reply) => {
-                if self.busy.is_empty() && self.idle(Instant::now()).await.is_some() {
+                if self.busy.is_empty() && self.idle(Instant::now()).await {
                     return Some(End::Close(Close::new(Reason::IdleTimeout, None), reply));
                 }
                 let _ = reply.send(false);
             }
             Command::Working(reply) => {
                 let _ = reply.send(self.activity().await != Activity::Idle);
+            }
+            Command::Release(run, reply) => {
+                if self.completed.as_ref() != Some(&run) {
+                    let _ = reply.send(Outcome::Changed);
+                } else if !self.runs.is_empty() || !self.resumable() {
+                    let _ = reply.send(Outcome::InUse);
+                } else {
+                    let outcome = match self.checked_activity(Some(&run)).await {
+                        Activity::Idle => {
+                            if let Some(lock) = self.claim_idle() {
+                                return Some(End::Release(lock, reply));
+                            }
+                            Outcome::InUse
+                        }
+                        Activity::Unknown => {
+                            self.shared.attachment(&self.key, Some(State::Unknown));
+                            Outcome::Unconfirmed
+                        }
+                        _ => Outcome::InUse,
+                    };
+                    let _ = reply.send(outcome);
+                }
             }
             Command::Viewed => {
                 for index in (0..self.runs.len()).rev() {
@@ -256,6 +289,13 @@ impl Pump {
         self.failed_checks = 0;
         self.idle_since = Instant::now();
         self.rest();
+        if self.completed.is_some()
+            && self.busy.is_empty()
+            && self.runs.is_empty()
+            && let Some(delay) = self.session.completed_idle_timeout()
+        {
+            self.idle_at = Some(self.idle_since + delay);
+        }
     }
 
     /// Looks again after another idle limit, unless a turn is running.
@@ -272,6 +312,7 @@ impl Pump {
         let limit = self.session.viewed_idle_timeout()?;
         let until = self.idle_since + limit;
         (self.session.idle_timeout().is_none()
+            && self.session.completed_idle_timeout().is_none()
             && self.session.can_resume_after_restart()
             && now < until
             && self.shared.deps.batcher.is_viewed(&self.key.1))
@@ -301,14 +342,40 @@ impl Pump {
                 self.kept_for_viewer = true;
                 return None;
             }
-            return self.idle(now).await;
+            return self.close_idle(now).await;
         }
         None
     }
 
+    async fn close_idle(&mut self, now: Instant) -> Option<End> {
+        if self.idle(now).await {
+            if let Some(lock) = self.claim_idle() {
+                return Some(End::Idle(lock));
+            }
+            self.rest();
+        }
+        None
+    }
+
+    /// The open lock excludes a new open. Holds use the registry lock instead. Close the
+    /// command channel under that same lock so a late hold or turn will ask for a new session.
+    fn claim_idle(&mut self) -> Option<super::shared::KeyLock> {
+        let lock = self.shared.try_lock(&self.key)?;
+        let registry = self.shared.registry();
+        let entry = registry.sessions.get(&self.key)?;
+        if Arc::strong_count(&entry.holds) != 1
+            || !self.commands.is_empty()
+            || !self.updates.is_empty()
+        {
+            return None;
+        }
+        self.commands.close();
+        Some(lock)
+    }
+
     /// Closes the session, unless something still needs it.
-    async fn idle(&mut self, now: Instant) -> Option<End> {
-        let activity = self.activity().await;
+    async fn idle(&mut self, now: Instant) -> bool {
+        let activity = self.checked_activity(self.completed.as_ref()).await;
         if activity == Activity::Unknown {
             let delay = (PROBE * (1 << self.failed_checks.min(5))).min(IDLE);
             self.failed_checks = self.failed_checks.saturating_add(1);
@@ -317,7 +384,8 @@ impl Pump {
             }
             self.kept_for_viewer = false;
             self.idle_at = Some(Instant::now() + delay);
-            return None;
+            self.shared.attachment(&self.key, Some(State::Unknown));
+            return false;
         }
         self.failed_checks = 0;
         if activity == Activity::Busy
@@ -325,27 +393,34 @@ impl Pump {
                 && now - *self.pinned_since.get_or_insert(now) < MAX_PIN)
             || !self.commands.is_empty()
         {
+            if activity != Activity::Idle {
+                self.shared.attachment(&self.key, Some(State::InUse));
+            }
             self.rest();
-            return None;
+            return false;
         }
-        Some(End::Idle)
+        true
     }
 
     /// A single deadline covers the provider, any local server and the pending delivery.
     async fn activity(&self) -> Activity {
+        self.checked_activity(None).await
+    }
+
+    async fn checked_activity(&self, after: Option<&RunId>) -> Activity {
         let in_use =
             || !self.busy.is_empty() || self.shared.held(&self.key) || !self.updates.is_empty();
         if in_use() {
             return Activity::Busy;
         }
-        match tokio::time::timeout(PROBE, self.probe()).await {
+        match tokio::time::timeout(PROBE, self.probe(after)).await {
             Ok(Some(_)) if in_use() => Activity::Busy,
             Ok(Some(activity)) => activity,
             _ => Activity::Unknown,
         }
     }
 
-    async fn probe(&self) -> Option<Activity> {
+    async fn probe(&self, after: Option<&RunId>) -> Option<Activity> {
         let work = self.session.work().await?;
         if work.background == Some(true) && self.session.background_tasks_end_with_process() {
             return Some(Activity::Busy);
@@ -357,10 +432,30 @@ impl Pump {
             }
         }
         // A delegated conversation can be archived only after its parent gets the result.
-        if work.background == Some(true)
-            || work.detached == Some(true)
-            || self.delivery().await.ok()? == Some(Delivery::Awaited)
-        {
+        if work.background == Some(true) || work.detached == Some(true) {
+            return Some(Activity::Pinned);
+        }
+        if let Some(run) = after.cloned() {
+            let key = self.key.clone();
+            let provider = self
+                .shared
+                .registry()
+                .sessions
+                .get(&key)?
+                .provider_thread
+                .id
+                .clone();
+            if !self
+                .shared
+                .deps
+                .store
+                .read(move |conn| release::ready(conn, &key, &provider, &run))
+                .await
+                .ok()?
+            {
+                return Some(Activity::Busy);
+            }
+        } else if self.delivery().await.ok()? == Some(Delivery::Awaited) {
             return Some(Activity::Pinned);
         }
         Some(Activity::Idle)
@@ -510,15 +605,53 @@ impl Pump {
     }
 
     fn ended(&mut self, terminal: &TurnTerminal) {
-        if self.busy.remove(&terminal.run_ordinal) && terminal.status != TerminalStatus::Completed {
-            tracing::debug!(status = ?terminal.status, "a provider turn did not complete");
+        let is_root = self
+            .shared
+            .registry()
+            .sessions
+            .get(&self.key)
+            .is_some_and(|entry| entry.provider_thread.id == terminal.provider_thread_id);
+        if is_root
+            && let Some(run) = self.busy.remove(&terminal.run_ordinal)
+            && self.busy.is_empty()
+        {
+            if terminal.status == TerminalStatus::Completed
+                && terminal.thread_disposition == crate::model::ThreadDisposition::Reusable
+                && terminal.prompt_dropped != Some(true)
+                && self.resumable()
+            {
+                self.completed = Some(run);
+            }
+            self.report();
         }
         self.arm_idle();
+    }
+
+    fn resumable(&self) -> bool {
+        self.session.can_resume_after_restart()
+            && self
+                .shared
+                .registry()
+                .sessions
+                .get(&self.key)
+                .is_some_and(|entry| release::resumable(&entry.provider_thread))
+    }
+
+    fn report(&self) {
+        let state = if !self.runs.is_empty() {
+            State::InUse
+        } else if self.completed.is_some() {
+            State::Attached
+        } else {
+            State::Retained
+        };
+        self.shared.attachment(&self.key, Some(state));
     }
 
     fn provider_activity(&mut self) {
         self.pinned_since = None;
         if self.idle_at.is_some() {
+            self.report();
             self.arm_idle();
         }
     }
@@ -549,6 +682,7 @@ impl Pump {
         // A release a caller asked for runs under the caller's lock; the others take it, and
         // hand over to a caller that holds it and asks meanwhile.
         let mut requested = None;
+        let mut _lock = None;
         let stream_closed = matches!(end, End::Closed);
         let runtime_lost = matches!(end, End::Failed(_));
         let mut close = match end {
@@ -556,7 +690,22 @@ impl Pump {
                 requested = Some(reply);
                 close
             }
-            End::Idle => Close::new(Reason::IdleTimeout, None),
+            // The request can be cancelled by a disconnect while the provider closes.
+            End::Release(_guard, reply) => {
+                let closed = self
+                    .release(Close::new(Reason::ManualShutdown, None), false, false)
+                    .await;
+                let _ = reply.send(if closed {
+                    Outcome::Released
+                } else {
+                    Outcome::Unconfirmed
+                });
+                return;
+            }
+            End::Idle(lock) => {
+                _lock = Some(lock);
+                Close::new(Reason::IdleTimeout, None)
+            }
             End::Failed(error) => Close::new(Reason::RuntimeError, Some(error.message)),
             End::Closed => {
                 if self.shared.stopped(&self.key) {
@@ -569,8 +718,7 @@ impl Pump {
                 }
             }
         };
-        let mut _lock = None;
-        if requested.is_none() {
+        if requested.is_none() && _lock.is_none() {
             let lock = self.shared.lock(self.key.clone());
             tokio::pin!(lock);
             while _lock.is_none() && requested.is_none() {
@@ -596,11 +744,12 @@ impl Pump {
         }
     }
 
-    async fn release(mut self, close: Close, graceful: bool, runtime_lost: bool) {
+    async fn release(mut self, close: Close, graceful: bool, runtime_lost: bool) -> bool {
         let released_at = self.shared.env.clock.now();
         let Some(entry) = self.shared.remove(&self.key) else {
-            return;
+            return false;
         };
+        self.shared.attachment(&self.key, Some(State::Releasing));
         if close.detach {
             for run in &self.runs {
                 if let Some(turn_id) = run.running_turn() {
@@ -649,12 +798,15 @@ impl Pump {
         } else {
             self.session.close()
         };
-        if !matches!(
+        let closed = matches!(
             tokio::time::timeout(CLOSE_TIMEOUT, closing).await,
             Ok(Ok(()))
-        ) {
+        );
+        if !closed {
             tracing::warn!("a provider session did not close cleanly");
         }
+        self.shared
+            .attachment(&self.key, (!closed).then_some(State::Unknown));
         // Runs still retrying go on by themselves.
         if tokio::time::timeout(SETTLE_TIMEOUT, async {
             while settling.join_next().await.is_some() {}
@@ -677,6 +829,7 @@ impl Pump {
         self.shared.deps.batcher.barrier(&self.key.1).await;
         release::write_records(&self.shared.deps.store, &self.shared.deps.ingest, released).await;
         note_lost_work(&self.shared, self.key.1.clone(), lost).await;
+        closed
     }
 
     async fn lost_work(&self, session_id: &ProviderSessionId) -> Vec<LostWork> {

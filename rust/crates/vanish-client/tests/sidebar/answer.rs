@@ -16,7 +16,7 @@ use crate::case::{Case, chat, items, read, text};
 pub fn all(case: &Case) -> Vec<(&'static str, Value)> {
     let list = build(&case.servers, &case.options);
     vec![
-        ("list", list_of(&list)),
+        ("list", listed(case, &list)),
         ("projects", projects_of(case)),
         ("after", after(case, &list)),
         ("menus", menus(case)),
@@ -24,6 +24,28 @@ pub fn all(case: &Case) -> Vec<(&'static str, Value)> {
         ("searches", searches(case)),
         ("snooze", snoozes(case)),
     ]
+}
+
+/// The recording predates bounded previews. Compare even the worktrees behind
+/// "more", by following only the expansion controls the list actually offers.
+fn listed(case: &Case, list: &List) -> Value {
+    let mut options = case.options.clone();
+    let Some(folders) = &mut options.folders else {
+        return list_of(list);
+    };
+    let before = folders.shown_all.len();
+    for row in &list.rows {
+        if let RowBody::More(more) = &row.body
+            && let Some(place) = &more.place
+        {
+            folders.shown_all.insert(place.clone());
+        }
+    }
+    if folders.shown_all.len() == before {
+        list_of(list)
+    } else {
+        list_of(&build(&case.servers, &options))
+    }
 }
 
 /// `changes_at` has to name the first moment at which time alone changes the rows. Says what

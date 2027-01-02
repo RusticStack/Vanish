@@ -23,6 +23,10 @@ pub(crate) const NO_PROJECT_TITLE: &str = "No project";
 pub struct ProjectEntry {
     pub key: ProjectKey,
     pub title: Arc<str>,
+    /// Shortest distinguishing path in the directory for projects with the same title.
+    pub hint: Option<String>,
+    /// Includes history. Only present when listing the directory.
+    pub chat_count: Option<u32>,
     /// Its checkouts. The first is where a new chat starts unless another is asked for.
     pub members: Vec<ProjectMember>,
     pub pinned: bool,
@@ -245,7 +249,7 @@ impl<'a> Directory<'a> {
             });
             return groups;
         }
-        self.by_time(&self.times(world, order))
+        self.by_time(&self.times(world, order, |_| {}))
     }
 
     fn by_time(&self, times: &[Option<Millis>]) -> Vec<usize> {
@@ -261,10 +265,16 @@ impl<'a> Directory<'a> {
     }
 
     /// The time each group is ordered by: its newest thread's, else its own.
-    pub fn times(&self, world: &World, order: ProjectOrder) -> Vec<Option<Millis>> {
+    fn times(
+        &self,
+        world: &World,
+        order: ProjectOrder,
+        mut count: impl FnMut(usize),
+    ) -> Vec<Option<Millis>> {
         let mut times: Vec<Option<Millis>> = vec![None; self.groups.len()];
         for (_, thread) in world.listed(|_| true) {
             if let Some(group) = self.group_of(thread) {
+                count(group);
                 let time = match order {
                     ProjectOrder::Created => thread.created(),
                     _ => user_time(thread),
@@ -688,7 +698,8 @@ pub fn projects(
 ) -> Vec<ProjectEntry> {
     let world = World::new(servers);
     let directory = Directory::new(servers, &BTreeSet::new(), grouping);
-    let times = directory.times(&world, ProjectOrder::Updated);
+    let mut counts = vec![0; directory.groups.len()];
+    let times = directory.times(&world, ProjectOrder::Updated, |at| counts[at] += 1);
     let ordered = if order == ProjectOrder::Updated {
         directory.by_time(&times)
     } else {
@@ -698,16 +709,71 @@ pub fn projects(
         .iter()
         .copied()
         .filter(|group| directory.groups[*group].archived);
-    directory
+    let mut entries: Vec<_> = directory
         .pickable(&ordered)
         .into_iter()
         .chain(archived)
         .map(|at| {
             let mut entry = entry(servers, &directory.groups[at]);
             entry.last_activity = times[at];
+            entry.chat_count = Some(counts[at]);
             entry
         })
-        .collect()
+        .collect();
+    let mut named = HashMap::<String, Vec<usize>>::new();
+    for (at, entry) in entries.iter().enumerate() {
+        if !entry.archived && !entry.scratch {
+            named
+                .entry(entry.title.to_lowercase())
+                .or_default()
+                .push(at);
+        }
+    }
+    for same in named.values().filter(|same| same.len() > 1) {
+        for &at in same {
+            entries[at].hint = project_hint(servers, &entries, same, at);
+        }
+    }
+    entries
+}
+
+fn project_hint(
+    servers: &[ServerSnapshot],
+    entries: &[ProjectEntry],
+    same: &[usize],
+    at: usize,
+) -> Option<String> {
+    let first = |at: usize| entries[at].members.iter().find(|m| !m.archived);
+    let member = first(at)?;
+    let path = member.path.trim_end_matches(['/', '\\']);
+    let parts: Vec<_> = path.rsplit(['/', '\\']).collect();
+    let shared = same
+        .iter()
+        .filter(|&&other| other != at)
+        .filter_map(|&other| first(other))
+        .map(|other| {
+            other
+                .path
+                .trim_end_matches(['/', '\\'])
+                .rsplit(['/', '\\'])
+                .zip(&parts)
+                .take_while(|(a, b)| a.eq_ignore_ascii_case(b))
+                .count()
+        })
+        .max()
+        .unwrap_or_default();
+    if shared == parts.len() {
+        let server = servers.iter().find(|server| server.key == member.server)?;
+        return Some(format!("{} · {path}", server.label));
+    }
+    Some(
+        parts[..=shared]
+            .iter()
+            .rev()
+            .copied()
+            .collect::<Vec<_>>()
+            .join("/"),
+    )
 }
 
 /// The entry one project belongs to, with all its checkouts, also when it is archived.
@@ -734,6 +800,8 @@ fn entry(servers: &[ServerSnapshot], group: &Group) -> ProjectEntry {
     let id = |project: &ProjectShell| Id::from(project.id.as_str());
     ProjectEntry {
         key: group.key.clone(),
+        hint: None,
+        chat_count: None,
         title: group.title.clone(),
         members: members
             .iter()

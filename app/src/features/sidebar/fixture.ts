@@ -3,7 +3,7 @@ import { signal } from "nsh";
 import type { FixtureClient } from "../../fixtures";
 import { client, type ChatRef, type Thread } from "../../shell/api";
 import { rowKey, type Action, type Options, type PullRequestLink, type Row, type RowStatus, type Section, type SidebarData, type ThreadRow, type Verb } from "./data";
-import { dropWorkspace, levels, type InventedProject, type InventedWorkspace } from "./fixture-levels";
+import { activity, dropWorkspace, filtered, levels, type InventedProject, type InventedWorkspace } from "./fixture-levels";
 
 const inverse: Partial<Record<Verb, Verb>> = { settle: "unsettle", snooze: "wake", unpin: "pin", archive: "unarchive" };
 
@@ -34,8 +34,8 @@ const destination = (row?: Row) => row?.thread
 /** Whether `above`, a heading somewhere above `row`, is one that lists it. */
 function lists(above: Row, row: Row): boolean {
   if (above.folder || above.shelf) return true;
-  if (row.workspace) return row.depth === 2 && above.fold?.kind === "children";
-  if (row.fold) return above.workspace != null && (row.fold.kind === "agents" || above.depth === 1);
+  if (row.workspace) return row.depth === 2 && !!above.fold;
+  if (row.fold) return above.workspace != null && above.depth === 1;
   if (above.group) return row.thread?.group === above.group.group;
   return above.workspace != null || above.fold != null;
 }
@@ -60,6 +60,8 @@ export function fixtureSidebar(): SidebarData {
     return {
       server: thread.server,
       thread: thread.id,
+      branch: thread.branch,
+      finished: statusOf(thread) === "none" && thread.status === "done",
       look: look(section),
       section,
       title: thread.title,
@@ -130,6 +132,7 @@ export function fixtureSidebar(): SidebarData {
     threadRows: [] as readonly Thread[],
     rows: new Map<string, Row>(),
     keys: [] as string[],
+    activity: activity([]),
   };
   const sameList = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((item, i) => item === b[i]);
   const rows = () => {
@@ -155,13 +158,17 @@ export function fixtureSidebar(): SidebarData {
     const made = new Map<string, Row>();
     const shown = threadRows
       .filter((thread) => !archivedNow.has(keyOf(thread)))
+      .filter((thread) => !now?.hiddenServers.includes(thread.server))
       .filter((thread) => !now || now.scope.length === 0 || now.scope.includes(projectKey(thread) ?? ""))
       .sort((a, b) => b.updatedAt - a.updatedAt);
     const of = (section: Section) => shown.filter((thread) => sectionOf(thread) === section);
     let jump = 0;
     const put = (key: string, row: Row) => made.set(key, row.thread || row.draft ? { ...row, jump: ++jump <= 9 ? jump : null } : row);
     const add = (thread: Thread) => put(keyOf(thread), { kind: "thread", depth: 0, thread: rowOf(thread) });
-    if (now?.byProject) {
+    cached.activity = activity(shown.map(rowOf));
+    if (now?.filter) {
+      for (const [key, row] of filtered(shown.map(rowOf), now.filter)) put(key, row);
+    } else if (now?.byProject) {
       for (const [key, row] of levels(folders([...of("pinned"), ...of("active")], now), now)) put(key, row);
     } else {
       for (const { key, server, projectId, preview } of [...(now?.drafts ?? [])].sort((a, b) => b.createdAt - a.createdAt)) {
@@ -172,6 +179,7 @@ export function fixtureSidebar(): SidebarData {
       of("active").forEach(add);
     }
     for (const section of ["snoozed", "settled"] as const) {
+      if (now?.filter) break;
       const threads = of(section);
       const open = section === "snoozed" ? now?.snoozedOpen : now?.settledOpen;
       if (threads.length === 0) continue;
@@ -197,6 +205,7 @@ export function fixtureSidebar(): SidebarData {
   const projects = () =>
     client().projects().map((project) => ({
       key: `${project.server}/${project.id}`,
+      chatCount: present().filter((thread) => thread.server === project.server && thread.projectId === project.id).length,
       title: project.title,
       members: [{ server: project.server, id: project.id, path: project.path }],
       pinned: pinned().has(project.id),
@@ -204,7 +213,7 @@ export function fixtureSidebar(): SidebarData {
       pictureOpen: false,
     }));
   const has = (text: string, query: string) => text.toLowerCase().includes(query.trim().toLowerCase());
-  const hit = (thread: Thread) => ({ server: thread.server, thread: thread.id, title: thread.title, project: projectKey(thread), projectTitle: title(thread), settled: thread.settled, time: thread.updatedAt, pullRequest: null, excerpt: [] });
+  const hit = (thread: Thread) => ({ server: thread.server, thread: thread.id, title: thread.title, project: projectKey(thread), projectTitle: title(thread), provider: thread.provider, serverLabel: rowOf(thread).serverLabel, branch: thread.branch, settled: thread.settled, time: thread.updatedAt, pullRequest: null, excerpt: [] });
   const steps = new Map<number, Verb>();
   const each = async (chats: readonly ChatRef[], change: (chat: ChatRef) => Promise<void>) => void (await Promise.all(chats.map(change)));
   const change = (chat: ChatRef, patch: Partial<Thread>) => (client() as FixtureClient).change(chat, patch);
@@ -258,10 +267,12 @@ export function fixtureSidebar(): SidebarData {
     row: (key) => rows().get(key) ?? { kind: "divider", depth: 0 },
     summary: () => ({
       empty: rows().size > 0 ? null : client().projects().length === 0 ? "noProjects" : (options()?.scope.length ?? 0) > 0 ? "noneInScope" : "noThreads",
+      activity: cached.activity,
     }),
     projects,
     project: (key) => projects().find((project) => project.key === key),
     setOptions: options.set,
+    releaseSession: async () => {},
     menu: (chats) => {
       const threads = chats.flatMap((chat) => find(chat) ?? []);
       if (!threads[0]) return null;

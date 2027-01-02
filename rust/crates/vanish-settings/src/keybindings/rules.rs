@@ -12,6 +12,7 @@ const MAX_WHEN_DEPTH: usize = 64;
 /// `(key, command, when)`; an empty `when` always applies.
 const DEFAULTS: &[(&str, &str, &str)] = &[
     ("mod+b", "sidebar.toggle", ""),
+    ("mod+l", "sidebar.find", "!terminalFocus && !previewFocus"),
     ("f6", "workspace.focusNext", ""),
     ("shift+f6", "workspace.focusPrevious", ""),
     ("mod+f6", "workspace.focusNext", ""),
@@ -133,6 +134,11 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("ctrl+shift+tab", "thread.previous", "isDesktop"),
     ("mod+shift+c", "thread.copyReference", "!terminalFocus"),
     ("mod+shift+s", "thread.settle", "!terminalFocus"),
+    (
+        "mod+shift+r",
+        "thread.releaseSession",
+        "!terminalFocus && !previewFocus && (!editableFocus || composerFocus)",
+    ),
     ("mod+shift+p", "thread.pin", "!terminalFocus"),
     ("mod+z", "thread.undo", "!terminalFocus && !editableFocus"),
 ];

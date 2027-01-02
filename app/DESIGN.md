@@ -43,7 +43,7 @@ A 4 point grid. Inside a control 4 to 8; between rows 0 to 2; between groups 12 
 | Thing | Size |
 | --- | --- |
 | Title bar | 40 |
-| Sidebar | 256, 208 to what leaves the main area 640 |
+| Sidebar | 304, 208 to what leaves the main area 640 |
 | Right panel | 540, 360 to 70% of the row; an overlay sheet below 980 window width |
 | Terminal drawer | 280, at least 180 |
 | Controls | 24 (xs), 28 (sm, compact), 32 (default), 36 (lg), 40 (xl) |
@@ -95,6 +95,14 @@ The phone moves only what a finger or a page moves:
 Under reduced motion a swiped row jumps to its place and rows do not slide. While the app is hidden nothing is drawn at all.
 
 Nothing repaints all the time: skeletons are still, and the only loop is the spinner, mounted only while work runs. Under reduced motion (`motion-reduce:`) there is no scale, travel or spin; fades stay.
+
+The project list and the agent line above the composer use the same motion on both platforms.
+
+| What | How |
+| --- | --- |
+| Selecting a chat, expanding a worktree, filtering or opening history | Change rows in place. The selected mark stays still. Only an explicit pin, move or settle uses the 180 ms row slide, skipped under reduced motion. |
+| A reply finishes, a session releases, or the host goes offline | Replace the mark and words in place, without a countdown, pulse or fade. A finished reply keeps its check after reading. |
+| Inspecting a session or releasing it | Use the usual button feedback, menu or phone sheet. Reduced motion removes travel and scale. The chat and draft stay put. |
 
 ## States
 

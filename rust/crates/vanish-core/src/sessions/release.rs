@@ -43,6 +43,70 @@ pub(super) enum Delivery {
     Done,
 }
 
+pub(super) fn resumable(thread: &OrchestrationV2ProviderThread) -> bool {
+    thread.native_thread_ref.as_ref().is_some_and(|reference| {
+        reference.strength == vanish_contracts::OrchestrationV2NativeRefStrength::Strong
+            && reference
+                .native_id
+                .as_ref()
+                .is_some_and(|id| !id.is_empty())
+    })
+}
+
+/// Check the durable binding as well as the live program. A just-queued follow-up, approval
+/// or delegated result can be in the store before the pump has heard about it.
+pub(super) fn ready(
+    conn: &Connection,
+    key: &super::Key,
+    provider_id: &ProviderThreadId,
+    run_id: &RunId,
+) -> Result<bool, Error> {
+    use vanish_contracts::{OrchestrationV2ProviderGoalStatus as Goal, OrchestrationV2RunStatus};
+    let (session_id, thread_id) = key;
+    let Some(thread) = reads::thread(conn, thread_id)? else {
+        return Ok(false);
+    };
+    if thread.active_provider_thread_id.as_ref() != Some(provider_id)
+        || !reads::live_runs(conn, thread_id)?.is_empty()
+    {
+        return Ok(false);
+    }
+    let Some(run) = crate::decide::View::new(conn).latest_unqueued_run(thread_id)? else {
+        return Ok(false);
+    };
+    if run.id != *run_id
+        || run.status != OrchestrationV2RunStatus::Completed
+        || run.provider_thread_id.as_ref() != Some(provider_id)
+    {
+        return Ok(false);
+    }
+    let Some(provider) = reads::provider_thread(conn, provider_id)? else {
+        return Ok(false);
+    };
+    if !resumable(&provider)
+        || provider.provider_session_id.as_ref() != Some(session_id)
+        || !provider.pending_background_tasks.is_empty()
+        || !reads::pending_runtime_requests(conn, thread_id)?.is_empty()
+        || conn.prepare_cached(
+            "SELECT 1 FROM subagents WHERE thread_id = ?1 AND
+             (status IN ('pending', 'running', 'waiting') OR json_extract(body, '$.parked') IS NOT NULL)",
+        )?.exists([thread_id.as_str()])?
+    {
+        return Ok(false);
+    }
+    if let Some(shell) = crate::read::thread_shell(conn, thread_id)?
+        && (shell.pending_runtime_request.is_some()
+            || shell.blocked_on_thread_wait == Some(true)
+            || shell.running_subagent_count.unwrap_or(0) > 0
+            || shell.goal.flatten().is_some_and(|goal| goal.status == Goal::Active)
+            || shell.pending_background_tasks.iter().any(|task|
+                !matches!(task, PendingTask::Monitor(watch) if watch.task_id.starts_with("pull-request-watch:"))))
+    {
+        return Ok(false);
+    }
+    Ok(task_delivery(conn, thread_id)? != Some(Delivery::Awaited))
+}
+
 /// The result of the task the thread worked on last; `None` for every other thread, and for a task
 /// that did not complete.
 pub(super) fn task_delivery(
@@ -57,8 +121,8 @@ pub(super) fn task_delivery(
         return Ok(None);
     };
     // Follow-up tasks name their run; the first task is the node the thread forked from.
-    let task_id = match reads::runs(conn, thread_id)?
-        .pop()
+    let task_id = match crate::decide::View::new(conn)
+        .latest_unqueued_run(thread_id)?
         .and_then(|run| run.delegated_task_id)
     {
         Some(id) => id,

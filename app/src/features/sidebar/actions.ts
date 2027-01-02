@@ -120,6 +120,13 @@ export function openThread(chat: ChatRef) {
   client().markRead(chat);
 }
 
+/** Reading a project never starts its provider. An empty project opens a blank draft. */
+export function openProject(project: ProjectEntry) {
+  const last = sidebarData().latest(project.key);
+  if (last) openThread(last);
+  else startIn(project);
+}
+
 /** A thread the search found: by one of its messages it opens at that message, with find on the same words. */
 export function openHit(hit: SearchHit) {
   const chat = { server: hit.server, thread: hit.thread };

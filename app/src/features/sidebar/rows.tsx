@@ -1,17 +1,18 @@
 // The lines between threads: drafts, projects and their workspaces, group headings, shelves, "show more".
 import { computed, signal, Text, untracked, View, type JSX } from "nsh";
 import { client, focusRegion, setting } from "../../shell/api";
-import { Badge, Button, ContextMenu, cx, focusRing, Icon, markBackground, onPhone, phone, ProjectIcon, ProviderIcon } from "../../ui";
-import { discardDraft, openDraft, openThread } from "./actions";
+import { Button, ContextMenu, cx, focusRing, Icon, markBackground, onPhone, phone, ProjectIcon, ProviderIcon } from "../../ui";
+import { discardDraft, openDraft, openProject, openThread } from "./actions";
+import { activityWords, HiddenActivity } from "./activity";
 import { addProject } from "./add-project";
-import { ago, MINUTE, useClock } from "./clock";
 import { rowKey, sidebarData, type CardPart, type DraftRow, type FoldRow, type FolderRow, type GroupRow, type MoreRow, type Row, type ShelfRow, type WorkspaceRow } from "./data";
 import { DropLine, folderDrag, rowDrag, takes, workspaceDrag } from "./drag";
 import { filesOver, rowTakesFiles } from "./file-drop";
+import { FoldProjects } from "./header";
 import { findEntry, folderEntries, groupEntries, projectEntries, startInFolder, startInWorkspace, workspaceEntries } from "./menus";
 import { placed, rowPressed } from "./places";
 import { ProjectBadge } from "./project-badge";
-import { foldAll, foldsAll, selectionSize, showMoreSettled, toggleAllSelected, toggleGroup, toggleProjectFolder, toggleRest, toggleShelf } from "./state";
+import { compactList, selectionSize, showMoreSettled, toggleAllSelected, toggleGroup, toggleProjectFolder, toggleRest, toggleShelf, toggleWorkspace } from "./state";
 import { StatusMark, StatusSlot, statusWords } from "./status";
 import { PullRequests, stepIn, ThreadLine } from "./thread-row";
 
@@ -50,26 +51,15 @@ function Group(props: { id: string; row: GroupRow; depth: number }) {
   );
 }
 
-const threads = (count: number) => `${count} ${count === 1 ? "thread" : "threads"}`;
+const threads = (count: number) => `${count} ${count === 1 ? "chat" : "chats"}`;
 
 /** The heading above the projects. */
 function Projects() {
-  const size = onPhone() ? "icon-xs" : "icon-micro";
   return (
-    <View class={cx("min-h-8 flex-row items-center gap-0.5 pl-2.5 pr-1.5", phone("min-h-12 gap-1 pl-4 pr-2"))}>
+    <View class="min-h-8 flex-row items-center gap-0.5 pl-2.5 pr-1.5">
       <Text role="header" class="min-w-0 flex-1 text-xs font-medium text-sidebar-muted-foreground">Projects</Text>
-      <If when={foldsAll()}>
-        {(does) => (
-          <Button
-            size={size}
-            variant="ghost-muted"
-            icon={does() === "fold" ? "chevrons-down-up" : "chevrons-up-down"}
-            hint={does() === "fold" ? "Fold all projects" : "Unfold all projects"}
-            onPress={foldAll}
-          />
-        )}
-      </If>
-      <Button size={size} variant="ghost-muted" icon="plus" hint="Add project" onPress={() => addProject()} />
+      <FoldProjects />
+      <Button size="icon-micro" variant="ghost-muted" icon="plus" hint="Add project" onPress={() => addProject()} />
     </View>
   );
 }
@@ -83,29 +73,50 @@ function Start(props: { hint: string; onPress: () => void }) {
   );
 }
 
+function Arrow(props: { title: string; collapsed: boolean; toggle: () => void }) {
+  return (
+    <Button
+      variant="ghost-muted" size={onPhone() ? "icon" : "icon-xs"}
+      icon={props.collapsed ? "chevron-right" : "chevron-down"}
+      expanded={!props.collapsed}
+      accessibilityLabel={`${props.collapsed ? "Expand" : "Collapse"} ${props.title}`}
+      onPress={props.toggle}
+    />
+  );
+}
+
 function Folder(props: { id: string; row: FolderRow }) {
   const starts = computed(() => startInFolder(props.row) !== null);
+  const entry = () => findEntry(props.row.project);
+  const open = () => {
+    const project = untracked(entry);
+    if (project && !props.row.scratch) openProject(project);
+    else toggleProjectFolder(props.row.project);
+  };
   return (
     <ContextMenu
       items={folderEntries(props.id, props.row)}
       trigger={
         <View
-          class={cx("group min-h-8 flex-row items-center gap-1.5 pl-1.5 pr-2.5", phone("min-h-12 gap-2 pl-4 pr-2"), press, focusRing, takes(props.id) && "bg-sidebar-active")}
+          class={cx("group mt-1 min-h-8 flex-row items-center gap-1.5 pr-2", phone("min-h-12 gap-1.5"), press, focusRing, takes(props.id) && "bg-sidebar-active")}
           role="button"
           focusable
           accessible
           accessibilityLabel={props.row.title}
-          accessibilityValue={{ text: [threads(props.row.count), statusWords(props.row.status)].filter(Boolean).join(", ") }}
+          accessibilityValue={{ text: [entry()?.hint, threads(props.row.count), statusWords(props.row.status), props.row.pinned && "Pinned"].filter(Boolean).join(", ") }}
           accessibilityState={{ expanded: !props.row.collapsed }}
-          onPress={() => toggleProjectFolder(props.row.project)}
+          onPress={open}
           {...folderDrag(() => props.id)}
           {...placed(() => props.id)}
         >
-          <Icon name={props.row.collapsed ? "chevron-right" : "chevron-down"} size="xs" tone="sidebar-muted" />
+          <Arrow title={props.row.title} collapsed={props.row.collapsed} toggle={() => toggleProjectFolder(props.row.project)} />
           <If when={props.row.scratch} else={<ProjectBadge project={props.row.project} title={props.row.title} />}>
             <Icon name="message-square" size={onPhone() ? "sm" : "md"} tone="sidebar-muted" />
           </If>
-          <Text class={cx("min-w-0 flex-1 truncate text-sm font-semibold text-sidebar-foreground", phone("text-base"))}>{props.row.title}</Text>
+          <View class="min-w-0 flex-1">
+            <Text class={cx("truncate text-sm font-semibold text-sidebar-foreground", phone("text-base"))}>{props.row.title}</Text>
+            <If when={entry()?.hint}>{(hint) => <Text class="truncate text-xs text-sidebar-muted-foreground">{hint()}</Text>}</If>
+          </View>
           <If when={props.row.pinned}><Icon name="pin" size="xs" tone="sidebar-muted" /></If>
           <If when={props.row.collapsed}>
             <StatusMark status={props.row.status} iconOnly />
@@ -121,18 +132,14 @@ function Folder(props: { id: string; row: FolderRow }) {
   );
 }
 
-function Ago(props: { time: number }) {
-  const now = useClock(MINUTE);
-  return <Text class="text-xs tabular-nums text-sidebar-muted-foreground">{ago(props.time, now())}</Text>;
-}
-
 /** A project's folder or a worktree of it, with one state for all its threads. */
 function Workspace(props: { id: string; row: WorkspaceRow; depth: number }) {
   const starts = computed(() => startInWorkspace(props.row) !== null);
   const start = () => untracked(() => startInWorkspace(props.row))?.();
   /** A computer is named only when the user could mean another one. */
   const computer = () => (props.row.thisMachine || (onPhone() && client().connections().length < 2) ? null : props.row.serverLabel);
-  const words = () => [statusWords(props.row.status), threads(props.row.threads.length), props.row.below, computer(), props.row.pinned ? "Pinned" : null].filter(Boolean).join(", ");
+  const name = () => props.row.primary ? props.row.branch || "Main folder" : props.row.name;
+  const words = () => [statusWords(props.row.status), threads(props.row.threads.length), activityWords(props.row.activity), props.row.path, computer(), props.row.pinned ? "Pinned" : null].filter(Boolean).join(", ");
   const open = (modifiers: { control: boolean }) => {
     const { opens, threads: chats } = untracked(() => props.row);
     if (modifiers.control || (onPhone() && untracked(selectionSize) > 0)) {
@@ -149,37 +156,39 @@ function Workspace(props: { id: string; row: WorkspaceRow; depth: number }) {
       items={workspaceEntries(props.id, props.row)}
       trigger={
         <View
-          class={cx("group min-h-8 justify-center gap-0.5 rounded-md py-1 pr-2.5 hover:bg-sidebar-hover", phone("min-h-12 py-1.5 pr-2"), stepIn(props.depth), focusRing, takes(props.id) && "bg-sidebar-active")}
+          class={cx("group min-h-8 justify-center gap-0.5 rounded-md pr-2 hover:bg-sidebar-hover", phone("min-h-12"), props.depth === 2 ? "pl-4" : "pl-1", focusRing, takes(props.id) && "bg-sidebar-active")}
           role="button"
           focusable
           accessible
           accessibilityLabel={props.row.primary ? `${props.row.name}, primary` : props.row.name}
+          accessibilityState={{ expanded: !props.row.collapsed }}
           accessibilityValue={{ text: words() }}
           onPress={(event) => open(event.modifiers)}
           {...workspaceDrag(() => props.id)}
           {...placed(() => props.id)}
         >
           <View class="min-h-5 flex-row items-center gap-1.5">
-            <StatusSlot status={props.row.status} />
-            <Text class={cx("min-w-0 shrink truncate text-sm font-medium text-sidebar-foreground", phone("text-base"))}>{props.row.name}</Text>
-            <If when={props.row.primary}><Badge size="sm" variant="secondary" label="primary" class="self-center" /></If>
-            <If when={props.row.pinned}><Icon name="pin" size="xs" tone="sidebar-muted" /></If>
-            <View class="flex-1" />
-            <If when={props.row.time}>
-              {(time) => <View class={cx("shrink-0", !onPhone() && starts() && "group-hover:hidden group-focus-within:hidden")}><Ago time={time()} /></View>}
+            <If when={props.row.threads.length > 0}>
+              <Arrow title={`chats in ${name()}`} collapsed={props.row.collapsed} toggle={() => toggleWorkspace(props.row)} />
             </If>
-            <If when={starts()}><Start hint={`New thread in ${props.row.name}`} onPress={start} /></If>
-          </View>
-          <If when={props.row.below != null || computer() !== null || props.row.pullRequest != null}>
-            <View class="min-h-4 flex-row items-center gap-2 pl-5">
-              <If when={props.row.below}>
-                {(branch) => (
-                  <View class="min-w-0 shrink flex-row items-center gap-1">
-                    <Icon name="git-branch" size="xs" tone="sidebar-muted" />
-                    <Text class="min-w-0 shrink truncate text-xs text-sidebar-muted-foreground">{branch()}</Text>
-                  </View>
-                )}
+            <Icon name={props.row.branch || !props.row.primary ? "git-branch" : "folder"} size="xs" tone="sidebar-muted" />
+            <Text class="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground">{name()}</Text>
+            <If when={props.row.pinned && props.row.collapsed}><Icon name="pin" size="xs" tone="sidebar-muted" /></If>
+            <View class={cx("shrink-0 flex-row items-center gap-1", !onPhone() && starts() && "group-hover:hidden group-focus-within:hidden")}>
+              <If when={props.row.collapsed && props.row.status !== "none"} else={
+                <Text class="text-xs tabular-nums text-sidebar-muted-foreground">{compactList() ? props.row.threads.length : threads(props.row.threads.length)}</Text>
+              }>
+                <If when={!compactList() && props.row.activity.waiting + props.row.activity.running + props.row.activity.failed > 1} else={
+                  <StatusMark status={props.row.status} iconOnly={compactList()} />
+                }>
+                  <HiddenActivity counts={props.row.activity} />
+                </If>
               </If>
+            </View>
+            <If when={starts()}><Start hint={`New thread in ${name()}`} onPress={start} /></If>
+          </View>
+          <If when={computer() !== null || props.row.pullRequest != null}>
+            <View class="min-h-4 flex-row items-center gap-2 pl-5">
               <If when={computer()}>
                 {(name) => (
                   <View class="min-w-0 shrink flex-row items-center gap-1">
@@ -201,9 +210,9 @@ function Workspace(props: { id: string; row: WorkspaceRow; depth: number }) {
 /** States and agents that a folded line shows; the count says the rest. */
 const STATES = 3;
 
-/** Folds the threads of a workspace, or the workspaces that they started. */
+/** Folds the worktrees created by chats in this workspace. */
 function Fold(props: { id: string; row: FoldRow; depth: number }) {
-  const name = () => (props.row.kind === "agents" ? `${props.row.count} agents` : `${props.row.count} ${props.row.count === 1 ? "child" : "children"}`);
+  const name = () => `${props.row.count} child ${props.row.count === 1 ? "worktree" : "worktrees"}`;
   const hidden = () => props.row.hidden.map((alike) => `${alike.count} ${statusWords(alike.status) || "at rest"}`).join(", ");
   return (
     <View
@@ -266,15 +275,27 @@ function Shelf(props: { id: string; row: ShelfRow }) {
 }
 
 function More(props: { id: string; row: MoreRow; depth: number }) {
+  const stacked = () => compactList() && (props.row.hidden.waiting + props.row.hidden.running + props.row.hidden.failed > 0);
+  const label = () => {
+    if (!props.row.place) return `Show ${props.row.count} more`;
+    if (props.row.less) return props.row.worktrees ? "Fewer worktrees" : "Fewer chats";
+    if (props.row.worktrees) return `${props.row.count} more ${props.row.count === 1 ? "worktree" : "worktrees"}`;
+    return `All ${props.row.total} chats`;
+  };
   return (
-    <Button
-      variant="ghost-muted"
-      size="compact"
-      class={cx("self-start", props.depth > 0 ? (onPhone() ? "ml-8" : "ml-7") : "ml-1")}
-      label={props.row.less ? "Show less" : `Show ${props.row.count} more`}
+    <View
+      role="button" accessible focusable accessibilityLabel={label()}
+      accessibilityValue={{ text: activityWords(props.row.hidden) }}
+      class={cx("min-h-8 rounded-md pr-2 hover:bg-sidebar-hover", stacked() ? "items-start gap-0.5 py-1" : "flex-row items-center gap-1", stepIn(props.depth), phone("min-h-12 active:bg-sidebar-active"), focusRing)}
       onPress={() => (props.row.place ? toggleRest(props.row.place) : showMoreSettled())}
       {...placed(() => props.id)}
-    />
+    >
+      <View class={cx("min-w-0 flex-row items-center gap-2", stacked() ? "w-full" : "flex-1")}>
+        <Icon name={props.row.less ? "chevron-up" : props.row.worktrees ? "chevron-down" : "clock"} size="xs" tone="sidebar-muted" />
+        <Text class="min-w-0 flex-1 truncate text-xs text-sidebar-muted-foreground">{label()}</Text>
+      </View>
+      <View class={stacked() ? "pl-5" : "shrink-0"}><HiddenActivity counts={props.row.hidden} /></View>
+    </View>
   );
 }
 

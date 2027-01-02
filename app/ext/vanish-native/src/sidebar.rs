@@ -669,6 +669,12 @@ impl Sidebar {
         side::menu(&servers, &chats, now()).map(Into::into)
     }
 
+    /// Leaves the chat, draft and native conversation ready for a later message.
+    pub async fn release_session(chat: SidebarChat, after: String) -> Result<(), String> {
+        let client = connected()?;
+        side::release_session(&client, &ChatKey::from(&chat), &after).await
+    }
+
     /// Moves a thread to a project of its server. The conversation goes along, files stay in their
     /// folder.
     pub async fn move_to_project(
@@ -966,18 +972,13 @@ impl Sidebar {
             .collect()
     }
 
-    /// The thread of a project with the latest activity; null when it has none.
+    /// The chat last visited in this project, falling back to its latest activity.
     pub fn latest(project: String) -> Option<SidebarChat> {
         let client = live::client()?;
         let (options, _) = shown();
-        let everywhere = side::ListOptions {
-            scope: Default::default(),
-            ..options
-        };
-        search::recent(&snapshots(&client), &everywhere, usize::MAX)
-            .iter()
-            .find(|hit| hit.project.as_deref() == Some(&*project))
-            .map(|hit| SidebarChat::from(&hit.chat))
+        search::last_in_project(&snapshots(&client), &options, &project)
+            .as_ref()
+            .map(SidebarChat::from)
     }
 
     /// Keys of the projects a query finds, best first; all of them for an empty one.
@@ -1133,6 +1134,8 @@ mod tests {
     fn only_the_same_project_with_the_same_picture_source_gets_an_answer() {
         let project = |key: &str| Project {
             row: SidebarProject {
+                hint: None,
+                chat_count: None,
                 key: key.to_owned().into(),
                 title: "Test".into(),
                 members: vec![shape::SidebarMember {
