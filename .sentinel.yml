@@ -11,7 +11,7 @@ jobs:
   rust:
     paths: [.github, .cargo, .gitattributes, rust-toolchain.toml, rust, skills, app/nsh.json]
     runs_on: { os: windows, labels: [egress] }
-    resources: { cpu: 4, memory: "12GiB", disk: "30GiB" }
+    resources: { cpu: 4, memory: "11GiB", disk: "30GiB" }
     timeout: 2h
     env:
       CARGO_HOME: C:/cache/cargo
@@ -83,7 +83,7 @@ jobs:
   native:
     paths: [.github, .cargo, .gitattributes, rust-toolchain.toml, rust, skills, app/nsh.json, app]
     runs_on: { os: windows, labels: [egress] }
-    resources: { cpu: 4, memory: "12GiB", disk: "30GiB" }
+    resources: { cpu: 4, memory: "11GiB", disk: "30GiB" }
     timeout: 90m
     env:
       CARGO_HOME: C:/cache/cargo
@@ -138,7 +138,7 @@ jobs:
   host:
     paths: [.github, .cargo, .gitattributes, rust-toolchain.toml, rust, skills, app/nsh.json, app]
     runs_on: { os: windows, labels: [egress] }
-    resources: { cpu: 4, memory: "12GiB", disk: "30GiB" }
+    resources: { cpu: 4, memory: "11GiB", disk: "30GiB" }
     timeout: 90m
     env:
       CARGO_HOME: C:/cache/cargo
