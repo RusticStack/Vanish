@@ -22,6 +22,7 @@ use computers::{Computer, ORIGIN, git, wait};
 use serde_json::{Value, json};
 use vanish_client::contracts::methods as m;
 use vanish_client::{Attention, Client, ForwardedPort, Options, ServerKey, ServerTarget};
+use vanish_db::rusqlite::Connection;
 use vanish_workflows::host::{AgentLaunch, AgentStart};
 
 struct World {
@@ -297,6 +298,38 @@ fn a_workflow_that_is_cancelled_stops_its_step_on_the_other_computer() {
     wait("the agent goes on", || {
         (world.there.thread(&chat)["runs"][0]["status"] == "interrupted").then_some(())
     });
+}
+
+/// The turn's end and the run's are two writes. Here the power goes between them.
+#[test]
+fn a_workflow_step_that_was_done_as_its_server_went_is_not_done_again() {
+    let mut world = World::new();
+    let id = world.step("Count to three", "");
+    let run = world.run(&id, "the run does not end", |run| {
+        run["run"]["status"] == "completed"
+    });
+    let chat = run["steps"][0]["threadId"].as_str().unwrap();
+    let turn = world.there.thread(chat)["runs"][0]["id"].clone();
+    world.there.kill();
+    let state = world.there.folders.path("data").join("userdata");
+    let changed = Connection::open(state.join("statev2.sqlite"))
+        .unwrap()
+        .execute(
+            "UPDATE runs SET status = 'running', completed_at = NULL,
+               body = json_set(body, '$.status', 'running', '$.completedAt', NULL)
+             WHERE id = ?1",
+            [turn.as_str().unwrap()],
+        )
+        .unwrap();
+    assert_eq!(changed, 1);
+    world.there.start("Laptop");
+    assert_eq!(world.there.thread(chat)["runs"][0]["status"], "cancelled");
+    let end = ask_step(&world.there, &json!({ "ask": "end", "runId": turn }), 200);
+    let reply = end["Completed"]["reply"].as_str();
+    assert!(
+        reply.is_some_and(|reply| reply.contains("Count to three")),
+        "{end}"
+    );
 }
 
 fn ask_step(there: &Computer, question: &Value, expected: u16) -> Value {
