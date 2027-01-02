@@ -44,6 +44,7 @@ import { openAccounts } from "../../shell/project-settings";
 import { provideDraftFiles } from "../../shell/unsent";
 import { BranchNotice, workspaceChoice } from "../../shell/git";
 import { AddSecretDialog, type PastedKey } from "./add-secret";
+import { AgentStatus } from "./agent-status";
 import { AttachmentStrip } from "./attachments";
 import { composing, provideComposing, type Files, type Modes, type ModelSelection, type NewFile, type Notice, type QueuedMessage, type Stashed, type Suggestion, type Target } from "./data";
 import { Field, type FieldHandle, type OpenTrigger } from "./field";
@@ -616,6 +617,9 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     >
       <View class={cx("w-full", chatWidths[setting("chatWidth")])}>
         <Notices notices={notices()} onAct={act} />
+        <If when={!question() && !waiting().length ? data.agent() : null}>
+          {(agent) => <AgentStatus line={agent()} data={data} />}
+        </If>
         <If when={!question()}>
           <GoalLine data={data} brief={narrow()} />
           <Queue data={data} server={target.server} editing={state.editing()?.runId ?? null} brief={narrow()} onEdit={edit} />

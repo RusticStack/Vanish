@@ -57,6 +57,7 @@ pub(super) struct AcpSession {
     handle: Arc<Handle>,
     thread_id: ThreadId,
     session_id: ProviderSessionId,
+    resumable: bool,
 }
 
 fn is_continuation(turn: &TurnInput) -> bool {
@@ -84,12 +85,14 @@ impl AcpSession {
         handle: Arc<Handle>,
         thread_id: ThreadId,
         session_id: ProviderSessionId,
+        resumable: bool,
     ) -> Self {
         Self {
             shared,
             handle,
             thread_id,
             session_id,
+            resumable,
         }
     }
 
@@ -642,5 +645,13 @@ impl ProviderSession for AcpSession {
 
     fn background_tasks_end_with_process(&self) -> bool {
         true
+    }
+
+    fn can_resume_after_restart(&self) -> bool {
+        self.resumable
+    }
+
+    fn completed_idle_timeout(&self) -> Option<Duration> {
+        (self.shared.agency.driver.as_str() == super::DRIVER).then_some(Duration::from_secs(30))
     }
 }

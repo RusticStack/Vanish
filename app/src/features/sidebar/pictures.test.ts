@@ -21,14 +21,18 @@ test("every state as cards", async () => {
 }, SLOW);
 
 test("the notice about a short computer", async () => {
-  const app = await start({ height: 780 });
+  const app = await start({ height: 780, clock: {} });
   await app.press("role:button[2 machines need attention]");
   await app.waitFor("Dismiss notice");
-  await app.wait(300);
+  await app.clock!.runFor(300);
   await app.screenshot(`${SHOTS}/machine-warning.png`);
   await app.keyboard.press("escape");
+  await app.waitFor("Dismiss notice", { state: "gone" });
+  await app.press("role:button[Expand chats in fix-flaky-upload]");
   await app.hover("role:button[Fix the flaky upload test]");
-  await app.wait(1000);
+  await app.waitFor("Handed off from Claude");
+  await app.waitFor("text:Using 6.42 GB while this machine is low on memory. Stopping it helps the rest.");
+  await app.clock!.runFor(200);
   await app.screenshot(`${SHOTS}/heavy-chat.png`);
 }, SLOW);
 
@@ -36,9 +40,10 @@ test("projects with their workspaces and agents", async () => {
   const app = await start();
   await app.waitFor("role:button[Refactor the event queue]");
   await app.screenshot(`${SHOTS}/projects.png`);
+  await app.press("role:button[Expand chats in fix-flaky-upload]");
   await app.press("role:button[Write the migration notes]");
-  await app.press("role:button[4 agents]");
-  await app.press("role:button[1 child]");
+  await app.press("role:button[Collapse chats in fix-flaky-upload]");
+  await app.press("role:button[1 child worktree]");
   await app.waitFor("role:button[port-the-retry-logic]", { state: "gone" });
   await app.hover("role:button[paper-lantern, primary]");
   await app.wait(400);
@@ -114,9 +119,10 @@ test("the palette's search, and a chat on a pull request", async () => {
 }, SLOW);
 
 test("the hover card", async () => {
-  const app = await start({ height: 780 });
+  const app = await start({ height: 780, clock: {} });
   await app.hover("role:button[Refactor the event queue]");
   await app.waitFor("event-queue");
+  await app.clock!.runFor(200);
   await app.screenshot(`${SHOTS}/hover-card.png`);
 }, SLOW);
 

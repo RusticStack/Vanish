@@ -14,7 +14,7 @@ import { askGroup } from "./group-dialog";
 import { askMove } from "./move-dialog";
 import { arrange, arrangeWorkspaces, moved, neighbor, workspaceNeighbor } from "./project-order";
 import { askSnooze } from "./snooze-dialog";
-import { chosen, foldAll, foldsAll, renaming, toggleGroup, toggleProjectFolder, toggleSelected, viewed } from "./state";
+import { chosen, foldAll, foldsAll, renaming, toggleGroup, toggleProjectFolder, toggleSelected, toggleWorkspace, viewed } from "./state";
 
 export async function copy(text: string, what: string) {
   const written = await Clipboard.writeText(text).catch(() => "failed" as const);
@@ -80,6 +80,20 @@ const copyEntries = (chat: ChatRef, state: MenuState): MenuEntry[] => [
 
 export const becomeProject = (chat: ChatRef) => attempt("Could not make a project", sidebarData().becomeProject(chat));
 
+export async function releaseSession(chat: ChatRef, run: string) {
+  if (await attempt("Could not release session", sidebarData().releaseSession(chat, run))) {
+    toast({ type: "success", title: "Session released", description: "Send a message to continue this chat." });
+  }
+}
+
+function releaseEntry(chat: ChatRef, state: MenuState): MenuEntry {
+  const run = state.releaseAfterRun;
+  return !!run && {
+    label: "Release session", icon: "cpu", keys: shortcutFor("thread.releaseSession"),
+    onSelect: () => void releaseSession(chat, run),
+  };
+}
+
 /** A new chat in the folder and on the branch of this one. */
 export function threadBeside(chat: ChatRef, state: MenuState) {
   const projectId = untracked(() => findThread(chat))?.projectId ?? null;
@@ -111,6 +125,7 @@ export function chatEntries(chat: ChatRef, rename: () => void): MenuEntry[] {
   const project = untracked(() => findThread(chat))?.projectId;
   return [
     commandEntry("chat.find", "Find in thread"),
+    releaseEntry(chat, state),
     setting("threadPopoutWindowsEnabled") && { label: "Pop out into window", icon: "app-window", keys: shortcutFor("thread.popout"), onSelect: () => popOut(chat) },
     state.branch != null && { label: `New thread on ${state.branch}`, icon: "square-pen", onSelect: () => threadBeside(chat, state) },
     { label: pinned ? "Unpin thread" : "Pin thread", icon: pinned ? "pin-off" : "pin", keys: shortcutFor("thread.pin"), onSelect: () => void act(chats, { verb: pinned ? "unpin" : "pin" }) },
@@ -151,6 +166,7 @@ export function threadEntries(row: ThreadRow): MenuEntry[] {
   const snoozed = state.snoozed === state.count;
   return [
     { label: times(pinned ? "Unpin" : "Pin", state.count), icon: pinned ? "pin-off" : "pin", keys: many ? undefined : shortcutFor("thread.pin"), onSelect: () => void act(chats, { verb: pinned ? "unpin" : "pin" }) },
+    !many && releaseEntry(chat, state),
     state.canSnooze && !snoozed && { label: times("Snooze", state.count), icon: "clock", items: snoozeEntries(chats, row.status === "woke") },
     snoozed
       ? { label: times("Wake", state.count), icon: "alarm-clock-off", onSelect: () => void act(chats, { verb: "wake" }) }
@@ -246,6 +262,17 @@ export function projectSettings(project: ProjectEntry) {
 export const pinProject = (key: string, pinned: boolean) =>
   attempt(pinned ? "Failed to pin project" : "Failed to unpin project", sidebarData().setProjectPinned(key, pinned));
 
+/** Project search also includes empty projects with no row in the main list. */
+export function directoryEntries(project: ProjectEntry): MenuEntry[] {
+  const path = project.members[0]?.path;
+  return [
+    { label: "New chat", icon: "square-pen", onSelect: () => startIn(project) },
+    { label: project.pinned ? "Unpin project" : "Pin project", icon: project.pinned ? "pin-off" : "pin", onSelect: () => void pinProject(project.key, !project.pinned) },
+    path !== undefined && { label: "Copy path", icon: "copy", onSelect: () => void copy(path, "Path") },
+    { label: "Project settings", icon: "settings", onSelect: () => projectSettings(project) },
+  ];
+}
+
 /** What the menu of an unsent chat has for its project. */
 export function projectEntries(row: DraftRow): MenuEntry[] {
   const project = untracked(() => findEntry(row.project));
@@ -298,12 +325,11 @@ export function workspaceEntries(key: string, row: WorkspaceRow): MenuEntry[] {
   const running = (state?.running ?? 0) > 0;
   const [above, below] = untracked(() => [workspaceNeighbor(key, -1), workspaceNeighbor(key, 1)]);
   const arranged = untracked(() => moved(row.project));
-  const folds = untracked(() => sidebarData().row(`agents:${row.workspace}`).fold);
   const places: MenuEntry[] = [
     above && { label: "Move up", icon: "arrow-up", onSelect: () => arrangeWorkspaces(above) },
     below && { label: "Move down", icon: "arrow-down", onSelect: () => arrangeWorkspaces(below) },
     arranged.length > 0 && { label: "Sort workspaces by activity", icon: "undo-2", onSelect: () => arrangeWorkspaces(viewed("workspaceOrder").filter((other) => !arranged.includes(other))) },
-    folds && { label: folds.collapsed ? "Show agents" : "Fold agents", icon: folds.collapsed ? "chevron-down" : "chevron-right", onSelect: () => toggleGroup(folds.collapseKey) },
+    chats.length > 0 && { label: row.collapsed ? "Show chats" : "Fold chats", icon: row.collapsed ? "chevron-down" : "chevron-right", onSelect: () => toggleWorkspace(row) },
   ];
   const ends: MenuEntry[] = [
     settles && { label: times("Settle", chats.length), icon: "circle-check", onSelect: () => void act(chats, { verb: "settle" }) },

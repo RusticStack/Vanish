@@ -61,6 +61,13 @@ pub struct ExecutionEnvironmentCapabilities {
         deserialize_with = "de_option_u64"
     )]
     pub ws_ack_window: Option<u64>,
+    /// Reports live attachments and accepts a guarded release for one chat.
+    #[serde(
+        default,
+        skip_serializing_if = "std::ops::Not::not",
+        deserialize_with = "de_null_default_bool"
+    )]
+    pub agent_sessions: bool,
     /// Each message runs with the modes it was sent with.
     #[serde(default, deserialize_with = "de_null_default_bool")]
     pub message_modes: bool,

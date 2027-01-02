@@ -97,6 +97,14 @@ export interface ContextPart {
 
 type TurnPhase = "idle" | "starting" | "running" | "stopping";
 
+export interface AgentLine {
+  tone: "finished" | "working" | "waiting" | "failed" | "stopped" | "unknown";
+  title: string;
+  detail: string;
+  explanation: string;
+  releaseAfterRun?: string | null;
+}
+
 export interface Turn {
   phase: TurnPhase;
   /** A message can reach the running turn. */
@@ -375,6 +383,8 @@ export interface Composing extends Files {
   disconnect(): Promise<void>;
   /** Why nothing can be sent now: "Messages loading". */
   blocked(): string | null;
+  agent(): AgentLine | null;
+  releaseSession(after: string): Promise<void>;
   turn(): Turn;
   /** What a message does while the agent runs. */
   followUp(): "steer" | "queue";

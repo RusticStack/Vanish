@@ -106,7 +106,7 @@ export const ZOOM = { min: 80, max: 150, step: 10 };
 
 export const deviceDefaults: DeviceSettings = {
   sidebarOpen: true,
-  sidebarWidth: 256,
+  sidebarWidth: 304,
   rightPanelWidth: 540,
   terminalHeight: 280,
   threadPanelOpen: true,

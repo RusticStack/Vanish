@@ -1,7 +1,59 @@
 //! What rows, group headings and folders say about their threads.
 
-use super::model::{Millis, RowStatus};
+use super::model::{Activity, ListFilter, Millis, RowStatus};
 use super::thread::{Standing, Thread};
+use crate::contracts::OrchestrationV2ShellThreadStatus as Status;
+
+/// Count a listed conversation once, including requests brought up from its children.
+/// Only failures still in the working list need attention after they have been read.
+impl Activity {
+    pub(super) fn include(
+        &mut self,
+        thread: &Thread,
+        now: Millis,
+        filter: Option<ListFilter>,
+    ) -> bool {
+        self.total += 1;
+        let unread = thread.is_unread();
+        self.unread += u32::from(unread);
+        let bucket = match thread.standing() {
+            Standing::Input | Standing::Approval | Standing::Action => {
+                self.waiting += 1;
+                Some(ListFilter::Waiting)
+            }
+            Standing::Working | Standing::Preparing | Standing::Waiting => {
+                self.running += 1;
+                Some(ListFilter::Running)
+            }
+            Standing::Failed | Standing::Limited => {
+                self.failed += 1;
+                Some(ListFilter::Failed)
+            }
+            Standing::Ready if unresolved(thread, now) => {
+                self.failed += 1;
+                Some(ListFilter::Failed)
+            }
+            _ => None,
+        };
+        match filter {
+            None => false,
+            Some(ListFilter::History) => true,
+            Some(ListFilter::Unread) => unread,
+            _ => filter == bucket,
+        }
+    }
+}
+
+fn unresolved(thread: &Thread, now: Millis) -> bool {
+    thread.runtime == Some(Status::Failed) && !thread.is_settled() && !thread.is_snoozed(now)
+}
+
+pub(super) fn finished(thread: &Thread) -> bool {
+    thread.runtime == Some(Status::Completed)
+        && thread.shell.active_run_id.is_none()
+        && !super::agent::background(thread.shell)
+        && !thread.remote_working
+}
 
 /// The status part of a row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,6 +91,7 @@ pub(crate) fn display(thread: &Thread, now: Millis, open: bool) -> Display {
         status: shown(standing, thread).unwrap_or(match (woke, unread) {
             (true, _) => RowStatus::Woke,
             (false, true) => RowStatus::Done,
+            (false, false) if unresolved(thread, now) => RowStatus::Failed,
             (false, false) => RowStatus::None,
         }),
         since: match standing {
@@ -65,6 +118,7 @@ pub(crate) fn urgency(thread: &Thread, now: Millis) -> (u8, RowStatus) {
         Standing::Action => 2,
         Standing::Limited => 3,
         Standing::Failed => LAST_NEED,
+        Standing::Ready if unresolved(thread, now) => return (LAST_NEED, RowStatus::Failed),
         Standing::Preparing | Standing::Working => 5,
         Standing::Waiting => 6,
         Standing::Ready if thread.is_woke(now) => return (7, RowStatus::Woke),

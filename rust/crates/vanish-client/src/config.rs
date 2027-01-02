@@ -15,6 +15,7 @@ use crate::{Failure, FailureReason, ServerConfig, ServerKey, ServerTarget, time}
 /// Older servers need `hostPressure` for alerts. New ones also see the gauge in activity reports.
 pub(crate) fn subscription_input() -> serde_json::Value {
     serde_json::json!({
+        "agentSessions": true,
         "workspaceSnapshotsOnDemand": true,
         "hostPressure": true,
         "hostPressureOnDemand": true,
@@ -187,6 +188,14 @@ fn store(core: &Rc<Core>, key: &ServerKey, events: Vec<Event>) {
         };
         let was = crate::cache::under_pressure(server);
         for event in events {
+            if let Event::AgentSessionsUpdated(update) = event {
+                let sessions = &mut server.shell.view.agent_sessions;
+                if sessions.as_deref() != Some(&update.payload) {
+                    *sessions = Some(Arc::new(update.payload));
+                    changes.agent_sessions = true;
+                }
+                continue;
+            }
             let persistent = !matches!(event, Event::HostPressureUpdated(_));
             if project(&mut server.config, event) {
                 changes.config = true;
@@ -202,15 +211,20 @@ fn store(core: &Rc<Core>, key: &ServerKey, events: Vec<Event>) {
     }
 }
 
-/// Only a live subscription can tell us when to lift a restriction.
-pub(crate) fn forget_pressure(core: &Core, key: &ServerKey) {
+/// These reports describe this connection alone. A cached chat cannot confirm either.
+pub(crate) fn forget_live(core: &Core, key: &ServerKey) {
     core.with(|state| {
-        if let Some(server) = state.servers.get_mut(key)
-            && let Some(config) = &mut server.config
+        let Some((server, changes)) = state.server(key) else {
+            return;
+        };
+        if server.shell.view.agent_sessions.take().is_some() {
+            changes.agent_sessions = true;
+        }
+        if let Some(config) = &mut server.config
             && config.host_pressure.is_some()
         {
             Arc::make_mut(config).host_pressure = None;
-            state.changes.server(key).config = true;
+            changes.config = true;
         }
     });
 }
@@ -255,7 +269,9 @@ pub(crate) fn project(config: &mut Option<Arc<ServerConfig>>, event: Event) -> b
             next.settings_file_failure = event.payload.settings_file_failure;
         }
         // Taken above.
-        Event::Snapshot(_) | Event::HostPressureUpdated(_) => return false,
+        Event::Snapshot(_) | Event::HostPressureUpdated(_) | Event::AgentSessionsUpdated(_) => {
+            return false;
+        }
     }
     if **held == next {
         return false;

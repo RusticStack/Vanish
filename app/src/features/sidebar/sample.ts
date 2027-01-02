@@ -2,9 +2,10 @@
 import { computed, signal } from "nsh";
 import type { AgentNews } from "vanish-native";
 import type { ChatRef } from "../../shell/api";
+import { providerLabels } from "../../ui";
 import type { Details, MenuState, Options, ProjectEntry, Row, SidebarData, ThreadRow } from "./data";
 import { fixtureSidebar } from "./fixture";
-import { dropWorkspace, levels, type InventedProject } from "./fixture-levels";
+import { activity, dropWorkspace, filtered, levels, type InventedProject, type InventedWorkspace } from "./fixture-levels";
 import type { Machines, MachineWarning } from "./machines";
 
 const MINUTE = 60_000;
@@ -36,7 +37,7 @@ function thread(id: string, title: string, rest: Partial<ThreadRow> = {}): Row {
       serverLabel: studio ? "Studio" : "This computer", thisMachine: !studio,
       inWorktree: false, providers: ["claude"], status: "none", statusSince: null, recedes: true,
       time: ago(3 * HOUR), wakesAt: null, waitsForPullRequest: false, note: null, pinned: false, pullRequest: null, pullRequests: 0, subagents: 0, open: false, canSnooze: true,
-      group: null, lastInGroup: false, started: false, ...rest,
+      group: null, lastInGroup: false, started: false, finished: !rest.status || rest.status === "none", ...rest,
     },
   };
 }
@@ -63,7 +64,7 @@ const cards: [string, Row][] = [
   ["local:sleep", thread("sleep", "Ask the vendor about the new tariff", { look: "slim", section: "snoozed", project: "lantern", wakesAt: Date.now() + 20 * HOUR })],
   ["shelf:settled", { kind: "shelf", depth: 0, shelf: { section: "settled", count: 34, open: true, first: false } }],
   ["local:old", thread("old", "Ideas for the release notes", { look: "slim", section: "settled", project: null, time: ago(50 * HOUR) })],
-  ["more", { kind: "more", depth: 0, more: { place: null, count: 25, less: false } }],
+  ["more", { kind: "more", depth: 0, more: { place: null, count: 25, total: 25, less: false, hidden: activity([]), worktrees: false } }],
 ];
 
 const line = (id: string, title: string, rest: Partial<ThreadRow> = {}): ThreadRow => thread(id, title, { look: "folder", ...rest }).thread!;
@@ -108,7 +109,20 @@ const inside: InventedProject[] = [
 ];
 
 /** The list of projects, folded and ordered as the options say. */
-const folders = (options: Options): [string, Row][] => [...levels(inside, options), ...cards.slice(cards.findIndex(([key]) => key === "shelf:snoozed"))];
+const shelves = cards.slice(cards.findIndex(([key]) => key === "shelf:snoozed"));
+const threads = (workspace: InventedWorkspace): ThreadRow[] => [
+  ...workspace.threads.map((row) => ({ ...row, branch: workspace.branch })),
+  ...(workspace.children ?? []).flatMap(threads),
+];
+const grouped = [
+  ...inside.flatMap((project) => project.workspaces?.flatMap(threads) ?? project.threads ?? []),
+  ...shelves.flatMap(([, row]) => row.thread ?? []),
+];
+const hit = (row: ThreadRow) => ({
+  server: row.server, thread: row.thread, title: row.title, project: row.project, projectTitle: row.projectTitle,
+  provider: row.providers[0], serverLabel: row.serverLabel, branch: row.branch,
+  settled: row.section === "settled", time: row.time, pullRequest: row.pullRequest?.number, excerpt: [],
+});
 
 const numbered = (rows: [string, Row][]) => {
   let jump = 0;
@@ -117,8 +131,20 @@ const numbered = (rows: [string, Row][]) => {
 
 export function sampleSidebar(): SidebarData {
   const options = signal<Options | null>(null);
+  const directory = signal(projects);
+  const folders = (now: Options): [string, Row][] => {
+    const pinned = new Set(directory().filter((entry) => entry.pinned).map((entry) => entry.key));
+    const listed = inside.map((project) => ({ ...project, pinned: pinned.has(project.key) }));
+    return [...levels(listed, now), ...shelves];
+  };
   const flat = numbered(cards);
-  const rows = computed(() => (options()?.byProject ? numbered(folders(options()!)) : flat));
+  const all = cards.flatMap(([, row]) => row.thread ?? []);
+  const chats = () => options()?.byProject ? grouped : all;
+  const rows = computed(() => {
+    const now = options();
+    if (now?.filter) return numbered(filtered(chats(), now.filter));
+    return now?.byProject ? numbered(folders(now)) : flat;
+  });
   const state: MenuState = {
     count: 1, pinned: 0, settled: 0, snoozed: 0, running: 0, canSnooze: true, untilPullRequest: null, canMarkUnread: 1, retitling: 0, grouped: 0, watching: 0,
     groups: [{ id: "g", name: "Release 2.0" }], title: "Refactor the event queue", branch: "refactor/queue", path: "C:/work/harbor-api", canMove: true, canMoveAway: true, canBecomeProject: false, autoSettles: true,
@@ -141,13 +167,30 @@ export function sampleSidebar(): SidebarData {
       return row.thread && open?.server === row.thread.server && open.thread === row.thread.thread ? { ...row, thread: { ...row.thread, open: true } } : row;
     },
     dropWorkspace: (dragged, over, lower) => dropWorkspace(rows(), options()?.workspaceOrder ?? [], dragged, over, lower),
-    summary: () => ({ empty: null }),
-    projects: () => projects,
-    project: (key) => projects.find((project) => project.key === key),
-    searchProjects: (query) => projects.filter((project) => project.title.includes(query.trim().toLowerCase())).map((project) => project.key),
+    summary: () => ({ empty: null, activity: activity(chats()) }),
+    latest: (project) => {
+      const row = chats().find((item) => item.project === project);
+      return row ? { server: row.server, thread: row.thread } : null;
+    },
+    search: (query) => chats().filter((row) => row.title.toLowerCase().includes(query.trim().toLowerCase())).map(hit),
+    recent: (count) => chats().slice(0, count).map(hit),
+    projects: () => directory().map((project) => ({ ...project, chatCount: chats().filter((thread) => thread.project === project.key).length })),
+    project: (key) => directory().find((project) => project.key === key),
+    searchProjects: (query) => directory().filter((project) => project.title.includes(query.trim().toLowerCase())).map((project) => project.key),
+    setProjectPinned: async (key, pinned) => {
+      directory.update((entries) => entries.map((entry) => entry.key === key ? { ...entry, pinned } : entry));
+    },
     setOptions: options.set,
     menu: (chats) => ({ ...state, count: chats.length, running: chats.filter((chat) => ["run", "child"].includes(chat.thread)).length, pinned: chats.filter((chat) => chat.thread === "pin").length }),
-    details: () => details,
+    details: (chat) => {
+      if (chat.thread === "pin") return details;
+      const row = chats().find((it) => it.server === chat.server && it.thread === chat.thread);
+      return row ? {
+        title: row.title, project: row.project, projectTitle: row.projectTitle, server: row.serverLabel,
+        thisMachine: row.thisMachine, branch: row.branch, provider: row.providers[0], earlier: row.providers.slice(1).map((provider) => providerLabels[provider]),
+        pullRequests: row.pullRequest ? [row.pullRequest] : [],
+      } : null;
+    },
   };
 }
 

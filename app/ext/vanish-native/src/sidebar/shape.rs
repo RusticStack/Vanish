@@ -195,6 +195,10 @@ pub struct SidebarPullRequest {
 /// A thread's row.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SidebarThread {
+    /// A read reply ended successfully.
+    pub finished: bool,
+    /// Disambiguates chats in different worktrees.
+    pub branch: Option<String>,
     /// The server it is on.
     pub server: String,
     /// Its id on that server.
@@ -256,6 +260,10 @@ pub struct SidebarThread {
 /// A folder of a project in which threads work: its own, or a worktree.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SidebarWorkspace {
+    /// Its own arrow controls the chat preview.
+    pub collapse_key: SharedString,
+    pub collapsed: bool,
+    pub activity: SidebarActivity,
     /// Stays the same, also after a restart.
     pub workspace: SharedString,
     /// The project's key.
@@ -296,20 +304,9 @@ pub struct SidebarWorkspace {
     pub pinned: bool,
 }
 
-/// What a line of a workspace folds.
-#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
-pub enum SidebarFoldKind {
-    /// Its threads.
-    Agents,
-    /// The workspaces that its threads started.
-    Children,
-}
-
-/// The line that folds the threads of a workspace, or the workspaces it started.
+/// The line that folds the workspaces its chats started.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SidebarFold {
-    /// Which of them.
-    pub kind: SidebarFoldKind,
     /// What the options call its fold.
     pub collapse_key: SharedString,
     /// They are folded away.
@@ -463,6 +460,10 @@ pub struct SidebarShelf {
 /// Shows more rows.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SidebarMore {
+    /// Whether this expands worktrees or chats.
+    pub worktrees: bool,
+    pub total: u32,
+    pub hidden: SidebarActivity,
     /// The key of the workspace or the project; null for the settled shelf.
     pub place: Option<SharedString>,
     /// How many are hidden.
@@ -555,6 +556,8 @@ pub struct SidebarRow {
 
 fn thread(row: &side::ThreadRow, label: SharedString, providers: Vec<Provider>) -> SidebarThread {
     SidebarThread {
+        finished: row.finished,
+        branch: row.branch.clone(),
         server: row.chat.server.to_string(),
         thread: row.chat.thread.to_string(),
         look: row.look.into(),
@@ -588,6 +591,9 @@ fn thread(row: &side::ThreadRow, label: SharedString, providers: Vec<Provider>) 
 
 fn workspace(row: &side::WorkspaceRow, label: SharedString) -> SidebarWorkspace {
     SidebarWorkspace {
+        collapse_key: row.collapse_key.clone().into(),
+        collapsed: row.collapsed,
+        activity: row.activity.into(),
         workspace: row.workspace.clone().into(),
         project: row.project.clone().into(),
         server: row.server.to_string(),
@@ -659,10 +665,6 @@ impl SidebarRow {
             side::RowBody::Fold(row) => {
                 made.kind = SidebarRowKind::Fold;
                 made.fold = Some(SidebarFold {
-                    kind: match row.kind {
-                        side::FoldKind::Agents => SidebarFoldKind::Agents,
-                        side::FoldKind::Children => SidebarFoldKind::Children,
-                    },
                     collapse_key: row.collapse_key.clone().into(),
                     collapsed: row.collapsed,
                     count: row.count,
@@ -724,6 +726,9 @@ impl SidebarRow {
             side::RowBody::More(row) => {
                 made.kind = SidebarRowKind::More;
                 made.more = Some(SidebarMore {
+                    worktrees: row.worktrees,
+                    total: row.total,
+                    hidden: row.hidden.into(),
                     place: row.place.clone().map(Into::into),
                     count: row.count,
                     less: row.less,
@@ -756,9 +761,32 @@ pub enum SidebarEmpty {
     NoneOnServers,
 }
 
+/// Distinct chats in scope, before folding the list.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, JsObject)]
+pub struct SidebarActivity {
+    pub waiting: u32,
+    pub running: u32,
+    pub failed: u32,
+    pub unread: u32,
+    pub total: u32,
+}
+
+impl From<side::Activity> for SidebarActivity {
+    fn from(a: side::Activity) -> Self {
+        Self {
+            waiting: a.waiting,
+            running: a.running,
+            failed: a.failed,
+            unread: a.unread,
+            total: a.total,
+        }
+    }
+}
+
 /// The list as a whole.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SidebarSummary {
+    pub activity: SidebarActivity,
     /// Null while there are rows.
     pub empty: Option<SidebarEmpty>,
     /// When time alone changes the list: call `tick` then.
@@ -769,6 +797,7 @@ impl Default for SidebarSummary {
     fn default() -> Self {
         Self {
             empty: Some(SidebarEmpty::Loading),
+            activity: SidebarActivity::default(),
             changes_at: None,
         }
     }
@@ -777,6 +806,7 @@ impl Default for SidebarSummary {
 impl From<&side::List> for SidebarSummary {
     fn from(list: &side::List) -> Self {
         Self {
+            activity: list.activity.into(),
             empty: list.empty.as_ref().map(|empty| match empty {
                 side::Empty::Loading => SidebarEmpty::Loading,
                 side::Empty::NoProjects => SidebarEmpty::NoProjects,
@@ -804,6 +834,9 @@ pub struct SidebarMember {
 /// A project as the sidebar groups it: one repository can be on several servers.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SidebarProject {
+    /// A path or machine distinguishing same-named projects.
+    pub hint: Option<String>,
+    pub chat_count: Option<u32>,
     /// Stays the same while it is the same project.
     pub key: SharedString,
     /// The name people see.
@@ -845,6 +878,8 @@ impl SidebarProject {
         let picture = pictures::known(places);
         Self {
             key: entry.key.clone().into(),
+            hint: entry.hint.clone(),
+            chat_count: entry.chat_count,
             title: entry.title.clone().into(),
             members: entry
                 .members
@@ -932,9 +967,23 @@ pub struct SidebarUnsent {
     pub created_at: f64,
 }
 
+/// A temporary view across every folder.
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum SidebarFilter {
+    Waiting,
+    Running,
+    Failed,
+    Unread,
+    History,
+}
+
 /// The choices the list follows. They are this device's, not the server's.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SidebarOptions {
+    pub phone: bool,
+    pub compact: bool,
+    pub filter: Option<SidebarFilter>,
+    pub opened_workspaces: Vec<String>,
     /// The chat on screen.
     pub open: Option<SidebarChat>,
     /// The unsent new chat on screen.
@@ -982,6 +1031,15 @@ impl SidebarOptions {
         let keys = |list: &[String]| list.iter().map(|key| key.as_str().into()).collect();
         side::ListOptions {
             now,
+            phone: self.phone,
+            compact: self.compact,
+            filter: self.filter.map(|filter| match filter {
+                SidebarFilter::Waiting => side::ListFilter::Waiting,
+                SidebarFilter::Running => side::ListFilter::Running,
+                SidebarFilter::Failed => side::ListFilter::Failed,
+                SidebarFilter::Unread => side::ListFilter::Unread,
+                SidebarFilter::History => side::ListFilter::History,
+            }),
             open: self.open.as_ref().map(ChatKey::from),
             scope: self.scope.iter().map(|key| key.as_str().into()).collect(),
             hidden_servers: self
@@ -998,6 +1056,7 @@ impl SidebarOptions {
                 order: self.order(),
                 manual: self.manual(),
                 collapsed: keys(&self.collapsed_projects),
+                opened: keys(&self.opened_workspaces),
                 workspaces: (self.workspace_order.iter())
                     .map(|key| key.as_str().into())
                     .collect(),
@@ -1044,6 +1103,10 @@ impl SidebarOptions {
 impl Default for SidebarOptions {
     fn default() -> Self {
         Self {
+            phone: false,
+            compact: false,
+            filter: None,
+            opened_workspaces: Vec::new(),
             open: None,
             open_draft: None,
             scope: Vec::new(),
@@ -1142,6 +1205,8 @@ pub struct SidebarMenu {
     pub can_move_away: bool,
     /// A turn the user can choose to move after.
     pub move_after_run: Option<String>,
+    /// The finished turn whose idle provider session may be released.
+    pub release_after_run: Option<String>,
     /// The folder of a single chat without a project can become one.
     pub can_become_project: bool,
 }
@@ -1175,6 +1240,9 @@ impl From<side::Menu> for SidebarMenu {
             move_after_run: single
                 .as_ref()
                 .and_then(|single| single.move_after_run.clone()),
+            release_after_run: single
+                .as_ref()
+                .and_then(|single| single.release_after_run.clone()),
             can_become_project: single
                 .as_ref()
                 .is_some_and(|single| single.can_become_project),
@@ -1356,6 +1424,9 @@ pub struct SidebarPart {
 /// A thread the search lists.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SidebarHit {
+    pub branch: Option<String>,
+    pub provider: Option<Provider>,
+    pub server_label: String,
     /// The server it is on.
     pub server: String,
     /// Its id on that server.
@@ -1398,6 +1469,9 @@ impl From<search::Hit> for SidebarHit {
             server: hit.chat.server.to_string(),
             thread: hit.chat.thread.to_string(),
             title: hit.title,
+            branch: hit.branch,
+            server_label: hit.server_label,
+            provider: hit.driver.as_deref().and_then(driver),
             project: hit.project.map(Into::into),
             project_title: hit.project_title.map(Into::into),
             settled: hit.settled,

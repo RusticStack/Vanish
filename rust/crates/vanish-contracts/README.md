@@ -16,6 +16,15 @@ trimming, defaults, limits, "absent / null" and unknown-variant rules.
 
 Read JSON with `vanish_contracts::json::from_str` when it may hold lone UTF-16 surrogates.
 
+## Live agent sessions
+
+Clients request `agentSessions` on `subscribeServerConfig`. Servers advertising that capability
+send an initial `agentSessionsUpdated` list and replace it on change. A missing list leaves the
+state unknown. Discard it on disconnect or when the subscription ends. One session ID can be
+shared, so match the chat and provider thread too. `orchestration.releaseSession` names all
+three plus the completed run the user saw. The result distinguishes release, changed state,
+work still in progress and an unconfirmed close.
+
 ## Build cost
 
 Structs derive `Read` (`../vanish-contracts-derive`) instead of serde's `Deserialize`, which was

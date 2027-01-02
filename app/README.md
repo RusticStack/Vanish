@@ -4,6 +4,18 @@ For Windows, Linux and Android, built with NSH 0.11.1 (`nsh` below; NSH changes 
 
 `src/ui` holds the controls (`src/ui/README.md`), `src/shell` the window, navigation and shortcuts, `src/features/<name>` the screens, `src/fixtures` invented data, `ext/vanish-native` the Rust binding. The design is in `DESIGN.md`.
 
+## Finding a chat
+
+The project name returns to its last chat. The arrow folds the project. A branch works the same way for one checkout. The current chat keeps a place in the preview, along with pins and requests. **All chats** and the worktree count open longer lists. **Projects** includes empty projects and offers a new chat, pinning and settings. **History** includes older chats in the current scope.
+
+The counts at the top find chats waiting for you, running, failed or unread, even inside folded projects. A failed reply can also be unread. Close the filter to return to the same folds. Search with **Ctrl+L** on desktop or the field on the phone. **Escape** or Back leaves the search before the view underneath it.
+
+## Finished replies
+
+Opening a saved chat does not start its agent. **Finished** refers to the reply. Tap the line by the message field to see whether its provider session is idle, still needed, released or unconfirmed on the computer running it. Shared programs and separate terminals can still use memory.
+
+For an idle session, **Release session** keeps the conversation and the unsent draft. The next message can take longer to start. The action is also in the chat menu and command palette, with **Ctrl+Shift+R** on desktop. It is unavailable while offline or when the server cannot confirm that the conversation can resume. The server checks again before closing.
+
 ## Moving a thread to another computer
 
 On desktop or phone, open the thread menu while the agent is working. Choose **Move after this turn** to let it finish, or **Stop, then move** to ask it to stop. Choose a machine, project and account. Stopping needs a separate confirmation. Both commands are in the command palette and can be assigned shortcuts in Settings. On an older server, wait for the turn to finish and use **Continue on another machine**.

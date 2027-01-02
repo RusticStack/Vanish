@@ -26,6 +26,7 @@ import type {
   Stashed,
   Suggestion,
   Target,
+  AgentLine,
   Turn,
 } from "./data";
 
@@ -317,6 +318,7 @@ interface FixtureComposing extends Composing {
     /** The skills of the chat's folder. */
     skills: Signal<readonly (readonly [name: string, detail: string, scope: string])[]>;
     blocked: Signal<string | null>;
+    agent: Signal<AgentLine | null>;
     turn: Signal<Turn>;
     requests: Signal<readonly AgentRequest[]>;
     queue: Signal<readonly QueuedMessage[]>;
@@ -431,6 +433,7 @@ function create(target: Target): FixtureComposing {
     skillsRead: signal<string | null>(null),
     skills: signal<readonly (readonly [string, string, string])[]>(skills),
     blocked: signal<string | null>(null),
+    agent: signal<AgentLine | null>(null),
     turn: signal((from.turn as Turn | undefined) ?? idle),
     requests: signal((from.requests as AgentRequest[] | undefined) ?? []),
     queue: signal((from.queue as QueuedMessage[] | undefined) ?? []),
@@ -527,6 +530,13 @@ function create(target: Target): FixtureComposing {
     reconnect: () => void command("reconnect", null),
     disconnect: () => command("disconnect", null),
     blocked: set.blocked,
+    agent: set.agent,
+    releaseSession: async (run) => {
+      await command("releaseSession", run);
+      if (set.agent()?.releaseAfterRun === run) {
+        set.agent.set({ title: "Finished", detail: "Session released", tone: "finished", explanation: "Workstation · This chat has no provider session attached. Sending a message opens one again." });
+      }
+    },
     turn: set.turn,
     followUp: () => "steer",
     requests: set.requests,

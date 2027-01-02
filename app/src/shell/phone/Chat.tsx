@@ -26,7 +26,7 @@ function entriesOf(chat: ChatRef): readonly MenuEntry[] {
   const row = sidebarData().keys().includes(rowKey(chat)) ? sidebarData().row(rowKey(chat)).thread : null;
   const rest: MenuEntry[] = [commandEntry("preview.toggle", "Browser"), commandEntry("device.toggle", "Devices"), commandEntry("chat.find"), commandEntry("thread.openPullRequest"), commandEntry("git.homes"), "separator"];
   if (row) return [...rest, ...threadEntries(row)];
-  return [...rest, commandEntry("thread.rename"), commandEntry("thread.pin"), commandEntry("thread.settle"), "separator", commandEntry("thread.delete")];
+  return [...rest, commandEntry("thread.rename"), commandEntry("thread.pin"), commandEntry("thread.releaseSession"), commandEntry("thread.settle"), "separator", commandEntry("thread.delete")];
 }
 
 const serverName = (server: string) => client().connections().find((connection) => connection.server === server)?.label;

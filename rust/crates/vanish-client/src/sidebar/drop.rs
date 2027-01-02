@@ -398,6 +398,8 @@ mod tests {
     fn a_folder_can_be_moved_out_of_any_order() {
         let options = ListOptions {
             now: NOW,
+            // An explicit scope includes the two empty projects in the sidebar.
+            scope: ["top", "a", "b", "c"].map(key).into(),
             folders: Some(Folders::default()),
             ..ListOptions::default()
         };
@@ -410,6 +412,7 @@ mod tests {
             folders.collect::<Vec<ProjectKey>>()
         };
         let before = order(&options);
+        assert_eq!(before.len(), 4);
         let row = |at: usize| format!("folder:{}", before[at]);
         let drag = Drag {
             dragged: &row(3),
@@ -523,6 +526,16 @@ mod tests {
             });
             names.collect::<Vec<_>>()
         };
+        assert_eq!(names(&options), ["pinned", "one", "two"]);
+        let more = build(&servers, &options)
+            .rows
+            .into_iter()
+            .find_map(|row| match row.body {
+                RowBody::More(more) if more.worktrees => more.place,
+                _ => None,
+            })
+            .expect("show all worktrees");
+        options.folders.as_mut().unwrap().shown_all.insert(more);
         assert_eq!(names(&options), ["pinned", "a", "one", "two", "three"]);
         let drop = |options: &ListOptions, dragged: &str, over: &str| {
             let (dragged, over) = (

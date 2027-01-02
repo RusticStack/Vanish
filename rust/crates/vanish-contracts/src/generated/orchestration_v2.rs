@@ -6255,6 +6255,31 @@ pub struct OrchestrationV2GetContextPartsInput {
     pub thread_id: ThreadId,
 }
 
+/// Only the binding and the finished turn the user saw may be released.
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseSessionInput {
+    pub thread_id: ThreadId,
+    pub provider_thread_id: ProviderThreadId,
+    pub provider_session_id: ProviderSessionId,
+    pub latest_run_id: RunId,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseSessionResult {
+    pub outcome: ReleaseSessionOutcome,
+}
+
+string_enum! {
+pub enum ReleaseSessionOutcome {
+Released = "released",
+InUse = "inUse",
+Changed = "changed",
+Unconfirmed = "unconfirmed",
+}
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2GetContextPartsResult {

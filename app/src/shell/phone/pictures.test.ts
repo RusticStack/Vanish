@@ -30,8 +30,7 @@ test("the list", async () => {
   const app = await start();
   await app.waitFor("role:button[Refactor the event queue]");
   await shot(app, "chats");
-  await app.press("role:button[4 agents]");
-  await app.press("role:button[1 child]");
+  await app.press("role:button[1 child worktree]");
   await app.waitFor("role:button[port-the-retry-logic]", { state: "gone" });
   await app.wait(400);
   await shot(app, "chats-agents-folded");
@@ -45,13 +44,12 @@ test("the list", async () => {
   await app.wait(400);
   await shot(app, "chats-folded");
   await app.press("role:button[Unfold all projects]");
-  await app.waitFor("role:button[Write the setup guide]");
-  await app.press("label:Search chats");
+  await app.waitFor("role:button[paper-lantern]");
   await app.type("label:Search chats", "flick");
-  await app.waitUntil(() => !app.shows("Write the setup guide"));
+  await app.waitFor("role:button[Why does the sidebar flicker on resize?]");
   await shot(app, "chats-search");
   await app.press("label:Go back");
-  await app.waitFor("Write the setup guide");
+  await app.waitFor("role:button[paper-lantern]");
   await app.press("label:Filter threads");
   await shot(app, "chats-filter");
 }, SLOW);

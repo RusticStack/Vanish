@@ -74,13 +74,67 @@ const NOT_SHOWN: [&str; 10] = [
     "snooze.customs",
 ];
 
-/// A closed group also says that a chat in it waits for something only the user can do, or that one
-/// woke. The original said nothing about either, so the group hid them.
-fn let_groups_say_more(ours: &Value, recorded: &mut Value) {
+/// The original cleared a failure on reading it, and marked a completed parent done
+/// while a child, command or goal was still active. Allow the corresponding status
+/// only when that chat (or a member of its group) has the evidence for it.
+fn after_reply(case: &Case, key: &Value) -> Option<&'static str> {
+    use vanish_client::contracts::{
+        OrchestrationV2ProviderGoalStatus as Goal, OrchestrationV2ShellThreadStatus as Status,
+    };
+    let chat = case::chat(key.as_str()?);
+    let server = case
+        .servers
+        .iter()
+        .find(|server| server.key == chat.server)?;
+    let shell = server.chats.threads.get(&chat.thread)?;
+    match shell.status {
+        Status::Failed => Some("failed"),
+        Status::Completed
+            if shell
+                .goal
+                .as_ref()
+                .and_then(Option::as_ref)
+                .is_some_and(|g| g.status == Goal::Active) =>
+        {
+            Some("goal")
+        }
+        Status::Completed
+            if shell.running_subagent_count.unwrap_or(0) > 0
+                || shell.blocked_on_thread_wait == Some(true)
+                || !shell.pending_background_tasks.is_empty() =>
+        {
+            Some("working")
+        }
+        _ => None,
+    }
+}
+
+fn let_rows_say_more(case: &Case, ours: &Value, recorded: &mut Value) {
     let rows = ours["rows"].as_array().unwrap().iter();
     for (row, recorded) in rows.zip(recorded["rows"].as_array_mut().unwrap()) {
-        if row["kind"] == "group" && (row["status"] == "action" || row["status"] == "woke") {
-            recorded["status"] = row["status"].clone();
+        if row["key"] != recorded["key"] || row["status"] == recorded["status"] {
+            continue;
+        }
+        let Some(status) = row["status"].as_str() else {
+            continue;
+        };
+        if row["kind"] == "group" {
+            // The original also omitted requests and woken chats from group headings.
+            if matches!(status, "action" | "woke")
+                || case::items(&row["members"])
+                    .iter()
+                    .any(|key| after_reply(case, key) == Some(status))
+            {
+                recorded["status"] = json!(status);
+            }
+        } else if row["kind"] == "thread"
+            && matches!(recorded["status"].as_str(), Some("none" | "done" | "woke"))
+            && after_reply(case, &row["key"]) == Some(status)
+        {
+            recorded["status"] = json!(status);
+            if matches!(status, "working" | "goal") {
+                recorded["recedes"] = json!(recorded["open"] != true);
+            }
         }
     }
 }
@@ -91,9 +145,9 @@ fn let_groups_say_more(ours: &Value, recorded: &mut Value) {
 /// - a project lists its workspaces, and those their chats. A chat that a workspace hides is still
 ///   one of its chats;
 /// - a pinned chat is in its project, also when that is closed;
-/// - every project has a folder, also without chats, and "No project" is the last one. It also has
+/// - empty projects stay in the directory unless pinned or scoped. "No project" is last and has
 ///   the chats of projects that are gone, which were not listed at all;
-/// - a chat that works or needs the user is not hidden behind "Show more";
+/// - previews count hidden activity. The expanded list and the activity filters reach it;
 /// - unsent chats are in the project they are for, and groups in the workspace of their chats.
 fn keep_what_folders_share(ours: &mut Value, recorded: &mut Value) {
     let rows = ours["rows"].as_array().unwrap();
@@ -166,7 +220,7 @@ fn compare(lines: &[String]) -> Differences {
                 }
             }
             if part == "list" {
-                let_groups_say_more(&ours, &mut wanted);
+                let_rows_say_more(&case, &ours, &mut wanted);
             }
             differences(part, &ours, &wanted, &mut found);
         }

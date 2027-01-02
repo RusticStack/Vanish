@@ -2,7 +2,8 @@
 import { batch, cleanup, computed, effect, keymap, signal, Storage, untracked } from "nsh";
 import { client, currentChat, draftKey, projectGrouping, route, setting, unsentChats, type ChatRef } from "../../shell/api";
 import { placeOfDraft, projectOfDraft } from "../../shell/unsent";
-import { rowKey, sidebarData, type Options, type ProjectEntry } from "./data";
+import { onPhone } from "../../ui";
+import { rowKey, sidebarData, type Filter, type Options, type ProjectEntry, type WorkspaceRow } from "./data";
 import { rowsWillMove } from "./motion";
 
 /** Kept between starts. */
@@ -15,6 +16,7 @@ interface View {
   toggledGroups: string[];
   manualOrder: string[];
   collapsedProjects: string[];
+  openedWorkspaces: string[];
   workspaceOrder: string[];
 }
 
@@ -28,6 +30,7 @@ const initial: View = {
   toggledGroups: [],
   manualOrder: [],
   collapsedProjects: [],
+  openedWorkspaces: [],
   workspaceOrder: [],
 };
 
@@ -72,6 +75,31 @@ export function toggleProjectFolder(key: string) {
   rowsWillMove();
   setView({ collapsedProjects: toggled(untracked(view).collapsedProjects, key) });
 }
+
+/** Explicit choices survive a change of active chat, including the old workspace folds. */
+export function toggleWorkspace(row: WorkspaceRow) {
+  const now = untracked(view);
+  const opened = now.openedWorkspaces.filter((key) => key !== row.workspace);
+  const closed = now.toggledGroups.filter((key) => key !== row.collapseKey);
+  rowsWillMove();
+  setView({
+    collapsedProjects: row.collapsed ? now.collapsedProjects.filter((key) => key !== row.project) : now.collapsedProjects,
+    openedWorkspaces: row.collapsed ? [...opened, row.workspace] : opened,
+    toggledGroups: row.collapsed ? closed : [...closed, row.collapseKey],
+  });
+}
+
+/** A temporary view. Scope and the user's folds stay intact underneath it. */
+export const browse = signal<Filter | "projects" | null>(null);
+export const searchRequested = signal(false);
+export function showList(which: ReturnType<typeof browse>) {
+  clearSelection();
+  browse.set(which === untracked(browse) ? null : which);
+}
+
+/** Only crossing a width threshold changes the rows. */
+export const compactList = signal(false);
+export const shortList = signal(false);
 
 // Reads no other row, so that a change of one does not ask all of them.
 const folders = () => sidebarData().keys().flatMap((key) => (key.startsWith("folder:") ? (sidebarData().row(key).folder ?? []) : []));
@@ -137,6 +165,7 @@ const draftOf = ({ key, preview, startedAt }: ReturnType<typeof unsentChats>[num
 
 /** Keeps the list on the user's choices while the caller lives. */
 export function useOptions() {
+  let last: ChatRef | null = null;
   const order = () => {
     const value = setting("sidebarProjectSortOrder");
     return value === "manual" ? "manual" : value === "created_at" ? "created" : "updated";
@@ -144,8 +173,15 @@ export function useOptions() {
   let lastData: ReturnType<typeof sidebarData> | null = null;
   let lastOptions = "";
   effect(() => {
+    const here = currentChat();
+    if (here) last = here;
+    const showing = browse();
     const options: Options = {
-      open: currentChat(),
+      open: onPhone() && route().name === "home" ? last : here,
+      filter: showing === "projects" ? null : showing,
+      phone: onPhone(),
+      compact: compactList() || shortList(),
+      openedWorkspaces: viewed("openedWorkspaces"),
       openDraft: openDraft(),
       scope: scoped().map((project) => project.key),
       hiddenServers: viewed("hiddenServers"),

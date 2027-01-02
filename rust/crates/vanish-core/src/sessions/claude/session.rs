@@ -411,9 +411,7 @@ impl Actor {
                     if deadline.is_some() => self.expire().await,
             }
             self.pending_work.store(
-                !self.background.is_empty()
-                    || self.subagents.has_running()
-                    || !self.wake.is_empty(),
+                self.keeps_process() || self.wake_requested,
                 Ordering::Relaxed,
             );
             self.going_on.store(

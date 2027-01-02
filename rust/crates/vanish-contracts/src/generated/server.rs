@@ -643,6 +643,7 @@ KeybindingsUpdated(ServerConfigStreamKeybindingsUpdatedEvent) = Some("keybinding
 ProviderStatuses(ServerConfigStreamProviderStatusesEvent) = Some("providerStatuses"),
 SettingsUpdated(Box<ServerConfigStreamSettingsUpdatedEvent>) = Some("settingsUpdated"),
 HostPressureUpdated(ServerConfigStreamHostPressureUpdatedEvent) = Some("hostPressureUpdated"),
+AgentSessionsUpdated(ServerConfigStreamAgentSessionsUpdatedEvent) = Some("agentSessionsUpdated"),
 }
 }
 
@@ -684,6 +685,35 @@ pub struct ServerConfigStreamHostPressureUpdatedEvent {
     pub version: lit::N1,
     pub r#type: lit::HostPressureUpdated,
     pub payload: HostPressure,
+}
+
+/// All current attachments to this server. Never part of a cached configuration.
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerConfigStreamAgentSessionsUpdatedEvent {
+    pub version: lit::N1,
+    pub r#type: lit::AgentSessionsUpdated,
+    pub payload: Vec<AgentSession>,
+}
+
+/// A provider session can serve several chats and outlive any one of them.
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSession {
+    pub thread_id: ThreadId,
+    pub provider_thread_id: ProviderThreadId,
+    pub provider_session_id: ProviderSessionId,
+    pub state: AgentSessionState,
+}
+
+string_enum! {
+pub enum AgentSessionState {
+Attached = "attached",
+Retained = "retained",
+InUse = "inUse",
+Releasing = "releasing",
+Unknown = "unknown",
+}
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]

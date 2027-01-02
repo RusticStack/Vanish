@@ -519,17 +519,20 @@ test("projects are folders for whoever never chose, also when an older version w
   await app.waitFor("role:header[Projects]");
 });
 
-test("a project folds with one press, says how many threads it has, and stays folded", async () => {
+test("the project arrow folds, the project title switches chats, and the fold survives restart", async () => {
   const app = await start({ storage: folders });
   await app.waitFor("role:button[Write the setup guide]");
-  await app.press("role:button[paper-lantern]");
+  await app.press("role:button[Collapse paper-lantern]");
   await app.waitFor("role:button[Write the setup guide]", { state: "gone" });
-  expect(app.accessibility("role:button[paper-lantern]")?.value).toMatch(/^\d+ threads?/);
+  expect(app.accessibility("role:button[paper-lantern]")?.value).toMatch(/^\d+ chats?/);
   const again = await start({ storage: app.storage() });
   await again.waitFor("role:button[paper-lantern]");
   expect(again.shows("role:button[Write the setup guide]")).toBe(false);
-  await again.press("role:button[paper-lantern]");
+  await again.press("role:button[Expand paper-lantern]");
   await again.waitFor("role:button[Write the setup guide]");
+  await again.press("role:button[paper-lantern]");
+  await again.waitUntil(() => again.shows("role:header[Write the setup guide]") || again.shows("role:header[Why does the sidebar flicker on resize?]"));
+  expect(again.shows("role:button[Collapse paper-lantern]")).toBe(true);
 });
 
 test("all projects fold and unfold at once, from the heading and by command", async () => {
@@ -562,28 +565,32 @@ test("the heading adds a project, a project starts a workspace, and a workspace 
   await app.waitFor("role:dialog[Add project]");
 });
 
-test("a workspace opens a thread of it, and one without threads starts the first", async () => {
+test("a workspace opens a thread and the directory starts the first chat in an empty project", async () => {
   const app = await start({ storage: folders });
   await app.press("role:button[refactor/queue]");
   await app.waitFor("role:header[Refactor the event queue]");
   const other = await every();
-  await other.press("role:button[tide-tables, primary]");
+  expect(other.shows("role:button[tide-tables]")).toBe(false);
+  await other.press("role:button[Projects]");
+  await other.type("label:Search threads", "tide");
+  await other.press("role:button[tide-tables]");
   await other.waitFor("role:header[What should we build in tide-tables?]");
 });
 
-test("three agents or more fold into a line, which never hides one that wants the user", async () => {
+test("a workspace arrow folds chats, remembers the choice and keeps the selected chat", async () => {
   const app = await every();
   const agent = "role:button[Write the migration notes]";
+  await app.press("role:button[Expand chats in fix-flaky-upload]");
   await app.waitFor(agent);
-  await app.press("role:button[4 agents]");
+  await app.press("role:button[Collapse chats in fix-flaky-upload]");
   await app.waitFor(agent, { state: "gone" });
-  expect(app.accessibility("role:button[4 agents]")?.value).toBe("1 Working, 1 Done, 2 at rest");
+  expect(app.accessibility("role:button[fix-flaky-upload]")?.value).toContain("4 chats, 1 running, 1 unread");
   const again = await every({ storage: app.storage() });
-  await again.waitFor("role:button[4 agents]");
+  await again.waitFor("role:button[Expand chats in fix-flaky-upload]");
   expect(again.shows(agent)).toBe(false);
   // The left and right keys do the same, from the line and from the card.
   const other = "role:button[Compare the throughput of both queues]";
-  await again.press("role:button[4 agents]");
+  await again.press("role:button[Expand chats in fix-flaky-upload]");
   await again.press(agent);
   await again.keyboard.press("f6");
   await again.keyboard.press("left");
@@ -591,15 +598,98 @@ test("three agents or more fold into a line, which never hides one that wants th
   await again.waitFor(other, { state: "gone" });
   // The open one stays in sight.
   expect(again.shows(agent)).toBe(true);
-  await again.keyboard.press("up");
+  // The keyboard is already on the worktree heading.
   await again.keyboard.press("right");
   await again.waitFor(other);
+});
+
+test("activity and history find chats behind a fold and keep the fold when returning", async () => {
+  const app = await start({ storage: folders });
+  const ask = "role:button[Add rate limits to the public routes]";
+  const running = "role:button[Fix the flaky upload test]";
+  await app.waitFor(ask);
+  await app.press("role:button[Collapse harbor-api]");
+  await app.waitFor(ask, { state: "gone" });
+  await app.press("role:button[Waiting for you]");
+  await app.waitFor(ask);
+  expect(app.accessibility("role:button[Waiting for you]")?.value).toMatch(/^[1-9]\d*$/);
+  expect(app.shows(running)).toBe(false);
+  await app.press("role:button[Running chats]");
+  await app.waitFor(running);
+  expect(app.shows(ask)).toBe(false);
+  await app.press("role:button[Failed chats]");
+  await app.waitFor("role:button[Seed the database with sample orchards]");
+  await app.press("role:button[History]");
+  await app.waitFor("role:button[Ideas for the release notes]");
+  await app.press("role:button[Back to chat list]");
+  await app.waitFor("role:button[Expand harbor-api]");
+  expect(app.shows(ask)).toBe(false);
+});
+
+test("pinning an empty project from the directory brings it into the working list", async () => {
+  const app = await every();
+  const empty = "role:button[tide-tables]";
+  expect(app.shows(empty)).toBe(false);
+  await app.press("role:button[Projects]");
+  await app.type("label:Search threads", "tide");
+  await app.press("role:button[Actions for tide-tables]");
+  await app.press("role:menuitem[Pin project]");
+  await app.clear("label:Search threads");
+  await app.press("role:button[Back to chat list]");
+  await app.waitFor(empty);
+  await app.rightClick(empty);
+  await app.press("role:menuitem[Unpin project]");
+  await app.waitFor(empty, { state: "gone" });
+});
+
+test("Escape leaves search before the project directory", async () => {
+  const app = await start({ storage: folders });
+  const search = "label:Search threads";
+  await app.press("role:button[Projects]");
+  await app.type(search, "paper");
+  await app.waitFor("role:button[paper-lantern]");
+  await app.keyboard.press("escape");
+  await app.waitFor("role:header[All projects]");
+  expect(app.value(search)).toBe("");
+  await app.keyboard.press("escape");
+  await app.waitFor("role:button[Collapse harbor-api]");
+});
+
+test("the sidebar shortcut reopens search and the palette can list waiting chats", async () => {
+  const app = await start({ storage: folders });
+  const search = "label:Search threads";
+  await app.waitFor(search);
+  await app.keyboard.press("mod+b");
+  await app.waitFor(search, { state: "gone" });
+  await app.keyboard.press("mod+l");
+  await app.waitFor(search);
+  await app.type(search, "paper-lantern");
+  await app.waitFor("role:button[paper-lantern]");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.shows("role:header[Write the setup guide]") || app.shows("role:header[Why does the sidebar flicker on resize?]"));
+  await app.keyboard.press("mod+k");
+  await app.type("label:Commands", "Show chats waiting for you");
+  await app.keyboard.press("enter");
+  await app.waitFor("role:header[Waiting for you]");
+  expect(app.shows("role:button[Fix the flaky upload test]")).toBe(false);
+});
+
+test("compact chat actions keep the title reachable and let Escape close the menu", async () => {
+  const app = await start({ width: 810, height: 630, storage: folders });
+  const chat = "role:button[Refactor the event queue]";
+  await app.hover(chat);
+  await app.press("role:button[Chat actions]");
+  await app.waitFor("role:menuitem[Rename…]");
+  await app.keyboard.press("escape");
+  await app.waitFor("role:menuitem[Rename…]", { state: "gone" });
+  await app.press(chat);
+  await app.waitFor("role:header[Refactor the event queue]");
 });
 
 test("workspaces that a thread started fold below the one it works in", async () => {
   const app = await every();
   await app.waitFor("role:button[port-the-retry-logic]");
-  await app.press("role:button[1 child]");
+  await app.press("role:button[1 child worktree]");
   await app.waitFor("role:button[port-the-retry-logic]", { state: "gone" });
   await app.waitFor("role:button[Refactor the event queue]");
 });
@@ -632,13 +722,14 @@ test("an unsent message stands in the workspace it is for, also when that is fol
   expect(at("refactor/queue") < at("Draw the map") && at("Draw the map") < at("Refactor the event queue")).toBe(true);
   await app.press("role:button[Draft: Draw the map]");
   await app.waitUntil(() => app.value("label:Message") === "Draw the map");
-  await app.press("role:button[harbor-api]");
+  await app.press("role:button[Collapse harbor-api]");
   await app.waitFor("role:button[Refactor the event queue]", { state: "gone" });
   await app.waitFor("role:button[Draft: Draw the map]");
 });
 
 test("a press with Ctrl on a workspace selects its threads", async () => {
   const app = await every();
+  await app.press("role:button[Expand chats in fix-flaky-upload]");
   await app.keyboard.down("ctrl");
   await app.press("role:button[fix-flaky-upload]");
   await app.keyboard.up("ctrl");
@@ -649,6 +740,7 @@ test("a press with Ctrl on a workspace selects its threads", async () => {
 
 test("a workspace is dragged to another place, and sorts by itself again from its menu", async () => {
   const app = await every();
+  await app.press("role:button[1 more worktree]");
   const above = () => app.texts().indexOf("release-notes") < app.texts().indexOf("fix-flaky-upload");
   await app.waitFor("role:button[release-notes]");
   expect(above()).toBe(false);

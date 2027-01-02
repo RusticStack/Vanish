@@ -1853,7 +1853,31 @@ fn only_what_a_person_wrote_runs_a_skill() {
     }
 }
 
-/// Opens a chat stored before a restart and starts a turn in it: the id of its conversation and
+/// The first turn already has a provider thread in the store. Its completion and the live
+/// attachment must refer to that same thread even before there is a Codex conversation.
+#[tokio::test(start_paused = true)]
+async fn a_new_codex_chat_keeps_the_stored_thread_id_for_release() -> Result<(), String> {
+    let (native, frames) = first_turn(|request, _| {
+        request
+            .provider_thread
+            .as_mut()
+            .expect("a stored thread")
+            .native_thread_ref = None;
+        request.resume_from_session = None;
+        request.imported_native_session = false;
+    })
+    .await?;
+    assert_eq!(native.as_deref(), Some("fresh"));
+    assert!(frames.iter().any(|frame| frame["method"] == "thread/start"));
+    assert!(
+        frames
+            .iter()
+            .any(|frame| frame["method"] == "turn/start" && frame["params"]["threadId"] == "fresh")
+    );
+    Ok(())
+}
+
+/// Opens a stored chat and starts a turn in it: the id of its conversation and
 /// everything the app-server was sent. `prepare` changes how it is opened and started.
 async fn first_turn(
     prepare: impl FnOnce(&mut OpenSession, &mut Value),
@@ -1890,6 +1914,7 @@ async fn first_turn(
         Some("initialize") => json!({ "userAgent": "Vanish/0.200.0", "codexHome": "/h",
             "platformFamily": "unix", "platformOs": "linux" }),
         Some("config/read") => json!({ "config": {}, "origins": {} }),
+        Some("thread/start") => loaded("fresh"),
         Some("thread/fork") => loaded("copy"),
         Some("thread/resume") => loaded("original"),
         Some("skills/list") => json!({ "data": [{ "cwd": "/workspace", "errors": [], "skills": [{
@@ -1921,7 +1946,16 @@ async fn first_turn(
         }
     };
     let drive = async {
+        let stored = request
+            .provider_thread
+            .as_ref()
+            .map(|thread| thread.id.clone());
         let opened = adapter.open(request).await.map_err(|e| e.message)?;
+        if let Some(stored) = stored {
+            assert_eq!(opened.provider_thread.id, stored);
+        }
+        assert_eq!(opened.session.completed_idle_timeout(), None);
+        assert_eq!(opened.session.viewed_idle_timeout(), None);
         let native = opened
             .provider_thread
             .native_thread_ref

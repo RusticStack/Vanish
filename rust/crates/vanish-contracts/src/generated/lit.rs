@@ -168,6 +168,7 @@ literal!(HookFinished, "hook_finished");
 literal!(HookOutput, "hook_output");
 literal!(HookStarted, "hook_started");
 literal!(HostPressureUpdated, "hostPressureUpdated");
+literal!(AgentSessionsUpdated, "agentSessionsUpdated");
 literal!(Http, "http");
 literal!(Identifier, "identifier");
 literal!(Idle, "Idle");

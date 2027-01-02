@@ -155,6 +155,7 @@ GetThreadFamily = "orchestration.getThreadFamily", Unary, OrchestrationV2GetThre
 GetThreadTitles = "orchestration.getThreadTitles", Unary, OrchestrationV2GetThreadTitlesInput => IndexMap<ThreadId, String>, OrchestrationV2GetShellSnapshotError;
 /// Asks the agent's running program; no parts when none runs.
 GetContextParts = "orchestration.getContextParts", Unary, OrchestrationV2GetContextPartsInput => OrchestrationV2GetContextPartsResult, OrchestrationV2GetThreadProjectionError;
+ReleaseSession = "orchestration.releaseSession", Unary, ReleaseSessionInput => ReleaseSessionResult, Never;
 GetThreadProjection = "orchestration.getThreadProjection", Unary, OrchestrationV2GetThreadProjectionInput => OrchestrationV2ThreadProjection, OrchestrationV2GetThreadProjectionError;
 LaunchThread = "orchestration.launchThread", Unary, OrchestrationV2ThreadLaunchInput => OrchestrationV2ThreadLaunchResult, OrchestrationV2ThreadLaunchError;
 SubscribeShell = "orchestration.subscribeShell", Stream, OrchestrationV2SubscribeShellInput => OrchestrationV2ShellStreamItem, OrchestrationV2GetShellSnapshotError;

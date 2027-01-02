@@ -32,6 +32,7 @@ pub struct Changes {
 pub struct ServerChanges {
     pub connection: bool,
     pub config: bool,
+    pub agent_sessions: bool,
     /// The list's status or error changed.
     pub list_status: bool,
     pub projects: bool,
@@ -191,6 +192,7 @@ impl ServerChanges {
     fn merge(&mut self, later: Self) {
         self.connection |= later.connection;
         self.config |= later.config;
+        self.agent_sessions |= later.agent_sessions;
         self.list_status |= later.list_status;
         self.projects |= later.projects;
         self.ports |= later.ports;

@@ -139,6 +139,7 @@ pub struct ComposerChat {
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct ComposerStatus {
     pub connected: bool,
+    pub agent: Option<ComposerAgent>,
     /// The name of the server.
     pub server: String,
     /// Not connected, and it stays so until the user tries again.
@@ -148,6 +149,45 @@ pub struct ComposerStatus {
     /// Why nothing can be sent now.
     pub blocked: Option<String>,
     pub started: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum ComposerAgentTone {
+    Finished,
+    Working,
+    Waiting,
+    Failed,
+    Stopped,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ComposerAgent {
+    pub tone: ComposerAgentTone,
+    pub title: String,
+    pub detail: String,
+    pub explanation: String,
+    pub release_after_run: Option<String>,
+}
+
+impl From<vanish_client::sidebar::AgentLine> for ComposerAgent {
+    fn from(line: vanish_client::sidebar::AgentLine) -> Self {
+        use vanish_client::sidebar::AgentTone;
+        Self {
+            tone: match line.tone {
+                AgentTone::Finished => ComposerAgentTone::Finished,
+                AgentTone::Working => ComposerAgentTone::Working,
+                AgentTone::Waiting => ComposerAgentTone::Waiting,
+                AgentTone::Failed => ComposerAgentTone::Failed,
+                AgentTone::Stopped => ComposerAgentTone::Stopped,
+                AgentTone::Unknown => ComposerAgentTone::Unknown,
+            },
+            title: line.title.into(),
+            detail: line.detail,
+            explanation: line.explanation,
+            release_after_run: line.release_after_run,
+        }
+    }
 }
 
 /// What the next message is sent with.

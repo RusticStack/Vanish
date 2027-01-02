@@ -48,6 +48,9 @@ pub struct Messages<'a> {
 /// A thread the search lists.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Hit {
+    pub branch: Option<String>,
+    pub server_label: String,
+    pub driver: Option<String>,
     pub chat: ChatKey,
     pub title: String,
     /// None for a chat without a project.
@@ -248,6 +251,22 @@ pub fn search(
         .collect()
 }
 
+/// Return to the last chat visited in this project, falling back to recent activity.
+#[must_use]
+pub fn last_in_project(
+    servers: &[ServerSnapshot],
+    options: &ListOptions,
+    key: &str,
+) -> Option<ChatKey> {
+    let world = World::new(servers);
+    let directory = Directory::new(servers, &options.hidden_servers, &options.grouping);
+    let project = directory.groups.iter().position(|g| &*g.key == key)?;
+    let (index, _) = world
+        .listed(|thread| directory.group_of(thread) == Some(project))
+        .max_by_key(|(_, thread)| (thread.visited(), thread.activity()))?;
+    Some(world.key(index))
+}
+
 /// The threads with the latest activity, newest first, over the projects and servers the list
 /// shows.
 #[must_use]
@@ -288,6 +307,19 @@ fn hit(world: &World, directory: &Directory, candidate: &Candidate) -> Hit {
         .filter(|project| !project.scratch);
     Hit {
         chat: world.key(candidate.index),
+        branch: thread.shell.branch.clone(),
+        server_label: world.servers[thread.server].label.clone(),
+        driver: world.servers[thread.server]
+            .config
+            .as_ref()
+            .and_then(|config| {
+                let id = super::list::account(thread);
+                config
+                    .providers
+                    .iter()
+                    .find(|p| p.instance_id.as_str() == id)
+                    .map(|p| p.driver.as_str().to_owned())
+            }),
         title: thread.shell.title.clone(),
         project: project.map(|project| project.key.clone()),
         project_title: project

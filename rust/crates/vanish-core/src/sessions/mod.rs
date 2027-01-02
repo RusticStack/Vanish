@@ -30,12 +30,12 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 use std::time::Duration;
 
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use vanish_contracts::{
-    OrchestrationV2ContextHandoff, OrchestrationV2ContextPart,
+    AgentSession, OrchestrationV2ContextHandoff, OrchestrationV2ContextPart,
     OrchestrationV2DomainEventProviderSessionAttachedType, OrchestrationV2ProviderSession,
     OrchestrationV2ProviderThread, ProviderDriverKind, ProviderInstanceId, ProviderSessionId,
-    ProviderThreadId, RunId, RuntimeMode, ThreadId,
+    ProviderThreadId, ReleaseSessionInput, ReleaseSessionOutcome, RunId, RuntimeMode, ThreadId,
 };
 use vanish_git::driver::GitDriver;
 use vanish_github::repo::Locator;
@@ -268,6 +268,36 @@ impl Sessions {
         self.shared.registry().sessions.keys().cloned().collect()
     }
 
+    /// Live bindings only. A shared provider's status cannot identify them.
+    #[must_use]
+    pub fn attachments(&self) -> watch::Receiver<Vec<AgentSession>> {
+        self.shared.attachments.subscribe()
+    }
+
+    /// Release a finished chat without stopping a turn, detaching history or starting a provider.
+    pub async fn release_idle(&self, input: ReleaseSessionInput) -> ReleaseSessionOutcome {
+        use ReleaseSessionOutcome as Outcome;
+        let key = (input.provider_session_id, input.thread_id);
+        let commands = {
+            let registry = self.shared.registry();
+            let Some(entry) = registry.sessions.get(&key) else {
+                return Outcome::Changed;
+            };
+            if entry.provider_thread.id != input.provider_thread_id {
+                return Outcome::Changed;
+            }
+            entry.commands.clone()
+        };
+        let (reply, result) = oneshot::channel();
+        if commands
+            .send(Command::Release(input.latest_run_id, reply))
+            .is_err()
+        {
+            return Outcome::Unconfirmed;
+        }
+        result.await.unwrap_or(Outcome::Unconfirmed)
+    }
+
     /// Whether the thread has an open session on this instance.
     #[must_use]
     pub fn is_open_on(&self, thread_id: &ThreadId, instance_id: &ProviderInstanceId) -> bool {
@@ -495,13 +525,22 @@ impl Sessions {
         if let Some(machine) = self.shared.machine.get() {
             machine.forget_agent(&thread_id);
         }
-        let opened = adapter.open(request).await?;
+        // A fresh native conversation may arrive with an adapter-generated id. The
+        // first turn already has its stored id, which its terminal event will use.
+        let stored_id = request
+            .provider_thread
+            .as_ref()
+            .filter(|thread| thread.native_thread_ref.is_none())
+            .map(|thread| thread.id.clone());
         let Opened {
             session,
-            provider_thread,
+            mut provider_thread,
             provider_session,
             updates,
-        } = opened;
+        } = adapter.open(request).await?;
+        if let Some(id) = stored_id {
+            provider_thread.id = id;
+        }
         if let Err(error) = self
             .record_attached(&thread_id, instance_id, &provider_session)
             .await
@@ -928,7 +967,7 @@ impl Sessions {
     ) -> Option<SessionHold> {
         let registry = self.shared.registry();
         let entry = registry.sessions.get(&key(session_id, thread_id))?;
-        let _ = entry.commands.send(Command::Touch);
+        entry.commands.send(Command::Touch).ok()?;
         Some(SessionHold {
             token: Some(Arc::clone(&entry.holds)),
             commands: entry.commands.clone(),

@@ -38,6 +38,7 @@ const unbound = [
 const known = new Set([...defaults.map((rule) => rule.command), ...unbound]);
 
 const names: Record<string, string> = {
+  "sidebar.find": "Find Projects and Chats",
   "usage.open": "Usage: Toggle",
   "view.reopenClosed": "Reopen Closed Tab",
   "preview.focusUrl": "Preview: Focus Address",
@@ -52,6 +53,7 @@ const names: Record<string, string> = {
   "thread.popout": "Thread: Pop Out into Window",
   "git.homes": "Git remotes and large files",
   "thread.goToAgents": "Thread: Go to Running Subagents",
+  "thread.releaseSession": "Thread: Release Session",
   "chat.newOnBranch": "Chat: New on This Branch",
 };
 

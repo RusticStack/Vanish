@@ -7,6 +7,8 @@ import { fixtureSidebar } from "./fixture";
 import { liveSidebar } from "./live-data";
 
 export type {
+  SidebarActivity as Activity,
+  SidebarFilter as Filter,
   ComposerHandoffPlace as ThreadPlace,
   SidebarAction as Action,
   SidebarCardPart as CardPart,
@@ -51,6 +53,7 @@ export interface SidebarData {
   setOptions(options: SidebarOptions): void;
   /** Null when all of them are gone. */
   menu(chats: SidebarChat[]): SidebarMenu | null;
+  releaseSession(chat: SidebarChat, after: string): Promise<void>;
   details(chat: SidebarChat): SidebarDetails | null;
   snoozePresets(server: string): SidebarSnooze[];
   /** Rejects with what the server said. The list shows the change before that. */
@@ -77,7 +80,7 @@ export interface SidebarData {
   search(query: string): SidebarHit[];
   /** The threads with the latest activity, newest first. */
   recent(count: number): SidebarHit[];
-  /** The thread of a project with the latest activity. */
+  /** The last chat visited in the project, falling back to recent activity. */
   latest(project: string): SidebarChat | null;
   /** Keys of the projects a query finds, best first; all for an empty one. */
   searchProjects(query: string): string[];

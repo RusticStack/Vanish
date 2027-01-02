@@ -63,6 +63,8 @@ pub struct Single {
     pub can_move_away: bool,
     /// Only servers with scheduled moves can bind a choice to this exact turn.
     pub move_after_run: Option<String>,
+    /// Only a single, idle, resumable session on a live server.
+    pub release_after_run: Option<String>,
     /// A chat without a project whose own folder can become one, once nothing runs.
     pub can_become_project: bool,
 }
@@ -139,6 +141,8 @@ fn single(servers: &[ServerSnapshot], thread: &Thread) -> Single {
         auto_settles: thread.auto_settles(),
         can_move: can_change_project(thread),
         can_move_away: movable && shell.handoff_blocked.is_none() && shell.active_run_id.is_none(),
+        release_after_run: super::agent::release_input(server, shell)
+            .map(|input| input.latest_run_id.to_string()),
         move_after_run: shell
             .active_run_id
             .as_ref()

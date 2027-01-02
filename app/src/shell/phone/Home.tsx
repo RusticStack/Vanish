@@ -4,14 +4,15 @@ import { cleanup, computed, effect, signal, View } from "nsh";
 import { NavPage } from "nsh/base";
 import { ThreadList } from "../../features/sidebar";
 import { newThread } from "../../features/sidebar/actions";
-import { ScopeMenu } from "../../features/sidebar/header";
-import { query, searchFocus, setQuery } from "../../features/sidebar/search";
+import { FoldProjects, Header, ScopeMenu } from "../../features/sidebar/header";
+import { leaveList, query } from "../../features/sidebar/search";
+import { browse } from "../../features/sidebar/state";
 import { clearSelection, SelectionActions, selectionSize } from "../../features/phone/selection";
 import { SharedBar } from "../../features/phone/shared";
 import { MetricTabs, UsageBar, UsagePage } from "../../features/usage";
 import { WorkflowsBar, WorkflowsPage } from "../../features/workflows";
 import { place } from "../../features/workflows/state";
-import { Button, FloatingButton, SearchInput, TabBar, type BarTab } from "../../ui";
+import { Button, TabBar, type BarTab } from "../../ui";
 import { client } from "../client";
 import { route } from "../navigation";
 import { Slot } from "../Slot";
@@ -30,49 +31,33 @@ const tabs: BarTab[] = [
 ];
 
 function Chats() {
-  const searching = signal(false);
-  const leave = () => {
-    setQuery("");
-    searching.set(false);
-  };
-  effect(() => {
-    if (searching() && route().name === "home") cleanup(BackHandler.on("press", () => (leave(), true)));
-  });
   const selecting = computed(() => selectionSize() > 0);
+  const browsing = computed(() => !!query() || !!browse());
+  effect(() => {
+    if (browsing() && !selecting() && route().name === "home" && homeTab() === "chats") cleanup(BackHandler.on("press", () => (leaveList(), true)));
+  });
   effect(() => {
     if (selecting() && route().name === "home") cleanup(BackHandler.on("press", () => (clearSelection(), true)));
   });
   return (
     <Frame
       title={selecting() ? `${selectionSize()} selected` : "Vanish"}
-      onBack={selecting() ? clearSelection : searching() ? leave : null}
-      heading={
-        selecting() ? undefined : searching() ? (
-          <View class="min-w-0 flex-1" {...searchFocus}>
-            <SearchInput bare autoFocus placeholder="Search chats" accessibilityLabel="Search chats" value={query()} onChange={setQuery} />
-          </View>
-        ) : (
-          <ConnectionLine />
-        )
-      }
+      onBack={selecting() ? clearSelection : browsing() ? leaveList : null}
+      heading={selecting() ? undefined : <ConnectionLine />}
       actions={
         selecting() ? (
           <SelectionActions />
-        ) : searching() ? (
-          query() ? <Button variant="ghost" size="icon" icon="x" accessibilityLabel="Clear the search" onPress={() => setQuery("")} /> : undefined
         ) : (
           <>
-            <Button variant="ghost" size="icon" icon="search" accessibilityLabel="Search chats" onPress={() => searching.set(true)} />
+            <If when={!browsing()}><FoldProjects /></If>
             <ScopeMenu />
+            <Button variant="ghost" size="icon" icon="square-pen" accessibilityLabel="New chat" disabled={!client().projects().length} onPress={newThread} />
           </>
         )
       }
     >
       <SharedBar />
-      <Slot name="Chats"><ThreadList /></Slot>
-      <If when={!searching() && !selecting() && client().projects().length > 0}>
-        <FloatingButton icon="square-pen" accessibilityLabel="New chat" onPress={newThread} />
-      </If>
+      <Slot name="Chats"><ThreadList header={<If when={!selecting()}><Header /></If>} /></Slot>
     </Frame>
   );
 }

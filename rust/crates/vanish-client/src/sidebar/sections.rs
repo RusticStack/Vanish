@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use super::model::{ListOptions, Millis};
+use super::model::{ListOptions, Millis, Section};
 use super::projects::Directory;
 use super::snooze::INDEFINITE;
 use super::sort::{self, ActiveOrder};
@@ -52,6 +52,17 @@ impl Sections {
         scope: Option<&HashSet<usize>>,
         options: &ListOptions,
     ) -> Self {
+        Self::collect(world, directory, scope, options, |_, _, _| {})
+    }
+
+    /// Count activity while the records are in hand, before any folds or preview limits.
+    pub fn collect(
+        world: &World,
+        directory: &Directory,
+        scope: Option<&HashSet<usize>>,
+        options: &ListOptions,
+        mut visit: impl FnMut(Index, &Thread, Section),
+    ) -> Self {
         let now = options.now;
         let has_hidden = !options.hidden_servers.is_empty();
         let hidden: Vec<bool> = if has_hidden {
@@ -76,30 +87,32 @@ impl Sections {
             if thread.group.is_some() {
                 sections.grouped.push(index);
             }
-            if thread.is_snoozed(now) {
+            let (rows, section) = if thread.is_snoozed(now) {
                 let wake = thread.snoozed_until().filter(|wake| *wake < INDEFINITE);
                 sections.changes_at = soonest(sections.changes_at, wake);
-                sections.snoozed.push(index);
+                (&mut sections.snoozed, Section::Snoozed)
             } else if thread.is_settled() {
-                sections.settled.push(index);
+                (&mut sections.settled, Section::Settled)
             } else if thread.is_pinned() {
-                sections.pinned.push(index);
+                (&mut sections.pinned, Section::Pinned)
             } else if has_shelf && thread.group.is_none() {
                 // A group stays in place while its threads work.
                 if thread.is_working() {
-                    sections.working.push(index);
+                    (&mut sections.working, Section::Working)
                 } else if let Some(until) = thread
                     .working_until()
                     .filter(|until| *until > now && until - now < PAUSE)
                 {
                     sections.changes_at = soonest(sections.changes_at, Some(until));
-                    sections.working.push(index);
+                    (&mut sections.working, Section::Working)
                 } else {
-                    sections.active.push(index);
+                    (&mut sections.active, Section::Active)
                 }
             } else {
-                sections.active.push(index);
-            }
+                (&mut sections.active, Section::Active)
+            };
+            rows.push(index);
+            visit(index, thread, section);
         }
         sections
     }

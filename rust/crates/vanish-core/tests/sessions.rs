@@ -9,10 +9,12 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::sync::{Notify, mpsc};
 use vanish_contracts::{
-    DateTimeUtc, OrchestrationV2Actor, OrchestrationV2ProviderCapabilities,
-    OrchestrationV2ProviderFailure, OrchestrationV2ProviderSession, OrchestrationV2ProviderThread,
-    OrchestrationV2RunStatus, OrchestrationV2TurnItem, ProviderDriverKind, ProviderInstanceId,
-    ProviderSessionId, ProviderTurnId, RunId, ServerProviderAuth, ServerSettings, ThreadId,
+    AgentSessionState as Attachment, DateTimeUtc, OrchestrationV2Actor,
+    OrchestrationV2ProviderCapabilities, OrchestrationV2ProviderFailure,
+    OrchestrationV2ProviderSession, OrchestrationV2ProviderThread, OrchestrationV2RunStatus,
+    OrchestrationV2TurnItem, ProviderDriverKind, ProviderInstanceId, ProviderSessionId,
+    ProviderTurnId, ReleaseSessionInput, ReleaseSessionOutcome as Released, RunId,
+    ServerProviderAuth, ServerSettings, ThreadId,
 };
 use vanish_core::Env;
 use vanish_core::dispatch::{CommandSink as _, Dispatcher};
@@ -35,6 +37,10 @@ type Sender = mpsc::Sender<ProviderResult<Update>>;
 #[derive(Clone, Copy)]
 enum Script {
     Answer,
+    /// Keep the recorded fixture's queued follow-up.
+    Queued,
+    /// A durable reply with a provider-specific grace period.
+    Resume(Duration),
     /// Answers after the agent's program refused a call.
     Denied,
     LostThread,
@@ -97,6 +103,8 @@ struct Checks {
     count: AtomicUsize,
     asked: Notify,
     closed: Notify,
+    fail_close: AtomicBool,
+    no_resume: AtomicBool,
 }
 
 impl Checks {
@@ -252,6 +260,8 @@ impl ProviderSession for FakeSession {
                     "The model is not available.",
                 )),
                 Script::Answer
+                | Script::Queued
+                | Script::Resume(_)
                 | Script::Denied
                 | Script::Crash
                 | Script::CrashWithCommand
@@ -302,6 +312,9 @@ impl ProviderSession for FakeSession {
         if let Ok(mut held) = self.updates.lock() {
             *held = None;
         }
+        if self.checks.fail_close.load(Ordering::SeqCst) {
+            return unsupported();
+        }
         Box::pin(async { Ok(()) })
     }
 
@@ -321,6 +334,17 @@ impl ProviderSession for FakeSession {
 
     fn idle_timeout(&self) -> Option<Duration> {
         self.idle
+    }
+
+    fn can_resume_after_restart(&self) -> bool {
+        !self.checks.no_resume.load(Ordering::SeqCst)
+    }
+
+    fn completed_idle_timeout(&self) -> Option<Duration> {
+        match self.script {
+            Script::Resume(delay) => Some(delay),
+            _ => None,
+        }
     }
 
     fn viewed_idle_timeout(&self) -> Option<Duration> {
@@ -515,7 +539,12 @@ async fn setup(
     idle: impl Into<Option<Duration>>,
 ) -> Result<Setup, Box<dyn std::error::Error>> {
     let fixture = Fixture::load("ingest")?;
-    let (case, input, records) = recorded_start(&fixture)?;
+    let (case, input, mut records) = recorded_start(&fixture)?;
+    if matches!(script, Script::Answer | Script::Resume(_)) {
+        records
+            .runs
+            .retain(|run| run.status != OrchestrationV2RunStatus::Queued);
+    }
     let run_id = input.run_id.ok_or("run id")?;
     let running = case["input"]["event"].clone();
     let settings = fixture.settings(&case)?;
@@ -741,6 +770,257 @@ async fn until<F: Future<Output = bool>>(mut condition: impl FnMut() -> F) -> Ou
     .await
     .map_err(|_| "the condition did not come true")?;
     Ok(())
+}
+
+impl Setup {
+    fn release_input(&self) -> ReleaseSessionInput {
+        ReleaseSessionInput {
+            thread_id: self.turn.app_thread.id.clone(),
+            provider_session_id: self.session_id.clone(),
+            provider_thread_id: self.turn.provider_thread.id.clone(),
+            latest_run_id: self.turn.run_id.clone(),
+        }
+    }
+
+    async fn attachment(&self, wanted: Option<Attachment>) -> Outcome {
+        let mut state = self.sessions.attachments();
+        let _current = tokio::time::timeout(
+            Duration::from_secs(8),
+            state.wait_for(|rows| {
+                rows.iter()
+                    .find(|row| row.thread_id == self.turn.app_thread.id)
+                    .map(|r| r.state)
+                    == wanted
+            }),
+        )
+        .await??;
+        Ok(())
+    }
+
+    async fn completed(&self) -> Outcome {
+        self.open().await?;
+        self.start().await?;
+        self.attachment(Some(Attachment::Attached)).await
+    }
+}
+
+#[tokio::test]
+async fn session_release_after_reply_preserves_the_saved_chat() -> Outcome {
+    let setup = setup(Script::Resume(Duration::ZERO), None).await?;
+    setup.sessions.use_viewers(Arc::new(|_| true));
+    setup.open().await?;
+    setup.attachment(Some(Attachment::Retained)).await?;
+    setup.start().await?;
+    setup.attachment(None).await?;
+    assert_eq!(setup.closed.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        setup.run_status().await?,
+        OrchestrationV2RunStatus::Completed
+    );
+    assert!(
+        setup
+            .items()
+            .await?
+            .iter()
+            .any(|item| item["text"] == "Done.")
+    );
+    let id = setup.turn.provider_thread.id.clone();
+    let saved = setup
+        .store
+        .read(move |conn| reads::provider_thread(conn, &id))
+        .await?
+        .ok_or("lost provider thread")?;
+    assert_eq!(
+        saved.native_thread_ref,
+        setup.turn.provider_thread.native_thread_ref
+    );
+    assert_eq!(saved.provider_session_id.as_ref(), Some(&setup.session_id));
+    Ok(())
+}
+
+#[tokio::test]
+async fn session_release_needs_a_way_to_resume_even_with_a_native_id() -> Outcome {
+    let setup = setup(Script::Resume(Duration::ZERO), None).await?;
+    setup.checks.no_resume.store(true, Ordering::SeqCst);
+    setup.open().await?;
+    setup.start().await?;
+    setup.attachment(Some(Attachment::Retained)).await?;
+    assert_eq!(
+        setup.sessions.release_idle(setup.release_input()).await,
+        Released::Changed
+    );
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_mins(29)).await;
+    assert!(setup.is_open());
+    tokio::time::advance(Duration::from_mins(2)).await;
+    tokio::time::resume();
+    setup.attachment(None).await?;
+    assert_eq!(setup.closed.load(Ordering::SeqCst), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn immediate_session_release_yields_to_a_server_and_retries_at_the_normal_interval() -> Outcome
+{
+    let setup = setup(Script::Resume(Duration::ZERO), None).await?;
+    *setup.checks.selected.lock().map_err(|_| "checks")? = Some(Check::Ports);
+    setup.checks.answer.store(true, Ordering::SeqCst);
+    setup.computer.serves.store(true, Ordering::SeqCst);
+    setup.open().await?;
+    setup.start().await?;
+    setup.checks.next().await?;
+    setup.attachment(Some(Attachment::InUse)).await?;
+    setup.computer.serves.store(false, Ordering::SeqCst);
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(119)).await;
+    assert!(setup.is_open());
+    assert_eq!(setup.checks.count.load(Ordering::SeqCst), 1);
+    tokio::time::advance(Duration::from_secs(2)).await;
+    tokio::time::resume();
+    setup.attachment(None).await?;
+    assert_eq!(setup.checks.count.load(Ordering::SeqCst), 2);
+    Ok(())
+}
+
+#[tokio::test]
+async fn session_release_grace_period_starts_after_the_reply() -> Outcome {
+    let setup = setup(Script::Resume(Duration::from_secs(30)), None).await?;
+    setup.completed().await?;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(29)).await;
+    assert!(setup.is_open());
+    tokio::time::advance(Duration::from_secs(2)).await;
+    tokio::time::resume();
+    setup.attachment(None).await?;
+    assert_eq!(setup.closed.load(Ordering::SeqCst), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn manual_session_release_requires_the_seen_turn_and_confirmed_idle() -> Outcome {
+    let setup = setup(Script::Resume(Duration::from_secs(30)), None).await?;
+    setup.completed().await?;
+    let mut stale = setup.release_input();
+    stale.latest_run_id = RunId::new("an-older-turn".to_owned())?;
+    assert_eq!(setup.sessions.release_idle(stale).await, Released::Changed);
+    let ask = || setup.sessions.release_idle(setup.release_input());
+    let held = setup
+        .sessions
+        .hold(&setup.session_id, &setup.turn.app_thread.id)
+        .await
+        .ok_or("hold")?;
+    assert_eq!(ask().await, Released::InUse);
+    drop(held);
+    setup.detached.store(true, Ordering::SeqCst);
+    assert_eq!(ask().await, Released::InUse);
+    setup.detached.store(false, Ordering::SeqCst);
+    setup.computer.serves.store(true, Ordering::SeqCst);
+    assert_eq!(ask().await, Released::InUse);
+    setup.computer.serves.store(false, Ordering::SeqCst);
+    *setup.checks.failed.lock().map_err(|_| "checks")? = Some(Check::Work);
+    assert_eq!(ask().await, Released::Unconfirmed);
+    *setup.checks.failed.lock().map_err(|_| "checks")? = None;
+    assert!(setup.is_open());
+    assert_eq!(ask().await, Released::Released);
+    assert_eq!(ask().await, Released::Changed);
+    assert_eq!(setup.closed.load(Ordering::SeqCst), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn manual_session_release_leaves_a_sibling_on_the_same_provider_open() -> Outcome {
+    let setup = setup(Script::Resume(Duration::from_secs(30)), None).await?;
+    let mut other = (*setup.turn.app_thread).clone();
+    other.id = ThreadId::new("other".to_owned())?;
+    let peer = other.id.clone();
+    setup
+        .store
+        .transact(move |tx| {
+            tx.load(&Records {
+                threads: vec![other],
+                ..Records::default()
+            })
+        })
+        .await?;
+    setup
+        .open_as(peer.clone(), setup.session_id.clone())
+        .await?;
+    setup.completed().await?;
+    assert_eq!(setup.sessions.attachments().borrow().len(), 2);
+    assert_eq!(
+        setup.sessions.release_idle(setup.release_input()).await,
+        Released::Released
+    );
+    let remaining = setup.sessions.attachments();
+    assert_eq!(remaining.borrow().len(), 1);
+    assert_eq!(remaining.borrow()[0].thread_id, peer);
+    assert!(setup.sessions.is_live(&setup.session_id));
+    assert_eq!(setup.session_status().await?["status"], "ready");
+    Ok(())
+}
+
+#[tokio::test]
+async fn manual_session_release_leaves_a_queued_follow_up_alone() -> Outcome {
+    let setup = setup(Script::Queued, None).await?;
+    setup.completed().await?;
+    assert_eq!(
+        setup.sessions.release_idle(setup.release_input()).await,
+        Released::InUse
+    );
+    assert!(setup.is_open());
+    Ok(())
+}
+
+#[tokio::test]
+async fn ordinary_idle_timeout_also_respects_a_queued_follow_up() -> Outcome {
+    let setup = setup(Script::Queued, None).await?;
+    setup.completed().await?;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(121)).await;
+    tokio::time::resume();
+    setup.attachment(Some(Attachment::InUse)).await?;
+    assert!(setup.is_open());
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_queued_reply_survives_the_idle_limit_for_a_detached_command() -> Outcome {
+    let setup = setup(Script::Queued, None).await?;
+    setup.detached.store(true, Ordering::SeqCst);
+    setup.completed().await?;
+    let mut sessions = setup.sessions.attachments();
+    // Let the command's four hours pass, then recover from a failed check. The
+    // queued reply still needs the session even though the command no longer pins it.
+    for (after, failure, state) in [
+        (Duration::from_secs(121), None, Attachment::InUse),
+        (
+            Duration::from_hours(4),
+            Some(Check::Work),
+            Attachment::Unknown,
+        ),
+        (Duration::from_secs(121), None, Attachment::InUse),
+    ] {
+        *setup.checks.failed.lock().map_err(|_| "checks")? = failure;
+        tokio::time::pause();
+        tokio::time::advance(after).await;
+        tokio::time::resume();
+        tokio::time::timeout(Duration::from_secs(8), sessions.changed()).await??;
+        assert_eq!(sessions.borrow().first().map(|row| row.state), Some(state));
+    }
+    assert!(setup.is_open());
+    Ok(())
+}
+
+#[tokio::test]
+async fn manual_session_release_reports_an_unconfirmed_close() -> Outcome {
+    let setup = setup(Script::Resume(Duration::from_secs(30)), None).await?;
+    setup.completed().await?;
+    setup.checks.fail_close.store(true, Ordering::SeqCst);
+    assert_eq!(
+        setup.sessions.release_idle(setup.release_input()).await,
+        Released::Unconfirmed
+    );
+    setup.attachment(Some(Attachment::Unknown)).await
 }
 
 #[tokio::test]

@@ -362,6 +362,8 @@ pub struct SubscribeDiscoveredLocalServersInput {
 #[serde(rename_all = "camelCase")]
 pub struct SubscribeServerConfigInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_sessions: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub omit_keybindings: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_pressure: Option<bool>,

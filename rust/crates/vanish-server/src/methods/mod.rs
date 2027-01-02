@@ -227,6 +227,7 @@ pub(crate) fn call(
         Method::ForceStopThread => one!(ForceStopThread, orchestration::force_stop),
         Method::StopWorkflow => one!(StopWorkflow, orchestration::stop_workflow),
         Method::GetContextParts => one!(GetContextParts, orchestration::context_parts),
+        Method::ReleaseSession => one!(ReleaseSession, orchestration::release_session),
         Method::GetTurnDiff => one!(GetTurnDiff, orchestration::turn_diff),
         Method::GetFullThreadDiff => one!(GetFullThreadDiff, orchestration::thread_diff),
         Method::SecretsAnswerRequest => one!(SecretsAnswerRequest, secrets::answer),

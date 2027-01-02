@@ -22,6 +22,8 @@ pub type Projects = IndexMap<Id, Arc<ProjectShell>>;
 #[derive(Debug, Clone, Default)]
 pub struct ChatList {
     pub status: SyncStatus,
+    /// A complete live report for this connection. Absent while offline or on an older server.
+    pub agent_sessions: Option<Arc<Vec<contracts::AgentSession>>>,
     pub error: Option<String>,
     /// The server's event sequence the rows reflect.
     pub sequence: u64,

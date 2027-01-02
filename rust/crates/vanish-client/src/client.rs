@@ -1250,7 +1250,26 @@ mod tests {
                     core.with(|state| state.servers[&chat.server].chats.contains_key(&chat.thread))
                 };
                 assert!(!kept());
-                crate::config::forget_pressure(&core, &local);
+                let report = serde_json::value::to_raw_value(&serde_json::json!({
+                    "version": 1, "type": "agentSessionsUpdated", "payload": [{
+                        "threadId": "one", "providerThreadId": "p1",
+                        "providerSessionId": "s1", "state": "attached"
+                    }]
+                }))
+                .unwrap();
+                let sessions =
+                    || core.with(|state| state.servers[&local].shell.view.agent_sessions.clone());
+                let receive = || {
+                    crate::config::apply(&core, &local, "Desk", std::slice::from_ref(&report))
+                        .unwrap()
+                };
+                receive();
+                let previous = sessions().unwrap();
+                assert_eq!(previous.len(), 1);
+                receive();
+                assert!(Arc::ptr_eq(&previous, &sessions().unwrap()));
+                crate::config::forget_live(&core, &local);
+                assert!(sessions().is_none());
                 assert!(kept());
                 shut_down(&core).await;
             })

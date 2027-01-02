@@ -195,6 +195,9 @@ fn measure_one(size: Size) {
     let servers = [server(size)];
     let closed = ListOptions {
         now: NOW,
+        phone: false,
+        compact: false,
+        filter: None,
         open: Some(ChatKey {
             server: ServerKey::new("home"),
             thread: "thread-7".into(),

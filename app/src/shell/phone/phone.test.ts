@@ -1,7 +1,7 @@
 import { expect, open, test, type App } from "nsh/test";
 
 const size = { width: 412, height: 915, safeArea: { top: 32, bottom: 24, left: 0, right: 0 } };
-const start = (settings = {}, more = {}) => open("./chat-app.tsx", { ...more, platform: "windows", ...size, host: {}, storage: { "vanish.settings": JSON.stringify({ introSeen: true, ...settings }) } });
+const start = (settings = {}, more = {}) => open("./chat-app.tsx", { platform: "windows", ...size, ...more, host: {}, storage: { "vanish.settings": JSON.stringify({ introSeen: true, ...settings }) } });
 const message = "id:message";
 
 async function openChat(app: App, title: string) {
@@ -206,6 +206,36 @@ test("what another app shares goes into the chat that is chosen", async () => {
   await app.press("label:Go back");
   await app.waitFor("label:New chat");
   expect(app.shows("Choose a chat")).toBe(false);
+});
+
+test("a narrow phone returns through the picked search result and history after release", async () => {
+  const app = await start({}, { width: 320, height: 680 });
+  const search = "label:Search chats";
+  await app.press("role:button[History]");
+  await app.waitFor("role:header[Chat history]");
+  await app.type(search, "setup");
+  await app.waitFor("role:button[Write the setup guide]");
+  await openChat(app, "Write the setup guide");
+  await app.type(message, "Keep this question");
+  await app.host.send("composer", { thread: "docs", set: { agent: {
+    title: "Finished", detail: "Session idle", tone: "finished",
+    explanation: "Studio PC · Your draft stays here.", releaseAfterRun: "answer",
+  } } });
+  await app.press("label:Finished · Session idle. Agent session details");
+  await app.waitFor("label:Agent session");
+  await app.press("role:button[Release session]");
+  await app.waitFor("label:Finished · Session released. Agent session details");
+  await app.waitFor("label:Agent session", { state: "gone" });
+  expect(app.value(message)).toBe("Keep this question");
+  await app.press("label:Go back");
+  await app.waitFor(search);
+  expect(app.value(search)).toBe("setup");
+  expect(app.accessibility("role:button[Write the setup guide]")?.selected).toBe(true);
+  await app.back();
+  await app.waitFor("role:header[Chat history]");
+  await app.back();
+  await app.waitFor("role:header[Chat history]", { state: "gone" });
+  await app.waitFor("role:button[Collapse harbor-api]");
 });
 
 test("several chats are selected and settled at once", async () => {

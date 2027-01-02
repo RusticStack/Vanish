@@ -1,7 +1,7 @@
 // Above the list: search, which projects and servers it shows, and a new thread.
-import { computed, signal, Text, untracked, View, type InputRef } from "nsh";
+import { cleanup, computed, effect, signal, Text, untracked, View, type InputRef } from "nsh";
 import { client, setSetting, setting, shiftHeld, shortcutFor } from "../../shell/api";
-import { Button, focusKeys, Popover, SearchInput } from "../../ui";
+import { Button, cx, focusKeys, onPhone, phone, Popover, SearchInput } from "../../ui";
 import { newThread, newThreadIn } from "./actions";
 import { Choice } from "./choice";
 import { sidebarData, type ProjectEntry } from "./data";
@@ -10,7 +10,7 @@ import { projectSettings } from "./menus";
 import { ProjectBadge } from "./project-badge";
 import { ProjectList, type ProjectChoice } from "./project-list";
 import { openPicked, pickBy, query, searchFocus, setQuery } from "./search";
-import { foldAll, foldsAll, scoped, scopeTo, toggleServer, viewed } from "./state";
+import { browse, compactList, foldAll, foldsAll, scoped, scopeTo, searchRequested, toggleServer, viewed } from "./state";
 
 /** Two of the projects shown, the second laid over the first. */
 function ScopeMarks() {
@@ -102,26 +102,50 @@ export function ScopeMenu() {
 let field: InputRef | null = null;
 export const focusSearch = () => field?.focus();
 
+export function FoldProjects() {
+  return (
+    <If when={foldsAll()}>
+      {(does) => (
+        <Button
+          size={onPhone() ? "icon" : "icon-micro"}
+          variant="ghost-muted"
+          icon={does() === "fold" ? "chevrons-down-up" : "chevrons-up-down"}
+          hint={does() === "fold" ? "Fold all projects" : "Unfold all projects"}
+          onPress={foldAll}
+        />
+      )}
+    </If>
+  );
+}
+
 export function Header() {
+  effect(() => {
+    if (!searchRequested()) return;
+    const handle = requestAnimationFrame(() => {
+      focusSearch();
+      searchRequested.set(false);
+    });
+    cleanup(() => cancelAnimationFrame(handle));
+  });
+  cleanup(() => { field = null; });
   const none = () => sidebarData().projects().length === 0;
   const searching = computed(() => query() !== "");
   const keys = focusKeys({ up: () => pickBy(-1), down: () => pickBy(1) }, { repeat: true });
   return (
-    <View class="flex-row items-center gap-1 px-2 pb-2">
+    <View class={cx("flex-row items-center gap-1 px-2 pb-1", phone("px-3 pb-0"))}>
       <View class="min-w-0 flex-1" onFocusIn={() => { searchFocus.onFocusIn(); keys.onFocusIn(); }} onFocusOut={() => { searchFocus.onFocusOut(); keys.onFocusOut(); }}>
       <SearchInput
-        bare
-        class="hover:bg-sidebar-hover focus-within:border-ring/70 focus-within:bg-sidebar-hover"
-        placeholder="Search"
-        accessibilityLabel="Search threads"
+        class="bg-sidebar-hover focus-within:border-ring/70"
+        placeholder={compactList() ? "Find…" : browse() === "projects" ? "Find a project" : "Find projects and chats"}
+        accessibilityLabel={onPhone() ? "Search chats" : "Search threads"}
         ref={(input) => (field = input)}
         value={query()}
         onChange={setQuery}
-        onKeyDown={(key) => key === "Escape" && setQuery("")}
         onSubmit={openPicked}
         trailing={searching() ? <Button size="icon-micro" variant="ghost-muted" icon="x" accessibilityLabel="Clear thread search" onPress={() => setQuery("")} /> : undefined}
       />
       </View>
+      <If when={!onPhone() && !(compactList() && searching())}>
       <ScopeMenu />
       <Button
         size="icon-sm"
@@ -133,6 +157,7 @@ export function Header() {
         disabled={none()}
         onPress={() => (untracked(shiftHeld) ? newThread() : newThreadIn())}
       />
+      </If>
     </View>
   );
 }

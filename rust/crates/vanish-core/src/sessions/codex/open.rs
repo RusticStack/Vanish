@@ -196,7 +196,12 @@ pub(super) async fn open(shared: Arc<Shared>, request: OpenSession) -> ProviderR
             provider_thread
         }
         None => record(json!({
-            "id": ids::provider_thread(&driver, None, &thread.id),
+            // A new conversation can already have a Vanish thread. Its first turn and the
+            // attachment must use that same id even before Codex assigns a native id.
+            "id": request.provider_thread.as_ref().map_or_else(
+                || ids::provider_thread(&driver, None, &thread.id),
+                |stored| stored.id.clone(),
+            ),
             "driver": driver,
             "providerInstanceId": shared.config.instance_id,
             "providerSessionId": session_id,

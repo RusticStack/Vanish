@@ -391,6 +391,7 @@ impl<'a> Thread<'a> {
             Some(Status::Preparing) => Standing::Preparing,
             Some(status) if is_active(status) => Standing::Working,
             Some(Status::Idle) => Standing::Waiting,
+            Some(Status::Completed) if super::agent::background(self.shell) => Standing::Working,
             _ if self.remote_working => Standing::Working,
             Some(Status::Failed) => {
                 if self.shell.last_error_class.flatten() == Some(FailureClass::UsageLimit) {

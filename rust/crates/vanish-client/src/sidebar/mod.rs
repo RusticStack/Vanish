@@ -5,6 +5,7 @@
 //! time alone changes the list.
 
 mod act;
+mod agent;
 mod collate;
 mod details;
 pub mod drop;
@@ -31,6 +32,7 @@ mod workspaces;
 mod world;
 
 pub use act::{Act, Commands, Plan, act};
+pub use agent::{AgentLine, AgentTone, agent_line, release_session};
 pub use details::{Agent, Details, LinkedPullRequest, Problem, details};
 pub use list::build;
 pub use menu::{GroupChoice, Menu, Single, can_change_folder, is_scratch, menu};

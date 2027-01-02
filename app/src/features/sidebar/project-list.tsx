@@ -45,6 +45,7 @@ function Line(props: { choice: ProjectChoice; marked: boolean; onMark: () => voi
       role="menuitem"
       accessible
       accessibilityLabel={props.choice.label}
+      accessibilityValue={{ text: props.choice.project?.hint ?? "" }}
       accessibilityState={{ checked: props.choice.chosen, selected: props.marked }}
       onMouseMove={() => props.marked || props.onMark()}
       onContextMenu={() => props.choice.project && props.onSettings?.(props.choice.project)}
@@ -53,7 +54,7 @@ function Line(props: { choice: ProjectChoice; marked: boolean; onMark: () => voi
       <If when={props.choice.icon} else={<ProjectBadge project={props.choice.key} title={props.choice.label} />}>
         {(icon) => <Icon name={icon()} size="md" />}
       </If>
-      <Text class="min-w-0 flex-1 truncate text-sm text-popover-foreground">{props.choice.label}</Text>
+      <Text class="min-w-0 flex-1 truncate text-sm text-popover-foreground">{[props.choice.label, props.choice.project?.hint].filter(Boolean).join(" · ")}</Text>
       <If when={props.choice.project && serversOf(props.choice.project).join(", ")}>
         {(servers) => <Text class="max-w-28 shrink-0 truncate text-xs text-muted-foreground">{servers()}</Text>}
       </If>
