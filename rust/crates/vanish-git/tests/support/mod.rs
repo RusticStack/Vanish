@@ -418,14 +418,15 @@ fn repository_state(root: &Path, out: &mut String) {
         .collect();
     names.sort();
     writeln!(out, "git dir: {names:?}").unwrap();
-    let mut objects: Vec<String> = std::fs::read_dir(git_dir.join("objects"))
-        .map(|entries| {
-            entries
-                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-                .filter(|name| name.len() != 2)
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut objects: Vec<String> = match std::fs::read_dir(git_dir.join("objects")) {
+        Ok(entries) => entries
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name.len() != 2)
+            .collect(),
+        // A linked worktree has none of its own.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(error) => panic!("the objects of {}: {error}", git_dir.display()),
+    };
     objects.sort();
     writeln!(out, "object dirs: {objects:?}").unwrap();
 }
