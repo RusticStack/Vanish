@@ -10,6 +10,7 @@ use vanish_contracts::{
     OrchestrationV2RunStatus as RunStatus, RunId, ThreadId,
 };
 use vanish_core::model::{ReceiptStatus, Rejection};
+use vanish_core::recovery::end_before_cut;
 use vanish_core::store::reads;
 use vanish_core::threads::{Interrupt, Send, SendMode, ThreadError, Threads, Wait};
 use vanish_workflows::host::{AgentEnd, AgentLaunch, AgentStart, AgentTurn, HostError};
@@ -153,6 +154,14 @@ pub(super) async fn end_of(
     mut run: OrchestrationV2Run,
 ) -> Result<AgentEnd, HostError> {
     let store = &threads.env().store;
+    if run.status == RunStatus::Cancelled {
+        let cut = run.clone();
+        let ended = store.read(move |conn| end_before_cut(conn, &cut)).await;
+        // What a finished turn did is not done again, and nobody has to look at it.
+        if let Some(status) = ended.map_err(|error| failed("Could not read the turn", error))? {
+            run.status = status;
+        }
+    }
     if run.status == RunStatus::Completed {
         let output = run.output.take().map(|output| output.value);
         let reply = threads.reply(&run).await;

@@ -17,11 +17,15 @@ pub(crate) use turn_notes::{TurnNotes, turn_context_notes};
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
-use vanish_contracts::{DateTimeUtc, ProviderInstanceId};
+use vanish_contracts::{
+    DateTimeUtc, OrchestrationV2ProviderTurnStatus as TurnStatus, OrchestrationV2Run,
+    OrchestrationV2RunStatus as RunStatus, ProviderInstanceId,
+};
 use vanish_db::rusqlite::Connection;
 
 use crate::Env;
 use crate::decide::limit_recovery;
+use crate::decide::thread_state::latest_provider_turn_for_attempt;
 use crate::model::{EffectRequest, Error, PendingEffect};
 use crate::store::reads as records;
 use continuation::continuation_run;
@@ -200,6 +204,27 @@ pub async fn prepare_for_shutdown(env: &Env) -> Result<(), Error> {
         }
     }
     Ok(())
+}
+
+/// How the turn of a run that a recovery cut had already ended. The provider's end and the run's are
+/// two writes, and a crash between them leaves a finished turn in a cancelled run. `None` when the
+/// turn was cut too, or someone had asked it to stop.
+pub fn end_before_cut(
+    conn: &Connection,
+    run: &OrchestrationV2Run,
+) -> Result<Option<RunStatus>, Error> {
+    if run.status != RunStatus::Cancelled || reads::stop_requested(conn, &run.id)? {
+        return Ok(None);
+    }
+    let turns = records::provider_turns(conn, &run.thread_id)?;
+    let turn = latest_provider_turn_for_attempt(&turns, run.active_attempt_id.as_ref());
+    Ok(turn
+        .filter(|turn| turn.prompt_dropped.is_none())
+        .and_then(|turn| match turn.status {
+            TurnStatus::Completed => Some(RunStatus::Completed),
+            TurnStatus::Failed => Some(RunStatus::Failed),
+            _ => None,
+        }))
 }
 
 /// An account that a usage limit holds now, as far as the stored runs tell.

@@ -424,7 +424,7 @@ fn repository_state(root: &Path, out: &mut String) {
             .filter(|name| name.len() != 2)
             .collect(),
         // A linked worktree has none of its own.
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(error) if is_linked && error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         Err(error) => panic!("the objects of {}: {error}", git_dir.display()),
     };
     objects.sort();

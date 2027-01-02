@@ -227,6 +227,49 @@ async fn the_prompt_of_a_workflow_step_is_sent_again_unless_it_was_taken() {
     }
 }
 
+/// The run is cancelled in every one of them.
+#[tokio::test]
+async fn a_cut_run_still_tells_how_its_turn_had_ended() {
+    let fixture = Fixture::load("recovery").unwrap();
+    let states = [
+        (
+            "running: the provider turn has ended / crash",
+            "completed",
+            Some(RunStatus::Completed),
+        ),
+        (
+            "running: the provider turn has ended / crash",
+            "failed",
+            Some(RunStatus::Failed),
+        ),
+        ("running: a turn at work / crash", "running", None),
+        ("running: stop was asked for / crash", "completed", None),
+    ];
+    for (name, turn, ended) in states {
+        let mut case = case(&fixture, name).clone();
+        for event in case["events"].as_array_mut().unwrap() {
+            if event["type"] == "provider-turn.updated" {
+                event["payload"]["status"] = turn.into();
+            }
+        }
+        let dir = folder().unwrap();
+        let (env, clock) = lost_process(&dir, &case).await.unwrap();
+        clock.advance(1000);
+        at_start(&env).await.unwrap();
+        let found = env
+            .store
+            .read(|conn| {
+                let runs = records::runs(conn, &ThreadId::new("t").unwrap())?;
+                assert_eq!(runs.len(), 1);
+                assert_eq!(runs[0].status, RunStatus::Cancelled);
+                end_before_cut(conn, &runs[0])
+            })
+            .await
+            .unwrap();
+        assert_eq!(found, ended, "{name}: {turn}");
+    }
+}
+
 #[tokio::test]
 async fn one_damaged_thread_does_not_keep_the_others_from_recovering() {
     let fixture = Fixture::load("recovery").unwrap();
