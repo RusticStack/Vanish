@@ -1,0 +1,243 @@
+schema: 1
+# The Windows jobs of .github/workflows/test.yml, which stays for Linux, for choosing by what changed and for a
+# release. Here the paths of a job choose, more coarsely than .github/affected.mjs.
+on:
+  push: { branches: [main] }
+  pull_request: {}
+  manual: true
+concurrency: { group: "${{ event.key }}", cancel_in_progress: true }
+jobs:
+  # Every crate in one job: what takes long is building them, and the parts of the workflow would each do that.
+  rust:
+    paths: [.github, .cargo, .gitattributes, rust-toolchain.toml, rust, skills, app/nsh.json]
+    runs_on: { os: windows, labels: [egress] }
+    resources: { cpu: 4, memory: "11GiB", disk: "30GiB" }
+    timeout: 2h
+    env:
+      CARGO_HOME: C:/cache/cargo
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      # What others wrote is built the same way for every choice of our crates.
+      CARGO_UNSTABLE_FEATURE_UNIFICATION: "true"
+      CARGO_RESOLVER_FEATURE_UNIFICATION: workspace
+      # The linker of the toolchain is faster than Microsoft's.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
+    cache:
+      - name: crates-windows
+        class: downloads
+        key: "crates-windows-${{ hash_files('rust/Cargo.lock', 'app/ext/vanish-native/Cargo.lock') }}"
+        paths: [/cache/cargo]
+    steps:
+      # The compiler of rust-toolchain.toml, whose other parts only an editor needs.
+      - id: toolchain
+        shell: bash
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" --profile minimal --component clippy,rustfmt --no-self-update
+      - id: nextest
+        shell: bash
+        run: |
+          mkdir -p /c/cache/cargo/bin
+          curl -fsSL -o nextest.zip https://get.nexte.st/0.9.154/windows
+          echo "5e12f72b603894c6e0a2b2b8c4421e1a3009633ff6ef49be8c85be61f43a9e83  nextest.zip" | sha256sum -c -
+          "$SYSTEMROOT/System32/tar.exe" -xf nextest.zip -C C:/cache/cargo/bin
+          rm nextest.zip
+      # Only the vanish-claude host test needs the SDK.
+      - { id: worker, run: npm ci --no-audit --no-fund, workdir: rust/crates/vanish-claude/worker }
+      - id: test
+        shell: bash
+        workdir: rust
+        run: |
+          export RUSTUP_TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"$/\1/p' "$SENTINEL_WORKSPACE/rust-toolchain.toml")
+          cargo nextest run --profile ci --locked --no-tests pass --workspace
+  clippy:
+    paths: [.github, .cargo, .gitattributes, rust-toolchain.toml, rust, skills, app/nsh.json]
+    runs_on: { os: windows, labels: [egress] }
+    resources: { cpu: 4, memory: "8GiB", disk: "30GiB" }
+    timeout: 1h
+    env:
+      CARGO_HOME: C:/cache/cargo
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      # What others wrote is built the same way for every choice of our crates.
+      CARGO_UNSTABLE_FEATURE_UNIFICATION: "true"
+      CARGO_RESOLVER_FEATURE_UNIFICATION: workspace
+      # The linker of the toolchain is faster than Microsoft's.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
+    cache:
+      - name: crates-windows
+        class: downloads
+        key: "crates-windows-${{ hash_files('rust/Cargo.lock', 'app/ext/vanish-native/Cargo.lock') }}"
+        paths: [/cache/cargo]
+    steps:
+      # The compiler of rust-toolchain.toml, whose other parts only an editor needs.
+      - id: toolchain
+        shell: bash
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" --profile minimal --component clippy,rustfmt --no-self-update
+      - id: clippy
+        shell: bash
+        workdir: rust
+        run: |
+          export RUSTUP_TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"$/\1/p' "$SENTINEL_WORKSPACE/rust-toolchain.toml")
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+  native:
+    paths: [.github, .cargo, .gitattributes, rust-toolchain.toml, rust, skills, app/nsh.json, app]
+    runs_on: { os: windows, labels: [egress] }
+    resources: { cpu: 4, memory: "11GiB", disk: "30GiB" }
+    timeout: 90m
+    env:
+      CARGO_HOME: C:/cache/cargo
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      # What others wrote is built the same way for every choice of our crates.
+      CARGO_UNSTABLE_FEATURE_UNIFICATION: "true"
+      CARGO_RESOLVER_FEATURE_UNIFICATION: workspace
+      # The linker of the toolchain is faster than Microsoft's.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
+    cache:
+      - name: crates-windows
+        class: downloads
+        key: "crates-windows-${{ hash_files('rust/Cargo.lock', 'app/ext/vanish-native/Cargo.lock') }}"
+        paths: [/cache/cargo]
+    artifacts:
+      - { name: native-bindings, paths: ["app/.nsh/types/**/vanish-native.d.ts"], when: failure, retain: 1d }
+    steps:
+      # The compiler of rust-toolchain.toml, whose other parts only an editor needs.
+      - id: toolchain
+        shell: bash
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" --profile minimal --component clippy,rustfmt --no-self-update
+      - id: nsh
+        shell: bash
+        run: |
+          mkdir -p /c/nsh && cd /c/nsh
+          curl -fsSL --retry 3 -o nsh.zip https://github.com/longbridge/nsh/releases/download/v0.11.1/nsh-windows-x86_64.zip
+          echo "1fd76c6694523373cdcc0e7fdc9c9c18d3e8d4e8bd88e7c925d0a51134435be6  nsh.zip" | sha256sum -c -
+          "$SYSTEMROOT/System32/tar.exe" -xf nsh.zip
+          rm nsh.zip
+          "$(find /c/nsh -name nsh.exe -type f | head -1)" --version
+      - id: clippy
+        shell: bash
+        workdir: app/ext/vanish-native
+        run: |
+          export RUSTUP_TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"$/\1/p' "$SENTINEL_WORKSPACE/rust-toolchain.toml")
+          cargo clippy --all-targets --locked -- -D warnings
+      - id: test
+        shell: bash
+        workdir: app/ext/vanish-native
+        run: |
+          export RUSTUP_TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"$/\1/p' "$SENTINEL_WORKSPACE/rust-toolchain.toml")
+          cargo test --locked
+      - id: bindings
+        shell: bash
+        workdir: app
+        run: |
+          export RUSTUP_TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"$/\1/p' "$SENTINEL_WORKSPACE/rust-toolchain.toml")
+          export NSH="$(cygpath -m "$(find /c/nsh -name nsh.exe -type f | head -1)")" CARGO_TARGET_DIR="$PWD/ext/vanish-native/target"
+          node scripts/screens-test.mjs --native --check
+  host:
+    paths: [.github, .cargo, .gitattributes, rust-toolchain.toml, rust, skills, app/nsh.json, app]
+    runs_on: { os: windows, labels: [egress] }
+    resources: { cpu: 4, memory: "11GiB", disk: "30GiB" }
+    timeout: 90m
+    env:
+      CARGO_HOME: C:/cache/cargo
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      # What others wrote is built the same way for every choice of our crates.
+      CARGO_UNSTABLE_FEATURE_UNIFICATION: "true"
+      CARGO_RESOLVER_FEATURE_UNIFICATION: workspace
+      # The linker of the toolchain is faster than Microsoft's.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
+    cache:
+      - name: crates-windows
+        class: downloads
+        key: "crates-windows-${{ hash_files('rust/Cargo.lock', 'app/ext/vanish-native/Cargo.lock') }}"
+        paths: [/cache/cargo]
+    artifacts:
+      - { name: native-screens, paths: ["app/.nsh/test/native-*.png"], when: always, retain: 1d }
+    steps:
+      # The compiler of rust-toolchain.toml, whose other parts only an editor needs.
+      - id: toolchain
+        shell: bash
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" --profile minimal --component clippy,rustfmt --no-self-update
+      - id: nsh
+        shell: bash
+        run: |
+          mkdir -p /c/nsh && cd /c/nsh
+          curl -fsSL --retry 3 -o nsh.zip https://github.com/longbridge/nsh/releases/download/v0.11.1/nsh-windows-x86_64.zip
+          echo "1fd76c6694523373cdcc0e7fdc9c9c18d3e8d4e8bd88e7c925d0a51134435be6  nsh.zip" | sha256sum -c -
+          "$SYSTEMROOT/System32/tar.exe" -xf nsh.zip
+          rm nsh.zip
+          "$(find /c/nsh -name nsh.exe -type f | head -1)" --version
+      - id: host
+        shell: bash
+        workdir: app
+        run: |
+          export RUSTUP_TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"$/\1/p' "$SENTINEL_WORKSPACE/rust-toolchain.toml")
+          export NSH="$(cygpath -m "$(find /c/nsh -name nsh.exe -type f | head -1)")" CARGO_TARGET_DIR="$PWD/ext/vanish-native/target"
+          # These tests check behavior. Skip the generated workspace's dependency optimizations.
+          mkdir -p .cargo
+          cat >>.cargo/config.toml <<'PROFILE'
+
+          [profile.dev.package."*"]
+          opt-level = 0
+          debug = 0
+
+          [profile.dev.package.vanish-native]
+          debug = 0
+          PROFILE
+          node scripts/screens-test.mjs --native --host-only
+  screens:
+    paths: [.github, .gitattributes, app]
+    runs_on: { os: windows, labels: [egress] }
+    resources: { cpu: 4, memory: "8GiB", disk: "20GiB" }
+    timeout: 1h
+    env:
+      CARGO_HOME: C:/cache/cargo
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      # What others wrote is built the same way for every choice of our crates.
+      CARGO_UNSTABLE_FEATURE_UNIFICATION: "true"
+      CARGO_RESOLVER_FEATURE_UNIFICATION: workspace
+      # The linker of the toolchain is faster than Microsoft's.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
+    steps:
+      - id: nsh
+        shell: bash
+        run: |
+          mkdir -p /c/nsh && cd /c/nsh
+          curl -fsSL --retry 3 -o nsh.zip https://github.com/longbridge/nsh/releases/download/v0.11.1/nsh-windows-x86_64.zip
+          echo "1fd76c6694523373cdcc0e7fdc9c9c18d3e8d4e8bd88e7c925d0a51134435be6  nsh.zip" | sha256sum -c -
+          "$SYSTEMROOT/System32/tar.exe" -xf nsh.zip
+          rm nsh.zip
+          "$(find /c/nsh -name nsh.exe -type f | head -1)" --version
+      - id: check
+        shell: bash
+        run: |
+          export NSH="$(cygpath -m "$(find /c/nsh -name nsh.exe -type f | head -1)")"
+          node app/scripts/screens-test.mjs --check
+      - id: screens
+        shell: bash
+        run: |
+          export NSH="$(cygpath -m "$(find /c/nsh -name nsh.exe -type f | head -1)")"
+          node app/scripts/screens-test.mjs
+  setup:
+    paths: [.github, .gitattributes, setup, app/scripts]
+    runs_on: { os: windows, labels: [egress] }
+    resources: { cpu: 4, memory: "8GiB", disk: "20GiB" }
+    timeout: 30m
+    env:
+      CARGO_HOME: C:/cache/cargo
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      # What others wrote is built the same way for every choice of our crates.
+      CARGO_UNSTABLE_FEATURE_UNIFICATION: "true"
+      CARGO_RESOLVER_FEATURE_UNIFICATION: workspace
+      # The linker of the toolchain is faster than Microsoft's.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
+    steps:
+      - { id: test, run: node --test setup/test.mjs app/scripts/release-files.test.mjs }

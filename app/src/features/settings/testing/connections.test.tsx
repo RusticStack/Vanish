@@ -159,6 +159,9 @@ test("a WSL distribution is off until it is switched on, and switching it off as
 test("Vanish is removed from a WSL distribution, which stays in the list", async () => {
   const app = await page("connections");
   await app.press("role:switch[Connect to Ubuntu]");
+  // The menu is built again when the connection is there, and a press at that moment is lost.
+  await app.waitFor("Starting Vanish there…");
+  await app.waitUntil(() => !app.shows("Starting Vanish there…"));
   await app.press("role:button[More for Ubuntu]");
   await app.press("role:menuitem[Remove Vanish from it…]");
   await app.waitFor("Remove Vanish from Ubuntu?");
