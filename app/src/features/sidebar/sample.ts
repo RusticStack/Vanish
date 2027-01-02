@@ -2,6 +2,7 @@
 import { computed, signal } from "nsh";
 import type { AgentNews } from "vanish-native";
 import type { ChatRef } from "../../shell/api";
+import { providerLabels } from "../../ui";
 import type { Details, MenuState, Options, ProjectEntry, Row, SidebarData, ThreadRow } from "./data";
 import { fixtureSidebar } from "./fixture";
 import { activity, dropWorkspace, filtered, levels, type InventedProject, type InventedWorkspace } from "./fixture-levels";
@@ -181,7 +182,15 @@ export function sampleSidebar(): SidebarData {
     },
     setOptions: options.set,
     menu: (chats) => ({ ...state, count: chats.length, running: chats.filter((chat) => ["run", "child"].includes(chat.thread)).length, pinned: chats.filter((chat) => chat.thread === "pin").length }),
-    details: () => details,
+    details: (chat) => {
+      if (chat.thread === "pin") return details;
+      const row = chats().find((it) => it.server === chat.server && it.thread === chat.thread);
+      return row ? {
+        title: row.title, project: row.project, projectTitle: row.projectTitle, server: row.serverLabel,
+        thisMachine: row.thisMachine, branch: row.branch, provider: row.providers[0], earlier: row.providers.slice(1).map((provider) => providerLabels[provider]),
+        pullRequests: row.pullRequest ? [row.pullRequest] : [],
+      } : null;
+    },
   };
 }
 

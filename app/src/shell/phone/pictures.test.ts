@@ -45,9 +45,8 @@ test("the list", async () => {
   await shot(app, "chats-folded");
   await app.press("role:button[Unfold all projects]");
   await app.waitFor("role:button[paper-lantern]");
-  await app.press("label:Search chats");
   await app.type("label:Search chats", "flick");
-  await app.waitUntil(() => !app.shows("Write the setup guide"));
+  await app.waitFor("role:button[Why does the sidebar flicker on resize?]");
   await shot(app, "chats-search");
   await app.press("label:Go back");
   await app.waitFor("role:button[paper-lantern]");

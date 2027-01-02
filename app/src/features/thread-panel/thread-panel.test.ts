@@ -113,6 +113,25 @@ test("beside a new chat the panel offers its folder, scripts and branch", async 
   await app.waitFor("text:pnpm: not found");
 });
 
+test("the thread panel fits beside a chat at 1280 and a draft survives a narrower window", async () => {
+  const app = await start();
+  const scripts = "role:button[Script actions]";
+  const draft = "Check the retries too";
+  await app.press("role:button[Refactor the event queue]");
+  await app.waitFor(scripts);
+  await app.type("label:Message", draft);
+  await app.setViewport(1200, 760);
+  await app.waitFor(scripts, { state: "gone" });
+  await app.press("role:button[Toggle thread panel]");
+  await app.waitFor(scripts);
+  await app.keyboard.press("escape");
+  await app.waitFor(scripts, { state: "gone" });
+  expect(app.value("label:Message")).toBe(draft);
+  await app.setViewport(1280, 800);
+  await app.waitFor(scripts);
+  expect(app.value("label:Message")).toBe(draft);
+});
+
 test("the automations of a chat show beside it, and one can be paused", async () => {
   const app = await start();
   await app.press("role:button[Refactor the event queue]");

@@ -32,7 +32,8 @@ const EDGE = 12;
 const CLEAR = 32;
 /** What the chat keeps on each side, and how narrow the card may make it. */
 const PADDING = 48;
-const NARROWEST = 640;
+// At 1280 the default sidebar and the card still leave 600 for the conversation.
+const NARROWEST = 600;
 // Below this width the right panel lies over the app instead of beside it.
 const NARROW = 980;
 const MIN_PANEL = 360;

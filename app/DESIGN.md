@@ -44,6 +44,7 @@ A 4 point grid. Inside a control 4 to 8; between rows 0 to 2; between groups 12 
 | --- | --- |
 | Title bar | 40 |
 | Sidebar | 304, 208 to what leaves the main area 640 |
+| Thread panel | 280 beside the chat when the conversation can keep 600. Otherwise it opens from the title bar. |
 | Right panel | 540, 360 to 70% of the row; an overlay sheet below 980 window width |
 | Terminal drawer | 280, at least 180 |
 | Controls | 24 (xs), 28 (sm, compact), 32 (default), 36 (lg), 40 (xl) |
