@@ -144,7 +144,7 @@ pub struct OpenSession {
     pub provider_session_id: ProviderSessionId,
     pub model_selection: ModelSelection,
     pub runtime_policy: RuntimePolicy,
-    /// The native thread to resume.
+    /// The stored thread. A first turn already has an id but no native conversation to resume.
     pub provider_thread: Option<Box<OrchestrationV2ProviderThread>>,
     pub resume_from_session: Option<Box<OrchestrationV2ProviderSession>>,
     pub initial_native_thread_id: Option<String>,

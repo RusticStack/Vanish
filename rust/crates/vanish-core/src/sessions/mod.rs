@@ -525,13 +525,22 @@ impl Sessions {
         if let Some(machine) = self.shared.machine.get() {
             machine.forget_agent(&thread_id);
         }
-        let opened = adapter.open(request).await?;
+        // A fresh native conversation may arrive with an adapter-generated id. The
+        // first turn already has its stored id, which its terminal event will use.
+        let stored_id = request
+            .provider_thread
+            .as_ref()
+            .filter(|thread| thread.native_thread_ref.is_none())
+            .map(|thread| thread.id.clone());
         let Opened {
             session,
-            provider_thread,
+            mut provider_thread,
             provider_session,
             updates,
-        } = opened;
+        } = adapter.open(request).await?;
+        if let Some(id) = stored_id {
+            provider_thread.id = id;
+        }
         if let Err(error) = self
             .record_attached(&thread_id, instance_id, &provider_session)
             .await

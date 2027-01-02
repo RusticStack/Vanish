@@ -984,6 +984,34 @@ async fn ordinary_idle_timeout_also_respects_a_queued_follow_up() -> Outcome {
 }
 
 #[tokio::test]
+async fn a_queued_reply_survives_the_idle_limit_for_a_detached_command() -> Outcome {
+    let setup = setup(Script::Queued, None).await?;
+    setup.detached.store(true, Ordering::SeqCst);
+    setup.completed().await?;
+    let mut sessions = setup.sessions.attachments();
+    // Let the command's four hours pass, then recover from a failed check. The
+    // queued reply still needs the session even though the command no longer pins it.
+    for (after, failure, state) in [
+        (Duration::from_secs(121), None, Attachment::InUse),
+        (
+            Duration::from_hours(4),
+            Some(Check::Work),
+            Attachment::Unknown,
+        ),
+        (Duration::from_secs(121), None, Attachment::InUse),
+    ] {
+        *setup.checks.failed.lock().map_err(|_| "checks")? = failure;
+        tokio::time::pause();
+        tokio::time::advance(after).await;
+        tokio::time::resume();
+        tokio::time::timeout(Duration::from_secs(8), sessions.changed()).await??;
+        assert_eq!(sessions.borrow().first().map(|row| row.state), Some(state));
+    }
+    assert!(setup.is_open());
+    Ok(())
+}
+
+#[tokio::test]
 async fn manual_session_release_reports_an_unconfirmed_close() -> Outcome {
     let setup = setup(Script::Resume(Duration::from_secs(30)), None).await?;
     setup.completed().await?;

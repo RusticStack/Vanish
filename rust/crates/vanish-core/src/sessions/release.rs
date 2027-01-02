@@ -53,8 +53,7 @@ pub(super) fn resumable(thread: &OrchestrationV2ProviderThread) -> bool {
     })
 }
 
-/// Check the durable binding as well as the live program. A just-queued follow-up, approval
-/// or delegated result can be in the store before the pump has heard about it.
+/// A just-queued follow-up or approval can be in the store before the pump has heard about it.
 pub(super) fn ready(
     conn: &Connection,
     key: &super::Key,
@@ -104,7 +103,7 @@ pub(super) fn ready(
     {
         return Ok(false);
     }
-    Ok(task_delivery(conn, thread_id)? != Some(Delivery::Awaited))
+    Ok(true)
 }
 
 /// The result of the task the thread worked on last; `None` for every other thread, and for a task

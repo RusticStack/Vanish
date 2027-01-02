@@ -431,10 +431,7 @@ impl Pump {
                 return Some(Activity::Busy);
             }
         }
-        // A delegated conversation can be archived only after its parent gets the result.
-        if work.background == Some(true) || work.detached == Some(true) {
-            return Some(Activity::Pinned);
-        }
+        let pinned = work.background == Some(true) || work.detached == Some(true);
         if let Some(run) = after.cloned() {
             let key = self.key.clone();
             let provider = self
@@ -445,17 +442,24 @@ impl Pump {
                 .provider_thread
                 .id
                 .clone();
-            if !self
+            // A detached command may time out. Queued work and approvals never do.
+            return self
                 .shared
                 .deps
                 .store
-                .read(move |conn| release::ready(conn, &key, &provider, &run))
+                .read(move |conn| {
+                    if !release::ready(conn, &key, &provider, &run)? {
+                        return Ok(Activity::Busy);
+                    }
+                    if pinned || release::task_delivery(conn, &key.1)? == Some(Delivery::Awaited) {
+                        return Ok(Activity::Pinned);
+                    }
+                    Ok(Activity::Idle)
+                })
                 .await
-                .ok()?
-            {
-                return Some(Activity::Busy);
-            }
-        } else if self.delivery().await.ok()? == Some(Delivery::Awaited) {
+                .ok();
+        }
+        if pinned || self.delivery().await.ok()? == Some(Delivery::Awaited) {
             return Some(Activity::Pinned);
         }
         Some(Activity::Idle)
